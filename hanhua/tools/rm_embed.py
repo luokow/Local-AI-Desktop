@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -268,7 +269,19 @@ def rebuild_scroll(header: dict[str, Any], text: str) -> list[dict[str, Any]]:
     return out
 
 
-def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
+@dataclass
+class InjectionReceipt:
+    keys: set[str] = field(default_factory=set)
+    locations: int = 0
+
+    def record(self, source: str) -> None:
+        self.keys.add(source)
+        self.locations += 1
+
+
+def inject_event_list(
+    lst: list[Any], trans: dict[str, str], receipt: InjectionReceipt | None = None
+) -> list[Any]:
     if not isinstance(lst, list):
         return lst
     out: list[Any] = []
@@ -280,7 +293,12 @@ def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
         if code == 101:
             new_cmd = copy.deepcopy(cmd)
             if len(params) >= 5 and params[4] in trans and trans[params[4]]:
-                new_cmd["parameters"][4] = trans[params[4]]
+                source = params[4]
+                replacement = trans[source]
+                if replacement != source:
+                    new_cmd["parameters"][4] = replacement
+                    if receipt is not None:
+                        receipt.record(source)
             j = i + 1
             lines: list[str] = []
             while j < len(lst) and (lst[j] or {}).get("code") == 401:
@@ -291,6 +309,8 @@ def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
             dst = trans.get(src) if src in trans else None
             if dst:
                 out.extend(rebuild_message(new_cmd, dst))
+                if dst != src and receipt is not None:
+                    receipt.record(src)
             else:
                 out.append(new_cmd)
                 out.extend(copy.deepcopy(lst[k]) for k in range(i + 1, j))
@@ -307,6 +327,8 @@ def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
             dst = trans.get(src) if src in trans else None
             if dst:
                 out.extend(rebuild_scroll(cmd, dst))
+                if dst != src and receipt is not None:
+                    receipt.record(src)
             else:
                 out.append(copy.deepcopy(cmd))
                 out.extend(copy.deepcopy(lst[k]) for k in range(i + 1, j))
@@ -316,7 +338,10 @@ def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
             new_cmd = copy.deepcopy(cmd)
             new_choices = []
             for choice in new_cmd["parameters"][0]:
-                new_choices.append(trans.get(choice) or choice)
+                replacement = trans.get(choice) or choice
+                new_choices.append(replacement)
+                if replacement != choice and receipt is not None:
+                    receipt.record(choice)
             new_cmd["parameters"][0] = new_choices
             out.append(new_cmd)
             i += 1
@@ -325,7 +350,11 @@ def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
             new_cmd = copy.deepcopy(cmd)
             src = new_cmd["parameters"][1]
             if src in trans and trans[src]:
-                new_cmd["parameters"][1] = trans[src]
+                replacement = trans[src]
+                if replacement != src:
+                    new_cmd["parameters"][1] = replacement
+                    if receipt is not None:
+                        receipt.record(src)
             out.append(new_cmd)
             i += 1
             continue
@@ -334,81 +363,106 @@ def inject_event_list(lst: list[Any], trans: dict[str, str]) -> list[Any]:
     return out
 
 
-def inject_map(path: Path, trans: dict[str, str]) -> None:
+def inject_map(path: Path, trans: dict[str, str], receipt: InjectionReceipt | None = None) -> None:
     data = load_json(path)
     dn = data.get("displayName")
-    if dn in trans and trans[dn]:
+    if dn in trans and trans[dn] and trans[dn] != dn:
         data["displayName"] = trans[dn]
+        if receipt is not None:
+            receipt.record(dn)
     events = data.get("events") or []
     for ev in events:
         if not ev:
             continue
-        if ev.get("name") in trans and trans[ev["name"]]:
-            ev["name"] = trans[ev["name"]]
+        if ev.get("name") in trans and trans[ev["name"]] and trans[ev["name"]] != ev["name"]:
+            source = ev["name"]
+            ev["name"] = trans[source]
+            if receipt is not None:
+                receipt.record(source)
         for page in ev.get("pages") or []:
-            page["list"] = inject_event_list(page.get("list") or [], trans)
+            page["list"] = inject_event_list(page.get("list") or [], trans, receipt)
     dump_json(path, data)
 
 
-def inject_common(path: Path, trans: dict[str, str]) -> None:
+def inject_common(path: Path, trans: dict[str, str], receipt: InjectionReceipt | None = None) -> None:
     data = load_json(path)
     for ev in data or []:
         if not ev:
             continue
-        if ev.get("name") in trans and trans[ev["name"]]:
-            ev["name"] = trans[ev["name"]]
-        ev["list"] = inject_event_list(ev.get("list") or [], trans)
+        if ev.get("name") in trans and trans[ev["name"]] and trans[ev["name"]] != ev["name"]:
+            source = ev["name"]
+            ev["name"] = trans[source]
+            if receipt is not None:
+                receipt.record(source)
+        ev["list"] = inject_event_list(ev.get("list") or [], trans, receipt)
     dump_json(path, data)
 
 
-def inject_db_array(path: Path, fields: tuple[str, ...], trans: dict[str, str]) -> None:
+def inject_db_array(
+    path: Path, fields: tuple[str, ...], trans: dict[str, str], receipt: InjectionReceipt | None = None
+) -> None:
     data = load_json(path)
     for obj in data or []:
         if not obj:
             continue
         for field in fields:
             val = obj.get(field)
-            if val in trans and trans[val]:
+            if val in trans and trans[val] and trans[val] != val:
                 obj[field] = trans[val]
+                if receipt is not None:
+                    receipt.record(val)
     dump_json(path, data)
 
 
-def inject_system(path: Path, trans: dict[str, str]) -> None:
+def inject_system(path: Path, trans: dict[str, str], receipt: InjectionReceipt | None = None) -> None:
     data = load_json(path)
     for key in ("gameTitle", "currencyUnit"):
         val = data.get(key)
-        if val in trans and trans[val]:
+        if val in trans and trans[val] and trans[val] != val:
             data[key] = trans[val]
+            if receipt is not None:
+                receipt.record(val)
     terms = data.get("terms") or {}
     for group in ("basic", "commands", "params"):
         arr = terms.get(group) or []
-        terms[group] = [trans.get(v) or v for v in arr]
+        translated = []
+        for value in arr:
+            replacement = trans.get(value) or value
+            translated.append(replacement)
+            if replacement != value and receipt is not None:
+                receipt.record(value)
+        terms[group] = translated
     messages = terms.get("messages") or {}
     if isinstance(messages, dict):
         for k, val in list(messages.items()):
-            if val in trans and trans[val]:
+            if val in trans and trans[val] and trans[val] != val:
                 messages[k] = trans[val]
+                if receipt is not None:
+                    receipt.record(val)
     dump_json(path, data)
 
 
-def inject_game(data_dir: Path, trans: dict[str, str]) -> int:
+def inject_game(
+    data_dir: Path, trans: dict[str, str], *, return_receipt: bool = False
+) -> int | InjectionReceipt:
     filled = {k: v for k, v in trans.items() if v and v != k}
+    receipt = InjectionReceipt()
     for path in sorted(data_dir.glob("Map*.json")):
         if path.name == "MapInfos.json":
-            inject_db_array(path, ("name",), filled)
+            inject_db_array(path, ("name",), filled, receipt)
         else:
-            inject_map(path, filled)
+            inject_map(path, filled, receipt)
     ce = data_dir / "CommonEvents.json"
     if ce.exists():
-        inject_common(ce, filled)
+        inject_common(ce, filled, receipt)
     for fname, fields in DB_FIELDS.items():
         fpath = data_dir / fname
         if fpath.exists() and fname != "MapInfos.json":
-            inject_db_array(fpath, fields, filled)
+            inject_db_array(fpath, fields, filled, receipt)
     sys_path = data_dir / "System.json"
     if sys_path.exists():
-        inject_system(sys_path, filled)
-    return len(filled)
+        inject_system(sys_path, filled, receipt)
+    return receipt if return_receipt else len(receipt.keys)
 
 
 def cmd_extract(args: argparse.Namespace) -> int:

@@ -33,10 +33,6 @@
       <HintPath>$(GameBepInEx)\interop\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="Unity.TextMeshPro">
-      <HintPath>$(GameBepInEx)\interop\Unity.TextMeshPro.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
     <Reference Include="UnityEngine.UI">
       <HintPath>$(GameBepInEx)\interop\UnityEngine.UI.dll</HintPath>
       <Private>false</Private>

@@ -252,20 +252,61 @@ def main() -> int:
             dest = root / "out"
             dest.mkdir(parents=True, exist_ok=True)
             print("typeset changed-only: no changed pages")
-            local_qwen.emit("done", "typeset", output=str(dest), message="没有改动页")
+            local_qwen.emit(
+                "done",
+                "typeset",
+                done=0,
+                total=0,
+                empty=0,
+                output=str(dest),
+                outcome="no_changed_pages",
+                image_pages=0,
+                message="没有改动页",
+            )
             return 0
         src = stage_changed_input(root, selected)
         restore_stems = [img.stem for img in selected]
     local_qwen.isolate_image_folder(src, root / "ocr_sidecars")
     dest = root / "out"
     dest.mkdir(parents=True, exist_ok=True)
+    images = local_qwen.list_image_files(src)
+    expected_pages = len(images)
+    baseline = local_qwen.snapshot_output_mtimes(images, [dest])
     rc = run_mit_folder(root, src, dest)
     import bubble_recall_local
 
     bubble_recall_local.restore_source_art(root, restore_stems)
     after_mit_passes(root, restore_stems, rc)
     if rc == 0:
-        local_qwen.emit("done", "typeset", output=str(dest), message="嵌字完成")
+        image_pages = local_qwen.completed_image_pages(
+            images, output_dirs=[dest], baseline=baseline
+        )
+        if image_pages != expected_pages:
+            message = f"嵌字只实际写出 {image_pages}/{expected_pages} 页。"
+            local_qwen.log(message)
+            local_qwen.emit(
+                "error",
+                "typeset",
+                done=image_pages,
+                total=expected_pages,
+                empty=0,
+                output=str(dest),
+                outcome="incomplete",
+                image_pages=image_pages,
+                message=message,
+            )
+            return 1
+        local_qwen.emit(
+            "done",
+            "typeset",
+            done=image_pages,
+            total=expected_pages,
+            empty=0,
+            output=str(dest),
+            outcome="completed",
+            image_pages=image_pages,
+            message=f"嵌字完成 {image_pages} 页",
+        )
         return 0
     message = (
         "嵌字工具在保存后提前退出。"
@@ -273,7 +314,7 @@ def main() -> int:
         else f"嵌字工具异常退出（代码 {rc}）。"
     )
     local_qwen.log(message)
-    local_qwen.emit("error", "typeset", message=message)
+    local_qwen.emit("error", "typeset", outcome="failed", message=message)
     return 1
 
 

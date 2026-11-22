@@ -109,8 +109,11 @@ def empty_dest_keys(
     originals: list[str],
     *,
     line_sources: dict[str, str] | None = None,
+    strict: bool = False,
 ) -> list[str]:
-    """Empty or rejected dest only. Dest-ok newline retries stay on the first pass."""
+    """Select normal retry candidates, or only blank entries for a catch-up."""
+    if strict:
+        return [key for key in originals if not str(data.get(key, "") or "").strip()]
     return [
         key
         for key in pending_keys(
@@ -151,18 +154,25 @@ def translate_mapping(
     leftover_only: bool = False,
 ) -> dict[str, str]:
     originals = [key for key in data if key not in SKIP]
-    changed = local_qwen.normalize_mapping(data)
-    local_qwen.prepare_ocr_mapping(data)
-    latin = bubble_recall_local.apply_latin_identity(data)
-    vocals = bubble_recall_local.apply_short_vocal_dest(data)
+    if leftover_only:
+        changed: list[str] = []
+        latin: list[str] = []
+        vocals: list[str] = []
+    else:
+        changed = local_qwen.normalize_mapping(data)
+        local_qwen.prepare_ocr_mapping(data)
+        latin = bubble_recall_local.apply_latin_identity(data)
+        vocals = bubble_recall_local.apply_short_vocal_dest(data)
     originals = [key for key in data if key not in SKIP]
+    original_destinations = {key: data.get(key, "") for key in originals}
     line_sources = cjk_wrap.load_line_sources(dest.parent)
     if leftover_only:
-        keys = empty_dest_keys(data, originals, line_sources=line_sources)
+        keys = empty_dest_keys(data, originals, line_sources=line_sources, strict=True)
     else:
         keys = pending_keys(
             data, originals, rewrite=rewrite, line_sources=line_sources
         )
+    initial_pending = len(keys)
     filled: list[str] = []
     for key in list(changed) + list(latin) + list(vocals) + list(keys):
         if key not in filled:
@@ -175,9 +185,55 @@ def translate_mapping(
         if cleaned in filled and key not in filled:
             filled.append(key)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    (dest.parent / "filled_keys.json").write_text(
-        json.dumps(filled, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+
+    def finish() -> dict[str, str]:
+        dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        changed_keys = [
+            key
+            for key in originals
+            if original_destinations.get(key, "") != data.get(key, "")
+        ]
+        for key in [*changed, *latin, *vocals]:
+            if key not in changed_keys:
+                changed_keys.append(key)
+        (dest.parent / "filled_keys.json").write_text(
+            json.dumps(changed_keys, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        remaining = empty_dest_keys(
+            data, originals, line_sources=line_sources, strict=leftover_only
+        )
+        outcome = (
+            "no_new"
+            if initial_pending == 0
+            else "completed"
+            if not remaining
+            else "needs_attention"
+        )
+        print(
+            f"done filled={len(changed_keys)} leftover={len(remaining)} "
+            f"total={initial_pending} -> {dest}"
+        )
+        local_qwen.emit(
+            "done",
+            "fill",
+            done=len(changed_keys),
+            total=initial_pending,
+            empty=len(remaining),
+            output=str(dest),
+            outcome=outcome,
+            message=(
+                "没有新句子可补"
+                if outcome == "no_new"
+                else f"补译 {len(changed_keys)}/{initial_pending}"
+                if not remaining
+                else f"补译 {len(changed_keys)}/{initial_pending}，仍缺 {len(remaining)}"
+            ),
+        )
+        return data
+
+    if not keys:
+        return finish()
+
     using_default = translate_fn is None
     model_name = local_qwen.LOCAL_MODEL
     glossary = local_qwen.name_glossary(data)
@@ -257,8 +313,12 @@ def translate_mapping(
                 if leftover
                 else cjk_wrap.keep_or_force_breaks(query, dst_text)
             )
-            local_qwen.store_translation(data, src_text, body)
-            if not leftover:
+            if leftover:
+                isolated = {src_text: data.get(src_text, "")}
+                local_qwen.store_translation(isolated, src_text, body)
+                data[src_text] = isolated.get(src_text, "")
+            else:
+                local_qwen.store_translation(data, src_text, body)
                 preferred = local_qwen.preferred_ocr_key(data, src_text)
                 if preferred != src_text:
                     local_qwen.store_translation(data, preferred, body)
@@ -290,7 +350,7 @@ def translate_mapping(
             )
     for round_i in range(2):
         leftover = empty_dest_keys(
-            data, originals, line_sources=line_sources
+            data, originals, line_sources=line_sources, strict=leftover_only
         )
         if not leftover:
             break
@@ -298,26 +358,7 @@ def translate_mapping(
         for one in leftover:
             run_batch([one], leftover=True)
 
-    dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    filled = sum(1 for key in originals if local_qwen.translation_ok(key, data.get(key, "")))
-    leftover = empty_dest_keys(
-        data, originals, line_sources=line_sources
-    )
-    print(f"done filled={filled} leftover={len(leftover)} total={len(originals)} -> {dest}")
-    local_qwen.emit(
-        "done",
-        "fill",
-        done=filled,
-        total=len(originals),
-        empty=len(leftover),
-        output=str(dest),
-        message=(
-            f"填了 {filled}/{len(originals)}"
-            if not leftover
-            else f"填了 {filled}/{len(originals)}，未译 {len(leftover)}"
-        ),
-    )
-    return data
+    return finish()
 
 
 def main() -> int:

@@ -334,10 +334,13 @@ def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt") -> int:
     log("正在写回游戏文件…")
     local_qwen.emit("phase", "inject", message="正在写回游戏文件")
     trans = json.loads(trans_path.read_text(encoding="utf-8-sig"))
-    filled = rm_embed.inject_game(dest_data, trans)
+    writeback = rm_embed.inject_game(dest_data, trans, return_receipt=True)
     empty_after = sum(1 for k, v in trans.items() if not v or v == k)
+    filled = len(writeback.keys)
+    written_locations = writeback.locations
     write_open_bat(dest)
-    log(f"写回 {filled} 句。空着/被拦 {empty_after} 句。")
+    result_message = f"写回 {filled} 个译文键，覆盖 {written_locations} 处位置。空着/被拦 {empty_after} 条。"
+    log(result_message)
     local_qwen.emit(
         "done",
         "inject",
@@ -345,7 +348,8 @@ def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt") -> int:
         total=len(trans),
         empty=empty_after,
         output=str(dest),
-        message=f"写回 {filled} 句",
+        outcome="writeback_complete",
+        message=result_message,
     )
     log("")
     log("可以玩了。打开：")

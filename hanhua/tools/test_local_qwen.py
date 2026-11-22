@@ -1517,6 +1517,118 @@ class ImagePipelineQualityTests(unittest.TestCase):
             self.assertTrue(any("どう了" in item or "どうした" in item for item in sent))
             self.assertTrue(all(len(batch) == 1 for batch in calls))
 
+    def test_fill_leftover_only_preserves_nonempty_manual_translation(self) -> None:
+        import tempfile
+        import fill_ocr_local
+
+        calls: list[list[str]] = []
+
+        def fake(batch: list[str]) -> list[str]:
+            calls.append(list(batch))
+            return ["机器替换稿"] * len(batch)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "translations.json"
+            data = {
+                "はい": "是的，这是人工精校台词",
+                "どうした？": "",
+            }
+            fill_ocr_local.translate_mapping(
+                data, dest, engine="mt", translate_fn=fake, leftover_only=True
+            )
+            saved = json.loads(dest.read_text(encoding="utf-8"))
+            self.assertEqual(saved["はい"], "是的，这是人工精校台词")
+            self.assertEqual(saved["どうした？"], "机器替换稿")
+            sent = [item for batch in calls for item in batch]
+            self.assertNotIn("はい", sent)
+            filled_keys = json.loads(
+                (dest.parent / "filled_keys.json").read_text(encoding="utf-8")
+            )
+            self.assertNotIn("はい", filled_keys)
+            self.assertIn("どうした？", filled_keys)
+
+    def test_fill_leftover_only_does_not_overwrite_manual_ocr_alias(self) -> None:
+        import tempfile
+        import fill_ocr_local
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "translations.json"
+            data = {
+                "えっ！": "",
+                "えっ1!": "人工校订的诶！",
+            }
+            fill_ocr_local.translate_mapping(
+                data,
+                dest,
+                engine="mt",
+                translate_fn=lambda items: ["诶！"] * len(items),
+                leftover_only=True,
+            )
+            saved = json.loads(dest.read_text(encoding="utf-8"))
+            self.assertEqual(saved["えっ！"], "诶！")
+            self.assertEqual(saved["えっ1!"], "人工校订的诶！")
+            self.assertEqual(
+                json.loads((dest.parent / "filled_keys.json").read_text(encoding="utf-8")),
+                ["えっ！"],
+            )
+
+    def test_fill_leftover_reports_only_this_run_and_no_new_is_explicit(self) -> None:
+        import tempfile
+        import fill_ocr_local
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "translations.json"
+            data = {
+                "はい": "是的，这是人工精校台词",
+                "どうした？": "",
+            }
+            events: list[tuple[tuple, dict]] = []
+            with patch.object(
+                local_qwen,
+                "emit",
+                side_effect=lambda *args, **kwargs: events.append((args, kwargs)),
+            ):
+                fill_ocr_local.translate_mapping(
+                    data,
+                    dest,
+                    engine="mt",
+                    translate_fn=lambda items: ["怎么了？"] * len(items),
+                    leftover_only=True,
+                )
+            args, kwargs = events[-1]
+            self.assertEqual(args[:2], ("done", "fill"))
+            self.assertEqual(kwargs["done"], 1)
+            self.assertEqual(kwargs["total"], 1)
+            self.assertEqual(kwargs["empty"], 0)
+            self.assertEqual(kwargs["outcome"], "completed")
+
+            (dest.parent / "filled_keys.json").write_text(
+                '["stale"]', encoding="utf-8"
+            )
+            events.clear()
+            with patch.object(
+                local_qwen,
+                "emit",
+                side_effect=lambda *args, **kwargs: events.append((args, kwargs)),
+            ):
+                fill_ocr_local.translate_mapping(
+                    {"はい": "是的，这是人工精校台词"},
+                    dest,
+                    engine="mt",
+                    translate_fn=lambda _items: self.fail("no-new must not call translator"),
+                    leftover_only=True,
+                )
+            args, kwargs = events[-1]
+            self.assertEqual(args[:2], ("done", "fill"))
+            self.assertEqual(kwargs["done"], 0)
+            self.assertEqual(kwargs["total"], 0)
+            self.assertEqual(kwargs["empty"], 0)
+            self.assertEqual(kwargs["outcome"], "no_new")
+            self.assertEqual(
+                json.loads((dest.parent / "filled_keys.json").read_text(encoding="utf-8")),
+                [],
+            )
+
     def test_fill_leftover_only_does_not_expand_to_longer_key(self) -> None:
         import tempfile
         import fill_ocr_local
@@ -1994,6 +2106,10 @@ class ImagePipelineQualityTests(unittest.TestCase):
             (src / "page.png").write_bytes(b"png")
             (root / "translations.json").write_text("{}", encoding="utf-8")
             old = sys.argv
+            def write_page(*_args, **_kwargs):
+                (root / "out").mkdir(exist_ok=True)
+                (root / "out" / "page.png").write_bytes(b"typeset")
+                return 0
             try:
                 sys.argv = ["typeset_ocr_local.py", str(root)]
                 with (
@@ -2005,7 +2121,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
                     ),
                     patch.object(local_qwen, "isolate_image_folder"),
                     patch.object(
-                        local_qwen, "run_mit_with_page_progress", return_value=0
+                        local_qwen, "run_mit_with_page_progress", side_effect=write_page
                     ) as mit,
                     patch.object(
                         bubble_recall_local, "restore_source_art"
@@ -2248,6 +2364,73 @@ class ImagePipelineQualityTests(unittest.TestCase):
                 )
             ]
             self.assertEqual(selected, ["change.png", "cover.jpg"])
+
+    def test_changed_only_typeset_reports_zero_real_pages(self) -> None:
+        import tempfile
+        import typeset_ocr_local
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "typeset_in"
+            src.mkdir()
+            (src / "keep.png").write_bytes(b"k")
+            (root / "out").mkdir()
+            (root / "out" / "keep.png").write_bytes(b"done")
+            (root / "translations.json").write_text("{}", encoding="utf-8")
+            (root / "filled_keys.json").write_text("[]", encoding="utf-8")
+            events: list[tuple[tuple, dict]] = []
+            previous = sys.argv
+            try:
+                sys.argv = ["typeset_ocr_local.py", "--changed-only", str(root)]
+                with patch.object(
+                    local_qwen,
+                    "emit",
+                    side_effect=lambda *args, **kwargs: events.append((args, kwargs)),
+                ):
+                    self.assertEqual(typeset_ocr_local.main(), 0)
+            finally:
+                sys.argv = previous
+            self.assertEqual(len(events), 1)
+            args, kwargs = events[0]
+            self.assertEqual(args[:2], ("done", "typeset"))
+            self.assertEqual(kwargs["outcome"], "no_changed_pages")
+            self.assertEqual(kwargs["image_pages"], 0)
+            self.assertEqual(kwargs["done"], 0)
+            self.assertEqual(kwargs["total"], 0)
+
+    def test_typeset_rejects_success_exit_when_it_writes_no_page(self) -> None:
+        import tempfile
+        import typeset_ocr_local
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "typeset_in"
+            src.mkdir()
+            (src / "001.png").write_bytes(b"source")
+            (root / "translations.json").write_text("{}", encoding="utf-8")
+            events: list[tuple[tuple, dict]] = []
+            previous = sys.argv
+            try:
+                sys.argv = ["typeset_ocr_local.py", str(root)]
+                with (
+                    patch.object(typeset_ocr_local, "run_mit_folder", return_value=0),
+                    patch.object(typeset_ocr_local, "after_mit_passes", return_value=0),
+                    patch.object(
+                        local_qwen,
+                        "emit",
+                        side_effect=lambda *args, **kwargs: events.append((args, kwargs)),
+                    ),
+                ):
+                    self.assertEqual(typeset_ocr_local.main(), 1)
+            finally:
+                sys.argv = previous
+            self.assertEqual(len(events), 1)
+            args, kwargs = events[0]
+            self.assertEqual(args[:2], ("error", "typeset"))
+            self.assertEqual(kwargs["outcome"], "incomplete")
+            self.assertEqual(kwargs["image_pages"], 0)
+            self.assertEqual(kwargs["done"], 0)
+            self.assertEqual(kwargs["total"], 1)
 
     def test_completed_image_pages_ignores_stale_output_against_baseline(self) -> None:
         import tempfile
@@ -4223,6 +4406,45 @@ coords: [1182, 334, 1238, 334, 1238, 646, 1182, 646]
             self.assertFalse((dest / "data").is_junction())
             self.assertEqual((dest / "img" / "a.png").read_bytes(), b"x")
             self.assertEqual((dest / "www" / "audio" / "a.ogg").read_bytes(), b"y")
+
+    def test_rm_writeback_receipt_counts_actual_mutations(self) -> None:
+        import tempfile
+        import rm_embed
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            data.mkdir()
+            (data / "Map001.json").write_text(
+                json.dumps(
+                    {
+                        "displayName": "日本語",
+                        "events": [
+                            None,
+                            {
+                                "name": "日本語",
+                                "pages": [
+                                    {
+                                        "list": [
+                                            {"code": 101, "parameters": ["", 0, 0, 2, ""]},
+                                            {"code": 401, "parameters": ["日本語"]},
+                                        ]
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            mapping = {"日本語": "中文"}
+            first = rm_embed.inject_game(data, mapping, return_receipt=True)
+            second = rm_embed.inject_game(data, mapping, return_receipt=True)
+
+            self.assertEqual(len(first.keys), 1)
+            self.assertEqual(first.locations, 3)
+            self.assertEqual(len(second.keys), 0)
+            self.assertEqual(second.locations, 0)
 
 
 if __name__ == "__main__":

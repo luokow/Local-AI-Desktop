@@ -5,14 +5,26 @@
 # No per-game hardcoded lines.
 from __future__ import annotations
 
+import base64
+import bisect
+import csv
+import hashlib
+import io
 import os
+import json
 import re
 import shutil
 import struct
+import subprocess
+import sys
+import tempfile
 import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+
+import unity_l10n_tables as l10n
+import unity_naninovel as naninovel
 
 TOOLS = Path(__file__).resolve().parent
 PACK = TOOLS.parent
@@ -21,10 +33,41 @@ JP_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 HIRA_RE = re.compile(r"[\u3041-\u3096]")
 KATA_RE = re.compile(r"[\u30A1-\u30FA\u30FC]")
 HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+# TSKT and some other Japanese visual-novel frameworks encode furigana as
+# `{base:reading}`.  This is display markup, not a .NET/Smart String field.
+# Keep the grammar deliberately narrow: Latin `{var:format}` and ordinary
+# application templates must continue through the strict format guard below.
+JAPANESE_RUBY_RE = re.compile(
+    r"\{(?P<base>[\u3400-\u9fff々〆ヶ]+):"
+    r"(?P<reading>[\u3041-\u3096\u30a1-\u30fa\u30fc]+)\}"
+)
 CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 JP_RAW_U8 = re.compile(
     rb"(?:[\xe3][\x80-\xbf][\x80-\xbf]|[\xe4-\xe9][\x80-\xbf][\x80-\xbf]|[\xef][\xbc-\xbd][\x80-\xbf]){2,}"
 )
+# Some Unity builds misuse TextAsset for encrypted BGM blobs.  They are not
+# text merely because an accidental byte run happens to decode as kana.
+OPAQUE_BGM_TEXTASSET_RE = re.compile(r"^bgm_\d+$", re.IGNORECASE)
+OPAQUE_BGM_TEXTASSET_MIN_BYTES = 1024 * 1024
+UNITY_STREAMING_CONTAINER_EXTENSIONS = frozenset(
+    {".assets", ".bundle", ".unity3d", ".assetbundle", ".ab"}
+)
+UNITY_STREAMING_TEXT_EXTENSIONS = frozenset(
+    {".csv", ".json", ".tsv", ".txt", ".yaml", ".yml"}
+)
+UNITY_STREAMING_TEXT_MAX_BYTES = 8 * 1024 * 1024
+STREAMING_TEXT_DOC_NAMES = frozenset(
+    {"changelog", "license", "notice", "readme", "third-party-notices"}
+)
+STREAMING_NON_TEXT_FIELD_NAMES = frozenset(
+    {"address", "asset", "assetname", "file", "filename", "guid", "hash", "id",
+     "key", "path", "resource", "shader", "sprite", "texture"}
+)
+UNITY_CONTAINER_SIGNATURES = (b"UnityFS", b"UnityRaw", b"UnityWeb")
+UNITYFS_HEADER_SCAN_BYTES = 1024
+UNITYFS_XOR_READ_CHUNK_BYTES = 4 * 1024 * 1024
+UNITYFS_PREFIX_XOR_BYTES = 64
+MIN_UNITYPY_VERSION = (1, 25, 4)
 DUMP_SKIP = (
     "shader",
     "uniform",
@@ -36,9 +79,13 @@ DUMP_SKIP = (
     "m_script",
 )
 PREEXTRACT_NAME = "00_preextract.txt"
+PREEXTRACT_SOURCES_NAME = "00_preextract_sources.json"
+TSKT_FULL_FRAME_NAME = "02_tskt_full_frames.txt"
+TSKT_FULL_FRAME_META_NAME = "02_tskt_full_frames.generated.json"
 TERMS_NAME = "00_terms.txt"
 VARIANT_NAME = "07_variants.txt"
 UNMATCHED_NAME = "08_unmatched.txt"
+TSKT_RUBY_NAME = "06_tskt_ruby.txt"
 GALTRANSL_DICT_DIR = TOOLS / "vendor" / "galtransl_dict"
 GPT_DICT_FILE = GALTRANSL_DICT_DIR / "GPT字典.txt"
 # Official dests that fight galge H, or substring-hit オーダーメイド.
@@ -51,6 +98,7 @@ TERMS_STUB = (
     "# 固有名词=译名\n"
 )
 UNMATCHED_PREFIX = "unmatched "
+RUNTIME_UNMATCHED_LEDGER = "AutoTranslator.BruteForceFix.unmatched-v1.tsv"
 ELLIPSIS_PREFIXES = ("……", "…", "⋯", "...")
 TRAILING_PUNCT = ("?", "？", "!", "！")
 SPRITE_TAIL_RE = re.compile(r"[\ue000-\uf8ff♡♥❤]+$")
@@ -60,6 +108,17 @@ COLOR_OPEN_RE = re.compile(r"<color=[^>]+>", re.I)
 COLOR_CLOSE_RE = re.compile(r"</color>", re.I)
 STRAY_COLOR_RE = re.compile(r"<color>(?!=)", re.I)
 TMP_TAG_RE = re.compile(r"</?[^>]+>")
+# Ruby, TMP and other brace display fields are renderer syntax.  A term can be
+# visible beside one, but its reading/token contents must never be rewritten.
+PROTECTED_DISPLAY_TOKEN_RE = re.compile(r"\{[^{}]*\}|<[^>]*>")
+# A deliberately narrow user-term shape: a short katakana name, optionally
+# ending in its written Han character (for example, アヤ子).  Hiragana words,
+# generic Han terms and complete prose are not candidates.
+EXPLICIT_KATAKANA_NAME_RE = re.compile(
+    r"(?=.{2,12}$)(?=.*[\u30a1-\u30fa\u30fc])[\u30a1-\u30fa\u30fc\u3400-\u9fff々〆ヶ]+$"
+)
+KATAKANA_NAME_EDGE_RE = r"[\u30a1-\u30fa\u30fc]"
+NAME_ROLE_SUFFIXES = ("さん", "君", "ちゃん", "様", "先輩", "後輩", "先生", "兄", "姉")
 # JP decorative TMP fonts often have 達/屍 but not 达/尸. Only swap these pairs.
 MISSING_LOC_RE = re.compile(
     r"^No translation found for ['‘'](.+)['’'] in ([A-Za-z0-9_]+)$"
@@ -250,11 +309,29 @@ MISSING_LOC_NOTE = (
 )
 
 IL2CPP_BEPINEX = "BepInEx-IL2CPP-be785.zip"
+IL2CPP_BEPINEX_X64 = "BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785+6abdba4.zip"
+IL2CPP_BEPINEX_X86 = "BepInEx-Unity.IL2CPP-win-x86-6.0.0-be.785+6abdba4.zip"
 IL2CPP_XUAT = "XUnity.AutoTranslator-BepInEx-IL2CPP-5.6.2.zip"
 MONO_BEPINEX = "BepInEx_win_x64_5.4.23.2.zip"
 MONO_XUAT = "XUnity.AutoTranslator-BepInEx-5.6.2.zip"
-# Official GitHub assets. Local vendor wins; download only when missing.
-# IL2CPP BepInEx prefers vendored BE 785; GitHub fallback is 6.0.0-pre.2.
+# Kept out of this repository: this is an optional, upstream-hosted TMP SDF
+# package. The installer fetches it from the publisher only for the old Unity
+# formats it contains, then copies just the matching asset bundle into a game.
+TMP_FONT_BUNDLE_ARCHIVE = "TMP_Font_AssetBundles-v5.4.4.zip"
+TMP_FONT_BUNDLE_URL = (
+    "https://github.com/bbepis/XUnity.AutoTranslator/releases/download/"
+    "v5.4.4/TMP_Font_AssetBundles.zip"
+)
+TMP_FONT_BUNDLES = {2018: "arialuni_sdf_u2018", 2019: "arialuni_sdf_u2019"}
+TMP_FONT_CONFIG_DIR = r"BepInEx\config"
+TMP_FONT_DEFAULT = "Microsoft YaHei"
+# XUnity's UGUI override uses Unity's dynamic OS-font API, unlike old TMP
+# which requires a compatible SDF asset bundle.  Keep this distinct from the
+# TMP fallback setting so a missing TMP bundle cannot leave legacy UI.Text
+# controls displaying tofu.
+UGUI_FONT_DEFAULT = "Microsoft YaHei"
+# Official upstream assets. Local vendor wins; download only when missing.
+# IL2CPP requires an executable-matched BepInEx BE 785 package.
 PLUGIN_DOWNLOADS = {
     MONO_BEPINEX: (
         "https://github.com/BepInEx/BepInEx/releases/download/"
@@ -271,6 +348,14 @@ PLUGIN_DOWNLOADS = {
     IL2CPP_XUAT: (
         "https://github.com/bbepis/XUnity.AutoTranslator/releases/download/"
         "v5.6.2/XUnity.AutoTranslator-BepInEx-IL2CPP-5.6.2.zip"
+    ),
+    IL2CPP_BEPINEX_X64: (
+        "https://builds.bepinex.dev/projects/bepinex_be/785/"
+        "BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785%2B6abdba4.zip"
+    ),
+    IL2CPP_BEPINEX_X86: (
+        "https://builds.bepinex.dev/projects/bepinex_be/785/"
+        "BepInEx-Unity.IL2CPP-win-x86-6.0.0-be.785%2B6abdba4.zip"
     ),
     "BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip": (
         "https://github.com/BepInEx/BepInEx/releases/download/"
@@ -293,6 +378,15 @@ BRUTEFORCE_LOADING = "Loading [AutoTranslator.IL2CPP.BruteForceFix"
 SET_TEXT_HOOK_FAIL = "Cannot hook 'TMPro.TMP_Text.set_text'"
 HARMONY_FLOOD_MIN = 5
 BRUTEFORCE_DLL = "AutoTranslator.IL2CPP.BruteForceFix.dll"
+IL2CPP_METADATA_UNSUPPORTED_RE = re.compile(
+    r"Unsupported metadata version found!\s*We support\s*"
+    r"(?P<minimum>\d+)\s*-\s*(?P<maximum>\d+),\s*got\s*(?P<actual>\d+)",
+    re.IGNORECASE,
+)
+UNITY_RUNTIME_VERSION_RE = re.compile(
+    r"(?:Running under Unity|into Unity)\s*\[?(?P<version>[^\]\r\n]+)\]?",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -309,6 +403,121 @@ class HookReport:
 
 def bepinex_log_path(root: Path) -> Path:
     return root / "BepInEx" / "LogOutput.log"
+
+
+def runtime_unmatched_ledger_path(root: Path) -> Path:
+    """Persistent exact runtime misses, independent of BepInEx's rotating log."""
+    return root / "BepInEx" / "config" / RUNTIME_UNMATCHED_LEDGER
+
+
+def runtime_source_allowed(source: str, *, origin: str = "") -> bool:
+    return unmatched_has_kana(source) or (
+        origin == "custom-endpoint" and bool(HAN_RE.search(source))
+    )
+
+
+def record_runtime_unmatched(root: Path, source: str, origin: str = "custom-endpoint") -> None:
+    """Durably retain an endpoint request when its model cannot answer yet."""
+    if not source or not runtime_source_allowed(source, origin=origin):
+        return
+    path = runtime_unmatched_ledger_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = set(read_runtime_unmatched_ledger(root))
+    if source in existing:
+        return
+    row = "u2\t" + base64.b64encode(source.encode("utf-8")).decode("ascii")
+    row += "\t" + base64.b64encode(origin.encode("utf-8")).decode("ascii") + "\n"
+    with path.open("a", encoding="utf-8", newline="") as stream:
+        stream.write(row)
+
+
+def record_runtime_translation(root: Path, source: str, translation: str) -> str | None:
+    """Persist one endpoint answer using the same exact-key table as catch-up."""
+    folder = text_dir(root)
+    known = load_all_maps(folder).get(source, "")
+    if known and not is_identity(source, known) and not HIRA_RE.search(known):
+        return known
+    text = polish_filled_dest(
+        source,
+        str(translation or "").strip(),
+        terms=load_term_dests(folder),
+        explicit_name_terms=parse_xuat(folder / TERMS_NAME),
+    )
+    if not text or HIRA_RE.search(text):
+        return None
+    if text == source and (HIRA_RE.search(source) or KATA_RE.search(source)):
+        return None
+    ruby_source = source in tskt_ruby_source_keys(folder)
+    if "{" in source or "}" in source or "{" in text or "}" in text:
+        if not format_compatible_for_translation(
+            source, text, allow_japanese_ruby=ruby_source
+        ):
+            return None
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / UNMATCHED_NAME
+    mapping = parse_xuat(path) if path.is_file() else {}
+    mapping[source] = text
+    add_japanese_ruby_visible_alias(
+        mapping, list(mapping), source, text, allow_japanese_ruby=ruby_source
+    )
+    write_xuat(path, mapping)
+    expand_variant_keys(folder)
+    return text
+
+
+def runtime_known_translation(root: Path, source: str) -> str | None:
+    value = load_all_maps(text_dir(root)).get(source, "")
+    if value and not is_identity(source, value) and not HIRA_RE.search(value):
+        return value
+    return None
+
+
+@dataclass(frozen=True)
+class RuntimeUnmatchedLedgerRecord:
+    source: str
+    origin: str = ""
+
+
+def parse_runtime_unmatched_ledger_records(text: str) -> list[RuntimeUnmatchedLedgerRecord]:
+    """Read v1/v2 plugin records without losing source text or optional origin."""
+    found: list[RuntimeUnmatchedLedgerRecord] = []
+    seen: set[str] = set()
+    for line in text.splitlines():
+        fields = line.split("\t")
+        if len(fields) < 2 or fields[0] not in {"u1", "u2"}:
+            continue
+        try:
+            src = base64.b64decode(fields[1].encode("ascii"), validate=True).decode("utf-8")
+            origin = (
+                base64.b64decode(fields[2].encode("ascii"), validate=True).decode("utf-8")
+                if fields[0] == "u2" and len(fields) == 3
+                else ""
+            )
+        except (UnicodeDecodeError, ValueError):
+            continue
+        if not src or src in seen or not runtime_source_allowed(src, origin=origin):
+            continue
+        seen.add(src)
+        found.append(RuntimeUnmatchedLedgerRecord(src, origin))
+    return found
+
+
+def parse_runtime_unmatched_ledger(text: str) -> list[str]:
+    """Compatibility view for importers that only need original text."""
+    return [record.source for record in parse_runtime_unmatched_ledger_records(text)]
+
+
+def read_runtime_unmatched_ledger_records(root: Path) -> list[RuntimeUnmatchedLedgerRecord]:
+    path = runtime_unmatched_ledger_path(root)
+    if not path.is_file():
+        return []
+    return parse_runtime_unmatched_ledger_records(
+        path.read_text(encoding="utf-8-sig", errors="replace")
+    )
+
+
+def read_runtime_unmatched_ledger(root: Path) -> list[str]:
+    return [record.source for record in read_runtime_unmatched_ledger_records(root)]
 
 
 def diagnose_hooks(root: Path, text: str | None = None) -> HookReport:
@@ -333,6 +542,27 @@ def diagnose_hooks(root: Path, text: str | None = None) -> HookReport:
     set_text_failed = SET_TEXT_HOOK_FAIL in text
     dll = root / "BepInEx" / "plugins" / BRUTEFORCE_DLL
     backend = detect_backend(root)
+    metadata_failure = IL2CPP_METADATA_UNSUPPORTED_RE.search(text)
+
+    if metadata_failure:
+        runtime = UNITY_RUNTIME_VERSION_RE.search(text)
+        game_version = runtime.group("version").strip() if runtime else "未从日志识别到"
+        return HookReport(
+            exists=True,
+            xuat_loaded=xuat_loaded,
+            bruteforce_loaded=bruteforce_loaded,
+            harmony_unsupported=harmony_n,
+            set_text_hook_failed=set_text_failed,
+            ok=False,
+            code="il2cpp_metadata_unsupported",
+            message=(
+                "当前 IL2CPP 运行时不支持这款游戏的元数据版本 "
+                f"{metadata_failure.group('actual')}（游戏 Unity {game_version}，"
+                f"当前包最高支持 {metadata_failure.group('maximum')}）。"
+                "这不是安装错误；已抽出的离线词库仍可继续填充和保存。"
+                "请等待或选用支持该元数据版本的完整 BepInEx 运行时包后，再进游戏验证。"
+            ),
+        )
 
     if not xuat_loaded:
         return HookReport(
@@ -412,20 +642,71 @@ def find_zip(name: str) -> Path | None:
     return None
 
 
-def pe_is_64bit(exe: Path) -> bool:
+def tmp_font_cache_dir() -> Path:
+    """Per-user cache for upstream font bundles; never a repository asset."""
+    local = str(os.environ.get("LOCALAPPDATA") or "").strip()
+    if local:
+        return Path(local) / "LocalAI" / "font-cache"
+    return Path.home() / ".local-ai" / "font-cache"
+
+
+def find_tmp_font_archive() -> Path | None:
+    explicit = str(os.environ.get("HANHUA_UNITY_FONT_CACHE") or "").strip()
+    candidates = [Path(explicit)] if explicit else []
+    vendor_override = str(os.environ.get("HANHUA_UNITY_VENDOR") or "").strip()
+    if vendor_override:
+        candidates.append(Path(vendor_override))
+    candidates.append(tmp_font_cache_dir())
+    for folder in candidates:
+        hit = folder / TMP_FONT_BUNDLE_ARCHIVE
+        if hit.is_file():
+            return hit
+    return find_zip(TMP_FONT_BUNDLE_ARCHIVE)
+
+
+PE_MACHINE_X86 = 0x14C
+PE_MACHINE_X64 = 0x8664
+
+
+def pe_machine_bytes(data: bytes) -> int | None:
+    """Return a PE machine value without trusting an arbitrary DLL or EXE."""
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return None
+    offset = struct.unpack_from("<I", data, 0x3C)[0]
+    if offset + 6 > len(data) or data[offset:offset + 4] != b"PE\0\0":
+        return None
+    return struct.unpack_from("<H", data, offset + 4)[0]
+
+
+def pe_machine(exe: Path) -> int | None:
     try:
         with exe.open("rb") as fh:
-            if fh.read(2) != b"MZ":
-                return True
-            fh.seek(0x3C)
-            pe = struct.unpack("<I", fh.read(4))[0]
-            fh.seek(pe)
-            if fh.read(4) != b"PE\x00\x00":
-                return True
-            machine = struct.unpack("<H", fh.read(2))[0]
-        return machine == 0x8664
+            return pe_machine_bytes(fh.read(0x1000))
     except OSError:
-        return True
+        return None
+
+
+def pe_is_64bit(exe: Path) -> bool:
+    # Keep the earlier conservative behavior for unknown/non-PE executables.
+    return pe_machine(exe) != PE_MACHINE_X86
+
+
+def bepinex_archive_matches_architecture(path: Path, *, x64: bool) -> bool:
+    """Validate the proxy DLL in an upstream BepInEx archive before extraction."""
+    expected = PE_MACHINE_X64 if x64 else PE_MACHINE_X86
+    try:
+        with zipfile.ZipFile(path) as archive:
+            members = [
+                item for item in archive.infolist()
+                if Path(item.filename).name.casefold() == "winhttp.dll"
+            ]
+            if not members:
+                return False
+            member = next((item for item in members if "/" not in item.filename.rstrip("/")), members[0])
+            with archive.open(member) as stream:
+                return pe_machine_bytes(stream.read(0x1000)) == expected
+    except (OSError, zipfile.BadZipFile):
+        return False
 
 
 def download_vendor_zip(name: str, url: str) -> Path:
@@ -445,17 +726,207 @@ def download_vendor_zip(name: str, url: str) -> Path:
     return dest
 
 
-def plugin_zip_names(backend: str, exe: Path | None = None) -> list[tuple[str, str | None]]:
-    x64 = True if exe is None else pe_is_64bit(exe)
-    if backend == "il2cpp":
-        be_fallback = (
-            "BepInEx-Unity.IL2CPP-win-x64-6.0.0-pre.2.zip"
-            if x64
-            else "BepInEx-Unity.IL2CPP-win-x86-6.0.0-pre.2.zip"
+def download_tmp_font_archive() -> Path:
+    """Fetch the publisher's original font archive to the current user's cache."""
+    dest = tmp_font_cache_dir() / TMP_FONT_BUNDLE_ARCHIVE
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_file():
+        return dest
+    log(f"下载官方 TMP 字体缓存到 {dest}")
+    request = urllib.request.Request(TMP_FONT_BUNDLE_URL, headers={"User-Agent": "hanhua-unity"})
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=dest.parent, prefix=dest.name + ".", suffix=".part"
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as output, urllib.request.urlopen(request, timeout=120) as response:
+            shutil.copyfileobj(response, output)
+        with zipfile.ZipFile(temporary) as package:
+            if not all(name in package.namelist() for name in TMP_FONT_BUNDLES.values()):
+                raise FileNotFoundError("官方 TMP 字体包缺少预期的 Unity 2018/2019 资源")
+        temporary.replace(dest)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return dest
+
+
+def unity_release_year(root: Path) -> int | None:
+    """Read the game's serialized Unity version without opening the game."""
+    try:
+        import UnityPy
+    except ImportError:
+        return None
+    for data in root.glob("*_Data"):
+        for name in ("globalgamemanagers", "globalgamemanagers.assets"):
+            path = data / name
+            if not path.is_file():
+                continue
+            try:
+                environment = UnityPy.load(str(path))
+                first = next(iter(environment.objects), None)
+                version = str(getattr(getattr(first, "assets_file", None), "unity_version", ""))
+                matched = re.match(r"(20\d{2})\.", version)
+                if matched:
+                    return int(matched.group(1))
+            except Exception:  # malformed assets are not a reason to block setup
+                continue
+    return None
+
+
+def unitypy_version_tuple(value: object) -> tuple[int, ...] | None:
+    """Return the numeric part of a UnityPy version without depending on packaging."""
+    matched = re.match(r"^(\d+(?:\.\d+)*)", str(value or "").strip())
+    if not matched:
+        return None
+    return tuple(int(part) for part in matched.group(1).split("."))
+
+
+def ensure_supported_unitypy():
+    """Load a UnityPy release able to read current Unity 6 Addressables.
+
+    UnityPy 1.25.3 cannot decode some standard Unity 6000.x UnityFS bundles.
+    Upgrade only when the installed package advertises an older version; test
+    doubles without package metadata remain usable by the offline unit tests.
+    """
+    try:
+        import UnityPy
+    except ImportError:
+        UnityPy = None
+    installed = unitypy_version_tuple(getattr(UnityPy, "__version__", None)) if UnityPy else None
+    if UnityPy is not None and (installed is None or installed >= MIN_UNITYPY_VERSION):
+        return UnityPy
+    wanted = ".".join(str(part) for part in MIN_UNITYPY_VERSION)
+    log(f"升级 UnityPy 到 {wanted}+，以读取 Unity 6 Addressables。")
+    try:
+        subprocess.check_call(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--upgrade",
+                f"UnityPy>={wanted},<2",
+            ]
         )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise RuntimeError(
+            f"需要 UnityPy>={wanted} 才能预读 Unity 6 Addressables；自动安装失败。"
+        ) from exc
+    import importlib
+
+    importlib.invalidate_caches()
+    sys.modules.pop("UnityPy", None)
+    import UnityPy as upgraded
+
+    actual = unitypy_version_tuple(getattr(upgraded, "__version__", None))
+    if actual is not None and actual < MIN_UNITYPY_VERSION:
+        raise RuntimeError(f"需要 UnityPy>={wanted}，当前仍是 {getattr(upgraded, '__version__', '未知版本')}。")
+    return upgraded
+
+
+def game_has_textmeshpro(root: Path) -> bool:
+    """Detect TMP in Mono *and* IL2CPP games before selecting an SDF bundle.
+
+    IL2CPP games do not carry ``Managed/Unity.TextMeshPro.dll``.  Their type
+    metadata does retain the module name, however, and XUnity can reflect the
+    type at runtime.  Without this branch, old IL2CPP TMP receives the bare
+    OS font name, which old TMP cannot turn into a compatible font asset.
+    """
+    for data in root.glob("*_Data"):
+        if (data / "Managed" / "Unity.TextMeshPro.dll").is_file():
+            return True
+        metadata = data / "il2cpp_data" / "Metadata" / "global-metadata.dat"
+        try:
+            if metadata.is_file() and b"Unity.TextMeshPro\x00" in metadata.read_bytes():
+                return True
+        except OSError:
+            # Keep the install usable when a protected/corrupt metadata file
+            # cannot be inspected; it merely skips the optional bundle.
+            continue
+    return False
+
+
+def _ini_value(path: Path, section: str, key: str) -> str | None:
+    if not path.is_file():
+        return None
+    wanted = f"[{section}]".casefold()
+    in_section = False
+    for raw in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_section = line.casefold() == wanted
+            continue
+        if in_section and line.casefold().startswith(key.casefold() + "="):
+            return line.split("=", 1)[1].strip()
+    return None
+
+
+def install_old_tmp_fallback(root: Path) -> str | None:
+    """Install an upstream SDF fallback only for its matching Unity generation.
+
+    The upstream XUnity release contains prebuilt Arial Unicode SDF bundles for
+    Unity 2018 and 2019. It is fetched from the author's release URL instead of
+    being redistributed with Local AI. This returns a game-relative bundle path
+    suitable for XUnity's FallbackFontTextMeshPro setting.
+    """
+    if not game_has_textmeshpro(root):
+        return None
+    name = TMP_FONT_BUNDLES.get(unity_release_year(root))
+    if name is None:
+        return None
+    archive = find_tmp_font_archive()
+    try:
+        if archive is None:
+            archive = download_tmp_font_archive()
+        with zipfile.ZipFile(archive) as package:
+            info = package.getinfo(name)
+            if info.is_dir() or info.file_size <= 0:
+                return None
+            target = root / TMP_FONT_CONFIG_DIR / f"LocalAI-{name}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(".tmp")
+            with package.open(info) as source, temporary.open("wb") as destination:
+                shutil.copyfileobj(source, destination)
+            if not tmp_font_bundle_has_cjk(temporary):
+                temporary.unlink(missing_ok=True)
+                return None
+            temporary.replace(target)
+    except (KeyError, OSError, zipfile.BadZipFile, urllib.error.URLError) as error:
+        log(f"旧 TMP 字体回退不可用，保留可启动配置：{type(error).__name__}")
+        return None
+    return str(Path(TMP_FONT_CONFIG_DIR) / f"LocalAI-{name}")
+
+
+def tmp_font_bundle_has_cjk(path: Path) -> bool:
+    """Check an asset bundle declares the unified-CJK range before use."""
+    try:
+        import UnityPy
+
+        # Passing bytes avoids leaving a Windows handle on the temporary bundle
+        # before the caller atomically replaces it.
+        environment = UnityPy.load(path.read_bytes())
+        for obj in environment.objects:
+            if obj.type.name != "MonoBehaviour":
+                continue
+            data = obj.read_typetree()
+            settings = data.get("m_CreationSettings", {})
+            sequence = settings.get("characterSequence", "") if isinstance(settings, dict) else ""
+            if isinstance(sequence, str) and re.search(r"(?:^|,)4E00-9(?:FFF|FA5)(?:,|$)", sequence):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def plugin_zip_names(
+    backend: str, exe: Path | None = None, *, x64: bool | None = None
+) -> list[tuple[str, str | None]]:
+    x64 = (True if exe is None else pe_is_64bit(exe)) if x64 is None else x64
+    if backend == "il2cpp":
+        be = IL2CPP_BEPINEX_X64 if x64 else IL2CPP_BEPINEX_X86
         return [
-            (IL2CPP_BEPINEX, None),
-            (be_fallback, PLUGIN_DOWNLOADS.get(be_fallback)),
+            (be, PLUGIN_DOWNLOADS.get(be)),
             (IL2CPP_XUAT, PLUGIN_DOWNLOADS.get(IL2CPP_XUAT)),
         ]
     if backend == "mono":
@@ -467,10 +938,13 @@ def plugin_zip_names(backend: str, exe: Path | None = None) -> list[tuple[str, s
     return []
 
 
-def ensure_plugin_zips(backend: str, exe: Path | None = None) -> list[Path]:
+def ensure_plugin_zips(
+    backend: str, exe: Path | None = None, *, x64: bool | None = None
+) -> list[Path]:
+    x64 = (True if exe is None else pe_is_64bit(exe)) if x64 is None else x64
     be_path: Path | None = None
     xuat_path: Path | None = None
-    for name, url in plugin_zip_names(backend, exe):
+    for name, url in plugin_zip_names(backend, exe, x64=x64):
         is_xuat = "AutoTranslator" in name
         if is_xuat and xuat_path is not None:
             continue
@@ -481,6 +955,11 @@ def ensure_plugin_zips(backend: str, exe: Path | None = None) -> list[Path]:
             hit = download_vendor_zip(name, url)
         if hit is None:
             continue
+        if backend == "il2cpp" and not is_xuat and not bepinex_archive_matches_architecture(hit, x64=x64):
+            requested = "x64" if x64 else "x86"
+            raise FileNotFoundError(
+                f"BepInEx 包架构不匹配：需要 {requested}，请替换 {hit.name}。"
+            )
         if is_xuat:
             xuat_path = hit
         else:
@@ -636,6 +1115,18 @@ def parse_xuat(path: Path) -> dict[str, str]:
     return data
 
 
+def write_utf8_atomic(path: Path, text: str) -> None:
+    """The live plugin may reload its dictionary while the next batch is being saved."""
+    handle, filename = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    temporary = Path(filename)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_xuat(path: Path, mapping: dict[str, str], order: list[str] | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     keys = order if order is not None else list(mapping)
@@ -645,7 +1136,7 @@ def write_xuat(path: Path, mapping: dict[str, str], order: list[str] | None = No
         if dst == "":
             continue
         lines.append(f"{xuat_escape(src)}={xuat_escape(dst)}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_utf8_atomic(path, "\n".join(lines) + "\n")
 
 
 def looks_jp(text: str) -> bool:
@@ -670,33 +1161,551 @@ def dump_looks_jp(text: str) -> bool:
     return True
 
 
-def _walk_dump_strings(obj, out: set[str], depth: int = 0) -> None:
+def freeform_dump_looks_jp(text: str) -> bool:
+    """Accept unlabelled binary text only when it has Japanese kana.
+
+    Loose serialized fields carry no locale. Chinese dialogue uses the same
+    CJK range, so accepting a CJK-only sentence here would send already
+    localized story text back through the Japanese translation path. Declared
+    Japanese localization tables retain their separate, known-locale handling.
+    """
+    return dump_looks_jp(text) and bool(HIRA_RE.search(text) or KATA_RE.search(text))
+
+
+def _walk_dump_strings(
+    obj, out: set[str], depth: int = 0, *, allow_single_cjk: bool = False
+) -> None:
     if depth > 18:
         return
     if isinstance(obj, str):
-        if dump_looks_jp(obj):
+        single_cjk = (
+            allow_single_cjk
+            and len(obj.strip()) == 1
+            and bool(HAN_RE.fullmatch(obj.strip()))
+        )
+        if freeform_dump_looks_jp(obj) or single_cjk:
             out.add(obj)
         return
     if isinstance(obj, dict):
         for value in obj.values():
-            _walk_dump_strings(value, out, depth + 1)
+            _walk_dump_strings(value, out, depth + 1, allow_single_cjk=allow_single_cjk)
         return
     if isinstance(obj, (list, tuple)):
         for value in obj:
-            _walk_dump_strings(value, out, depth + 1)
+            _walk_dump_strings(value, out, depth + 1, allow_single_cjk=allow_single_cjk)
+
+
+def _walk_field_names(obj, out: set[str], depth: int = 0) -> None:
+    if depth > 18:
+        return
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            out.add(str(key).lower())
+            _walk_field_names(value, out, depth + 1)
+    elif isinstance(obj, (list, tuple)):
+        for value in obj:
+            _walk_field_names(value, out, depth + 1)
+
+
+def _locale_code(locale_id) -> str | None:
+    if not isinstance(locale_id, dict):
+        return None
+    for key in ("m_Code", "code"):
+        value = locale_id.get(key)
+        if isinstance(value, str):
+            return value.lower()
+    return None
+
+
+def string_table_locale(obj) -> str | None:
+    """Read Unity LocalizationTable's direct locale and table-data fields."""
+    if not isinstance(obj, dict) or not isinstance(obj.get("m_TableData"), list):
+        return None
+    for key in ("m_LocaleId", "m_LocaleIdentifier", "localeId", "localeIdentifier"):
+        locale = _locale_code(obj.get(key))
+        if locale:
+            return locale
+    return None
+
+
+def is_japanese_string_table(obj) -> bool:
+    locale = string_table_locale(obj)
+    return bool(locale and (locale == "ja" or locale.startswith("ja-")))
+
+
+def string_table_entry_values(obj) -> list[tuple[str, str]]:
+    """Return serialized StringTable values with their stable shared-table IDs."""
+    found: list[tuple[str, str]] = []
+    if not isinstance(obj, dict):
+        return found
+    for entry in obj.get("m_TableData", []):
+        if not isinstance(entry, dict):
+            continue
+        text = entry.get("m_Localized")
+        if not isinstance(text, str):
+            continue
+        entry_id = entry.get("m_Id", "?")
+        found.append((text, str(entry_id)))
+    return found
+
+
+def raw_standard_string_table_values(raw: bytes, obj: dict) -> list[tuple[str, str]]:
+    """Recover StringTable entries from their serialized UTF-8 fields.
+
+    UnityPy 1.25.4 can open Unity 6000 bundles, but its generic typetree
+    decoder can still replace non-ASCII ``m_Localized`` strings.  A standard
+    Unity Localization StringTable exposes a stable row ID for every entry.
+    Match that declared row layout in the object's raw bytes, then use only
+    the length-prefixed UTF-8 field.  Unknown metadata layouts are rejected
+    rather than guessed.
+    """
+    entries = obj.get("m_TableData") if isinstance(obj, dict) else None
+    if not isinstance(raw, bytes) or not isinstance(entries, list) or not entries:
+        return []
+    ids: list[int] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("m_Id"), int):
+            return []
+        ids.append(entry["m_Id"])
+    first = struct.pack("<Q", ids[0] & ((1 << 64) - 1))
+    count = len(ids)
+    start = 0
+    while True:
+        offset = raw.find(first, start)
+        if offset < 4 or struct.unpack_from("<I", raw, offset - 4)[0] != count:
+            offset = raw.find(first, start + 1)
+            if offset < 0:
+                return []
+            start = offset
+            continue
+        cursor = offset
+        rows: list[tuple[str, str]] = []
+        try:
+            for entry_id in ids:
+                actual = struct.unpack_from("<Q", raw, cursor)[0]
+                cursor += 8
+                if actual != entry_id & ((1 << 64) - 1):
+                    raise ValueError("row ID mismatch")
+                size = struct.unpack_from("<i", raw, cursor)[0]
+                cursor += 4
+                if size < 0 or cursor + size > len(raw):
+                    raise ValueError("invalid string length")
+                text = raw[cursor : cursor + size].decode("utf-8")
+                cursor = (cursor + size + 3) & ~3
+                # TableEntry metadata is a vector.  Non-empty vectors need a
+                # typed reader, so do not skip unknown item records.
+                if struct.unpack_from("<I", raw, cursor)[0] != 0:
+                    raise ValueError("non-empty row metadata")
+                cursor += 4
+                rows.append((text, str(entry_id)))
+        except (UnicodeDecodeError, ValueError, struct.error):
+            start = offset + 1
+            continue
+        return rows
+
+
+@dataclass(frozen=True)
+class StandardLocalizationTable:
+    collection: str
+    locale: str
+    path_id: str
+    rows: dict[str, str]
+
+
+def _normalize_external_archive_path(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    path = value.replace("\\", "/").strip()
+    for prefix in ("archive:/", "assets/"):
+        if path.casefold().startswith(prefix):
+            path = path[len(prefix):]
+    path = "/".join(part for part in path.split("/") if part and part != ".")
+    return path.casefold() or None
+
+
+def _external_shared_scope(obj, file_id: int | str, path_id: int | str) -> str | None:
+    """Resolve a non-local PPtr using UnityPy's real externals metadata."""
+    try:
+        external_index = int(file_id)
+    except (TypeError, ValueError):
+        return None
+    if external_index <= 0 or str(path_id) == "0":
+        return None
+    assets_file = getattr(obj, "assets_file", None)
+    externals = getattr(assets_file, "externals", None)
+    if not isinstance(externals, list) or external_index > len(externals):
+        return None
+    external = externals[external_index - 1]
+    guid = getattr(external, "guid", None)
+    guid_key = (
+        bytes(guid).hex()
+        if isinstance(guid, (bytes, bytearray)) and len(guid) == 16 and any(guid)
+        else None
+    )
+    path_key = _normalize_external_archive_path(getattr(external, "path", None))
+    if guid_key is None and path_key is None:
+        return None
+    # A GUID is the stronger identity. Archive/CAB path is the fallback used by
+    # older metadata that has no useful GUID.
+    return f"external:{guid_key or f'path:{path_key}'}:{path_id}"
+
+
+def standard_localization_collection(
+    obj: dict, source_scope: str, external_scope: str | None = None
+) -> str | None:
+    """Return a collection reference only when its serialized-file scope is known."""
+    if not isinstance(obj, dict):
+        return None
+    for key in ("m_TableCollectionName", "tableCollectionName"):
+        name = obj.get(key)
+        if isinstance(name, str) and name.strip():
+            # Collection names are authoring labels, not global identities.
+            # Keep them within one serialized file unless a game-specific
+            # adapter resolves a cross-file reference.
+            return f"name:{source_scope}:{name}"
+    shared = obj.get("m_SharedData") or obj.get("sharedData")
+    if not isinstance(shared, dict):
+        return None
+    file_id = shared.get("m_FileID", shared.get("fileID", 0))
+    path_id = shared.get("m_PathID", shared.get("pathID", 0))
+    if isinstance(file_id, (int, str)) and isinstance(path_id, (int, str)):
+        # m_FileID is an index in this SerializedFile's externals table. It is
+        # not a cross-file ID. FileID zero points to this exact source scope.
+        if str(file_id) == "0" and str(path_id) != "0":
+            return f"shared:{source_scope}:0:{path_id}"
+        if external_scope is not None:
+            return external_scope
+    return None
+
+
+def standard_localization_table(
+    obj: dict, path_id: str, source_scope: str, external_scope: str | None = None,
+    entries: list[tuple[str, str]] | None = None,
+) -> StandardLocalizationTable | None:
+    """Recognize a complete serialized Unity Localization StringTable shape."""
+    locale = string_table_locale(obj)
+    collection = standard_localization_collection(obj, source_scope, external_scope)
+    if locale is None or collection is None:
+        return None
+    rows: dict[str, str] = {}
+    for text, entry_id in entries if entries is not None else string_table_entry_values(obj):
+        if entry_id in {"", "?", "None"} or entry_id in rows:
+            return None
+        rows[entry_id] = text
+    if not rows:
+        return None
+    return StandardLocalizationTable(collection, locale, path_id, rows)
+
+
+def standard_bilingual_tables(tables: list[StandardLocalizationTable], path: str):
+    """Pair exactly one Japanese and simplified-Chinese table per collection."""
+    collections = sorted({table.collection for table in tables})
+    for collection in collections:
+        siblings = [table for table in tables if table.collection == collection]
+        japanese = [table for table in siblings if table.locale == "ja" or table.locale.startswith("ja-")]
+        simplified = [
+            table for table in siblings
+            if table.locale in {"zh-hans", "zh-cn"} or table.locale.startswith("zh-hans-")
+        ]
+        if len(japanese) != 1 or len(simplified) != 1:
+            continue
+        ja, zh = japanese[0], simplified[0]
+        yield {
+            "path": path,
+            "collection": collection,
+            "ja_path_id": ja.path_id,
+            "zh_path_id": zh.path_id,
+            "rows": {
+                key: {"ja": value, "zh-Hans": zh.rows.get(key)}
+                for key, value in ja.rows.items()
+            },
+        }
 
 
 def iter_unity_asset_files(root: Path) -> list[Path]:
-    files: list[Path] = []
+    """Return Unity asset containers, without treating arbitrary bytes as text.
+
+    Addressables normally stores bundles under StreamingAssets/aa.  Some Unity
+    games keep scenes and shared assets next to the player data instead.  Those
+    containers are safe to hand to UnityPy, unlike every file in the data tree.
+    """
+    files: set[Path] = set()
     for data in root.glob("*_Data"):
-        aa = data / "StreamingAssets" / "aa"
-        if aa.is_dir():
-            files.extend(sorted(aa.rglob("*.bundle")))
-        for name in ("data.unity3d", "resources.assets", "sharedassets0.assets"):
+        streaming = data / "StreamingAssets"
+        if streaming.is_dir():
+            # Not every project puts Addressables under aa.  Limit this walk to
+            # Unity container extensions so videos, audio, and arbitrary data
+            # beside a custom package are never treated as dialogue sources.
+            for path in streaming.rglob("*"):
+                if not path.is_file():
+                    continue
+                if path.suffix.lower() in UNITY_STREAMING_CONTAINER_EXTENSIONS:
+                    files.add(path)
+                    continue
+                # Addressables commonly uses hashes without an extension.  A
+                # real Unity header is a sufficient, bounded reason to pass
+                # one of those files to UnityPy.  Do not treat arbitrary
+                # StreamingAssets bytes as possible dialogue.
+                if unity_container_signature(path) in {
+                    "UnityFS", "UnityRaw", "UnityWeb", "prefix-xor:UnityFS"
+                }:
+                    files.add(path)
+        for name in (
+            "data.unity3d",
+            "resources.assets",
+            "globalgamemanagers",
+            "globalgamemanagers.assets",
+        ):
             path = data / name
             if path.is_file():
-                files.append(path)
-    return files
+                files.add(path)
+        # Unity's conventional scene and shared containers can be named with a
+        # numeric suffix.  Only select known container names and extensions;
+        # scanning arbitrary .dat, image, audio, and metadata files produces
+        # false dialogue keys.
+        for pattern in ("sharedassets*.assets", "level*", "*.unity3d"):
+            for path in data.glob(pattern):
+                if path.is_file():
+                    files.add(path)
+    return sorted(files, key=lambda path: str(path).casefold())
+
+
+def iter_unity_streaming_text_files(root: Path) -> list[Path]:
+    """Return bounded UTF-8 data files that can contain developer text.
+
+    This deliberately stays within StreamingAssets and known text extensions.
+    A binary file that happens to contain Japanese bytes must continue through
+    the Unity object reader, never through a whole-file text scan.
+    """
+    files: set[Path] = set()
+    for data in root.glob("*_Data"):
+        streaming = data / "StreamingAssets"
+        if not streaming.is_dir():
+            continue
+        for path in streaming.rglob("*"):
+            if (
+                path.is_file()
+                and path.suffix.lower() in UNITY_STREAMING_TEXT_EXTENSIONS
+                and path.stem.casefold() not in STREAMING_TEXT_DOC_NAMES
+            ):
+                files.add(path)
+    return sorted(files, key=lambda path: str(path).casefold())
+
+
+def iter_unity_managed_assemblies(root: Path) -> list[Path]:
+    """Find only game-owned Mono script assemblies, never arbitrary DLLs."""
+    files: set[Path] = set()
+    for data in root.glob("*_Data"):
+        managed = data / "Managed"
+        if not managed.is_dir():
+            continue
+        for path in managed.glob("Assembly-CSharp*.dll"):
+            name = path.name.casefold()
+            if name in {"assembly-csharp.dll", "assembly-csharp-firstpass.dll"}:
+                files.add(path)
+    return sorted(files, key=lambda path: str(path).casefold())
+
+
+def unity_container_signature(path: Path) -> str:
+    """Classify a known Unity container extension without scanning media bytes."""
+    try:
+        with path.open("rb") as stream:
+            head = stream.read(32)
+    except OSError:
+        return "unreadable"
+    for signature in UNITY_CONTAINER_SIGNATURES:
+        if head.startswith(signature):
+            return signature.decode("ascii")
+    if _prefix_xor_unityfs_header(path) is not None:
+        return "prefix-xor:UnityFS"
+    # Some launchers wrap UnityFS payloads. Keep their explicit container
+    # extension in the audit, but do not claim the wrapper was verified.
+    return "extension_only"
+
+
+def _unityfs_header_fields(data: bytes) -> tuple[int, int, int, int, int] | None:
+    """Read the bounded UnityFS header fields used to recognize an XOR wrapper."""
+    if len(data) < 32 or not data.startswith(b"UnityFS\0"):
+        return None
+    version = struct.unpack_from(">I", data, 8)[0]
+    if not 5 <= version <= 9:
+        return None
+    offset = 12
+    for _ in range(2):
+        end = data.find(b"\0", offset, min(len(data), offset + 256))
+        if end < offset:
+            return None
+        value = data[offset:end]
+        if not value or any(byte < 0x20 or byte > 0x7E for byte in value):
+            return None
+        offset = end + 1
+    if offset + 20 > len(data):
+        return None
+    declared_size, compressed_size, uncompressed_size, flags = struct.unpack_from(">QIII", data, offset)
+    return declared_size, compressed_size, uncompressed_size, flags, offset + 20
+
+
+def _unityfs_header_is_valid(data: bytes, total_size: int) -> bool:
+    """Validate enough of a UnityFS header to avoid guessing an XOR wrapper."""
+    fields = _unityfs_header_fields(data)
+    if fields is None:
+        return False
+    declared_size, compressed_size, uncompressed_size, _flags, header_end = fields
+    return (
+        declared_size == total_size
+        and compressed_size > 0
+        and uncompressed_size > 0
+        and compressed_size <= total_size - header_end
+    )
+
+
+class _XorBufferedReader(io.BufferedReader):
+    """Seekable, read-only decoded view for UnityPy's normal stream reader."""
+
+    def __init__(self, path: Path, table: bytes):
+        super().__init__(io.FileIO(path, "rb"), buffer_size=UNITYFS_XOR_READ_CHUNK_BYTES)
+        self._xor_table = table
+
+    def read(self, size: int = -1) -> bytes:
+        return super().read(size).translate(self._xor_table)
+
+    def read1(self, size: int = -1) -> bytes:
+        return super().read1(size).translate(self._xor_table)
+
+    def readinto(self, buffer) -> int:
+        chunk = self.read(len(buffer))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+    def readinto1(self, buffer) -> int:
+        chunk = self.read1(len(buffer))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+
+class _PrefixXorBufferedReader(_XorBufferedReader):
+    """Decode a fixed encrypted header while leaving the bundle payload raw."""
+
+    def __init__(self, path: Path, table: bytes, prefix_bytes: int):
+        super().__init__(path, table)
+        self._prefix_bytes = prefix_bytes
+
+    def _decode_prefix(self, start: int, chunk: bytes) -> bytes:
+        encrypted = max(0, min(len(chunk), self._prefix_bytes - start))
+        if encrypted == 0:
+            return chunk
+        return chunk[:encrypted].translate(self._xor_table) + chunk[encrypted:]
+
+    def read(self, size: int = -1) -> bytes:
+        start = self.tell()
+        return self._decode_prefix(start, io.BufferedReader.read(self, size))
+
+    def read1(self, size: int = -1) -> bytes:
+        start = self.tell()
+        return self._decode_prefix(start, io.BufferedReader.read1(self, size))
+
+
+class UnityContainerReadError(ValueError):
+    """A verified custom container could not be safely parsed."""
+
+    def __init__(self, container_signature: str, detail: str):
+        super().__init__(detail)
+        self.container_signature = container_signature
+
+
+def _xor_unityfs_stream(path: Path) -> _XorBufferedReader | None:
+    """Return a verified, one-byte-XOR UnityFS stream without writing it to disk.
+
+    A few games store Addressables with one constant byte XOR'd across each
+    bundle.  We only accept that form when the decoded UnityFS header, version,
+    and declared file size all agree.  Decoding is serial at the caller and
+    UnityPy receives a standard seekable buffered stream. It decodes only the
+    reads it requests, so the encrypted container is never copied into a
+    second whole-file buffer or written beside the game files.
+    """
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            encoded_head = stream.read(UNITYFS_HEADER_SCAN_BYTES)
+    except OSError:
+        return None
+    if not encoded_head:
+        return None
+    mask = encoded_head[0] ^ ord("U")
+    if mask == 0:
+        return None
+    table = bytes(value ^ mask for value in range(256))
+    decoded_head = encoded_head.translate(table)
+    fields = _unityfs_header_fields(decoded_head)
+    if fields is not None and fields[0] != size:
+        raise UnityContainerReadError(
+            "xor:UnityFS",
+            f"declared length {fields[0]} does not match physical length {size}",
+        )
+    if not _unityfs_header_is_valid(decoded_head, size):
+        return None
+    return _XorBufferedReader(path, table)
+
+
+def _prefix_xor_unityfs_header(path: Path) -> tuple[bytes, int] | None:
+    """Recognize a UnityFS file with only its fixed header prefix XOR-wrapped."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            encoded = stream.read(UNITYFS_PREFIX_XOR_BYTES)
+    except OSError:
+        return None
+    if len(encoded) != UNITYFS_PREFIX_XOR_BYTES:
+        return None
+    mask = encoded[0] ^ ord("U")
+    if mask == 0:
+        return None
+    table = bytes(value ^ mask for value in range(256))
+    if not _unityfs_header_is_valid(encoded.translate(table), size):
+        return None
+    return table, size
+
+
+def _prefix_xor_unityfs_stream(path: Path) -> _PrefixXorBufferedReader | None:
+    """Open a verified fixed-prefix wrapper without copying its payload."""
+    verified = _prefix_xor_unityfs_header(path)
+    if verified is None:
+        return None
+    table, _size = verified
+    return _PrefixXorBufferedReader(path, table, UNITYFS_PREFIX_XOR_BYTES)
+
+
+def unitypy_load_path(UnityPy, path: Path):
+    """Open normal, fixed-prefix XOR, or whole-file XOR UnityFS containers."""
+    prefix_stream = _prefix_xor_unityfs_stream(path)
+    errors = []
+    if prefix_stream is not None:
+        try:
+            environment = UnityPy.load(prefix_stream)
+        except Exception as exc:
+            prefix_stream.close()
+            errors.append(("prefix-xor:UnityFS", exc))
+        else:
+            environment._localai_xor_stream = prefix_stream
+            return environment, "prefix-xor:UnityFS"
+    full_stream = _xor_unityfs_stream(path)
+    if full_stream is None:
+        if not errors:
+            return UnityPy.load(str(path)), unity_container_signature(path)
+        signature, exc = errors[-1]
+        raise UnityContainerReadError(signature, f"{type(exc).__name__}: {exc}") from exc
+    try:
+        environment = UnityPy.load(full_stream)
+    except Exception as exc:
+        full_stream.close()
+        errors.append(("xor:UnityFS", exc))
+        signature, prior = errors[-1]
+        raise UnityContainerReadError(signature, f"{type(prior).__name__}: {prior}") from prior
+    else:
+        # Nested serialized-file readers can remain lazy after Environment.load.
+        # Keep this live read-only stream owned by the environment until it dies.
+        environment._localai_xor_stream = full_stream
+        return environment, "xor:UnityFS"
 
 
 def iter_bytecode_strings(data: bytes) -> list[str]:
@@ -719,7 +1728,7 @@ def iter_bytecode_strings(data: bytes) -> list[str]:
         except UnicodeDecodeError:
             i += 1
             continue
-        if "\x00" in text or not dump_looks_jp(text):
+        if "\x00" in text or not freeform_dump_looks_jp(text):
             i += 1
             continue
         found.append(text)
@@ -736,45 +1745,576 @@ def bytecode_display_keys(src: str) -> list[str]:
     return keys
 
 
-def dump_file_jp(path: Path) -> set[str]:
+def raw_object_texts(data: bytes, *, serialized_fields: bool):
+    """Prefer Unity's aligned UTF-8 string fields to CJK runs inside those fields."""
+    def loose_runs(start, end):
+        for match in JP_RAW_U8.finditer(data, start, end):
+            text = match.group().decode("utf-8")
+            if freeform_dump_looks_jp(text):
+                yield text
+
+    cursor = 0
+    if serialized_fields and JP_RAW_U8.search(data):
+        for offset in range(0, len(data) - 3, 4):
+            if offset < cursor:
+                continue
+            size = struct.unpack_from("<I", data, offset)[0]
+            start = offset + 4
+            end = start + size
+            aligned = (end + 3) & ~3
+            if not 2 <= size <= 800 * 4 or aligned > len(data) or any(data[end:aligned]):
+                continue
+            try:
+                text = data[start:end].decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            if not freeform_dump_looks_jp(text):
+                continue
+            yield from loose_runs(cursor, offset)
+            yield text
+            cursor = aligned
+    yield from loose_runs(cursor, len(data))
+
+
+def is_confirmed_opaque_bgm_textasset(name: object, payload: bytes | None) -> bool:
+    """Recognize the observed encrypted BGM TextAsset shape without broadening skips.
+
+    A game can legitimately use arbitrary binary TextAssets for structured
+    strings, including length-prefixed UTF-8 or UTF-16 without a BOM.  This
+    narrow rule therefore requires the build-authored ``bgm_<number>`` name,
+    audio-sized payload, no UTF-16 BOM, and invalid whole-payload UTF-8.
+    Everything else retains the existing structured and loose-byte readers.
+    """
+    if (
+        not isinstance(name, str)
+        or not OPAQUE_BGM_TEXTASSET_RE.fullmatch(name)
+        or not isinstance(payload, bytes)
+        or len(payload) < OPAQUE_BGM_TEXTASSET_MIN_BYTES
+        or payload.startswith((b"\xff\xfe", b"\xfe\xff"))
+    ):
+        return False
+    # Generated Japanese tables are occasionally UTF-16LE/BE without a BOM.
+    # Check a bounded prefix before classifying the remaining bytes as audio.
+    # This is deliberately a recognizer, not a whole-bundle UTF-16 scan.
+    sample = payload[: min(len(payload), 64 * 1024)]
+    if len(sample) % 2:
+        sample = sample[:-1]
+    for encoding in ("utf-16-le", "utf-16-be"):
+        try:
+            decoded = sample.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if decoded and not CTRL_RE.search(decoded) and JP_RE.search(decoded):
+            return False
+    try:
+        payload.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+@dataclass
+class UnityExtractionAudit:
+    path: Path
+    status: str
+    source_kind: str = "unity_container"
+    container_signature: str = ""
+    object_count: int = 0
+    supported_object_count: int = 0
+    key_count: int = 0
+    japanese_string_table_count: int = 0
+    non_japanese_string_table_count: int = 0
+    opaque_object_count: int = 0
+    raw_unavailable_object_count: int = 0
+    error: str = ""
+    key_sources: dict[str, set[str]] | None = None
+    japanese_string_table_key_sources: dict[str, set[str]] | None = None
+    binary_tables: list[l10n.LocalizationTable] | None = None
+    json_localization_tables: list[l10n.JsonLocalizationTable] | None = None
+    standard_localization_tables: list[StandardLocalizationTable] | None = None
+
+
+def _streaming_text_values(
+    value, origin: str, found: dict[str, set[str]], *, depth: int = 0
+) -> None:
+    """Collect Japanese scalar values while retaining a JSON-like field path."""
+    if depth > 32:
+        return
+    if isinstance(value, str):
+        if dump_looks_jp(value):
+            found.setdefault(value, set()).add(origin)
+        return
+    if isinstance(value, dict):
+        if _declares_other_locale(value):
+            return
+        for key, item in value.items():
+            key_text = str(key)
+            language = _language_column(key_text)
+            if language is not None and language != "ja":
+                continue
+            if key_text.casefold().replace("_", "") in STREAMING_NON_TEXT_FIELD_NAMES:
+                continue
+            _streaming_text_values(
+                item,
+                f"{origin}.{key_text}",
+                found,
+                depth=depth + 1,
+            )
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _streaming_text_values(
+                item, f"{origin}[{index}]", found, depth=depth + 1
+            )
+
+
+def _language_column(value: str) -> str | None:
+    name = value.strip().casefold().replace("_", "-")
+    if name in {"ja", "ja-jp", "japanese", "日本語"}:
+        return "ja"
+    if name in {"zh-cn", "zh-hans", "zh-hans-cn", "简体中文", "简中", "chinesesimplified"}:
+        return "zh-Hans"
+    if name in {"en", "english", "zh", "zh-tw", "zh-hant", "zh-hk", "ko", "korean", "fr", "de"} or name.startswith("en-"):
+        return "other"
+    return None
+
+
+def _yaml_scalar(value: str) -> str:
+    """Extract a simple mapping scalar without treating YAML as executable data."""
+    match = re.match(r"^\s*(?:-\s*)?[^:#][^:]*:\s*(.*?)\s*$", value)
+    if match is None:
+        return value
+    scalar = match.group(1)
+    if len(scalar) >= 2 and scalar[0] == scalar[-1] and scalar[0] in {"'", '"'}:
+        return scalar[1:-1]
+    return scalar
+
+
+def _declares_japanese_locale(value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    for key in ("language", "lang", "locale"):
+        declared = value.get(key)
+        if isinstance(declared, str):
+            return declared.casefold() == "ja" or declared.casefold().startswith("ja-")
+    return False
+
+
+def _declares_other_locale(value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    return any(
+        isinstance(value.get(key), str) and not _declares_japanese_locale(value)
+        for key in ("language", "lang", "locale")
+    )
+
+
+def dump_streaming_text_with_audit(path: Path) -> tuple[set[str], UnityExtractionAudit]:
+    """Read well-bounded UTF-8 data files without treating binary assets as text."""
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(UNITY_STREAMING_TEXT_MAX_BYTES + 1)
+    except OSError as exc:
+        return set(), UnityExtractionAudit(path, "failed", source_kind="streaming_text", error=f"{type(exc).__name__}: {exc}"[:300])
+    if len(raw) > UNITY_STREAMING_TEXT_MAX_BYTES:
+        return set(), UnityExtractionAudit(path, "skipped", source_kind="streaming_text", error="text file exceeds size limit")
+    try:
+        encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+        text = raw.decode(encoding)
+    except UnicodeDecodeError:
+        return set(), UnityExtractionAudit(path, "opaque", source_kind="streaming_text", error="unrecognized text encoding")
+
+    found: dict[str, set[str]] = {}
+    confirmed: dict[str, set[str]] = {}
+    language_rows: dict[str, dict[str, str]] = {"ja": {}, "zh-Hans": {}}
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".json":
+            document = json.loads(text)
+            if _declares_other_locale(document):
+                return set(), UnityExtractionAudit(
+                    path, "skipped", source_kind="streaming_text", error="declared non-Japanese locale"
+                )
+            _streaming_text_values(document, "$", found)
+        elif suffix in {".csv", ".tsv"}:
+            dialect = csv.excel_tab if suffix == ".tsv" else csv.excel
+            rows = list(csv.reader(io.StringIO(text), dialect=dialect))
+            header = [cell.casefold().replace("_", "") for cell in rows[0]] if rows else []
+            languages = [_language_column(cell) for cell in rows[0]] if rows else []
+            paired = languages.count("ja") == 1 and languages.count("zh-Hans") == 1
+            locale_columns = [
+                index for index, name in enumerate(header) if name in {"lang", "language", "locale"}
+            ]
+            start = 1 if locale_columns or any(languages) else 0
+            for row_index, row in enumerate(rows[start:], start=start):
+                if any(
+                    index < len(row)
+                    and not (row[index].casefold() == "ja" or row[index].casefold().startswith("ja-"))
+                    for index in locale_columns
+                ):
+                    continue
+                for column_index, value in enumerate(row):
+                    language = languages[column_index] if column_index < len(languages) else None
+                    origin = f"row={row_index};column={column_index}"
+                    if language == "ja":
+                        if dump_looks_jp(value) or HAN_RE.fullmatch(value):
+                            found.setdefault(value, set()).add(origin)
+                            confirmed.setdefault(value, set()).add(f"{path.name}#{origin}")
+                    if paired and language in language_rows:
+                        language_rows[language][str(row_index)] = value
+                    if language is not None:
+                        continue
+                    if column_index < len(header) and header[column_index] in STREAMING_NON_TEXT_FIELD_NAMES:
+                        continue
+                    _streaming_text_values(value, origin, found)
+        else:
+            for line_number, value in enumerate(text.splitlines(), start=1):
+                # YAML is intentionally treated as line-oriented text.  Full
+                # YAML has executable-looking tags and anchors and needs a
+                # game-specific schema before it is safe to interpret.
+                if suffix in {".yaml", ".yml"}:
+                    value = _yaml_scalar(value)
+                _streaming_text_values(value, f"line={line_number}", found)
+    except (ValueError, csv.Error, TypeError, RecursionError) as exc:
+        return set(), UnityExtractionAudit(
+            path,
+            "opaque",
+            source_kind="streaming_text",
+            object_count=1,
+            supported_object_count=1,
+            error=f"{type(exc).__name__}: {exc}"[:300],
+        )
+
+    keys = set(found)
+    sources = {
+        key: {f"{path.name}#{origin}" for origin in origins}
+        for key, origins in found.items()
+    }
+    return keys, UnityExtractionAudit(
+        path,
+        "extracted" if keys else "empty",
+        source_kind="streaming_text",
+        object_count=1,
+        supported_object_count=1,
+        key_count=len(keys),
+        key_sources=sources,
+        japanese_string_table_key_sources=confirmed,
+        standard_localization_tables=[
+            StandardLocalizationTable(str(path), locale.casefold(), locale, rows)
+            for locale, rows in language_rows.items() if rows
+        ],
+    )
+
+
+def dump_managed_literals_with_audit(path: Path) -> tuple[set[str], UnityExtractionAudit]:
+    """Extract exact ECMA-335 user strings from a game script assembly."""
+    try:
+        from unity_managed_strings import managed_literal_strings
+    except ImportError as exc:
+        return set(), UnityExtractionAudit(
+            path, "unavailable", source_kind="managed_literals", error=f"{type(exc).__name__}: {exc}"[:300]
+        )
+    found: set[str] = set()
+    sources: dict[str, set[str]] = {}
+    try:
+        for offset, value in managed_literal_strings(path):
+            if not dump_looks_jp(value):
+                continue
+            found.add(value)
+            sources.setdefault(value, set()).add(f"{path.name}#US[{offset}]")
+    except (OSError, ValueError) as exc:
+        return found, UnityExtractionAudit(
+            path,
+            "partial" if found else "failed",
+            source_kind="managed_literals",
+            object_count=1,
+            supported_object_count=1,
+            key_count=len(found),
+            error=f"{type(exc).__name__}: {exc}"[:300],
+            key_sources=sources,
+        )
+    return found, UnityExtractionAudit(
+        path,
+        "extracted" if found else "empty",
+        source_kind="managed_literals",
+        object_count=1,
+        supported_object_count=1,
+        key_count=len(found),
+        key_sources=sources,
+    )
+
+
+def _objects_with_xor_stream_closed(env):
+    """Yield objects and deterministically release this dump's custom stream."""
+    stream = getattr(env, "_localai_xor_stream", None)
+    try:
+        yield from env.objects
+    finally:
+        if stream is not None:
+            stream.close()
+
+
+def unity_serialized_file_scope(path: Path, obj) -> str:
+    """Distinguish serialized files nested in one Unity bundle conservatively."""
+    assets_file = getattr(obj, "assets_file", None)
+    for name in ("path", "file_name", "name"):
+        value = getattr(assets_file, name, None)
+        if isinstance(value, str) and value:
+            return f"{path.resolve()}::{value}"
+    # UnityPy keeps each serialized file as one object. This fallback is only
+    # used for pairing inside the current scan and avoids merging unknown files.
+    return f"{path.resolve()}::object-{id(assets_file)}"
+
+
+def _is_tmp_font_asset(obj) -> bool:
+    """A TMP font can contain thousands of UTF-8 glyphs that resemble dialogue."""
+    try:
+        header = obj.parse_monobehaviour_head()
+        if header.m_GameObject.m_PathID or not header.m_Name:
+            return False
+        script = header.m_Script.read()
+        return (script.m_Namespace, script.m_ClassName) == ("TMPro", "TMP_FontAsset")
+    except Exception:
+        # Stripped games may omit the script. Preserve candidate text in that case.
+        return False
+
+
+def dump_file_jp_with_audit(path: Path) -> tuple[set[str], UnityExtractionAudit]:
+    """Extract supported Unity text and retain why a container had no keys."""
     try:
         import UnityPy
     except ImportError:
-        return set()
+        return set(), UnityExtractionAudit(
+            path, "unavailable", container_signature=unity_container_signature(path), error="UnityPy unavailable"
+        )
     found: set[str] = set()
     try:
-        env = UnityPy.load(str(path))
-    except Exception:
-        return found
-    for obj in env.objects:
+        env, container_signature = unitypy_load_path(UnityPy, path)
+    except Exception as exc:
+        return found, UnityExtractionAudit(
+            path,
+            "failed",
+            container_signature=getattr(exc, "container_signature", unity_container_signature(path)),
+            error=f"{type(exc).__name__}: {exc}"[:300],
+        )
+    object_count = 0
+    supported_object_count = 0
+    japanese_string_table_count = 0
+    non_japanese_string_table_count = 0
+    opaque_object_count = 0
+    raw_unavailable_object_count = 0
+    key_sources: dict[str, set[str]] = {}
+    japanese_string_table_key_sources: dict[str, set[str]] = {}
+    binary_tables: list[l10n.LocalizationTable] = []
+    json_localization_tables: list[l10n.JsonLocalizationTable] = []
+    standard_tables: list[StandardLocalizationTable] = []
+    for obj in _objects_with_xor_stream_closed(env):
+        object_count += 1
         if obj.type.name not in ("MonoBehaviour", "TextAsset"):
             continue
+        supported_object_count += 1
+        object_found: set[str] = set()
+        object_source = f"{path.name}#path_id={getattr(obj, 'path_id', '?')}"
+        skip_non_japanese_string_table = False
+        is_string_table = False
         try:
             parsed = obj.parse_as_dict()
-            _walk_dump_strings(parsed, found)
-            bc = parsed.get("bytecode") if isinstance(parsed, dict) else None
-            if bc is not None:
-                raw_bc = bytes(bc) if not isinstance(bc, (bytes, bytearray)) else bytes(bc)
-                for text in iter_bytecode_strings(raw_bc):
-                    found.update(bytecode_display_keys(text))
+            try:
+                structured_entries = raw_standard_string_table_values(obj.get_raw_data(), parsed)
+            except Exception:
+                structured_entries = []
+            if (obj.type.name == "TextAsset" and isinstance(parsed, dict)
+                    and parsed.get("m_Name") in ("LineBreaking Leading Characters", "LineBreaking Following Characters")):
+                # Unity's TextMesh Pro distributes its line-break character sets as TextAssets.
+                continue
+            named_table = (
+                l10n.TABLE_NAME.fullmatch(parsed.get("m_Name", ""))
+                if obj.type.name == "TextAsset" and isinstance(parsed, dict)
+                and isinstance(parsed.get("m_Name"), str) else None
+            )
+            if named_table:
+                kind, locale = named_table.groups()
+                if locale != "Japanese":
+                    non_japanese_string_table_count += 1
+                    if locale != "ChineseSimplified":
+                        continue
+                try:
+                    rows = l10n.read_rows(parsed.get("m_Script"))
+                except (ValueError, TypeError):
+                    opaque_object_count += 1
+                    continue
+                binary_tables.append(l10n.LocalizationTable(kind, locale, str(obj.path_id), rows))
+                if locale == "Japanese":
+                    japanese_string_table_count += 1
+                    for row_id, value in rows.items():
+                        if value.strip() and looks_jp(value) and not CTRL_RE.search(value):
+                            found.add(value)
+                            origin = f"{object_source}#table_key_id={row_id}"
+                            key_sources.setdefault(value, set()).add(origin)
+                            japanese_string_table_key_sources.setdefault(value, set()).add(origin)
+                # Reading this binary object as loose strings would split lines
+                # at ASCII punctuation and import other languages as Japanese.
+                continue
+            if obj.type.name == "TextAsset" and isinstance(parsed, dict):
+                # Naninovel scenario localizations are explicit English-to-
+                # Japanese documents.  Their record markers bind a visible
+                # Japanese line to the compiled scenario; comments are source
+                # English or commands and must never become model candidates.
+                table_name = parsed.get("m_Name")
+                try:
+                    textasset_payload = l10n.textasset_script_bytes(
+                        obj.get_raw_data(), table_name if isinstance(table_name, str) else None
+                    )
+                except (ValueError, TypeError):
+                    textasset_payload = None
+                if is_confirmed_opaque_bgm_textasset(table_name, textasset_payload):
+                    opaque_object_count += 1
+                    continue
+                naninovel_payload = textasset_payload
+                if naninovel_payload is not None and naninovel.is_japanese_localization_document(
+                    naninovel_payload.decode("utf-8-sig")
+                ):
+                    for record in naninovel.read_japanese_localization_records(naninovel_payload):
+                        value = record.text
+                        if value.strip() and looks_jp(value) and not CTRL_RE.search(value):
+                            found.add(value)
+                            origin = f"{object_source}#naninovel_record={'|'.join(record.record_ids)}"
+                            key_sources.setdefault(value, set()).add(origin)
+                    continue
+                # Some games keep all locales as JSON columns in one TextAsset.
+                # The schema must explicitly name one ID, Japanese and Chinese
+                # column; arbitrary JSON is never promoted to a language table.
+                try:
+                    try:
+                        json_payload = textasset_payload
+                        if json_payload is None:
+                            raise ValueError("TextAsset script payload unavailable")
+                    except (ValueError, TypeError):
+                        # Synthetic test objects and unusual layouts can still
+                        # use UnityPy's decoded field.  Real TextAssets prefer
+                        # raw bytes to avoid lossy typetree string decoding.
+                        json_payload = parsed.get("m_Script")
+                    json_rows = l10n.read_json_localization_rows(json_payload)
+                except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
+                    json_rows = None
+                if json_rows is not None:
+                    json_localization_tables.append(l10n.JsonLocalizationTable(
+                        table_name if isinstance(table_name, str) and table_name else "TextAsset",
+                        str(obj.path_id), json_rows,
+                    ))
+                    japanese_string_table_count += 1
+                    for row_id, pair in json_rows.items():
+                        value = pair["ja"]
+                        # This is an explicitly labelled Japanese column, so
+                        # Japanese UI terms composed solely of Han characters
+                        # (for example 装備) remain valid source text.
+                        if isinstance(value, str) and value.strip() and looks_jp(value) and not CTRL_RE.search(value):
+                            found.add(value)
+                            origin = f"{object_source}#table_key_id={row_id}"
+                            key_sources.setdefault(value, set()).add(origin)
+                            japanese_string_table_key_sources.setdefault(value, set()).add(origin)
+                    # Avoid the loose object/raw walkers reading this same
+                    # explicitly bilingual payload as unlabeled Chinese text.
+                    continue
+            shared_data = (
+                (parsed.get("m_SharedData") or parsed.get("sharedData"))
+                if isinstance(parsed, dict)
+                else None
+            )
+            external_scope = (
+                _external_shared_scope(
+                    obj,
+                    shared_data.get("m_FileID", shared_data.get("fileID", 0)),
+                    shared_data.get("m_PathID", shared_data.get("pathID", 0)),
+                )
+                if isinstance(shared_data, dict)
+                else None
+            )
+            standard_table = standard_localization_table(
+                parsed,
+                str(obj.path_id),
+                unity_serialized_file_scope(path, obj),
+                external_scope,
+                structured_entries or None,
+            )
+            if standard_table is not None:
+                standard_tables.append(standard_table)
+            table_locale = string_table_locale(parsed)
+            if table_locale and not (table_locale == "ja" or table_locale.startswith("ja-")):
+                # A bundle can contain tables for several locales. Never let a
+                # raw-byte fallback pull Japanese-looking metadata from a
+                # table whose declared locale is not Japanese.
+                non_japanese_string_table_count += 1
+                skip_non_japanese_string_table = True
+            if skip_non_japanese_string_table:
+                continue
+            is_string_table = is_japanese_string_table(parsed)
+            if is_string_table:
+                japanese_string_table_count += 1
+                for text, entry_id in structured_entries or string_table_entry_values(parsed):
+                    if dump_looks_jp(text) or (
+                        len(text.strip()) == 1 and bool(HAN_RE.fullmatch(text.strip()))
+                    ):
+                        object_found.add(text)
+                        japanese_string_table_key_sources.setdefault(text, set()).add(
+                            f"{object_source}#table_key_id={entry_id}"
+                        )
+            else:
+                _walk_dump_strings(parsed, object_found)
+                bc = parsed.get("bytecode") if isinstance(parsed, dict) else None
+                if bc is not None:
+                    raw_bc = bytes(bc) if not isinstance(bc, (bytes, bytearray)) else bytes(bc)
+                    for text in iter_bytecode_strings(raw_bc):
+                        object_found.update(bytecode_display_keys(text))
         except Exception:
-            pass
+            opaque_object_count += 1
         try:
             raw = obj.get_raw_data()
         except Exception:
             raw = None
-        if not raw:
+            raw_unavailable_object_count += 1
+        if not is_string_table:
+            for text in iter_bytecode_strings(raw or b""):
+                object_found.update(bytecode_display_keys(text))
+            object_found.update(raw_object_texts(
+                raw or b"", serialized_fields=obj.type.name == "MonoBehaviour"
+                and getattr(getattr(obj, "reader", None), "endian", "<") == "<",
+            ))
+        if object_found and obj.type.name == "MonoBehaviour" and not is_string_table and _is_tmp_font_asset(obj):
             continue
-        for text in iter_bytecode_strings(raw):
-            found.update(bytecode_display_keys(text))
-        for match in JP_RAW_U8.finditer(raw):
-            try:
-                text = match.group().decode("utf-8")
-            except Exception:
-                continue
-            if dump_looks_jp(text):
-                found.add(text)
-    return found
+        found.update(object_found)
+        for text in object_found:
+            key_sources.setdefault(text, set()).add(object_source)
+            if is_string_table:
+                japanese_string_table_key_sources.setdefault(text, set()).add(object_source)
+    if object_count == 0:
+        status = "empty_environment"
+    elif opaque_object_count:
+        status = "partial" if found else "opaque"
+    else:
+        status = "extracted" if found else "empty"
+    return found, UnityExtractionAudit(
+        path,
+        status,
+        container_signature=container_signature,
+        object_count=object_count,
+        supported_object_count=supported_object_count,
+        key_count=len(found),
+        japanese_string_table_count=japanese_string_table_count,
+        non_japanese_string_table_count=non_japanese_string_table_count,
+        opaque_object_count=opaque_object_count,
+        raw_unavailable_object_count=raw_unavailable_object_count,
+        key_sources=key_sources,
+        japanese_string_table_key_sources=japanese_string_table_key_sources,
+        binary_tables=binary_tables,
+        json_localization_tables=json_localization_tables,
+        standard_localization_tables=standard_tables,
+    )
+
+
+def dump_file_jp(path: Path) -> set[str]:
+    """Compatibility wrapper for callers that only need the extracted keys."""
+    return dump_file_jp_with_audit(path)[0]
 
 
 def unmatched_has_kana(text: str) -> bool:
@@ -933,7 +2473,9 @@ def migrate_unmatched_file(folder: Path) -> None:
     old.unlink()
 
 
-def ingest_unmatched_log(root: Path, text: str | None = None) -> int:
+def ingest_unmatched_log(
+    root: Path, text: str | None = None, *, preserve_existing: bool = False
+) -> int:
     """Turn BruteForceFix unmatched lines into exact glossary keys.
 
     Dump splits newline / drops runtime ellipsis. Screen text is the joined form.
@@ -942,22 +2484,46 @@ def ingest_unmatched_log(root: Path, text: str | None = None) -> int:
     folder = text_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
     migrate_unmatched_file(folder)
+    ledger_keys = read_runtime_unmatched_ledger(root) if text is None else []
     log_path = bepinex_log_path(root)
     if text is None:
         if not log_path.is_file():
-            expand_variant_keys(folder)
-            return 0
-        text = log_path.read_text(encoding="utf-8", errors="replace")
-    keys = parse_unmatched_log(text)
+            if not ledger_keys:
+                expand_variant_keys(folder)
+                return 0
+            text = ""
+        else:
+            text = log_path.read_text(encoding="utf-8", errors="replace")
+    keys = list(dict.fromkeys(ledger_keys + parse_unmatched_log(text)))
     if not keys:
         expand_variant_keys(folder)
         return 0
     mapping = load_all_maps(folder)
+    complete_tskt = tskt_complete_display_keys(folder)
+    translated_tskt = sorted(
+        source for source in complete_tskt
+        if tskt_frame_translation_is_safe(source, mapping.get(source, ""))
+    )
     extracted = parse_xuat(folder / UNMATCHED_NAME) if (folder / UNMATCHED_NAME).is_file() else {}
     added = 0
     for src in keys:
+        # TSKT emits growing typewriter prefixes through the same display hook.
+        # Suppress only a strict prefix of a proven complete story/frame key
+        # that already has Chinese. A complete script key (including a short
+        # sentence) always remains eligible for normal catch-up.
+        at = bisect.bisect_left(translated_tskt, src)
+        is_typewriter_prefix = (
+            src not in complete_tskt
+            and at < len(translated_tskt)
+            and len(translated_tskt[at]) > len(src)
+            and translated_tskt[at].startswith(src)
+        )
+        if is_typewriter_prefix:
+            continue
         cur = mapping.get(src, "")
-        if cur and not is_identity(src, cur) and not HIRA_RE.search(cur):
+        if cur and not is_identity(src, cur) and (
+            preserve_existing or not HIRA_RE.search(cur)
+        ):
             continue
         dst = compose_from_map(src, mapping) or extracted.get(src) or src
         if dst and dst != src:
@@ -973,39 +2539,423 @@ def ingest_unmatched_log(root: Path, text: str | None = None) -> int:
     return added
 
 
+def shipped_display_translation(values: set[str]) -> str | None:
+    """Pick a shipped spelling only if all rows agree on the displayed wording."""
+    if not values or any(not value or not value.strip() for value in values):
+        return None
+    if len(values) == 1:
+        return next(iter(values))
+    if any(re.search(r"[<>{}\r\n]", value) for value in values):
+        return None
+    # Limit comma equivalence to Chinese prose: numeric separators and command
+    # syntax can carry meaning. Keep every original spelling in the row report.
+    equivalent = {
+        re.sub(r"(?<=[\u3400-\u9fff]),(?=[\u3400-\u9fff])", "，", v).replace("…", "...")
+        for v in values
+    }
+    return min(values, key=lambda v: (v.count("...") + v.count(","), v)) if len(equivalent) == 1 else None
+
+
 def dump_addressable_jp(root: Path) -> int:
-    """Pull Japanese from Addressable MonoBehaviour/TextAsset. Not a whole-bundle scan."""
-    try:
-        import UnityPy  # noqa: F401
-    except ImportError:
-        log("UnityPy 未安装，跳过 Addressable 预抽。")
-        return 0
+    """Pull local Unity resources and bounded StreamingAssets text before play."""
+    asset_files = iter_unity_asset_files(root)
+    streaming_text_files = iter_unity_streaming_text_files(root)
+    managed_assemblies = iter_unity_managed_assemblies(root)
+    if asset_files:
+        # Keep this at the preparation boundary so Unity 6 Addressables are
+        # never silently recorded as opaque merely because an older parser was
+        # already installed on the user's Python.
+        ensure_supported_unitypy()
     found: set[str] = set()
-    files = iter_unity_asset_files(root)
+    sources: dict[str, set[str]] = {}
+    japanese_string_table_sources: dict[str, set[str]] = {}
+    audits: list[UnityExtractionAudit] = []
+    bilingual = []
+    json_bilingual = []
+    standard_tables: list[StandardLocalizationTable] = []
+    target_candidates: dict[str, set[str | None]] = {}
+    tskt_reports: list[dict] = []
+    tskt_ruby_readings: set[str] = set()
+    tskt_ruby_source_keys: set[str] = set()
+    ordinary_source_keys: set[str] = set()
+    files = sorted(
+        set(asset_files).union(streaming_text_files, managed_assemblies),
+        key=lambda path: str(path).casefold(),
+    )
     for i, path in enumerate(files):
-        found.update(dump_file_jp(path))
+        if path in managed_assemblies:
+            keys, audit = dump_managed_literals_with_audit(path)
+        elif path in streaming_text_files:
+            keys, audit = dump_streaming_text_with_audit(path)
+        else:
+            keys, audit = dump_file_jp_with_audit(path)
+            ordinary_source_keys.update(keys)
+            # TSKT games serialize their story payload in a private field that
+            # UnityPy cannot type-read from IL2CPP.  Parse it only after the
+            # positive MonoScript identity check; never broaden raw scanning.
+            try:
+                from unity_tskt import dump_tskt_story_assets
+                tskt = dump_tskt_story_assets(path, unitypy_load=unitypy_load_path)
+                if tskt.assets:
+                    keys = set(keys).union(tskt.keys)
+                    tskt_ruby_readings.update(tskt.ruby_readings)
+                    tskt_ruby_source_keys.update(
+                        source for source in tskt.keys
+                        if japanese_ruby_visible_text(source) != source
+                    )
+                    for src, origins in tskt.sources.items():
+                        audit.key_sources.setdefault(src, set()).update(origins)
+                    tskt_reports.append({
+                        "path": str(path.relative_to(root)).replace("\\", "/"),
+                        "assets": tskt.assets,
+                        "han_only_review_sources": {src: sorted(origins) for src, origins in sorted(tskt.review_keys.items())},
+                    })
+            except (ImportError, OSError, ValueError):
+                pass
+        audits.append(audit)
+        relative = str(path.relative_to(root)).replace("\\", "/")
+        standard_tables.extend(audit.standard_localization_tables or [])
+        for table in l10n.bilingual_tables(audit.binary_tables or [], relative):
+            bilingual.append(table)
+            for pair in table["rows"].values():
+                target_candidates.setdefault(pair["ja"], set()).add(pair["zh-Hans"])
+        for table in audit.json_localization_tables or []:
+            paired = l10n.json_bilingual_table(table, relative)
+            json_bilingual.append(paired)
+            for pair in paired["rows"].values():
+                if isinstance(pair["ja"], str):
+                    target_candidates.setdefault(pair["ja"], set()).add(pair["zh-Hans"])
+        for src in keys:
+            found.add(src)
+            object_sources = (audit.key_sources or {}).get(src, set())
+            if object_sources:
+                sources.setdefault(src, set()).update(
+                    f"{relative}#{source.partition('#')[2]}" for source in object_sources
+                )
+                table_object_sources = (audit.japanese_string_table_key_sources or {}).get(src, set())
+                if table_object_sources:
+                    japanese_string_table_sources.setdefault(src, set()).update(
+                        f"{relative}#{source.partition('#')[2]}" for source in table_object_sources
+                    )
+            else:
+                sources.setdefault(src, set()).add(relative)
         if i and i % 500 == 0:
             log(f"预抽 {i}/{len(files)} unique={len(found)}")
-    if not found:
-        return 0
+    standard_bilingual = list(standard_bilingual_tables(standard_tables, "cross_bundle"))
+    for table in standard_bilingual:
+        for pair in table["rows"].values():
+            target_candidates.setdefault(pair["ja"], set()).add(pair["zh-Hans"])
     folder = text_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
-    mapping = load_all_maps(folder)
+    # Do not treat a reading as annotation-only when the ordinary extractor
+    # has also found it as an independent original key.
+    protected_tskt_ruby_readings = tskt_ruby_readings.difference(ordinary_source_keys)
+    write_tskt_ruby_identities(folder, protected_tskt_ruby_readings)
+    report_path = folder / PREEXTRACT_SOURCES_NAME
+    try:
+        previous_report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        previous_report = {}
+    accepted_same_form = [
+        src
+        for src in previous_report.get("same_form_accepted", [])
+        if isinstance(src, str)
+    ]
+    # XUnity dictionaries are keyed by visible text. Keep contextual alternatives
+    # in the row-level report, and only install a translation all its IDs share.
+    shipped = {
+        src: selected for src, values in target_candidates.items()
+        if src in found and (selected := shipped_display_translation(values)) is not None
+    }
+    contextual_only = sorted(
+        src
+        for src, values in target_candidates.items()
+        if src not in shipped and len({dst for dst in values if dst and dst.strip()}) > 1
+    )
+    accepted_same_form.extend(src for src, dst in shipped.items() if src == dst)
+    source_report = {
+        "schema": 1,
+        "candidate_files": len(files),
+        "audits": [
+            {
+                "path": str(audit.path.relative_to(root)).replace("\\", "/"),
+                "status": audit.status,
+                "source_kind": audit.source_kind,
+                "container_signature": audit.container_signature,
+                "object_count": audit.object_count,
+                "supported_object_count": audit.supported_object_count,
+                "key_count": audit.key_count,
+                "japanese_string_table_count": audit.japanese_string_table_count,
+                "non_japanese_string_table_count": audit.non_japanese_string_table_count,
+                "opaque_object_count": audit.opaque_object_count,
+                "raw_unavailable_object_count": audit.raw_unavailable_object_count,
+                "error": audit.error,
+            }
+            for audit in audits
+        ],
+        "sources": {src: sorted(paths) for src, paths in sorted(sources.items())},
+        "japanese_string_table_sources": {
+            src: sorted(paths) for src, paths in sorted(japanese_string_table_sources.items())
+        },
+        "same_form_accepted": sorted(set(accepted_same_form)),
+        # Static XUnity dictionaries use only visible text as their key. Keep
+        # conflicting shipped translations as table rows for an ID-aware
+        # resource path and exclude them from context-free model filling.
+        "contextual_only_string_table_keys": contextual_only,
+        "binary_localization_tables": bilingual,
+        "json_localization_tables": json_bilingual,
+        "standard_localization_tables": standard_bilingual,
+        "tskt_story_assets": tskt_reports,
+        # TSKT renders these as furigana widgets, not independently
+        # translatable dialogue. The list is emitted only after strict class
+        # identity plus the Japanese-ruby grammar have both been confirmed.
+        "tskt_ruby_reading_keys": sorted(protected_tskt_ruby_readings),
+        "tskt_ruby_source_keys": sorted(tskt_ruby_source_keys),
+    }
+    write_utf8_atomic(report_path, json.dumps(source_report, ensure_ascii=False, indent=2) + "\n")
+    if not found:
+        return 0
+    # Generated punctuation and whitespace variants may predate discovery of
+    # an exact shipped row. They are regenerated after preparation.
+    mapping = load_all_maps(folder, skip_names={VARIANT_NAME})
     added = 0
     extracted = parse_xuat(folder / PREEXTRACT_NAME) if (folder / PREEXTRACT_NAME).is_file() else {}
     for src in sorted(found, key=lambda s: (len(s), s)):
         cur = mapping.get(src, "")
+        if src in target_candidates and cur and cur != src:
+            continue
         if cur and not is_identity(src, cur) and not HIRA_RE.search(cur):
             continue
-        composed = compose_from_map(src, mapping)
+        composed = shipped.get(src) if src in target_candidates else compose_from_map(src, mapping)
         dst = composed or extracted.get(src) or mapping.get(src) or src
         if src not in extracted:
             added += 1
         extracted[src] = dst
         mapping[src] = dst
     write_xuat(folder / PREEXTRACT_NAME, extracted)
-    log(f"Addressable 预抽 unique={len(found)} new={added} -> {PREEXTRACT_NAME}")
+    failed = sum(audit.status == "failed" for audit in audits)
+    empty = sum(audit.status == "empty" for audit in audits)
+    log(
+        f"Unity 预抽 unique={len(found)} new={added} failed={failed} empty={empty} "
+        f"-> {PREEXTRACT_NAME}"
+    )
     return added
+
+
+def japanese_string_table_review(folder: Path) -> tuple[set[str], set[str]]:
+    """Return confirmed Japanese table keys and accepted same-form translations."""
+    path = folder / PREEXTRACT_SOURCES_NAME
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set(), set()
+    source_map = report.get("japanese_string_table_sources", {})
+    accepted = report.get("same_form_accepted", [])
+    keys = set(source_map) if isinstance(source_map, dict) else set()
+    accepted_keys = {src for src in accepted if isinstance(src, str)} if isinstance(accepted, list) else set()
+    # Naninovel managed-text locale documents have the same stable ID/property
+    # needed for model-approved same-form handling. They are collected by the
+    # dedicated native provider, not the loose string extractor.
+    for native_name in ("00_naninovel_sources.json", "00_naninovel_managed_sources.json"):
+        native_path = folder / native_name
+        try:
+            native_report = json.loads(native_path.read_text(encoding="utf-8"))
+            native_sources = native_report.get("same_form_sources", {})
+            if isinstance(native_sources, dict):
+                keys.update(source for source in native_sources if isinstance(source, str))
+            native_accepted = native_report.get("same_form_accepted", [])
+            if isinstance(native_accepted, list):
+                accepted_keys.update(source for source in native_accepted if isinstance(source, str))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return keys, accepted_keys
+
+
+def contextual_only_string_table_keys(folder: Path) -> set[str]:
+    """Keys unsafe for context-free model filling in this verified game."""
+    path = folder / PREEXTRACT_SOURCES_NAME
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    blocked = {
+        src
+        for src in report.get("contextual_only_string_table_keys", [])
+        if isinstance(src, str)
+    }
+    # A positively identified TSKT ruby reading is drawn by the framework as a
+    # phonetic annotation. XUnity may separately observe it at runtime, but it
+    # must stay Japanese instead of becoming a spurious one-word translation.
+    blocked.update(
+        src for src in report.get("tskt_ruby_reading_keys", []) if isinstance(src, str)
+    )
+    return blocked
+
+
+def tskt_ruby_source_keys(folder: Path) -> set[str]:
+    """Exact source keys whose ruby grammar was proven in this game's TSKT assets."""
+    path = folder / PREEXTRACT_SOURCES_NAME
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    values = report.get("tskt_ruby_source_keys", [])
+    keys = {value for value in values if isinstance(value, str)} if isinstance(values, list) else set()
+    if keys:
+        return keys
+    # Manifests created before the explicit field still retain the positively
+    # identified TSKT continuation segments. Recover only ruby-bearing exact
+    # segment keys; never infer from arbitrary generic Unity text.
+    assets = report.get("tskt_story_assets", [])
+    if not isinstance(assets, list):
+        return set()
+    for asset_report in assets:
+        if not isinstance(asset_report, dict):
+            continue
+        story_assets = asset_report.get("assets", [])
+        if not isinstance(story_assets, list):
+            continue
+        for story_asset in story_assets:
+            if not isinstance(story_asset, dict):
+                continue
+            for continuation in story_asset.get("continuations", []):
+                if not isinstance(continuation, dict):
+                    continue
+                for source in continuation.get("segment_keys", []):
+                    if isinstance(source, str) and japanese_ruby_visible_text(source) != source:
+                        keys.add(source)
+    return keys
+
+
+def tskt_complete_display_keys(folder: Path) -> set[str]:
+    """Exact structured segments and generated complete TSKT frames only."""
+    keys = set(parse_xuat(folder / TSKT_FULL_FRAME_NAME))
+    try:
+        report = json.loads((folder / PREEXTRACT_SOURCES_NAME).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return keys
+    for group in report.get("tskt_story_assets", []):
+        if not isinstance(group, dict):
+            continue
+        for asset in group.get("assets", []):
+            if not isinstance(asset, dict):
+                continue
+            for continuation in asset.get("continuations", []):
+                if isinstance(continuation, dict):
+                    segments = [
+                        japanese_ruby_visible_text(value)
+                        for value in continuation.get("segment_keys", [])
+                        if isinstance(value, str)
+                    ]
+                    # Runtime shows ruby bases and keeps the script's existing
+                    # newlines/indentation.  Protect both complete segments and
+                    # their complete frame even before a cache/translation exists.
+                    keys.update(segments)
+                    if segments:
+                        keys.add("".join(segments))
+    return keys
+
+
+def tskt_han_only_review_keys(folder: Path) -> set[str]:
+    """Return exact Han-only TSKT story keys that still require model review.
+
+    These keys have already been tied to a decoded TSKT story asset. They are
+    deliberately narrower than arbitrary Han text: a Japanese phrase can be
+    written solely with shared Han characters, while generic CJK UI text is
+    often already valid Chinese. ``same_form_accepted`` remains the durable
+    opt-out after a model has deliberately retained the original spelling.
+    """
+    path = folder / PREEXTRACT_SOURCES_NAME
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    keys: set[str] = set()
+    groups = report.get("tskt_story_assets", [])
+    if not isinstance(groups, list):
+        return keys
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        review = group.get("han_only_review_sources", {})
+        if isinstance(review, dict):
+            keys.update(source for source in review if isinstance(source, str))
+        # Keep accepting the short-lived nested shape produced by early
+        # fixtures, while production manifests store this audit beside
+        # ``assets`` in the outer TSKT report record.
+        assets = group.get("assets", [])
+        if not isinstance(assets, list):
+            continue
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            nested_review = asset.get("han_only_review_sources", {})
+            if isinstance(nested_review, dict):
+                keys.update(source for source in nested_review if isinstance(source, str))
+    return keys
+
+
+def write_tskt_ruby_identities(folder: Path, readings: set[str]) -> None:
+    """Keep verified TSKT furigana Japanese unless the user owns that key.
+
+    ``00_terms.txt`` is the explicit user glossary.  It takes priority over
+    this generated safety table; machine-generated fill/unmatched files do
+    not.  A reading observed as a separate original source is excluded by the
+    caller, so this function never suppresses an independent dialogue line.
+    """
+    path = folder / TSKT_RUBY_NAME
+    existing = parse_xuat(path) if path.is_file() else {}
+    terms = load_term_dests(folder)
+    changed = False
+    for reading in sorted(readings):
+        user_value = terms.get(reading, "")
+        if user_value and user_value != reading:
+            if reading in existing:
+                del existing[reading]
+                changed = True
+            continue
+        if existing.get(reading) != reading:
+            existing[reading] = reading
+            changed = True
+    if changed or (readings and not path.is_file()):
+        write_xuat(path, existing)
+
+
+def accept_same_form_string_table_translation(folder: Path, src: str) -> None:
+    """Persist an explicit model acceptance for a same-glyph Japanese table key."""
+    path = folder / PREEXTRACT_SOURCES_NAME
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        report = {}
+    table_sources = report.get("japanese_string_table_sources", {})
+    is_tskt_han_review = src in tskt_han_only_review_keys(folder)
+    if (not isinstance(table_sources, dict) or src not in table_sources) and not is_tskt_han_review:
+        for native_name in ("00_naninovel_sources.json", "00_naninovel_managed_sources.json"):
+            native_path = folder / native_name
+            try:
+                native_report = json.loads(native_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            native_sources = native_report.get("same_form_sources", {})
+            if not isinstance(native_sources, dict) or src not in native_sources:
+                continue
+            accepted = native_report.get("same_form_accepted", [])
+            accepted_values = {value for value in accepted if isinstance(value, str)} if isinstance(accepted, list) else set()
+            if src in accepted_values:
+                return
+            accepted_values.add(src)
+            native_report["same_form_accepted"] = sorted(accepted_values)
+            write_utf8_atomic(native_path, json.dumps(native_report, ensure_ascii=False, indent=2) + "\n")
+            return
+        return
+    accepted = report.get("same_form_accepted", [])
+    accepted_values = {value for value in accepted if isinstance(value, str)} if isinstance(accepted, list) else set()
+    if src in accepted_values:
+        return
+    accepted_values.add(src)
+    report["same_form_accepted"] = sorted(accepted_values)
+    write_utf8_atomic(path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
 
 
 def is_identity(src: str, dst: str) -> bool:
@@ -1016,16 +2966,43 @@ def is_regex_key(src: str) -> bool:
     return src.startswith("r:") or src.startswith("sr:")
 
 
+def dictionary_paths(folder: Path, *, skip_names: set[str] | None = None):
+    skip = skip_names or set()
+    # The in-game table loads automatic dumps first, then the numbered glossaries.
+    for path in sorted(folder.glob("*.txt"), key=lambda p: (not p.name.startswith("_"), p.name)):
+        if not path.name.startswith("_Misses") and path.name not in skip:
+            yield path
+
+
 def load_all_maps(folder: Path, *, skip_names: set[str] | None = None) -> dict[str, str]:
     data: dict[str, str] = {}
-    skip = skip_names or set()
-    if not folder.is_dir():
-        return data
-    for path in sorted(folder.glob("*.txt")):
-        if path.name.startswith("_Misses") or path.name in skip:
-            continue
+    for path in dictionary_paths(folder, skip_names=skip_names):
         data.update(parse_xuat(path))
     return data
+
+
+def trace_text(root: Path, source: str) -> dict:
+    """Look up an exact display key using the same precedence as the game plugin."""
+    folder = text_dir(root)
+    report_path = folder / PREEXTRACT_SOURCES_NAME
+    report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+    observed = next((r for r in read_runtime_unmatched_ledger_records(root) if r.source == source), None)
+    winner = value = None
+    for path in dictionary_paths(folder):
+        match = parse_xuat(path).get(source)
+        if match is not None:
+            winner, value = path.name, match
+    hooks = diagnose_hooks(root)
+    return {
+        "source": source,
+        "offline_scan_available": bool(report),
+        "offline_sources": report.get("sources", {}).get(source, []),
+        "runtime_observed": observed is not None,
+        "runtime_origin": observed.origin if observed else None,
+        "dictionary_file": winner,
+        "translation": value,
+        "last_game_log": hooks.code,
+    }
 
 
 def extract_zip(zip_path: Path, dest: Path) -> None:
@@ -1039,7 +3016,10 @@ def xuat_installed(root: Path) -> bool:
     return plugin.is_dir() and any(plugin.glob("XUnity.AutoTranslator.Plugin.*.dll"))
 
 
-def install_bruteforce_fix(root: Path) -> None:
+def install_bruteforce_fix(root: Path, backend: str) -> None:
+    """The helper DLL references BepInEx.Unity.IL2CPP and cannot load on Mono."""
+    if backend != "il2cpp":
+        return
     src = TOOLS / "vendor" / "unity" / "bruteforce" / "bin" / "BruteForceFix.dll"
     if not src.is_file():
         return
@@ -1049,21 +3029,29 @@ def install_bruteforce_fix(root: Path) -> None:
 
 
 def install_plugins(root: Path, backend: str, exe: Path | None = None) -> None:
+    selected_exe = exe or find_game_exe(root)
+    if backend == "il2cpp":
+        expected_x64 = pe_is_64bit(selected_exe) if selected_exe is not None else True
+        expected_machine = PE_MACHINE_X64 if expected_x64 else PE_MACHINE_X86
+        runtime_ok = pe_machine(root / "winhttp.dll") == expected_machine
+    elif backend == "mono":
+        runtime_ok = (root / "BepInEx" / "core").is_dir()
+    else:
+        runtime_ok = False
     if xuat_installed(root) and (
-        (backend == "il2cpp" and (root / "winhttp.dll").is_file())
-        or (backend == "mono" and (root / "BepInEx" / "core").is_dir())
+        runtime_ok
     ):
         log("插件已在，跳过解压。")
-        install_bruteforce_fix(root)
+        install_bruteforce_fix(root, backend)
         return
     if backend not in {"il2cpp", "mono"}:
         raise RuntimeError(f"unrecognized Unity backend: {backend}")
-    be, xuat = ensure_plugin_zips(backend, exe or find_game_exe(root))
+    be, xuat = ensure_plugin_zips(backend, selected_exe)
     log(f"解压 {be.name}")
     extract_zip(be, root)
     log(f"解压 {xuat.name}")
     extract_zip(xuat, root)
-    install_bruteforce_fix(root)
+    install_bruteforce_fix(root, backend)
 
 
 def set_ini_key(path: Path, section: str, key: str, value: str) -> None:
@@ -1102,7 +3090,7 @@ def set_ini_key(path: Path, section: str, key: str, value: str) -> None:
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
-def write_translator_config(root: Path) -> Path:
+def write_translator_config(root: Path, backend: str | None = None) -> Path:
     cfg = root / "BepInEx" / "config" / "AutoTranslatorConfig.ini"
     defaults = {
         ("Service", "Endpoint"): "",
@@ -1118,8 +3106,9 @@ def write_translator_config(root: Path) -> Path:
         ("TextFrameworks", "EnableFairyGUI"): "True",
         ("TextFrameworks", "EnableUIElements"): "True",
         ("Behaviour", "UseStaticTranslations"): "True",
-        ("Behaviour", "FallbackFontTextMeshPro"): "Microsoft YaHei",
-        ("Behaviour", "ReloadTranslationsOnFileChange"): "False",
+        # The IL2CPP helper reloads itself in LateUpdate.  Mono relies on the
+        # XUnity file watcher for its runtime auto-fill path.
+        ("Behaviour", "ReloadTranslationsOnFileChange"): "True" if backend == "mono" else "False",
         ("Behaviour", "MaxRetryCount"): "3",
         ("Behaviour", "EnableSilentMode"): "False",
         ("Behaviour", "IgnoreVirtualTextSetterCallingRules"): "True",
@@ -1137,6 +3126,30 @@ def write_translator_config(root: Path) -> Path:
         )
     for (section, key), value in defaults.items():
         set_ini_key(cfg, section, key, value)
+    # A bare system-font name only works with dynamic TMP font creation. Old
+    # TMP (for example the 1.x line) has no compatible CreateFontAsset API, so
+    # XUnity falls back to Resources.Load and leaves Chinese glyphs missing.
+    # Preserve a real user choice; replace only our legacy default or a blank
+    # value with the matching upstream SDF bundle when one is available.
+    configured = _ini_value(cfg, "Behaviour", "FallbackFontTextMeshPro")
+    installed_old_tmp_fallback = False
+    if configured in {None, "", TMP_FONT_DEFAULT}:
+        fallback = install_old_tmp_fallback(root)
+        if fallback:
+            set_ini_key(cfg, "Behaviour", "FallbackFontTextMeshPro", fallback)
+            installed_old_tmp_fallback = True
+        elif configured is None:
+            # Preserve the established modern-TMP default for a fresh install.
+            set_ini_key(cfg, "Behaviour", "FallbackFontTextMeshPro", TMP_FONT_DEFAULT)
+        elif configured != TMP_FONT_DEFAULT:
+            set_ini_key(cfg, "Behaviour", "FallbackFontTextMeshPro", "")
+    # `FallbackFontTextMeshPro` never affects UnityEngine.UI.Text.  The
+    # bundled 2018/2019 TMP route is a positive compatibility signal, so only
+    # there do we also give translated run-time UGUI title/menu controls a
+    # dynamic OS font. This avoids globally restyling newer games and never
+    # replaces a user-selected UGUI font.
+    if installed_old_tmp_fallback and _ini_value(cfg, "Behaviour", "OverrideFont") in {None, ""}:
+        set_ini_key(cfg, "Behaviour", "OverrideFont", UGUI_FONT_DEFAULT)
     return cfg
 
 
@@ -1240,42 +3253,49 @@ def seed_terms_from_mapping(folder: Path, mapping: dict[str, str]) -> int:
     if not keys:
         return 0
     before = parse_xuat(folder / TERMS_NAME) if (folder / TERMS_NAME).is_file() else {}
-    upsert_terms(folder, {src: before.get(src) or src for src in keys})
+    preextracted = parse_xuat(folder / PREEXTRACT_NAME)
+    updates = {}
+    for src in keys:
+        # An identity term is still pending and can mask the earlier preextract file.
+        # Keep edited terms, then prefer an existing translation over a placeholder.
+        candidates = (before.get(src), mapping.get(src), preextracted.get(src))
+        updates[src] = next((value for value in candidates if value and value != src), src)
+    upsert_terms(folder, updates)
     added = sum(1 for src in keys if src not in before)
     if added:
         log(f"术语候选 {added} 条 -> {TERMS_NAME}")
     return added
 
 
-def fill_term_dests(
-    folder: Path, mapping: dict[str, str], translate
-) -> int:
+def pending_terms(folder: Path, contextual_only: set[str], preserve_existing: bool) -> list[str]:
     path = folder / TERMS_NAME
     if not path.is_file():
-        return 0
-    terms = parse_xuat(path)
-    pending = [
-        src
-        for src, dst in terms.items()
-        if src and (not dst or is_identity(src, dst) or HIRA_RE.search(dst))
-    ]
+        return []
+    return [src for src, dst in parse_xuat(path).items() if src and src not in contextual_only
+            and (not dst or is_identity(src, dst) or (not preserve_existing and HIRA_RE.search(dst)))]
+
+
+def fill_term_dests(folder: Path, mapping: dict[str, str], translate, pending: list[str] | None = None) -> int:
+    if pending is None:
+        pending = pending_terms(folder, contextual_only_string_table_keys(folder), False)
     if not pending:
         return 0
-    filled = 0
-    out = translate(pending)
+    import local_qwen
+
+    chunk = local_qwen.fill_chunk()
+    terms = load_term_dests(folder)
     updates: dict[str, str] = {}
-    for src, dst in zip(pending, out):
-        text = polish_filled_dest(
-            src, str(dst or "").strip(), terms=load_term_dests(folder)
-        )
-        if text and text != src and not HIRA_RE.search(text):
-            updates[src] = text
-            mapping[src] = text
-            filled += 1
+    for start in range(0, len(pending), chunk):
+        batch = pending[start:start + chunk]
+        for src, dst in zip(batch, translate(batch)):
+            text = polish_filled_dest(src, str(dst or "").strip(), terms=terms)
+            if text and text != src and not HIRA_RE.search(text):
+                updates[src] = text
+                mapping[src] = text
     if updates:
         upsert_terms(folder, updates)
-        log(f"术语预填 {filled}/{len(pending)}")
-    return filled
+        log(f"术语预填 {len(updates)}/{len(pending)}")
+    return len(updates)
 
 
 def parse_gpt_dict(path: Path | None = None) -> dict[str, str]:
@@ -1463,6 +3483,88 @@ def _replace_slip(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
+def _display_text_without_protected_tokens(text: str, transform) -> str:
+    """Apply ``transform`` only to visible prose, never markup/readings."""
+    pieces: list[str] = []
+    last = 0
+    for match in PROTECTED_DISPLAY_TOKEN_RE.finditer(text):
+        pieces.append(transform(text[last : match.start()]))
+        pieces.append(match.group(0))
+        last = match.end()
+    pieces.append(transform(text[last:]))
+    return "".join(pieces)
+
+
+def _has_unprotected_display_match(text: str, pattern: re.Pattern[str]) -> bool:
+    last = 0
+    for match in PROTECTED_DISPLAY_TOKEN_RE.finditer(text):
+        if pattern.search(text[last : match.start()]):
+            return True
+        last = match.end()
+    return bool(pattern.search(text[last:]))
+
+
+def explicit_katakana_name_terms(terms: dict[str, str] | None) -> dict[str, str]:
+    """Return only explicit, safe-to-repair katakana proper-name terms.
+
+    Prompt glossaries may also contain ordinary words and role labels.  This
+    post-processing path is intentionally limited to a compact name shape and
+    Chinese replacements supplied by the per-game term table.
+    """
+    if not terms:
+        return {}
+    names: dict[str, str] = {}
+    for source, target in terms.items():
+        if (
+            not isinstance(source, str)
+            or not isinstance(target, str)
+            or not EXPLICIT_KATAKANA_NAME_RE.fullmatch(source)
+            or source.endswith(NAME_ROLE_SUFFIXES)
+            or not HAN_RE.search(target)
+            or HIRA_RE.search(target)
+            or KATA_RE.search(target)
+        ):
+            continue
+        names[source] = target
+    return names
+
+
+def repair_explicit_katakana_name_residue(
+    source: str,
+    destination: str,
+    explicit_terms: dict[str, str] | None = None,
+    *,
+    candidate_terms: dict[str, str] | None = None,
+) -> str:
+    """Repair a model-left name only when it remains visible in Chinese prose.
+
+    The term must be present outside renderer syntax in both source and target;
+    katakana-only boundaries prevent ``ヒメ`` from matching ``ヒメジ``.  An
+    exact full-sentence term is an intentional user override and wins unchanged.
+    """
+    if (
+        not source
+        or not destination
+        or not HAN_RE.search(destination)
+        or source == destination
+        or source in (explicit_terms or {})
+    ):
+        return destination
+    names = candidate_terms if candidate_terms is not None else explicit_katakana_name_terms(explicit_terms)
+    if not names:
+        return destination
+    for japanese, chinese in sorted(names.items(), key=lambda item: len(item[0]), reverse=True):
+        pattern = re.compile(
+            rf"(?<!{KATAKANA_NAME_EDGE_RE}){re.escape(japanese)}(?!{KATAKANA_NAME_EDGE_RE})"
+        )
+        if not _has_unprotected_display_match(source, pattern):
+            continue
+        destination = _display_text_without_protected_tokens(
+            destination, lambda value: pattern.sub(chinese, value)
+        )
+    return destination
+
+
 def polish_common_dest(
     src: str, dst: str, terms: dict[str, str] | None = None
 ) -> str:
@@ -1527,7 +3629,11 @@ def restore_missing_sprites(src: str, dst: str) -> str:
 
 
 def polish_filled_dest(
-    src: str, dst: str, terms: dict[str, str] | None = None
+    src: str,
+    dst: str,
+    terms: dict[str, str] | None = None,
+    explicit_name_terms: dict[str, str] | None = None,
+    candidate_name_terms: dict[str, str] | None = None,
 ) -> str:
     if not dst:
         return dst
@@ -1543,17 +3649,27 @@ def polish_filled_dest(
         return src
     text = prefer_src_kanji(src, text)
     text = polish_common_dest(src, text, terms=terms)
+    text = repair_explicit_katakana_name_residue(
+        src, text, explicit_name_terms, candidate_terms=candidate_name_terms
+    )
     text = restore_missing_sprites(src, text)
     return break_sprite_dest(repair_rich_text_dest(src, text))
 
 
-def polish_text_folder(folder: Path) -> int:
-    """Re-polish dests already on disk. Skip terms / regex / variant files."""
+def polish_text_folder(folder: Path, *, explicit_name_upgrade_only: bool = False) -> int:
+    """Re-polish dests already on disk without rewriting user-owned prose."""
     if not folder.is_dir():
         return 0
     skip = {TERMS_NAME, VARIANT_NAME, "00_missing_loc.txt"}
     n = 0
     terms = load_term_dests(folder)
+    explicit_terms = parse_xuat(folder / TERMS_NAME)
+    name_terms = explicit_katakana_name_terms(explicit_terms)
+    # ``01_filled`` predates ownership metadata.  An unchanged mirror of the
+    # generated preextract row is the only safe historical-upgrade signal; a
+    # differing row may be a user's complete-sentence correction.
+    preextract = parse_xuat(folder / PREEXTRACT_NAME)
+    generated_frames = tskt_generated_cache_keys(folder)
     for path in sorted(folder.glob("*.txt")):
         if path.name.startswith("_Misses") or path.name in skip:
             continue
@@ -1563,7 +3679,33 @@ def polish_text_folder(folder: Path) -> int:
         order = list(mapping)
         changed = False
         for key in order:
-            new = polish_filled_dest(key, mapping[key], terms=terms)
+            automatic_name_row = (
+                path.name == PREEXTRACT_NAME
+                or (
+                    path.name == "01_filled.txt"
+                    and preextract.get(key) == mapping[key]
+                )
+                or (
+                    path.name == TSKT_FULL_FRAME_NAME
+                    and key in generated_frames
+                )
+            )
+            if explicit_name_upgrade_only:
+                new = (
+                    repair_explicit_katakana_name_residue(
+                        key, mapping[key], explicit_terms, candidate_terms=name_terms
+                    )
+                    if automatic_name_row
+                    else mapping[key]
+                )
+            else:
+                new = polish_filled_dest(
+                    key,
+                    mapping[key],
+                    terms=terms,
+                    explicit_name_terms=explicit_terms if automatic_name_row else None,
+                    candidate_name_terms=name_terms if automatic_name_row else None,
+                )
             if new != mapping[key]:
                 mapping[key] = new
                 changed = True
@@ -1632,30 +3774,112 @@ def rewrite_identities(folder: Path) -> int:
     return removed
 
 
-def launcher_bytes(exe_name: str) -> bytes:
+def launcher_bytes(
+    exe_name: str,
+    *,
+    python_exe: str = "python",
+    play_script: str = "one_click_unity.py",
+) -> bytes:
+    # A prepared game is normally launched after Local AI itself has exited.
+    # Prefer the interpreter which prepared it instead of relying on the
+    # Python launcher association.  The batch must stay ASCII, so fall back to
+    # the Windows launcher for an unrepresentable configured path.
+    candidate = str(python_exe or "").strip()
+    if (
+        candidate
+        and candidate.isascii()
+        and '"' not in candidate
+        and "%" not in candidate
+        and "!" not in candidate
+        and "\r" not in candidate
+        and "\n" not in candidate
+    ):
+        python_command = f'"{candidate}"'
+    else:
+        python_command = "py -3"
     body = (
         "@echo off\r\n"
         'cd /d "%~dp0"\r\n'
-        f'start "" "{exe_name}"\r\n'
+        # The bridge lives below the game root.  Keeping this batch ASCII makes
+        # it work when the trusted tool directory itself has Chinese characters.
+        f'start "" /b {python_command} -u "BepInEx\\config\\hanhua_unity_play.py" --play .\r\n'
     )
     return body.encode("ascii")
 
 
-def write_launcher(root: Path, exe: Path) -> Path:
+def write_launcher(
+    root: Path,
+    exe: Path,
+    *,
+    python_exe: str | None = None,
+    local_model: str | None = None,
+    local_port: str | int | None = None,
+) -> Path:
+    selected_python = str(python_exe or sys.executable or "python").strip()
+    selected_model = str(
+        os.environ.get("HANHUA_LOCAL_MODEL", "") if local_model is None else local_model
+    ).strip()
+    selected_port = str(
+        os.environ.get("HANHUA_LOCAL_PORT", "") if local_port is None else local_port
+    ).strip()
+    if not selected_model or not selected_port.isdigit() or not 0 < int(selected_port) <= 65535:
+        selected_port = ""
+    write_play_bridge(root, local_model=selected_model, local_port=selected_port)
     path = root / "点我启动汉化版.bat"
-    path.write_bytes(launcher_bytes(exe.name))
+    path.write_bytes(launcher_bytes(exe.name, python_exe=selected_python))
     return path
+
+
+def write_play_bridge(root: Path, *, local_model: str = "", local_port: str = "") -> Path:
+    """Create an ASCII-only launcher bridge for a Unicode Local AI tool path."""
+    target = root / "BepInEx" / "config" / "hanhua_unity_play.py"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    encoded_tools = str(TOOLS).encode("unicode_escape").decode("ascii")
+    source = (
+        "# Generated by Local AI. This file only imports the trusted tool folder.\n"
+        "from __future__ import annotations\n"
+        "import os\n"
+        "import sys\n"
+        f"sys.path.insert(0, \"{encoded_tools}\")\n"
+        # A launcher is an offline local play path.  Do not persist or recover
+        # cloud settings from the game directory.
+        'os.environ["HANHUA_UNITY_ENGINE"] = "local"\n'
+        'os.environ.pop("HANHUA_CLOUD_CONFIG", None)\n'
+        "import one_click_unity\n"
+        "raise SystemExit(one_click_unity.main(sys.argv[1:]))\n"
+    )
+    if local_model:
+        source = source.replace(
+            "import one_click_unity\n",
+            f"os.environ[\"HANHUA_LOCAL_MODEL\"] = {json.dumps(local_model, ensure_ascii=True)}\n"
+            + (f"os.environ[\"HANHUA_LOCAL_PORT\"] = {json.dumps(local_port, ensure_ascii=True)}\n" if local_port else "")
+            + "import one_click_unity\n",
+        )
+    write_utf8_atomic(target, source)
+    return target
 
 
 def write_marker(root: Path) -> Path:
     path = root / "hanhua_unity.txt"
     path.write_text(
         "BepInEx + XUnity.AutoTranslator (zh-CN static files).\n"
-        "Play the game to dump new strings, then 补翻译 on the Local AI 汉化 page "
-        "(or 点我填Unity已抽出的词库.bat).\n"
-        "Restart the game after filling. Baked textures are not text.\n",
+        "Use 点我启动汉化版.bat. It automatically fills new runtime text from the selected service.\n"
+        "Baked textures are not text.\n",
         encoding="utf-8",
     )
+    return path
+
+
+def write_runtime_marker(root: Path) -> Path:
+    """Record preparation state only. Never use game-owned data for service settings."""
+    path = root / ".hanhua-unity-runtime.json"
+    data = {
+        "schema": 1,
+        "prepared": True,
+        "auto_fill": True,
+        "launcher": "点我启动汉化版.bat",
+    }
+    write_utf8_atomic(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return path
 
 
@@ -1669,13 +3893,272 @@ def short_vocal_dest(src: str) -> str:
 
 
 def is_script_sample(src: str) -> bool:
-    """Kana charts / punct dumps, not dialogue."""
-    if len(src) < 8:
+    """Detect kana charts by their alphabetic runs, including katakana charts."""
+    if len(src) < 8 or len(HAN_RE.findall(src)) >= 2:
         return False
-    return len(HAN_RE.findall(src)) < 2
+    kana = "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in src
+                   if HIRA_RE.fullmatch(c) or KATA_RE.fullmatch(c))
+    if (len(set(src)) >= 8 and not re.search(r"[A-Za-z0-9]", src)
+            and not set(kana).difference("ぁぃぅぇぉっゃゅょゎゕゖー")):
+        return True
+    alphabet = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"
+    for start in range(len(kana) - 7):
+        run = kana[start:start + 8]
+        if run in alphabet or all(ord(b) == ord(a) + 1 for a, b in zip(run, run[1:])):
+            return True
+    return False
 
 
-def pending_for_fill(mapping: dict[str, str]) -> list[str]:
+# Keep selectors and format specifiers verbatim. In Smart String choice/plural
+# branches the words may change, but nested arguments and branch boundaries matter.
+_FORMAT_TOKENS = re.compile(
+    r"\{[\w.\[\]\-]*(?:,\s*[+-]?\d+)?"
+    r"(?::[\w.-]+(?:\([^{}\r\n]*\))?:|:[A-Za-z0-9#.,%+/ -]+(?=\})|:)?|[}|]",
+    re.ASCII,
+)
+
+
+def format_signature(text: str) -> tuple[str, ...] | None:
+    stack: list[list[str]] = []
+    fields: list[str] = []
+    for match in _FORMAT_TOKENS.finditer(text):
+        token = match.group()
+        if token.startswith("{"):
+            stack.append([token])
+        elif token == "}" and stack:
+            field = "".join(stack.pop()) + "}"
+            if stack:
+                stack[-1].append(field)
+            else:
+                fields.append(field)
+        elif token == "}":
+            return None
+        elif stack:
+            stack[-1].append(token)
+    return None if stack else tuple(sorted(fields))
+
+
+def japanese_ruby_visible_text(text: str) -> str:
+    """Return the base text rendered by a proven Japanese ruby token.
+
+    This intentionally does not attempt to interpret general braces.  A token
+    is ruby only when it has Japanese Han base text and kana-only reading.
+    """
+    return JAPANESE_RUBY_RE.sub(lambda match: match.group("base"), text)
+
+
+def tskt_frame_translation_is_safe(source: str, translated: str) -> bool:
+    """Accept only a complete, context-free segment for a TSKT display frame.
+
+    ``talkAppend`` is appended by TSKT before XUnity sees the final UGUI text.
+    A partial/identity segment must therefore never be promoted into a larger
+    exact-key translation. Japanese ruby is deliberately removed because the
+    runtime label exposes its base text, while all ordinary format fields must
+    remain exactly compatible.
+    """
+    if not isinstance(source, str) or not isinstance(translated, str):
+        return False
+    if not source or not translated.strip() or is_identity(source, translated):
+        return False
+    if HIRA_RE.search(translated) or KATA_RE.search(translated):
+        return False
+    visible_source = japanese_ruby_visible_text(source)
+    # TSKT ruby is understood above. Any other brace token has no established
+    # TSKT display contract, so a full-frame alias must not guess around it.
+    if "{" in visible_source or "}" in visible_source:
+        return False
+    signature = format_signature(visible_source)
+    return signature is not None and signature == format_signature(translated)
+
+
+TSKT_LAYOUT_PREFIX_RE = re.compile(r"^[\r\n\t \u3000]+")
+
+
+def tskt_join_frame_translations(segments: list[str], translated: list[str]) -> str:
+    """Join rendered segments while retaining TSKT's exact display layout.
+
+    Models commonly trim the start of a ``talkAppend`` destination, but TSKT
+    has already made that CRLF/full-width indentation part of the resulting
+    UGUI key. Normalize only that leading layout so it is restored once, never
+    doubled when a hand-edited destination already retained it.
+    """
+    pieces: list[str] = []
+    for source, destination in zip(segments, translated):
+        prefix = TSKT_LAYOUT_PREFIX_RE.match(source).group(0) if TSKT_LAYOUT_PREFIX_RE.match(source) else ""
+        if prefix:
+            destination = prefix + destination.lstrip("\r\n\t \u3000")
+        pieces.append(destination)
+    return "".join(pieces)
+
+
+def _tskt_generated_fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def tskt_generated_cache_keys(folder: Path) -> set[str]:
+    """Return only cache rows still proved to be generator-owned."""
+    cache = parse_xuat(folder / TSKT_FULL_FRAME_NAME)
+    try:
+        meta = json.loads((folder / TSKT_FULL_FRAME_META_NAME).read_text(encoding="utf-8"))
+        generated = meta.get("generated", {}) if isinstance(meta, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        generated = {}
+    return {
+        source for source, fingerprint in generated.items()
+        if isinstance(source, str) and isinstance(fingerprint, str)
+        and source in cache and _tskt_generated_fingerprint(cache[source]) == fingerprint
+    }
+
+
+def build_tskt_full_frame_cache(root: Path) -> dict[str, int]:
+    """Add safe ``talk`` + ``talkAppend`` runtime keys without replacing edits.
+
+    Only continuations reported by the strict TSKT StoryScriptAsset decoder are
+    eligible. The cache is additive: a pre-existing full-frame line can be a
+    human correction and is never rewritten. This lets later extraction add
+    newly complete frames while retaining manual terminology decisions.
+    """
+    folder = text_dir(root)
+    report_path = folder / PREEXTRACT_SOURCES_NAME
+    cache_path = folder / TSKT_FULL_FRAME_NAME
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"eligible": 0, "added": 0, "updated": 0, "removed": 0, "preserved": 0}
+    assets = report.get("tskt_story_assets", [])
+    if not isinstance(assets, list):
+        return {"eligible": 0, "added": 0, "updated": 0, "removed": 0, "preserved": 0}
+    mapping = load_all_maps(folder, skip_names={VARIANT_NAME, TSKT_FULL_FRAME_NAME})
+    cached = parse_xuat(cache_path) if cache_path.is_file() else {}
+    filled_path = folder / "01_filled.txt"
+    filled = parse_xuat(filled_path) if filled_path.is_file() else {}
+    filled_changed = False
+    terms = parse_xuat(folder / TERMS_NAME) if (folder / TERMS_NAME).is_file() else {}
+    meta_path = folder / TSKT_FULL_FRAME_META_NAME
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        generated = meta.get("generated", {}) if isinstance(meta, dict) else {}
+        generated = generated if isinstance(generated, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        generated = {}
+    order = list(cached)
+    eligible = added = updated = removed = preserved = 0
+    for report_entry in assets:
+        if not isinstance(report_entry, dict):
+            continue
+        for asset in report_entry.get("assets", []):
+            if not isinstance(asset, dict):
+                continue
+            for continuation in asset.get("continuations", []):
+                if not isinstance(continuation, dict):
+                    continue
+                segments = continuation.get("segment_keys", [])
+                if not isinstance(segments, list) or len(segments) < 2 or not all(isinstance(x, str) for x in segments):
+                    continue
+                translated = [mapping.get(source, "") for source in segments]
+                if not all(tskt_frame_translation_is_safe(source, dest) for source, dest in zip(segments, translated)):
+                    continue
+                source_frame = japanese_ruby_visible_text("".join(segments))
+                translated_frame = tskt_join_frame_translations(segments, translated)
+                if not tskt_frame_translation_is_safe(source_frame, translated_frame):
+                    continue
+                eligible += 1
+                # A user term is a deliberate complete-frame override.  The
+                # cache sorts later in XUnity's directory order, so remove its
+                # duplicate rather than shadowing the user entry.
+                if source_frame in terms:
+                    if source_frame in cached:
+                        del cached[source_frame]
+                        generated.pop(source_frame, None)
+                        removed += 1
+                    preserved += 1
+                    continue
+                # fill_dump used to copy this cache into 01_filled.  A same
+                # value is a historical generated mirror, not a user override:
+                # remove it so later segment corrections can refresh the cache.
+                filled_value = filled.get(source_frame)
+                old = cached.get(source_frame)
+                known = generated.get(source_frame)
+                owned = old is not None and known == _tskt_generated_fingerprint(old)
+                if filled_value is not None:
+                    if filled_value == translated_frame or (owned and filled_value == old):
+                        del filled[source_frame]
+                        filled_changed = True
+                    else:
+                        # A distinct 01_filled full sentence is the only
+                        # legacy place users could have edited it; retain it.
+                        if source_frame in cached:
+                            del cached[source_frame]
+                            generated.pop(source_frame, None)
+                            removed += 1
+                        preserved += 1
+                        continue
+                if source_frame in cached:
+                    if known == _tskt_generated_fingerprint(old):
+                        if old != translated_frame:
+                            cached[source_frame] = translated_frame
+                            generated[source_frame] = _tskt_generated_fingerprint(translated_frame)
+                            updated += 1
+                        continue
+                    # A cache value whose recorded generator fingerprint no
+                    # longer matches was edited by a user; keep it permanently.
+                    generated.pop(source_frame, None)
+                    preserved += 1
+                    continue
+                cached[source_frame] = translated_frame
+                order.append(source_frame)
+                generated[source_frame] = _tskt_generated_fingerprint(translated_frame)
+                added += 1
+    if filled_changed:
+        write_xuat(filled_path, filled, list(filled))
+    if added or updated or removed:
+        write_xuat(cache_path, cached, order)
+        write_utf8_atomic(
+            meta_path,
+            json.dumps({"schema": 1, "generated": generated}, ensure_ascii=False, indent=2) + "\n",
+        )
+    return {"eligible": eligible, "added": added, "updated": updated, "removed": removed, "preserved": preserved}
+
+
+def format_compatible_for_translation(
+    source: str, translated: str, *, allow_japanese_ruby: bool = False
+) -> bool:
+    """Allow Japanese ruby to disappear while preserving real format fields."""
+    source_for_format = japanese_ruby_visible_text(source) if allow_japanese_ruby else source
+    signature = format_signature(source_for_format)
+    return signature is not None and signature == format_signature(translated)
+
+
+def add_japanese_ruby_visible_alias(
+    mapping: dict[str, str], order: list[str], source: str, translated: str,
+    *, allow_japanese_ruby: bool = False,
+) -> None:
+    """Seed the renderer-visible spelling without replacing a real translation."""
+    if not allow_japanese_ruby:
+        return
+    visible = japanese_ruby_visible_text(source)
+    if visible == source:
+        return
+    existing = mapping.get(visible, "")
+    if existing and not is_identity(visible, existing) and not HIRA_RE.search(existing):
+        return
+    mapping[visible] = translated
+    if visible not in order:
+        order.append(visible)
+
+
+def pending_for_fill(
+    mapping: dict[str, str],
+    *,
+    japanese_string_table_keys: set[str] | None = None,
+    accepted_same_form_keys: set[str] | None = None,
+    contextual_only_keys: set[str] | None = None,
+    tskt_han_only_review_keys: set[str] | None = None,
+) -> list[str]:
+    japanese_string_table_keys = japanese_string_table_keys or set()
+    accepted_same_form_keys = accepted_same_form_keys or set()
+    contextual_only_keys = contextual_only_keys or set()
+    tskt_han_only_review_keys = tskt_han_only_review_keys or set()
     pending: list[str] = []
     for src, dst in mapping.items():
         if is_regex_key(src):
@@ -1688,14 +4171,46 @@ def pending_for_fill(mapping: dict[str, str]) -> list[str]:
             continue
         if is_tagged_kana_title(src):
             continue
+        if src in contextual_only_keys:
+            continue
         if not dst or HIRA_RE.search(dst):
             pending.append(src)
             continue
         if is_identity(src, dst):
-            if not HIRA_RE.search(src) and not KATA_RE.search(src):
+            if src in tskt_han_only_review_keys and src not in accepted_same_form_keys:
+                pending.append(src)
                 continue
+            if not HIRA_RE.search(src) and not KATA_RE.search(src):
+                if src not in japanese_string_table_keys or src in accepted_same_form_keys:
+                    continue
             pending.append(src)
     return pending
+
+
+def pending_for_catch_up(
+    mapping: dict[str, str],
+    *,
+    japanese_string_table_keys: set[str] | None = None,
+    accepted_same_form_keys: set[str] | None = None,
+    contextual_only_keys: set[str] | None = None,
+    tskt_han_only_review_keys: set[str] | None = None,
+) -> list[str]:
+    """Only retry blanks and source-value placeholders during a Unity catch-up.
+
+    A non-identical Japanese destination can be an intentional name or punctuation
+    choice from a human editor.  It must not be inferred as a failed translation.
+    """
+    return [
+        src
+        for src in pending_for_fill(
+            mapping,
+            japanese_string_table_keys=japanese_string_table_keys,
+            accepted_same_form_keys=accepted_same_form_keys,
+            contextual_only_keys=contextual_only_keys,
+            tskt_han_only_review_keys=tskt_han_only_review_keys,
+        )
+        if not mapping.get(src) or is_identity(src, mapping[src])
+    ]
 
 
 def merge_ui_into(mapping: dict[str, str]) -> None:
@@ -1714,27 +4229,61 @@ def has_dump(root: Path) -> bool:
     return path.is_file() and path.stat().st_size > 0
 
 
-def pending_count(root: Path) -> int:
+def pending_count(root: Path, *, preserve_existing: bool = False, prepare_terms: bool = False) -> int:
     folder = text_dir(root)
     mapping = load_all_maps(folder, skip_names={VARIANT_NAME})
-    merge_ui_into(mapping)
-    seed_terms_from_mapping(folder, mapping)
-    pending = set(pending_for_fill(mapping))
-    terms_path = folder / TERMS_NAME
-    if terms_path.is_file():
-        for src, dst in parse_xuat(terms_path).items():
-            if src and (not dst or is_identity(src, dst) or HIRA_RE.search(dst)):
-                pending.add(src)
+    table_keys, accepted_same_form = japanese_string_table_review(folder)
+    contextual_only = contextual_only_string_table_keys(folder)
+    ruby_source_keys = tskt_ruby_source_keys(folder)
+    han_only_review = tskt_han_only_review_keys(folder)
+    if not preserve_existing:
+        merge_ui_into(mapping)
+        seed_terms_from_mapping(folder, mapping)
+    pending = set(
+        pending_for_fill(
+            mapping,
+            japanese_string_table_keys=table_keys,
+            accepted_same_form_keys=accepted_same_form,
+            contextual_only_keys=contextual_only,
+            tskt_han_only_review_keys=han_only_review,
+        )
+        if not preserve_existing
+        else pending_for_catch_up(
+            mapping,
+            japanese_string_table_keys=table_keys,
+            accepted_same_form_keys=accepted_same_form,
+            contextual_only_keys=contextual_only,
+            tskt_han_only_review_keys=han_only_review,
+        )
+    )
+    if not preserve_existing or prepare_terms:
+        pending.update(pending_terms(folder, contextual_only, preserve_existing))
     return len(pending)
 
 
-def fill_dump(root: Path, translate, on_progress=None) -> tuple[int, int]:
+def fill_dump(
+    root: Path,
+    translate,
+    on_progress=None,
+    *,
+    preserve_existing: bool = False,
+    prepare_terms: bool = False,
+    on_batch_saved=None,
+    only_sources: set[str] | None = None,
+) -> tuple[int, int]:
+    """Fill pending keys, optionally retrying only an exact-key subset."""
     folder = text_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
     migrate_unmatched_file(folder)
     mapping = load_all_maps(folder, skip_names={VARIANT_NAME})
-    merge_ui_into(mapping)
-    terms = load_term_dests(folder)
+    preextract_before = parse_xuat(folder / PREEXTRACT_NAME)
+    filled_before = parse_xuat(folder / "01_filled.txt")
+    table_keys, accepted_same_form = japanese_string_table_review(folder)
+    contextual_only = contextual_only_string_table_keys(folder)
+    ruby_source_keys = tskt_ruby_source_keys(folder)
+    han_only_review = tskt_han_only_review_keys(folder)
+    if not preserve_existing:
+        merge_ui_into(mapping)
     dump = dump_path(root)
     order = list(parse_xuat(dump)) if dump.is_file() else list(mapping)
     seen = set(order)
@@ -1743,19 +4292,53 @@ def fill_dump(root: Path, translate, on_progress=None) -> tuple[int, int]:
             continue
         order.append(src)
         seen.add(src)
-    seed_terms_from_mapping(folder, mapping)
-    pending = pending_for_fill(mapping)
-    total = len(pending)
+    if not preserve_existing:
+        seed_terms_from_mapping(folder, mapping)
+    # Seeded candidates can become usable terms in this same one-click run.
+    # Reload after seeding, then retain the unmerged per-game table for the
+    # narrow name-residue repair (default/general glossaries stay prompt-only).
+    terms = load_term_dests(folder)
+    explicit_name_terms = parse_xuat(folder / TERMS_NAME)
+    pending = (
+        pending_for_fill(
+            mapping,
+            japanese_string_table_keys=table_keys,
+            accepted_same_form_keys=accepted_same_form,
+            contextual_only_keys=contextual_only,
+            tskt_han_only_review_keys=han_only_review,
+        )
+        if not preserve_existing
+        else pending_for_catch_up(
+            mapping,
+            japanese_string_table_keys=table_keys,
+            accepted_same_form_keys=accepted_same_form,
+            contextual_only_keys=contextual_only,
+            tskt_han_only_review_keys=han_only_review,
+        )
+    )
+    if only_sources is not None:
+        pending = [src for src in pending if src in only_sources]
+    term_keys = pending_terms(folder, contextual_only, preserve_existing) if not preserve_existing or prepare_terms else []
+    total = len(set(pending).union(term_keys))
     filled = 0
 
     def persist() -> None:
         filled_map = {}
+        generated_frame_keys = tskt_generated_cache_keys(folder)
         for src in order:
+            # A TSKT whole-frame row belongs exclusively to its generated
+            # cache. Persisting it again in 01_filled makes a later run mistake
+            # its own mirror for an editor-owned full-sentence translation.
+            if src in generated_frame_keys:
+                continue
             dst = mapping.get(src, "")
             if not dst:
                 continue
-            mapping[src] = polish_filled_dest(src, dst, terms=terms)
-            filled_map[src] = mapping[src]
+            filled_map[src] = (
+                polish_filled_dest(src, dst, terms=terms)
+                if not preserve_existing
+                else dst
+            )
         write_xuat(folder / "01_filled.txt", filled_map, order)
         for name in (PREEXTRACT_NAME, UNMATCHED_NAME):
             path = folder / name
@@ -1763,6 +4346,18 @@ def fill_dump(root: Path, translate, on_progress=None) -> tuple[int, int]:
                 continue
             extracted = parse_xuat(path)
             for src in list(extracted):
+                # In catch-up mode a different 01 value is a possible human
+                # complete-sentence correction.  Do not copy it backwards
+                # into 00_preextract: that would falsely make it look like an
+                # automatic mirror eligible for a later terminology upgrade.
+                if (
+                    preserve_existing
+                    and name == PREEXTRACT_NAME
+                    and src in preextract_before
+                    and src in filled_before
+                    and filled_before[src] != preextract_before[src]
+                ):
+                    continue
                 dst = mapping.get(src, "")
                 if not dst:
                     continue
@@ -1772,8 +4367,27 @@ def fill_dump(root: Path, translate, on_progress=None) -> tuple[int, int]:
                     extracted[src] = dst
             write_xuat(path, extracted)
 
-    filled += fill_term_dests(folder, mapping, translate)
-    pending = pending_for_fill(mapping)
+    if term_keys:
+        filled += fill_term_dests(folder, mapping, translate, term_keys)
+    pending = (
+        pending_for_fill(
+            mapping,
+            japanese_string_table_keys=table_keys,
+            accepted_same_form_keys=accepted_same_form,
+            contextual_only_keys=contextual_only,
+            tskt_han_only_review_keys=han_only_review,
+        )
+        if not preserve_existing
+        else pending_for_catch_up(
+            mapping,
+            japanese_string_table_keys=table_keys,
+            accepted_same_form_keys=accepted_same_form,
+            contextual_only_keys=contextual_only,
+            tskt_han_only_review_keys=han_only_review,
+        )
+    )
+    if only_sources is not None:
+        pending = [src for src in pending if src in only_sources]
     total = max(total, len(pending))
     leftover: list[str] = []
     for src in pending:
@@ -1791,21 +4405,52 @@ def fill_dump(root: Path, translate, on_progress=None) -> tuple[int, int]:
         chunk = local_qwen.fill_chunk()
         for i in range(0, len(pending), chunk):
             batch = pending[i : i + chunk]
-            out = translate(batch)
+            translated_batch = [
+                japanese_ruby_visible_text(src) if src in ruby_source_keys else src
+                for src in batch
+            ]
+            out = translate(translated_batch)
             for src, dst in zip(batch, out):
-                text = polish_filled_dest(src, str(dst or "").strip(), terms=terms)
+                text = polish_filled_dest(
+                    src,
+                    str(dst or "").strip(),
+                    terms=terms,
+                    explicit_name_terms=explicit_name_terms,
+                )
+                if "{" in src or "{" in text or "}" in src or "}" in text:
+                    if not format_compatible_for_translation(
+                        src, text, allow_japanese_ruby=src in ruby_source_keys
+                    ):
+                        continue
                 if text and text != src and not HIRA_RE.search(text):
                     mapping[src] = text
+                    add_japanese_ruby_visible_alias(
+                        mapping, order, src, text,
+                        allow_japanese_ruby=src in ruby_source_keys,
+                    )
                     filled += 1
+                elif text == src and (src in table_keys or src in han_only_review):
+                    accept_same_form_string_table_translation(folder, src)
+                    accepted_same_form.add(src)
             done = min(i + chunk, len(pending))
+            if on_batch_saved is not None or done % 64 == 0 or done == len(pending):
+                persist()
+                if on_batch_saved is not None:
+                    on_batch_saved()
             if on_progress is not None:
                 on_progress(done, len(pending))
-            if done % 64 == 0 or done == len(pending):
-                persist()
     else:
         persist()
-    polish_text_folder(folder)
+    # A repeat one-click run preserves existing prose, but can safely upgrade
+    # only rows that still prove they are automatic mirrors/cache entries.
+    polish_text_folder(folder, explicit_name_upgrade_only=preserve_existing)
     expand_variant_keys(folder)
+    frames = build_tskt_full_frame_cache(root)
+    if frames["added"] or frames["updated"] or frames["removed"]:
+        log(
+            "TSKT 整框缓存 "
+            f"eligible={frames['eligible']} new={frames['added']} updated={frames['updated']} removed={frames['removed']} preserved={frames['preserved']}"
+        )
     return filled, total
 
 
@@ -1817,7 +4462,7 @@ def setup_game(root: Path) -> dict[str, str]:
     if exe is None:
         raise RuntimeError("这一层找不到游戏 exe。")
     install_plugins(root, backend, exe)
-    write_translator_config(root)
+    write_translator_config(root, backend)
     silence_bepinex_console(root)
     text_dir(root).mkdir(parents=True, exist_ok=True)
     write_ui_glossary(root)
@@ -1829,6 +4474,7 @@ def setup_game(root: Path) -> dict[str, str]:
     seed_terms_from_mapping(text_dir(root), load_all_maps(text_dir(root), skip_names={VARIANT_NAME}))
     launcher = write_launcher(root, exe)
     write_marker(root)
+    write_runtime_marker(root)
     return {
         "backend": backend,
         "exe": exe.name,

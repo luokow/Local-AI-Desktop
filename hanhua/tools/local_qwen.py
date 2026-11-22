@@ -91,6 +91,8 @@ def emit(kind: str, phase: str, **kwargs: Any) -> None:
         "message": str(kwargs.get("message") or ""),
         "output": str(kwargs.get("output") or ""),
         "empty": int(kwargs.get("empty", 0) or 0),
+        "outcome": str(kwargs.get("outcome") or ""),
+        "image_pages": int(kwargs.get("image_pages", 0) or 0),
     }
     sys.stdout.write(json.dumps(rec, ensure_ascii=False) + "\n")
     sys.stdout.flush()
@@ -1304,6 +1306,7 @@ def translate_texts(
     model: str | None = None,
     glossary: str = "",
     leftover: bool = False,
+    timeout: int = TIMEOUT,
 ) -> list[str]:
     name = str(model or active_local_model() or LOCAL_MODEL).strip() or LOCAL_MODEL
     return translate_chat(
@@ -1314,6 +1317,7 @@ def translate_texts(
         system,
         glossary=glossary,
         leftover=leftover,
+        timeout=timeout,
     )
 
 

@@ -14,6 +14,6 @@ echo Open Local AI first. Do not start MiniMax H3 / ComfyUI.
 echo Drag a Unity game folder onto this bat, or pick a folder in the next window.
 echo Plugins go into the game directory. Original assets are not copied.
 echo.
-"%PYEXE%" "%~dp0tools\one_click_unity.py" --fill %*
+"%PYEXE%" "%~dp0tools\one_click_unity.py" %*
 echo.
 pause

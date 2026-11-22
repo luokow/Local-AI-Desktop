@@ -1,0 +1,4 @@
+# Unity 6000.x Addressables need UnityPy 1.25.4 or later.
+UnityPy>=1.25.4,<2
+# Extend an embedded dynamic TrueType source without renumbering its existing glyphs.
+fonttools>=4.60,<5
