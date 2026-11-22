@@ -79,6 +79,8 @@ var selected = args.Length == 0 ? null : args[0];
 var tests = new (string Name, Action Body)[]
 {
     ("settings-roundtrip", SettingsRoundTrip),
+    ("reading-layout-is-independent-and-normalized", ReadingLayoutIsIndependentAndNormalized),
+    ("hanhua-composer-bounds-preserve-task-controls", HanhuaComposerBoundsPreserveTaskControls),
     ("chat-attachments-default-text-only-and-compose", ChatAttachmentsDefaultTextOnlyAndCompose),
     ("chat-attachments-extract-pdf-text", ChatAttachmentsExtractPdfText),
     ("video-prompt-mentions-insert-reference-tags", VideoPromptMentionsInsertReferenceTags),
@@ -93,6 +95,7 @@ var tests = new (string Name, Action Body)[]
     ("startup-model-selection-persists-and-normalizes", StartupModelSelectionPersistsAndNormalizes),
     ("startup-page-stays-on-the-saved-choice", StartupPageStaysOnTheSavedChoice),
     ("startup-video-plan-does-not-write-chat-notice", StartupVideoPlanDoesNotWriteChatNotice),
+    ("startup-none-notice-reflects-existing-service", StartupNoneNoticeReflectsExistingService),
     ("video-generation-settings-persist-and-validate", VideoGenerationSettingsPersistAndValidate),
     ("video-generation-overrides-apply-without-changing-defaults", VideoGenerationOverridesApplyWithoutChangingDefaults),
     ("composer-height-is-bounded-and-adaptive", ComposerHeightIsBoundedAndAdaptive),
@@ -109,6 +112,7 @@ var tests = new (string Name, Action Body)[]
     ("model-start-lock-retires-stale-recovery-guard", ModelStartLockRetiresStaleRecoveryGuard),
     ("model-lifecycle-log-redacts-paths-and-content", ModelLifecycleLogRedactsPathsAndContent),
     ("owned-model-stop-records-lifecycle", OwnedModelStopRecordsLifecycle),
+    ("stop-skips-health-requests-to-inactive-services", StopSkipsHealthRequestsToInactiveServices),
     ("model-restart-transaction-restores-previous-runtime", ModelRestartTransactionRestoresPreviousRuntime),
     ("settings-number-input-prefers-visible-uncommitted-text", SettingsNumberInputPrefersVisibleUncommittedText),
     ("generation-options-from-settings-carry-anti-repetition", GenerationOptionsFromSettingsCarryAntiRepetition),
@@ -156,6 +160,7 @@ var tests = new (string Name, Action Body)[]
     ("app-paths-handle-trailing-directory-separator", AppPathsHandleTrailingDirectorySeparator),
     ("occupied-unhealthy-port-blocks-model-launch", OccupiedUnhealthyPortBlocksModelLaunch),
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
+    ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
     ("markdown-strong-is-presented-without-markers", MarkdownStrongIsPresentedWithoutMarkers),
     ("markdown-html-is-shown-as-inert-text", MarkdownHtmlIsShownAsInertText),
     ("markdown-blocks-and-links-preserve-safe-semantics", MarkdownBlocksAndLinksPreserveSafeSemantics),
@@ -167,6 +172,7 @@ var tests = new (string Name, Action Body)[]
     ("window-close-waits-for-cleanup-before-approval", WindowCloseWaitsForCleanupBeforeApproval),
     ("exit-prompt-is-presented-without-a-model", ExitPromptIsPresentedWithoutAModel),
     ("system-notice-policy-filters-model-lifecycle", SystemNoticePolicyFiltersModelLifecycle),
+    ("empty-session-placeholder-preserves-real-messages", EmptySessionPlaceholderPreservesRealMessages),
     ("generation-transcript-upsert-is-idempotent", GenerationTranscriptUpsertIsIdempotent),
     ("video-service-config-rejects-non-loopback", VideoServiceConfigRejectsNonLoopback),
     ("comfyui-health-requires-h3-node", ComfyUiHealthRequiresH3Node),
@@ -175,6 +181,7 @@ var tests = new (string Name, Action Body)[]
     ("comfyui-venv-identity-includes-base-python", ComfyUiVenvIdentityIncludesBasePython),
     ("minimax-h3-submits-configured-graph", MiniMaxH3SubmitsConfiguredGraph),
     ("comfyui-socket-progress-and-interrupt", ComfyUiSocketProgressAndInterrupt),
+    ("comfyui-cancel-targets-one-prompt-without-global-fallback", ComfyUiCancelTargetsOnePromptWithoutGlobalFallback),
     ("minimax-h3-rejects-invalid-direct-settings", MiniMaxH3RejectsInvalidDirectSettings),
     ("minimax-h3-parses-job-status-error-and-contained-output", MiniMaxH3ParsesJobStatusAndOutput),
     ("minimax-h3-resolves-savevideo-history-images-output", MiniMaxH3ResolvesSaveVideoHistoryImagesOutput),
@@ -184,7 +191,13 @@ var tests = new (string Name, Action Body)[]
     ("video-job-liveness-requires-multi-signal-for-stuck", VideoJobLivenessRequiresMultiSignalForStuck),
     ("video-job-liveness-marks-oom-backend-error", VideoJobLivenessMarksOomBackendError),
     ("video-checkpoint-store-roundtrip", VideoCheckpointStoreRoundTrip),
+    ("h3-terminal-state-persists-before-first-boundary", H3TerminalStatePersistsBeforeFirstBoundary),
     ("video-segmented-workflow-builds-resume-chain", VideoSegmentedWorkflowBuildsResumeChain),
+    ("h3-checkpoint-workflow-preserves-sampler-and-resume-identity", H3CheckpointWorkflowPreservesSamplerAndResumeIdentity),
+    ("h3-checkpoint-effective-fingerprint-and-schema1-compatibility", H3CheckpointEffectiveFingerprintAndSchema1Compatibility),
+    ("h3-checkpoint-discovers-boundaries-after-client-exit", H3CheckpointDiscoversBoundariesAfterClientExit),
+    ("h3-checkpoint-node-capability-requires-contract", H3CheckpointNodeCapabilityRequiresContract),
+    ("h3-checkpoint-media-fingerprint-binds-file-content", H3CheckpointMediaFingerprintBindsFileContent),
     ("video-progress-prefers-backend-then-units-then-steps", VideoProgressPrefersBackendThenUnitsThenSteps),
     ("video-progress-estimates-remaining-from-steps", VideoProgressEstimatesRemainingFromSteps),
     ("video-progress-formats-status-with-eta", VideoProgressFormatsStatusWithEta),
@@ -193,6 +206,7 @@ var tests = new (string Name, Action Body)[]
     ("video-error-summary-keeps-oom-short", VideoErrorSummaryKeepsOomShort),
     ("video-media-validation-requires-images-for-modes", VideoMediaValidationRequiresImagesForModes),
     ("video-media-graph-switches-conditioning-nodes", VideoMediaGraphSwitchesConditioningNodes),
+    ("video-media-async-upload-covers-reference-family", VideoMediaAsyncUploadCoversReferenceFamily),
     ("video-media-h3-profile-enables-safe-8gb-modes", VideoMediaH3ProfileEnablesSafe8GbModes),
     ("video-media-prompt-tag-hints-for-modes", VideoMediaPromptTagHintsForModes),
     ("video-media-reference-composer-stays-on-one-strip", VideoMediaReferenceComposerStaysOnOneStrip),
@@ -202,6 +216,7 @@ var tests = new (string Name, Action Body)[]
     ("model-settings-cards-follow-the-selected-profile", ModelSettingsCardsFollowTheSelectedProfile),
     ("model-profile-import-discovers-one-gguf-and-persists-unique-id", ModelProfileImportDiscoversOneGgufAndPersistsUniqueId),
     ("video-profile-catalog-selects-and-validates", VideoProfileCatalogSelectsAndValidates),
+    ("video-retry-presentation-distinguishes-h3", VideoRetryPresentationDistinguishesH3),
     ("video-profile-catalog-add-replace-roundtrip", VideoProfileCatalogAddReplaceRoundTrip),
     ("video-profile-capability-edits-validate-and-roundtrip", VideoProfileCapabilityEditsValidateAndRoundTrip),
     ("video-profile-import-clones-compatible-workflow-for-comfy-root", VideoProfileImportClonesCompatibleWorkflowForComfyRoot),
@@ -212,6 +227,7 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-cloud-config-is-selected-in-settings", HanhuaCloudConfigIsSelectedInSettings),
     ("settings-section-follows-workspace", SettingsSectionFollowsWorkspace),
     ("hanhua-game-command-local-and-aliyun", HanhuaGameCommandLocalAndAliyun),
+    ("hanhua-composer-hint-follows-selected-engine", HanhuaComposerHintFollowsSelectedEngine),
     ("hanhua-unity-command-routes-without-rewriting-rm", HanhuaUnityCommandRoutesWithoutRewritingRm),
     ("hanhua-unity-catch-up-fills-without-reinstall", HanhuaUnityCatchUpFillsWithoutReinstall),
     ("hanhua-image-commands-order-and-engine", HanhuaImageCommandsOrderAndEngine),
@@ -219,9 +235,11 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-catch-up-commands-pass-missing-and-changed-flags", HanhuaCatchUpCommandsPassMissingAndChangedFlags),
     ("hanhua-start-prompts-when-same-source-already-succeeded", HanhuaStartPromptsWhenSameSourceAlreadySucceeded),
     ("hanhua-progress-parses-jsonl-and-plain-lines", HanhuaProgressParsesJsonlAndPlainLines),
+    ("hanhua-completion-uses-script-receipt-without-overclaiming", HanhuaCompletionUsesScriptReceiptWithoutOverclaiming),
+    ("hanhua-progress-counter-only-log", HanhuaProgressCounterOnlyLog),
     ("hanhua-progress-formats-elapsed-and-remaining-like-video", HanhuaProgressFormatsElapsedAndRemainingLikeVideo),
     ("hanhua-progress-keeps-book-total-when-retry-batch-is-smaller", HanhuaProgressKeepsBookTotalWhenRetryBatchIsSmaller),
-    ("hanhua-progress-spans-phases-so-fill-complete-is-not-done", HanhuaProgressSpansPhasesSoFillCompleteIsNotDone),
+    ("hanhua-progress-shows-only-reported-phase-counts", HanhuaProgressShowsOnlyReportedPhaseCounts),
     ("hanhua-begin-phase-clears-fill-counters-before-typeset", HanhuaBeginPhaseClearsFillCountersBeforeTypeset),
     ("hanhua-catch-up-progress-uses-actual-phase-list", HanhuaCatchUpProgressUsesActualPhaseList),
     ("hanhua-progress-waits-before-eta-and-uses-page-units", HanhuaProgressWaitsBeforeEtaAndUsesPageUnits),
@@ -1459,6 +1477,84 @@ static void SettingsRoundTrip()
     }
 }
 
+static void ReadingLayoutIsIndependentAndNormalized()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"reading-layout-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var path = Path.Combine(directory, "reading-layout.json");
+        var store = new ReadingLayoutStore(path);
+        Equal(ReadingLayoutPreferences.SafeDefaults, store.Load().Preferences, "missing reading layout must use independent defaults");
+
+        var normalized = new ReadingLayoutPreferences
+        {
+            BodyFontSize = 99,
+            InputFontSize = 1,
+            UiFontSize = 99,
+            ManualInputRatio = 2,
+        }.Normalize();
+        Equal(ReadingLayoutPreferences.MaximumBodyFontSize, normalized.BodyFontSize, "body font must stay within its declared range");
+        Equal(ReadingLayoutPreferences.MinimumInputFontSize, normalized.InputFontSize, "input font must stay within its declared range");
+        Equal(ReadingLayoutPreferences.MaximumUiFontSize, normalized.UiFontSize, "UI font must stay within its declared range");
+        Equal(ReadingLayoutPreferences.MaximumManualInputRatio, normalized.ManualInputRatio, "manual input ratio must stay within its declared range");
+        Equal(null, new ReadingLayoutPreferences { ManualInputRatio = double.NaN }.Normalize().ManualInputRatio, "NaN manual input ratio must restore automatic height");
+        Equal(null, new ReadingLayoutPreferences { ManualInputRatio = double.PositiveInfinity }.Normalize().ManualInputRatio, "infinite manual input ratio must restore automatic height");
+
+        File.WriteAllText(path, """{"BodyFontSize":17,"ManualInputRatio":0.32}""");
+        var previous = store.Load().Preferences;
+        Equal(17, previous.BodyFontSize, "retain existing global font");
+        Equal(.32, previous.ManualInputRatio, "retain old chat ratio");
+        Equal(null, previous.VideoInputRatio, "video starts in adaptive layout");
+        Equal(true, previous.LogFollow && previous.LogWrap && previous.ShowStatusBadges, "new controls default on with old files");
+        normalized = normalized with
+        {
+            VideoInputRatio = .24, HanhuaInputRatio = .55, CompactDensity = true, WideSettings = true,
+            VideoPreviewActualSize = true, WrapCode = false, LogFollow = false, LineSpacingPercent = 120,
+        };
+        Equal(normalized with { VideoInputRatio = null, VideoPreviewActualSize = false }, normalized.ResetWorkspace("video"), "reset only video");
+        Equal(normalized with { HanhuaInputRatio = null, LogFollow = true }, normalized.ResetWorkspace("hanhua"), "reset only translation");
+        Equal(normalized with { WideSettings = false }, normalized.ResetWorkspace("settings"), "reset only settings");
+        Equal(normalized with { ManualInputRatio = null, WrapCode = true }, normalized.ResetWorkspace("chat"), "reset only chat");
+        Equal(135, (normalized with { LineSpacingPercent = 180 }).Normalize().LineSpacingPercent, "bound line spacing");
+        Equal(.75, (normalized with { HanhuaInputRatio = 15 }).Normalize().HanhuaInputRatio, "bound translated layout");
+        store.Save(normalized);
+        Equal(normalized, new ReadingLayoutStore(path).Load().Preferences, "independent reading layout must round-trip");
+        var json = File.ReadAllText(path);
+        Equal(false, json.Contains("model_path", StringComparison.Ordinal), "reading layout must not write model configuration");
+        Equal(false, json.Contains("video_generation", StringComparison.Ordinal), "reading layout must not write generation settings");
+        Equal(0, Directory.GetFiles(directory, "*.tmp").Length, "atomic reading layout save must not leave a temporary file");
+
+        File.WriteAllText(path, "{");
+        var corrupt = store.Load();
+        Equal(ReadingLayoutPreferences.SafeDefaults, corrupt.Preferences, "corrupt reading layout must fall back safely");
+        Equal(true, !string.IsNullOrWhiteSpace(corrupt.Warning) && File.Exists(corrupt.CorruptBackupPath!), "corrupt reading layout must be preserved for recovery");
+    }
+    finally
+    {
+        Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void HanhuaComposerBoundsPreserveTaskControls()
+{
+    var standard = HanhuaLayoutBounds.Calculate(rootHeight: 648, fixedOutsideComposerHeight: 136);
+    Equal(168d, standard.Minimum, "standard translation composer must keep its task controls reachable");
+    Equal(392d, standard.Maximum, "standard translation composer must retain the normal log viewport");
+
+    var narrow = HanhuaLayoutBounds.Calculate(rootHeight: 380, fixedOutsideComposerHeight: 136);
+    Equal(168d, narrow.Minimum, "narrow translation composer must retain its 168-DIP task row");
+    Equal(212d, narrow.Maximum, "narrow translation composer must retain a usable drag range");
+
+    var tall = HanhuaLayoutBounds.Calculate(rootHeight: 1600, fixedOutsideComposerHeight: 136);
+    Equal(240d, tall.Minimum, "tall translation composer must obey the persisted 15 percent lower bound");
+    Equal(1200d, tall.Maximum, "tall translation composer must obey the persisted 75 percent upper bound");
+
+    var insufficient = HanhuaLayoutBounds.Calculate(rootHeight: 300, fixedOutsideComposerHeight: 136);
+    Equal(164d, insufficient.Minimum, "extremely short layouts must prioritize the available task row");
+    Equal(164d, insufficient.Maximum, "extremely short layouts must not store a visually impossible row height");
+}
+
 static void ModelSettingsCardsFollowTheSelectedProfile()
 {
     var fast = new TextModelProfile("fast", "Fast", "llama.cpp-openai", new ModelServiceConfig
@@ -2342,6 +2438,16 @@ static void StartupVideoPlanDoesNotWriteChatNotice()
     Equal("正在启动当前文本模型…", text.ChatNotice, "text startup may use the chat notice owner");
 }
 
+static void StartupNoneNoticeReflectsExistingService()
+{
+    var none = StartupModelPlan.Resolve(StartupModelSelection.None);
+    Equal(false, none.StartTextModel, "none startup must not start a text model");
+    Equal(false, none.StartVideoModel, "none startup must not start a video model");
+    Equal("已按设置打开客户端，未自动启动模型。", none.ChatNotice, "none startup keeps the no-start fallback notice");
+    Equal("已发现可用的本地模型服务，可以开始聊天。", StartupModelPlan.ChatNoticeForTextServiceAvailability(true),
+        "an already healthy service must be presented as ready instead of not started");
+}
+
 static void VideoPreviewLayoutFitsMediaAspect()
 {
     var landscape = VideoPreviewLayout.Fit(1000, 600, 864, 480);
@@ -2371,6 +2477,19 @@ static void ComposerHeightIsBoundedAndAdaptive()
     var shortText = ComposerHeightPolicy.Resolve(viewportHeight: 1080, desiredContentHeight: 40);
     Equal(78d, shortText.AppliedHeight, "short input keeps the shared three-line minimum");
     Equal(false, shortText.UsesInternalScroll, "short input does not need internal scrolling");
+
+    var compactChat = ComposerHeightPolicy.Resolve(
+        viewportHeight: 1080,
+        desiredContentHeight: 20,
+        minimumHeight: 34);
+    Equal(34d, compactChat.AppliedHeight, "chat may opt into a compact single-line minimum");
+
+    var compactChatLongDraft = ComposerHeightPolicy.Resolve(
+        viewportHeight: 1080,
+        desiredContentHeight: 260,
+        minimumHeight: 34);
+    Equal(188d, compactChatLongDraft.AppliedHeight, "a compact chat minimum must retain the existing long-draft cap");
+    Equal(true, compactChatLongDraft.UsesInternalScroll, "a compact chat long draft must still scroll internally");
 
     var mediumWindow = ComposerHeightPolicy.Resolve(viewportHeight: 820, desiredContentHeight: 132);
     Equal(132d, mediumWindow.AppliedHeight, "content grows inside the six-line medium-window budget");
@@ -2670,6 +2789,23 @@ static void AppIconContainsRequiredFrameSizes()
     Equal("16,20,24,32,48,64,128,256", string.Join(',', sizes), "the icon must expose the exact approved frame sizes");
 }
 
+static void MarkdownTableKeepsRowsAndCopyText()
+{
+    var markdown = "前文\n\n| 镜头 | 方法 |\n| --- | --- |\n| 1 | **近景**<br>补充 |\n| 远景 | 固定 |\n\n后文";
+    var blocks = MarkdownPresentation.Parse(markdown);
+    var rows = blocks.Where(block => block.Kind == MarkdownBlockKind.TableRow).ToArray();
+    Equal(3, rows.Length, "group cells by rows");
+    Equal(1, rows[0].Level, "mark the header for emphasis");
+    Equal(true, rows[1].Inlines.Any(run => run.Text == "近景" && run.Style.HasFlag(MarkdownInlineStyle.Strong)),
+        "retain inline formatting");
+    Equal("前文\n\n镜头\t方法\n1\t近景\n补充\n远景\t固定\n\n后文", MarkdownPresentation.ToPlainText(markdown),
+        "copy the table as tab-separated cells and preserve cell line breaks");
+    Equal(true, string.Concat(rows[1].Inlines.Select(run => run.Text)).Contains('\n'),
+        "an HTML line break in a table cell must remain a rendered line break");
+    Equal(false, rows[1].Inlines.Any(run => run.Text.Contains("<br", StringComparison.OrdinalIgnoreCase)),
+        "an HTML line break in a table cell must never be shown as raw markup");
+}
+
 static void MarkdownStrongIsPresentedWithoutMarkers()
 {
     var blocks = MarkdownPresentation.Parse("普通文字 **重点内容** 结尾");
@@ -2693,7 +2829,7 @@ static void MarkdownHtmlIsShownAsInertText()
 
 static void MarkdownBlocksAndLinksPreserveSafeSemantics()
 {
-    const string markdown = "# 标题\n\n- 列表项\n\n> 引用\n\n`行内代码` 与 [网站](https://example.com) 和 [本地](file:///C:/secret.txt)\n\n```csharp\nConsole.WriteLine(1);\n```";
+    const string markdown = "# 标题\n\n- 列表项\n\n> 引用\n\n`行内代码 <br>` 与 [网站](https://example.com) 和 [本地](file:///C:/secret.txt)\n\n```csharp\nConsole.WriteLine(\"<br>\");\n```";
     var blocks = MarkdownPresentation.Parse(markdown);
 
     Equal(true, blocks.Any(block => block.Kind == MarkdownBlockKind.Heading && block.Level == 1),
@@ -2702,8 +2838,8 @@ static void MarkdownBlocksAndLinksPreserveSafeSemantics()
         "unordered lists must keep a visible bullet");
     Equal(true, blocks.Any(block => block.Kind == MarkdownBlockKind.Quote),
         "quote structure must be preserved");
-    Equal(true, blocks.SelectMany(block => block.Inlines).Any(run => run.Style.HasFlag(MarkdownInlineStyle.Code) && run.Text == "行内代码"),
-        "inline code must retain code styling");
+    Equal(true, blocks.SelectMany(block => block.Inlines).Any(run => run.Style.HasFlag(MarkdownInlineStyle.Code) && run.Text == "行内代码 <br>"),
+        "an HTML-looking tag inside inline code must remain literal code");
     var runs = blocks.SelectMany(block => block.Inlines).ToArray();
     var webLink = runs.FirstOrDefault(run => run.Text == "网站");
     Equal(true, webLink is not null, "HTTP link label must remain visible");
@@ -2715,6 +2851,8 @@ static void MarkdownBlocksAndLinksPreserveSafeSemantics()
         "file links must remain inert");
     Equal(true, blocks.Any(block => block.Kind == MarkdownBlockKind.Code && block.Language == "csharp"),
         "fenced code blocks must preserve the language hint");
+    Equal(true, blocks.Any(block => block.Kind == MarkdownBlockKind.Code && string.Concat(block.Inlines.Select(run => run.Text)).Contains("<br>", StringComparison.Ordinal)),
+        "an HTML-looking tag inside fenced code must remain literal code");
 }
 
 static void MarkdownCopyCombinesTheWholeMessage()
@@ -2811,6 +2949,19 @@ static void SystemNoticePolicyFiltersModelLifecycle()
         "real session system lines remain durable");
     Equal(true, SystemNoticePolicy.ShouldPersist("你", "任意用户输入"),
         "user turns always persist");
+}
+
+static void EmptySessionPlaceholderPreservesRealMessages()
+{
+    const string empty = "新会话已开始。可在顶栏切换或新建会话；切换不会中断其它会话的生成。";
+    Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", empty), "old empty-session filler is replaced by the empty view");
+    Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("system", "当前会话为空。"), "empty restored session uses the same view");
+    Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", "已清空当前会话内容。其它会话与 MemOS/日志文件未被删除。"), "clear confirmation belongs to status, not transcript");
+    Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("你", empty), "identical user text is real content");
+    Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("Qwen", empty), "identical assistant text is real content");
+    Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", "生成失败：网络连接中断。"), "actual system errors must remain visible");
+    Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", "新会话已开始。导入记录失败。"), "do not hide system messages by a broad prefix");
+    Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", null), "missing text is not a known placeholder");
 }
 
 static void GenerationTranscriptUpsertIsIdempotent()
@@ -3129,6 +3280,25 @@ static void ModelRestartTransactionRestoresPreviousRuntime()
     Equal("stop-previous,start-candidate,restore-persistent,stop-candidate,start-previous", string.Join(',', steps), "rollback steps must restore disk and runtime in a deterministic order");
 }
 
+static void StopSkipsHealthRequestsToInactiveServices()
+{
+    using var reserved = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork);
+    reserved.Client.ExclusiveAddressUse = true;
+    reserved.Client.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+    var port = ((System.Net.IPEndPoint)reserved.Client.LocalEndPoint!).Port;
+    var http = new VideoHttpHandler("{}");
+    var options = new LocalModelOptions(
+        new Uri($"http://127.0.0.1:{port}/health"), new Uri($"http://127.0.0.1:{port}/v1/chat/completions"),
+        "unused-server.exe", "unused-model.gguf", "unused.log", port, "fixture", 4096, 0, false, false, 1, 30);
+    using var chat = new AsyncDisposableAdapter(new QwenServiceManager(options, new CountingLauncher(), new HttpClient(http)));
+    using var video = new AsyncComfyUiAdapter(new ComfyUiServiceManager(VideoFixtureConfig() with { Port = port }, new HttpClient(http)));
+
+    video.Value.StopServiceAsync().GetAwaiter().GetResult();
+    chat.Value.StopServiceAsync().GetAwaiter().GetResult();
+
+    Equal("", string.Join(", ", http.Paths), "exit must skip HTTP requests when the model port has no listener");
+}
+
 static void OwnedModelStopRecordsLifecycle()
 {
     var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"qwen-owned-stop-log-{Guid.NewGuid():N}");
@@ -3240,6 +3410,11 @@ static void ComfyUiSocketProgressAndInterrupt()
     Equal("failed", error.Status, "execution_error fails the job");
     Equal("CUDA out of memory", error.Error, "the server exception message is the error");
 
+    var interrupted = """{"type":"execution_interrupted","data":{"prompt_id":"job-a"}}""";
+    Equal(true, ComfyUiJobResponseParser.TryReadSocket(interrupted, "job-a", out var cancelled),
+        "execution_interrupted is a terminal signal");
+    Equal("cancelled", cancelled.Status, "execution_interrupted must remain cancelled through the H3 terminal path");
+
     var done = """{"type":"execution_success","data":{"prompt_id":"job-a"}}""";
     Equal(true, ComfyUiJobResponseParser.TryReadSocket(done, "job-a", out var success), "execution_success completes the job");
     Equal("completed", success.Status, "success is terminal completed");
@@ -3248,7 +3423,41 @@ static void ComfyUiSocketProgressAndInterrupt()
     using var client = new MiniMaxH3VideoClient(VideoFixtureConfig(), new HttpClient(handler));
     client.CancelAsync("job-a").GetAwaiter().GetResult();
     Equal("POST", handler.Method, "cancel uses POST");
-    Equal("/interrupt", handler.Path, "cancel stops the running ComfyUI prompt");
+    Equal("/api/jobs/job-a/cancel", handler.Path, "cancel uses the server's atomic per-prompt cancellation endpoint");
+}
+
+static void ComfyUiCancelTargetsOnePromptWithoutGlobalFallback()
+{
+    var handler = new TargetedCancelHandler(runningPromptId: "job-a", pendingPromptId: "job-b");
+    using var client = new MiniMaxH3VideoClient(VideoFixtureConfig(), new HttpClient(handler));
+
+    client.CancelAsync("job-b").GetAwaiter().GetResult();
+    Equal(false, handler.RunningCancelled, "cancelling queued B must not interrupt running A");
+    Equal(true, handler.PendingCancelled, "cancelling queued B must remove B only");
+    Equal("/api/jobs/job-b/cancel", handler.Paths.Single(), "cancel must use the atomic per-prompt endpoint");
+    Equal(false, handler.UsedGlobalInterrupt, "cancel must never post a bodyless global interrupt");
+
+    client.CancelAsync("already-finished").GetAwaiter().GetResult();
+    Equal(false, handler.RunningCancelled, "a terminal or unknown id must not affect running A");
+    Equal(true, handler.PendingCancelled, "a terminal or unknown id must not affect earlier B cancellation");
+
+    client.CancelAsync("   ").GetAwaiter().GetResult();
+    Equal(2, handler.Paths.Count, "an empty prompt id is a local no-op");
+
+    client.CancelAsync("job-a").GetAwaiter().GetResult();
+    Equal(true, handler.RunningCancelled, "cancelling running A must target A only");
+    Equal(true, handler.PendingCancelled, "cancelling A must leave earlier B cancellation unchanged");
+
+    var escaped = new VideoHttpHandler("{}");
+    using var escapedClient = new MiniMaxH3VideoClient(VideoFixtureConfig(), new HttpClient(escaped));
+    escapedClient.CancelAsync("job/a?b").GetAwaiter().GetResult();
+    Equal("/api/jobs/job%2Fa%3Fb/cancel", escaped.Path,
+        "a prompt id must stay one encoded path segment");
+
+    using var unsupportedClient = new MiniMaxH3VideoClient(VideoFixtureConfig(), new HttpClient(new UnavailableCancelHandler()));
+    Throws<HttpRequestException>(
+        () => unsupportedClient.CancelAsync("job-a").GetAwaiter().GetResult(),
+        "a service without targeted cancellation must fail safely instead of using global interrupt");
 }
 
 static void MiniMaxH3ParsesJobStatusAndOutput()
@@ -3401,6 +3610,62 @@ static void VideoCheckpointStoreRoundTrip()
         Equal(1478335823, loaded.Seed, "seed must round-trip for identical noise continuation");
         store.Clear();
         Equal(true, store.Load() is null, "clear must remove the checkpoint file");
+    }
+    finally
+    {
+        if (File.Exists(path)) File.Delete(path);
+    }
+}
+
+static void H3TerminalStatePersistsBeforeFirstBoundary()
+{
+    var binding = new H3CheckpointBinding(
+        RunId: "0123456789abcdef0123456789abcdef",
+        SessionId: "video-session-a",
+        ProfileId: "minimax-h3",
+        WorkflowSha256: new string('a', 64),
+        PromptSha256: new string('b', 64),
+        MediaSha256: new string('c', 64),
+        Width: 256,
+        Height: 256,
+        DurationSeconds: 15,
+        Steps: 15,
+        Seed: 20261118);
+    var path = Path.Combine(Path.GetTempPath(), $"h3-terminal-{Guid.NewGuid():N}.json");
+    try
+    {
+        Equal(true, VideoGenerationCheckpoint.CanPersistH3State(0, binding.Steps, boundaryFileExists: false),
+            "a terminal state before the first sampler boundary must be persisted");
+        Equal(false, VideoGenerationCheckpoint.CanPersistH3State(5, binding.Steps, boundaryFileExists: false),
+            "a positive sampler step cannot be persisted without its atomic latent");
+        Equal(true, VideoGenerationCheckpoint.CanPersistH3State(5, binding.Steps, boundaryFileExists: true),
+            "a published sampler boundary must be persisted");
+        Equal("cancelled", VideoGenerationCheckpoint.TerminalH3Status("cancelled", completedSteps: 0),
+            "a terminal backend interrupt before the first boundary must not become failed");
+        Equal("failed", VideoGenerationCheckpoint.TerminalH3Status("failed", completedSteps: 0),
+            "a pre-boundary backend failure must remain failed");
+        Equal("ready_to_resume", VideoGenerationCheckpoint.TerminalH3Status("cancelled", completedSteps: 5),
+            "a terminal backend interrupt keeps an existing boundary resumable");
+
+        var store = new VideoGenerationCheckpointStore(path);
+        store.Save(VideoGenerationCheckpoint.CreateH3(
+            binding, completedSteps: 0, segmentSize: 5, status: "cancelled", lastError: "interrupted"));
+        var cancelled = store.Load();
+        Equal("cancelled", cancelled?.Status, "first-boundary cancellation must replace running state");
+        Equal("interrupted", cancelled?.LastError, "first-boundary terminal reason must survive restart");
+        Equal(false, cancelled?.CanResume ?? true, "a zero-step terminal record cannot offer resume");
+
+        store.Save(VideoGenerationCheckpoint.CreateH3(
+            binding, completedSteps: 5, segmentSize: 5, status: "ready_to_resume", lastError: "backend failed"));
+        var resumable = store.Load();
+        Equal(true, resumable?.CanResume ?? false, "a later failed run keeps the published boundary resumable");
+        Equal("backend failed", resumable?.LastError, "a later failure keeps diagnostic detail");
+        Equal(true, VideoGenerationCheckpoint.CanClearAfterVerifiedOutput(resumable, binding.SessionId),
+            "the completed H3 job may clear only its own durable identity");
+        Equal(false, VideoGenerationCheckpoint.CanClearAfterVerifiedOutput(resumable, "video-session-b"),
+            "a completed H3 job must not clear another video's resumable state");
+        Equal(true, VideoGenerationCheckpoint.CanClearAfterVerifiedOutput(null, "video-session-b"),
+            "no checkpoint remains a no-op clear");
     }
     finally
     {
@@ -3588,6 +3853,61 @@ static void VideoMediaGraphSwitchesConditioningNodes()
     Equal(false, graph["5"]!["inputs"]!.AsObject().ContainsKey("first_frame"), "text mode must not keep keyframe inputs");
     Equal(false, graph.ContainsKey("load_vid_0"), "text mode must drop injected video loaders");
     Equal(false, graph.ContainsKey("load_aud_0"), "text mode must drop injected audio loaders");
+}
+
+static void VideoMediaAsyncUploadCoversReferenceFamily()
+{
+    var root = AppPaths.Discover().ProjectRoot;
+    var profile = new VideoModelProfileCatalogStore(root, Path.Combine(root, "runtime", "video-model-profiles.json"))
+        .Load().Resolve("minimax-h3") with { Service = VideoFixtureConfig() };
+    var directory = Path.Combine(Path.GetTempPath(), $"qwen-video-uploads-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    var image = Path.Combine(directory, "one.png");
+    var imageTwo = Path.Combine(directory, "two.png");
+    var video = Path.Combine(directory, "clip.mp4");
+    var audio = Path.Combine(directory, "tone.wav");
+    foreach (var path in new[] { image, imageTwo, video, audio }) File.WriteAllBytes(path, [1]);
+    try
+    {
+        var handler = new UploadRecordingHandler();
+        using var client = new ComfyUiWorkflowVideoClient(root, profile, new HttpClient(handler));
+        var settings = VideoGenerationSettings.SafeDefaults with { Width = 256, Height = 256, DurationSeconds = 5, Steps = 10, Seed = 1, RandomSeed = false };
+        var graph = client.BuildGraphObjectAsync(new VideoGenerationRequest("参考", settings,
+            new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage,
+                ReferenceImagePaths: [image, imageTwo], ReferenceVideoPaths: [video], ReferenceAudioPaths: [audio])))
+            .GetAwaiter().GetResult();
+        Equal("one.png", handler.Uploaded[0], "mixed reference uploads first image");
+        Equal("two.png", handler.Uploaded[1], "mixed reference uploads second image");
+        Equal("clip.mp4", handler.Uploaded[2], "mixed reference uploads video");
+        Equal("tone.wav", handler.Uploaded[3], "mixed reference uploads audio");
+        var inputs = graph["5"]!["inputs"]!.AsObject();
+        Equal(true, inputs.ContainsKey("ref_images.ref_image_1"), "mixed graph retains second image");
+        Equal(true, inputs.ContainsKey("ref_videos.ref_video_0"), "mixed graph wires uploaded video");
+        Equal(true, inputs.ContainsKey("ref_audios.ref_audio_0"), "mixed graph wires uploaded audio");
+
+        foreach (var legacyMode in new[] { VideoConditioningMode.ReferenceVideo, VideoConditioningMode.ReferenceAudio })
+        {
+            handler.Uploaded.Clear();
+            var legacyMedia = new VideoMediaInputs(legacyMode,
+                ReferenceImagePaths: [image], ReferenceVideoPaths: [video], ReferenceAudioPaths: [audio]);
+            var legacyGraph = client.BuildGraphObjectAsync(new VideoGenerationRequest("参考", settings, legacyMedia))
+                .GetAwaiter().GetResult();
+            Equal("one.png,clip.mp4,tone.wav", string.Join(",", handler.Uploaded),
+                "legacy reference modes must upload every medium accepted by validation");
+            Equal(true, legacyGraph["5"]!["inputs"]!.AsObject().ContainsKey("ref_video_audios.ref_video_audio_0"),
+                "the reference video's soundtrack must keep its slot in a restored session");
+        }
+
+        handler.Uploaded.Clear();
+        _ = client.BuildGraphObjectAsync(new VideoGenerationRequest("视频", settings,
+            new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage, ReferenceVideoPaths: [video]))).GetAwaiter().GetResult();
+        Equal("clip.mp4", handler.Uploaded.Single(), "video-only reference uploads video under mixed entry");
+        handler.Uploaded.Clear();
+        _ = client.BuildGraphObjectAsync(new VideoGenerationRequest("音频", settings,
+            new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage, ReferenceAudioPaths: [audio]))).GetAwaiter().GetResult();
+        Equal("tone.wav", handler.Uploaded.Single(), "audio-only reference uploads audio under mixed entry");
+    }
+    finally { Directory.Delete(directory, recursive: true); }
 }
 
 static void VideoMediaPromptTagHintsForModes()
@@ -3862,6 +4182,147 @@ static void VideoSegmentedWorkflowBuildsResumeChain()
     Equal(10, plain["7"]!["inputs"]!["start_at_step"]!.GetValue<int>(), "resume segment must start at completed steps");
 }
 
+static void H3CheckpointWorkflowPreservesSamplerAndResumeIdentity()
+{
+    var graph = System.Text.Json.Nodes.JsonNode.Parse("""
+        {"7":{"class_type":"KSampler","inputs":{"model":["6",0],"positive":["5",0],"negative":["9",0],"latent_image":["5",1],"seed":42,"steps":21,"cfg":1,"sampler_name":"euler","scheduler":"simple","denoise":1}},
+         "10":{"class_type":"VAEDecode","inputs":{"samples":["7",0],"vae":["3",0]}},
+         "11":{"class_type":"VAEDecodeAudio","inputs":{"samples":["7",0],"vae":["4",0]}}}
+        """)!.AsObject();
+    var binding = new H3CheckpointBinding(
+        RunId: "0123456789abcdef0123456789abcdef",
+        SessionId: "video-session-a",
+        ProfileId: "minimax-h3",
+        WorkflowSha256: new string('a', 64),
+        PromptSha256: new string('b', 64),
+        MediaSha256: new string('c', 64),
+        Width: 864,
+        Height: 480,
+        DurationSeconds: 10,
+        Steps: 21,
+        Seed: 42);
+
+    H3CheckpointWorkflowBuilder.Apply(graph, binding, segmentSize: 5, startAtStep: 10);
+
+    var sampler = graph["7"]!.AsObject();
+    var inputs = sampler["inputs"]!.AsObject();
+    Equal("LocalAiH3CheckpointSampler", sampler["class_type"]!.GetValue<string>(), "H3 checkpoint graph must use the dedicated NestedTensor sampler");
+    Equal(42L, inputs["seed"]!.GetValue<long>(), "H3 checkpoint sampler must preserve the configured seed");
+    Equal("euler", inputs["sampler_name"]!.GetValue<string>(), "H3 checkpoint sampler must preserve the selected sampler");
+    Equal(10, inputs["start_at_step"]!.GetValue<int>(), "resume must begin at the saved completed step");
+    Equal(binding.RunId, inputs["run_id"]!.GetValue<string>(), "run identity must be sent to the backend checkpoint node");
+    Equal(binding.WorkflowSha256, inputs["workflow_sha256"]!.GetValue<string>(), "workflow fingerprint must bind the saved latent to this graph");
+
+    var checkpoint = VideoGenerationCheckpoint.CreateH3(binding, completedSteps: 10, segmentSize: 5, status: "ready_to_resume");
+    Equal(true, checkpoint.CanResumeH3(binding), "matching session, media and workflow identity must resume");
+    Equal(false, checkpoint.CanResumeH3(binding with { SessionId = "video-session-b" }), "a checkpoint from another video session must never resume");
+    Equal(false, checkpoint.CanResumeH3(binding with { MediaSha256 = new string('d', 64) }), "same seed with changed reference media must never resume");
+    Equal(false, (binding with { WorkflowSha256 = new string('A', 64) }).IsValid,
+        "H3 backend receives lowercase SHA-256 only");
+    Equal("0123456789abcdef0123456789abcdef_step10.h3latent", H3CheckpointWorkflowBuilder.FileName(binding.RunId, 10), "checkpoint names must not confuse step 5 with step 50");
+}
+
+static void H3CheckpointEffectiveFingerprintAndSchema1Compatibility()
+{
+    var graph = System.Text.Json.Nodes.JsonNode.Parse("""
+        {"load_img_first":{"class_type":"LoadImage","inputs":{"image":"upload_111.png"}},
+         "5":{"class_type":"MiniMaxH3ReferenceToVideo","inputs":{"width":864,"height":480,"length":243,"ref_image_size":"match"}},
+         "7":{"class_type":"KSampler","inputs":{"cfg":1,"steps":21,"seed":42,"positive":["5",0],"negative":["9",0]}},
+         "__resolved_seed":42}
+        """)!.AsObject();
+    var media = VideoMediaInputs.TextOnly;
+    var first = H3CheckpointWorkflowBuilder.ComputeEffectiveWorkflowSha256(graph, "minimax-h3", media);
+    graph["load_img_first"]!["inputs"]!["image"] = "upload_222.png";
+    Equal(first, H3CheckpointWorkflowBuilder.ComputeEffectiveWorkflowSha256(graph, "minimax-h3", media),
+        "random Comfy upload names must not break a resume identity");
+    graph["7"]!["inputs"]!["cfg"] = 1.5;
+    Equal(false, string.Equals(first, H3CheckpointWorkflowBuilder.ComputeEffectiveWorkflowSha256(graph, "minimax-h3", media), StringComparison.Ordinal),
+        "effective cfg and final graph settings must be fingerprinted");
+
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-checkpoint-schema1-{Guid.NewGuid():N}");
+    var path = Path.Combine(root, "checkpoint.json");
+    try
+    {
+        Directory.CreateDirectory(root);
+        File.WriteAllText(path, """
+            {"schema_version":1,"profile_id":"plain","prompt":"old","width":864,"height":480,"duration_seconds":10,"steps":20,"seed":1,"completed_steps":5,"segment_size":5,"latent_file_name":"old.latent","latent_subfolder":"local-ai/checkpoints","workflow_sha256":"old","status":"ready_to_resume","updated_at_utc":"2026-11-18T00:00:00+00:00"}
+            """);
+        Equal(true, new VideoGenerationCheckpointStore(path).Load()?.CanResume == true,
+            "schema-1 ordinary checkpoints must stay readable after H3 metadata is added");
+    }
+    finally
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static void H3CheckpointDiscoversBoundariesAfterClientExit()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-h3-boundary-{Guid.NewGuid():N}");
+    var binding = new H3CheckpointBinding(
+        "0123456789abcdef0123456789abcdef", "video-session-a", "minimax-h3",
+        new string('a', 64), new string('b', 64), new string('c', 64),
+        864, 480, 10, 21, 42, "海边日落");
+    try
+    {
+        var initial = VideoGenerationCheckpoint.CreateH3(binding, 0, 5, "running");
+        var step5 = H3CheckpointWorkflowBuilder.PathFor(root, binding.RunId, 5);
+        Directory.CreateDirectory(Path.GetDirectoryName(step5)!);
+        File.WriteAllBytes(step5, [1]);
+        var afterExit = H3CheckpointWorkflowBuilder.DiscoverLatestBoundary(initial, root, "ready_to_resume");
+        Equal(5, afterExit.CompletedSteps, "reopen must discover the first boundary written after client exit");
+        Equal(true, afterExit.CanResumeH3(binding), "a discovered boundary must become resumable without a live prompt");
+
+        File.WriteAllBytes(H3CheckpointWorkflowBuilder.PathFor(root, binding.RunId, 10), [2]);
+        File.WriteAllBytes(H3CheckpointWorkflowBuilder.PathFor(root, binding.RunId, 50), [3]);
+        var advanced = H3CheckpointWorkflowBuilder.DiscoverLatestBoundary(afterExit, root, "ready_to_resume");
+        Equal(10, advanced.CompletedSteps, "later boundaries advance an old checkpoint and step 50 never matches step 5/21");
+    }
+    finally
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static void H3CheckpointNodeCapabilityRequiresContract()
+{
+    var handler = new VideoRoutedHttpHandler();
+    handler.Map("GET", "/object_info/LocalAiH3CheckpointSampler", """
+        {"LocalAiH3CheckpointSampler":{"input":{"required":{"model":["MODEL"],"positive":["CONDITIONING"],"negative":["CONDITIONING"],"latent_image":["LATENT"],"seed":["INT"],"steps":["INT"],"cfg":["FLOAT"],"sampler_name":["STRING"],"scheduler":["STRING"],"run_id":["STRING"],"workflow_sha256":["STRING"],"segment_size":["INT"],"start_at_step":["INT"]}}}}
+        """);
+    var root = AppPaths.Discover().ProjectRoot;
+    var profile = new VideoModelProfileCatalogStore(root, Path.Combine(root, "runtime", "video-model-profiles.json")).Load().Resolve("minimax-h3");
+    using var client = new ComfyUiWorkflowVideoClient(root, profile, new HttpClient(handler));
+    Equal(true, client.SupportsNodeAsync(H3CheckpointWorkflowBuilder.NodeClass).GetAwaiter().GetResult(), "H3 continuation must require the installed node and its required sampler contract");
+
+    var incomplete = new VideoRoutedHttpHandler();
+    incomplete.Map("GET", "/object_info/LocalAiH3CheckpointSampler", """
+        {"LocalAiH3CheckpointSampler":{"input":{"required":{"model":["MODEL"],"run_id":["STRING"]}}}}
+        """);
+    using var rejected = new ComfyUiWorkflowVideoClient(root, profile, new HttpClient(incomplete));
+    Equal(false, rejected.SupportsNodeAsync(H3CheckpointWorkflowBuilder.NodeClass).GetAwaiter().GetResult(), "a same-named node missing resume inputs must not enable H3 continuation");
+}
+
+static void H3CheckpointMediaFingerprintBindsFileContent()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-h3-media-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(root);
+    var image = Path.Combine(root, "first.png");
+    try
+    {
+        File.WriteAllBytes(image, [1, 2, 3, 4]);
+        var media = new VideoMediaInputs(VideoConditioningMode.FirstFrame, FirstFramePath: image);
+        var first = H3CheckpointBinding.ComputeMediaSha256(media);
+        File.WriteAllBytes(image, [4, 3, 2, 1]);
+        var changed = H3CheckpointBinding.ComputeMediaSha256(media);
+        Equal(false, string.Equals(first, changed, StringComparison.Ordinal), "same path with replaced reference bytes must reject a stale H3 checkpoint");
+    }
+    finally
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
 static void MiniMaxH3RejectsInvalidDirectSettings()
 {
     using var client = new MiniMaxH3VideoClient(VideoFixtureConfig(), new HttpClient(new VideoHttpHandler("{\"prompt_id\":\"never\"}")));
@@ -4045,6 +4506,20 @@ static void VideoProfileCatalogSelectsAndValidates()
     finally { Directory.Delete(root, recursive: true); }
 }
 
+static void VideoRetryPresentationDistinguishesH3()
+{
+    var root = AppPaths.Discover().ProjectRoot;
+    var catalog = new VideoModelProfileCatalogStore(root, Path.Combine(root, "runtime", "video-model-profiles.json")).Load();
+    var h3 = catalog.Resolve("minimax-h3");
+    Equal(true, VideoRetryPresentation.RestartsFromFirstStep(h3), "H3 NestedTensor workflow must restart from the first step");
+    Equal("重新生成", VideoRetryPresentation.Label(h3), "H3 retry button must not imply checkpoint continuation");
+    Equal(true, VideoRetryPresentation.ToolTip(h3).Contains("第 1 步", StringComparison.Ordinal), "H3 retry tooltip must explain the restart boundary");
+
+    var ordinary = h3 with { RequiredNodeClasses = ["KSampler"] };
+    Equal(false, VideoRetryPresentation.RestartsFromFirstStep(ordinary), "ordinary workflow remains recoverable through its checkpoint flow");
+    Equal("重试", VideoRetryPresentation.Label(ordinary), "ordinary retry label must remain unchanged");
+}
+
 static void VideoProfileCatalogAddReplaceRoundTrip()
 {
     var root = Path.Combine(Path.GetTempPath(), $"local-ai-video-catalog-save-{Guid.NewGuid():N}");
@@ -4226,6 +4701,7 @@ static void SettingsSectionFollowsWorkspace()
     Equal(SettingsSectionKind.Video, SettingsSectionKind.ForWorkspace(videoSelected: true, hanhuaSelected: false), "video page settings stay on video");
     Equal(SettingsSectionKind.Text, SettingsSectionKind.ForWorkspace(videoSelected: false, hanhuaSelected: false), "chat page settings stay on text");
     Equal(SettingsSectionKind.Hanhua, SettingsSectionKind.Normalize("hanhua"), "hanhua section id must round-trip");
+    Equal(SettingsSectionKind.Reading, SettingsSectionKind.Normalize("reading"), "reading section id must round-trip");
     Equal(SettingsSectionKind.Text, SettingsSectionKind.Normalize("nope"), "unknown section falls back to text");
 }
 
@@ -4369,6 +4845,16 @@ static void HanhuaGameCommandLocalAndAliyun()
     finally { Directory.Delete(root, recursive: true); }
 }
 
+static void HanhuaComposerHintFollowsSelectedEngine()
+{
+    var local = HanhuaProgressStatus.ComposerHint(HanhuaKind.Game, HanhuaEngine.LocalQwen);
+    Equal(true, local.Contains("本机模型会自动启动", StringComparison.Ordinal), "local game translation must explain the local fill-model lifecycle");
+
+    var cloud = HanhuaProgressStatus.ComposerHint(HanhuaKind.Game, HanhuaEngine.Aliyun);
+    Equal(true, cloud.Contains("云端翻译", StringComparison.Ordinal), "cloud game translation must identify the selected engine");
+    Equal(false, cloud.Contains("本机模型会自动启动", StringComparison.Ordinal), "cloud game translation must not promise a local model start");
+}
+
 static void HanhuaUnityCommandRoutesWithoutRewritingRm()
 {
     var root = Path.Combine(Path.GetTempPath(), $"hanhua-unity-{Guid.NewGuid():N}");
@@ -4399,7 +4885,8 @@ static void HanhuaUnityCommandRoutesWithoutRewritingRm()
         Equal(false, install.Arguments.Contains("--fill"), "install does not fill");
         Equal(true, install.Arguments.Contains("--install-only"), "install skips Python default fill");
         Equal(false, install.Arguments.Contains("--local"), "Unity does not use RM --local");
-        Equal(false, install.Environment.ContainsKey(HanhuaCommand.LocalModelEnv), "install does not pin GalTransl");
+        Equal("local", install.Environment["HANHUA_UNITY_ENGINE"], "persist the explicitly selected engine when preparing the game");
+        Equal("sakura-galtransl-7b-v3-7", install.Environment[HanhuaCommand.LocalModelEnv], "installation records the chosen model without starting it");
 
         var fill = HanhuaCommand.Unity(settings, HanhuaEngine.LocalQwen, unity, fill: true);
         Equal(true, fill.Arguments.Contains("--fill"), "fill pass sets --fill");
@@ -4411,14 +4898,20 @@ static void HanhuaUnityCommandRoutesWithoutRewritingRm()
             || key.Contains("token", StringComparison.OrdinalIgnoreCase)), "Unity env must not carry secrets");
 
         var cloud = HanhuaCommand.Unity(settings, HanhuaEngine.Aliyun, unity, fill: false);
-        Equal(false, cloud.Arguments.Contains("--fill"), "aliyun Unity only installs");
+        Equal(false, cloud.Arguments.Contains("--fill"), "cloud installation is separate from translation");
+        Equal("aliyun", cloud.Environment["HANHUA_UNITY_ENGINE"], "only an explicit cloud selection asks Python for cloud translation");
         Equal(false, cloud.Environment.ContainsKey(HanhuaCommand.LocalModelEnv), "aliyun Unity does not pin a local model");
+        var play = HanhuaCommand.UnityPlay(settings, HanhuaEngine.LocalQwen, unity, "selected", 18921);
+        Equal(true, play.Arguments.Contains("--play"), "play supervises the game and observes new text");
+        Equal(unity, play.Arguments.Last(), "game path stays a single argument");
+        Equal("18921", play.Environment[HanhuaCommand.LocalPortEnv], "play follows the selected service port");
+        Equal("selected", play.Environment[HanhuaCommand.LocalModelEnv], "play follows the selected model");
 
         Equal(HanhuaGpuNeed.None, HanhuaCommand.GpuNeed(HanhuaKind.Game, HanhuaEngine.LocalQwen, HanhuaPhase.Copy), "Unity install does not start GalTransl");
         Equal(HanhuaGpuNeed.GalTransl, HanhuaCommand.GpuNeed(HanhuaKind.Game, HanhuaEngine.LocalQwen, HanhuaPhase.Translate), "Unity fill still uses GalTransl");
         Equal(2, HanhuaCommand.UnityPhases.Count, "Unity is install then fill");
         Equal(
-            "选 RPG Maker（Game.exe）或 Unity 游戏目录，点开始汉化即可。不用点右上角启动。",
+            "选择 RPG Maker 或 Unity 游戏目录，开始后自动处理。",
             HanhuaProgressStatus.EmptyHint(HanhuaKind.Game),
             "empty hint must mention Unity");
     }
@@ -4452,15 +4945,18 @@ static void HanhuaUnityCatchUpFillsWithoutReinstall()
         var phases = HanhuaCatchUp.Phases(fromDisk!);
         Equal(1, phases.Count, "Unity catch-up is fill only");
         Equal(HanhuaPhase.Translate, phases[0], "Unity catch-up starts at translate");
-        Equal(HanhuaPhase.Translate, HanhuaCatchUp.Begin(fromDisk!).Phase, "begin uses translate");
+        var unityBegun = HanhuaCatchUp.Begin(fromDisk! with { Done = 2, Total = 2 });
+        Equal(HanhuaPhase.Translate, unityBegun.Phase, "begin uses translate");
+        Equal(0, unityBegun.Done, "a second Unity catch-up starts with no prior count");
+        Equal(0, unityBegun.Total, "a second Unity catch-up starts with no prior total");
 
         var fill = HanhuaCommand.Unity(settings, HanhuaEngine.LocalQwen, unity, fill: true);
         Equal(true, fill.Arguments.Contains("--fill"), "补翻译 uses --fill");
         Equal(false, fill.Arguments.Contains("--install-only"), "补翻译 does not reinstall");
 
-        Equal(true, HanhuaCatchUp.ShouldPromptInsteadOfFreshStart(
+        Equal(false, HanhuaCatchUp.ShouldPromptInsteadOfFreshStart(
             HanhuaKind.Game, unity, null, []),
-            "Unity with glossary asks continue vs fresh even without a stored job");
+            "Unity preparation is incremental and requires no catch-up choice");
     }
     finally { Directory.Delete(root, recursive: true); }
 }
@@ -4478,11 +4974,17 @@ static void HanhuaImageCommandsOrderAndEngine()
         var ocr = HanhuaCommand.ImageOcr(settings, src, work);
         var fillLocal = HanhuaCommand.ImageFill(settings, HanhuaEngine.LocalQwen, work);
         var fillCloud = HanhuaCommand.ImageFill(settings, HanhuaEngine.Aliyun, work);
+        var catchUpLocal = HanhuaCommand.ImageFillCatchUp(settings, HanhuaEngine.LocalQwen, work);
+        var catchUpCloud = HanhuaCommand.ImageFillCatchUp(settings, HanhuaEngine.Aliyun, work);
         var typeset = HanhuaCommand.ImageTypeset(settings, work);
         Equal(true, ocr.Arguments.Any(a => a.EndsWith("ocr_extract_local.py", StringComparison.OrdinalIgnoreCase)), "first image stage is OCR extract");
         Equal(true, fillLocal.Arguments.Any(a => a.EndsWith("fill_ocr_local.py", StringComparison.OrdinalIgnoreCase)), "second image stage is fill");
         Equal(false, fillLocal.Arguments.Contains("--mt"), "local fill must not pass --mt");
         Equal(true, fillCloud.Arguments.Contains("--mt"), "aliyun fill must pass --mt");
+        Equal(true, catchUpLocal.Arguments.Contains("--leftover"), "image catch-up fills only blank destinations");
+        Equal(true, catchUpCloud.Arguments.Contains("--leftover"), "cloud image catch-up fills only blank destinations");
+        Equal(false, catchUpLocal.Arguments.Contains("--mt"), "local image catch-up stays local");
+        Equal(true, catchUpCloud.Arguments.Contains("--mt"), "cloud image catch-up retains the selected engine");
         Equal(true, typeset.Arguments.Any(a => a.EndsWith("typeset_ocr_local.py", StringComparison.OrdinalIgnoreCase)), "third image stage is typeset");
         Equal(settings.HanhuaMitRoot, ocr.Environment[HanhuaCommand.MitRootEnv], "OCR must receive HANHUA_MIT_ROOT");
         Equal(settings.HanhuaMitRoot, typeset.Environment[HanhuaCommand.MitRootEnv], "typeset must receive HANHUA_MIT_ROOT");
@@ -4530,6 +5032,8 @@ static void HanhuaCatchUpReusesWorkAndSkipsOcrWhenComplete()
         Equal(ready.WorkPath, begun.WorkPath, "catch-up reuses the work folder");
         Equal(HanhuaJobStatus.Running, begun.Status, "catch-up marks the job running");
         Equal(HanhuaPhase.Fill, begun.Phase, "begin uses the first catch-up phase");
+        Equal(0, begun.Done, "a second image catch-up starts with no prior count");
+        Equal(0, begun.Total, "a second image catch-up starts with no prior total");
 
         File.WriteAllBytes(Path.Combine(source, "001_Cover.jpg"), [2]);
         Equal(true, HanhuaCatchUp.NeedsOcr(source, work), "a new jpg cover requires missing-only OCR");
@@ -4630,15 +5134,23 @@ static HanhuaJob SampleHanhuaJob(
         DateTimeOffset.UtcNow,
         DateTimeOffset.UtcNow);
 
+static void HanhuaProgressCounterOnlyLog()
+{
+    Equal(true, HanhuaProgressStatus.IsCounterOnlyLog("progress 192/725"), "plain progress counter");
+    Equal(true, HanhuaProgressStatus.IsCounterOnlyLog("  192 / 725 "), "structured progress counter");
+    Equal(false, HanhuaProgressStatus.IsCounterOnlyLog("第 192/725 句写入失败"), "keep errors with counters");
+    Equal(false, HanhuaProgressStatus.IsCounterOnlyLog("progress 192/725 翻译完成"), "keep meaningful phase details");
+}
+
 static void HanhuaProgressFormatsElapsedAndRemainingLikeVideo()
 {
     var live = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Fill, 3, 9), TimeSpan.FromMinutes(10));
     Equal(true, live.StatusText.Contains("第 2/3 步 正在填字", StringComparison.Ordinal), "image fill is step 2 of 3");
     Equal(true, live.StatusText.Contains("已用时 00:10:00", StringComparison.Ordinal), "elapsed clock matches video");
-    Equal(true, live.StatusText.Contains("剩余约 00:12:30", StringComparison.Ordinal), "remaining uses whole-job fraction, not just this step");
+    Equal(true, live.StatusText.Contains("预计总剩余 00:12:30", StringComparison.Ordinal), "ETA keeps the existing whole-job estimate and labels its scope");
     Equal(true, live.StatusText.Contains("3/9 句", StringComparison.Ordinal), "fill counts sentences");
     Equal(false, live.StatusText.Contains("44%", StringComparison.Ordinal), "percent stays next to the bar");
-    Equal("44%", live.PercentText, "bar percent is whole-job: (1 + 3/9) / 3");
+    Equal("33%", live.PercentText, "bar percent is the current phase's reported count");
     Equal(true, live.Determinate, "known totals make a determinate bar");
 }
 
@@ -4655,13 +5167,17 @@ static void HanhuaProgressKeepsBookTotalWhenRetryBatchIsSmaller()
     var first = HanhuaProgressStatus.MergePhaseCounters(0, 0, 0, 253);
     Equal(0, first.Done, "first OCR emit starts at zero");
     Equal(253, first.Total, "first OCR emit sets the book total");
+
+    var terminalZero = HanhuaProgressStatus.TerminalCounters(0, 0);
+    Equal(0, terminalZero.Done, "terminal zero result overrides an earlier count");
+    Equal(0, terminalZero.Total, "terminal zero result overrides an earlier total");
 }
 
 static void HanhuaBeginPhaseClearsFillCountersBeforeTypeset()
 {
     var fillDone = SampleHanhuaJob(HanhuaPhase.Fill, 1555, 1555);
     var fillLive = HanhuaProgressStatus.FromJob(fillDone, TimeSpan.FromMinutes(50));
-    Equal("67%", fillLive.PercentText, "fill 1555/1555 is still only step 2 of 3");
+    Equal("100%", fillLive.PercentText, "completed fill count is a real 100% for the current phase");
 
     var stale = fillDone with { Phase = HanhuaPhase.Typeset };
     var staleLive = HanhuaProgressStatus.FromJob(stale, TimeSpan.FromMinutes(62));
@@ -4672,27 +5188,26 @@ static void HanhuaBeginPhaseClearsFillCountersBeforeTypeset()
     Equal(0, begun.Done, "typeset must not inherit fill sentence done");
     Equal(0, begun.Total, "typeset must not inherit fill sentence total");
     var live = HanhuaProgressStatus.FromJob(begun, TimeSpan.FromMinutes(62));
-    Equal("67%", live.PercentText, "typeset start after fill stays at 2/3 until pages tick");
+    Equal("", live.PercentText, "typeset has no reported total until the stage emits one");
     Equal(true, live.StatusText.Contains("第 3/3 步 正在嵌字", StringComparison.Ordinal), "footer names typeset");
     Equal(false, live.StatusText.Contains("1555/1555", StringComparison.Ordinal), "fill sentence counters must not appear on typeset");
 }
 
-static void HanhuaProgressSpansPhasesSoFillCompleteIsNotDone()
+static void HanhuaProgressShowsOnlyReportedPhaseCounts()
 {
     var fillDone = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Fill, 9, 9), TimeSpan.FromMinutes(30));
-    Equal("67%", fillDone.PercentText, "fill finishing is 2/3 of the image job, not 100%");
-    Equal(true, fillDone.StatusText.Contains("剩余约 00:15:00", StringComparison.Ordinal), "one step left keeps a remaining clock");
-    Equal(false, fillDone.PercentText == "100%", "fill complete must not look finished");
+    Equal("100%", fillDone.PercentText, "fill's reported count is complete for this phase");
+    Equal(true, fillDone.StatusText.Contains("预计总剩余 00:15:00", StringComparison.Ordinal), "whole-job estimate keeps later phases visible");
 
     var typesetStart = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Typeset, 0, 99), TimeSpan.FromMinutes(30));
-    Equal("67%", typesetStart.PercentText, "typeset 0/99 continues from fill's 2/3");
+    Equal("0%", typesetStart.PercentText, "typeset starts from its reported count");
     Equal(true, typesetStart.StatusText.Contains("0/99 页", StringComparison.Ordinal), "typeset still shows page units");
-    Equal(true, typesetStart.StatusText.Contains("剩余约 00:15:00", StringComparison.Ordinal), "typeset start must not show remaining 00:00:00");
+    Equal(false, typesetStart.StatusText.Contains("剩余约", StringComparison.Ordinal), "no phase estimate is shown before progress is reported");
     Equal(true, typesetStart.Determinate, "known page total keeps a determinate bar");
 
     var typesetMid = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Typeset, 33, 99), TimeSpan.FromMinutes(40));
-    Equal("78%", typesetMid.PercentText, "typeset 33/99 is (2 + 1/3) / 3");
-    Equal(true, typesetMid.StatusText.Contains("剩余约 00:11:25", StringComparison.Ordinal), "remaining follows whole-job fraction");
+    Equal("33%", typesetMid.PercentText, "typeset percent is its reported current-phase count");
+    Equal(true, typesetMid.StatusText.Contains("预计总剩余 00:11:25", StringComparison.Ordinal), "whole-job ETA retains its established phase-aware estimate");
 }
 
 static void HanhuaCatchUpProgressUsesActualPhaseList()
@@ -4701,12 +5216,12 @@ static void HanhuaCatchUpProgressUsesActualPhaseList()
     var fillDone = HanhuaProgressStatus.FromJob(
         SampleHanhuaJob(HanhuaPhase.Fill, 9, 9), TimeSpan.FromMinutes(10), catchUp);
     Equal(true, fillDone.StatusText.Contains("第 1/2 步 正在填字", StringComparison.Ordinal), "catch-up without OCR is two steps");
-    Equal("50%", fillDone.PercentText, "catch-up fill complete is half the job");
-    Equal(true, fillDone.StatusText.Contains("剩余约 00:10:00", StringComparison.Ordinal), "remaining covers the typeset step");
+    Equal("100%", fillDone.PercentText, "catch-up fill uses its reported current-phase count");
+    Equal(true, fillDone.StatusText.Contains("预计总剩余 00:10:00", StringComparison.Ordinal), "catch-up ETA covers the remaining overall stage");
 
     var typeset = HanhuaProgressStatus.FromJob(
         SampleHanhuaJob(HanhuaPhase.Typeset, 0, 99), TimeSpan.FromMinutes(10), catchUp);
-    Equal("50%", typeset.PercentText, "catch-up typeset starts at half, not 100%");
+    Equal("0%", typeset.PercentText, "catch-up typeset has a known total and starts at zero");
     Equal(true, typeset.StatusText.Contains("第 2/2 步 正在嵌字", StringComparison.Ordinal), "typeset is the last catch-up step");
 }
 
@@ -4723,6 +5238,7 @@ static void HanhuaProgressWaitsBeforeEtaAndUsesPageUnits()
     Equal(true, copy.StatusText.Contains("第 1/4 步 正在复制", StringComparison.Ordinal), "game copy is step 1 of 4");
     Equal(false, copy.StatusText.Contains("剩余约", StringComparison.Ordinal), "no fake remaining without a total");
     Equal(false, copy.Determinate, "phase-only keeps an indeterminate bar");
+    Equal("", copy.PercentText, "unknown totals keep the percent empty instead of inventing a percentage");
 }
 
 static void HanhuaProgressFinishedAndCancellingKeepElapsed()
@@ -4746,14 +5262,19 @@ static void HanhuaErrorSummarizesMitQuitAndNextAction()
     Equal(false, summary.Contains("4294967295", StringComparison.Ordinal), "raw MIT codes stay out of the status line");
     var failed = HanhuaErrorPresentation.DisplayMessage(
         HanhuaKind.Image, HanhuaPhase.Ocr, HanhuaJobStatus.Failed, "mit_exit=4294967295");
-    var unityIdle = HanhuaErrorPresentation.DisplayMessage(
-        HanhuaKind.Game, HanhuaPhase.Translate, HanhuaJobStatus.Succeeded, "汉化完成。", 0, 0);
-    Equal(true, unityIdle.Contains("不会给正在开着的游戏改字", StringComparison.Ordinal), "Unity 0-fill must not claim the game is translated");
-    Equal(false, unityIdle.Contains("汉化完成", StringComparison.Ordinal), "Unity 0-fill must not say 汉化完成");
+    var completion = HanhuaErrorPresentation.DisplayMessage(
+        HanhuaKind.Game,
+        HanhuaPhase.Translate,
+        HanhuaJobStatus.Succeeded,
+        "已填 2 句。关掉模型后用点我启动汉化版.bat 重开。漏句再进游戏走一遍。",
+        2,
+        2);
+    Equal(true, completion.StartsWith("已填 2 句", StringComparison.Ordinal), "terminal script receipt must survive Finish");
+    Equal(false, completion.Contains("汉化完成", StringComparison.Ordinal), "Finish must not replace the receipt with a generic success claim");
     Equal(true, failed.Contains("不用点右上角启动", StringComparison.Ordinal), "failed jobs tell the user not to press Start");
     Equal(true, failed.Contains("点开始汉化可重试", StringComparison.Ordinal), "failed jobs name the retry action");
     Equal(
-        "选含 png 的目录，点开始汉化即可。会自动抽字、填字、嵌字。不用点右上角启动。",
+        "选择含 PNG 的图片目录，自动完成抽字、填字和嵌字。",
         HanhuaProgressStatus.EmptyHint(HanhuaKind.Image),
         "empty state must describe the automatic image pipeline");
     Equal(
@@ -4772,10 +5293,12 @@ static void HanhuaProgressParsesJsonlAndPlainLines()
     Equal(9, progress.Total, "total field");
     Equal(HanhuaPhase.Fill, HanhuaProgress.TryPhase(progress.Phase), "fill maps to enum");
 
-    var done = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"inject\",\"output\":\"D:\\\\game-cn\",\"empty\":2}");
+    var done = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"inject\",\"output\":\"D:\\\\game-cn\",\"empty\":2,\"outcome\":\"writeback_complete\",\"image_pages\":3}");
     Equal("done", done.Type, "done type");
     Equal(@"D:\game-cn", done.Output, "output path");
     Equal(2, done.Empty, "empty count");
+    Equal("writeback_complete", done.Outcome, "done preserves script outcome");
+    Equal(3, done.ImagePages, "done preserves changed image-page count");
 
     var error = HanhuaProgress.ParseLine("{\"type\":\"error\",\"phase\":\"ocr\",\"message\":\"boom\"}");
     Equal("error", error.Type, "error type");
@@ -4787,6 +5310,60 @@ static void HanhuaProgressParsesJsonlAndPlainLines()
     var plain = HanhuaProgress.ParseLine("human readable");
     Equal(false, plain.IsJson, "non-json stdout is a log line");
     Equal("human readable", plain.RawLine, "raw line is preserved");
+}
+
+static void HanhuaCompletionUsesScriptReceiptWithoutOverclaiming()
+{
+    var writeback = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"inject\",\"done\":12,\"total\":14,\"empty\":2,\"message\":\"写回 12 句。空着/被拦 2 句。\",\"outcome\":\"writeback_complete\"}");
+    Equal(
+        "写回 12 句。空着/被拦 2 句。",
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Game, false, writeback),
+        "RPG result preserves the script's writeback receipt");
+
+    var noNew = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"translate\",\"done\":0,\"total\":0,\"message\":\"没有新句子可填。\",\"outcome\":\"no_new\"}");
+    Equal(
+        "没有新句子可填。",
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Game, true, noNew),
+        "Unity catch-up does not claim a dictionary write when the script found none");
+
+    Equal(
+        true,
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Image, true, (HanhuaProgressEvent?)null).Contains("未收到结果回执", StringComparison.Ordinal),
+        "zero exit without JSONL evidence does not claim image output");
+
+    var fill = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"fill\",\"message\":\"填了 2/3 条，未译 1 条\"}");
+    var scan = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"copy\",\"outcome\":\"installed\",\"message\":\"预读 12 条，1 个资源部分解析。\"}");
+    Equal("预读 12 条，1 个资源部分解析。 " + noNew.Message,
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Game, false, new Dictionary<HanhuaPhase, HanhuaProgressEvent>
+        {
+            [HanhuaPhase.Copy] = scan, [HanhuaPhase.Translate] = noNew,
+        }), "Unity preserves the scope of pre-translation alongside its final pending count");
+    var typeset = HanhuaProgress.ParseLine("{\"type\":\"done\",\"phase\":\"typeset\",\"message\":\"嵌字完成 2 页\",\"image_pages\":2}");
+    var imageResult = HanhuaCompletion.DescribeSuccess(
+        HanhuaKind.Image,
+        true,
+        new Dictionary<HanhuaPhase, HanhuaProgressEvent>
+        {
+            [HanhuaPhase.Fill] = fill,
+            [HanhuaPhase.Typeset] = typeset,
+        });
+    Equal("填了 2/3 条，未译 1 条；嵌字完成 2 页", imageResult,
+        "image result combines fill and typeset receipts instead of keeping only the last stage");
+
+    Equal(
+        "填了 2/3 条，未译 1 条；嵌字阶段未报告结果。请打开输出核对。",
+        HanhuaCompletion.DescribeSuccess(
+            HanhuaKind.Image,
+            true,
+            new Dictionary<HanhuaPhase, HanhuaProgressEvent> { [HanhuaPhase.Fill] = fill }),
+        "a zero exit without a typeset receipt must not claim that image output was written");
+
+    var stored = SampleHanhuaJob(HanhuaPhase.Inject, 1, 1, HanhuaJobStatus.Succeeded)
+        with { Message = "写回 1 个译文键，覆盖 3 处位置。空着/被拦 0 条。" };
+    Equal(
+        stored.Message,
+        HanhuaCompletion.RestoredMessage(stored, "等待开始"),
+        "restoring a terminal job keeps its saved receipt instead of replacing it with an idle prompt");
 }
 
 static void HanhuaArbitrationBlocksOverlappingJobs()
@@ -5111,6 +5688,45 @@ sealed class VideoHttpHandler(string responseBody) : HttpMessageHandler
     }
 }
 
+sealed class TargetedCancelHandler(string runningPromptId, string pendingPromptId) : HttpMessageHandler
+{
+    public List<string> Paths { get; } = [];
+    public bool RunningCancelled { get; private set; }
+    public bool PendingCancelled { get; private set; }
+    public bool UsedGlobalInterrupt { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        Paths.Add(path);
+        var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+        if (path == "/interrupt" && string.IsNullOrWhiteSpace(body))
+        {
+            UsedGlobalInterrupt = true;
+            RunningCancelled = true;
+        }
+        else if (path.StartsWith("/api/jobs/", StringComparison.Ordinal) && path.EndsWith("/cancel", StringComparison.Ordinal))
+        {
+            var promptId = path["/api/jobs/".Length..^"/cancel".Length];
+            if (promptId == runningPromptId) RunningCancelled = true;
+            if (promptId == pendingPromptId) PendingCancelled = true;
+        }
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+        };
+    }
+}
+
+sealed class UnavailableCancelHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("missing"),
+        });
+}
+
 sealed class LiteralPromptTokens(Func<IReadOnlyList<ChatMessage>, int> count) : IPromptTokenCounter
 {
     public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
@@ -5156,6 +5772,29 @@ sealed class VideoRoutedHttpHandler : HttpMessageHandler
         {
             Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
         });
+    }
+}
+
+sealed class UploadRecordingHandler : HttpMessageHandler
+{
+    public List<string> Uploaded { get; } = [];
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method != HttpMethod.Post || request.RequestUri!.AbsolutePath != "/upload/image")
+            throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");
+        var content = request.Content as MultipartFormDataContent
+            ?? throw new InvalidOperationException("Upload must use multipart content.");
+        var file = content.Single();
+        var name = file.Headers.ContentDisposition?.FileNameStar?.Trim('"')
+            ?? file.Headers.ContentDisposition?.FileName?.Trim('"')
+            ?? throw new InvalidOperationException("Upload has no file name.");
+        _ = await file.ReadAsByteArrayAsync(cancellationToken);
+        Uploaded.Add(name);
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent($"{{\"name\":\"server-{name}\"}}", System.Text.Encoding.UTF8, "application/json"),
+        };
     }
 }
 

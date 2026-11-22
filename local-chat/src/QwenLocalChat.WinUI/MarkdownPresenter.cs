@@ -1,6 +1,8 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
@@ -10,12 +12,23 @@ namespace QwenLocalChat_WinUI;
 public sealed class MarkdownPresenter : Grid
 {
     private readonly RichTextBlock _content;
+    private readonly List<TableLayout> _tableLayouts = [];
+    private string _markdown = string.Empty;
 
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(
-        nameof(Text),
-        typeof(string),
-        typeof(MarkdownPresenter),
-        new PropertyMetadata(string.Empty, OnTextChanged));
+        nameof(Text), typeof(string), typeof(MarkdownPresenter), new PropertyMetadata(string.Empty, OnTextChanged));
+
+    public static readonly DependencyProperty BodyFontSizeProperty = DependencyProperty.Register(
+        nameof(BodyFontSize), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(14d, OnBodyFontSizeChanged));
+
+    public static readonly DependencyProperty BodyLineHeightProperty = DependencyProperty.Register(
+        nameof(BodyLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(22d, OnBodyFontSizeChanged));
+
+    public static readonly DependencyProperty ParagraphLineHeightProperty = DependencyProperty.Register(
+        nameof(ParagraphLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(22d, OnBodyFontSizeChanged));
+
+    public static readonly DependencyProperty WrapCodeProperty = DependencyProperty.Register(
+        nameof(WrapCode), typeof(bool), typeof(MarkdownPresenter), new PropertyMetadata(false, OnBodyFontSizeChanged));
 
     public MarkdownPresenter()
     {
@@ -26,6 +39,7 @@ public sealed class MarkdownPresenter : Grid
             TextWrapping = TextWrapping.Wrap,
         };
         Children.Add(_content);
+        SizeChanged += (_, _) => FitTableViewports();
     }
 
     public string Text
@@ -34,29 +48,260 @@ public sealed class MarkdownPresenter : Grid
         set => SetValue(TextProperty, value);
     }
 
-    private static void OnTextChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
-        => ((MarkdownPresenter)sender).Render(args.NewValue as string ?? string.Empty);
-
-    private void Render(string markdown)
+    public double BodyFontSize
     {
-        _content.Blocks.Clear();
-        foreach (var block in MarkdownPresentation.Parse(markdown))
-        {
-            _content.Blocks.Add(CreateParagraph(block));
-        }
+        get => (double)GetValue(BodyFontSizeProperty);
+        set => SetValue(BodyFontSizeProperty, value);
     }
 
-    private static Paragraph CreateParagraph(MarkdownBlock block)
+    public double BodyLineHeight
     {
+        get => (double)GetValue(BodyLineHeightProperty);
+        set => SetValue(BodyLineHeightProperty, value);
+    }
+
+    public double ParagraphLineHeight
+    {
+        get => (double)GetValue(ParagraphLineHeightProperty);
+        set => SetValue(ParagraphLineHeightProperty, value);
+    }
+
+    public bool WrapCode
+    {
+        get => (bool)GetValue(WrapCodeProperty);
+        set => SetValue(WrapCodeProperty, value);
+    }
+
+    private static void OnTextChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var presenter = (MarkdownPresenter)sender;
+        presenter._markdown = args.NewValue as string ?? string.Empty;
+        presenter.Render();
+    }
+
+    private static void OnBodyFontSizeChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+        => ((MarkdownPresenter)sender).Render();
+
+    private void Render()
+    {
+        _content.Blocks.Clear();
+        _tableLayouts.Clear();
+        var blocks = MarkdownPresentation.Parse(_markdown);
+        for (var index = 0; index < blocks.Count; index++)
+        {
+            if (blocks[index].Kind != MarkdownBlockKind.TableRow)
+            {
+                _content.Blocks.Add(CreateParagraph(blocks[index]));
+                continue;
+            }
+
+            var rows = new List<MarkdownBlock>();
+            while (index < blocks.Count && blocks[index].Kind == MarkdownBlockKind.TableRow)
+            {
+                rows.Add(blocks[index]);
+                index++;
+            }
+            index--;
+            _content.Blocks.Add(CreateTableParagraph(rows));
+        }
+        FitTableViewports();
+    }
+
+    private Paragraph CreateTableParagraph(IReadOnlyList<MarkdownBlock> rows)
+    {
+        var table = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
+        var columnCount = rows.Max(row => row.Cells?.Count ?? 0);
+        for (var column = 0; column < columnCount; column++)
+            table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            var row = rows[rowIndex];
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var cells = row.Cells ?? [];
+            for (var column = 0; column < cells.Count; column++)
+            {
+                var cell = new Border
+                {
+                    BorderBrush = (Brush)Application.Current.Resources["BorderBrush"],
+                    BorderThickness = new Thickness(column == 0 ? 1 : 0, rowIndex == 0 ? 1 : 0, 1, 1),
+                    Background = row.Level == 1 ? (Brush)Application.Current.Resources["RaisedBrush"] : null,
+                    Padding = new Thickness(10, row.Level == 1 ? 5 : 4, 10, row.Level == 1 ? 5 : 4),
+                    Child = CreateCell(cells[column], row.Level == 1),
+                };
+                Grid.SetRow(cell, rowIndex);
+                Grid.SetColumn(cell, column);
+                table.Children.Add(cell);
+            }
+        }
+
+        var naturalWidths = table.ColumnDefinitions.Select((_, column) => MeasureColumnWidth(table, column) + 26).ToArray();
+        var codeColumns = Enumerable.Range(0, columnCount).Select(column => IsCodeColumn(rows, column)).ToArray();
+        var scroller = new ScrollViewer
+        {
+            Content = table,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollMode = ScrollMode.Enabled,
+            VerticalScrollMode = ScrollMode.Disabled,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        var topScrollbar = new ScrollBar
+        {
+            Orientation = Orientation.Horizontal,
+            Height = 12,
+            Margin = new Thickness(0, 0, 0, 2),
+            Visibility = Visibility.Collapsed,
+            SmallChange = 24,
+            LargeChange = 160,
+        };
+        AutomationProperties.SetName(topScrollbar, "表格横向滚动");
+
+        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
+        host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(topScrollbar, 0);
+        Grid.SetRow(scroller, 1);
+        host.Children.Add(topScrollbar);
+        host.Children.Add(scroller);
+
+        var layout = new TableLayout(table, scroller, topScrollbar, host, naturalWidths, codeColumns);
+        topScrollbar.ValueChanged += (_, args) =>
+        {
+            if (!layout.Syncing) scroller.ChangeView(args.NewValue, null, null, disableAnimation: true);
+        };
+        scroller.ViewChanged += (_, _) => UpdateTopScrollbar(layout);
+        scroller.SizeChanged += (_, _) => UpdateTopScrollbar(layout);
+        scroller.Loaded += (_, _) => UpdateTopScrollbar(layout);
+        _tableLayouts.Add(layout);
+        ApplyTableViewport(layout, ActualWidth);
+
+        var paragraph = new Paragraph { Margin = new Thickness(0, 2, 0, 10) };
+        paragraph.Inlines.Add(new InlineUIContainer { Child = host });
+        return paragraph;
+    }
+
+    private RichTextBlock CreateCell(IReadOnlyList<MarkdownInline> inlines, bool isHeader)
+    {
+        var text = new RichTextBlock
+        {
+            Style = (Style)Application.Current.Resources["MarkdownBodyTextStyle"],
+            IsTextSelectionEnabled = true,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = BodyFontSize,
+            LineHeight = EffectiveParagraphLineHeight,
+        };
+        var paragraph = new Paragraph
+        {
+            FontSize = BodyFontSize,
+            LineHeight = EffectiveParagraphLineHeight,
+        };
+        if (isHeader) paragraph.FontWeight = FontWeights.SemiBold;
+        AppendInlines(paragraph.Inlines, inlines, trimContinuationIndent: true);
+        text.Blocks.Add(paragraph);
+        return text;
+    }
+
+    private static double MeasureColumnWidth(Grid table, int column)
+    {
+        return table.Children.OfType<Border>()
+            .Where(cell => Grid.GetColumn(cell) == column)
+            .Select(cell =>
+            {
+                cell.Child!.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                return cell.Child.DesiredSize.Width;
+            })
+            .DefaultIfEmpty(0)
+            .Max();
+    }
+
+    private void ApplyTableViewport(TableLayout layout, double viewportWidth)
+    {
+        if (viewportWidth > 0) layout.Host.Width = viewportWidth;
+        var widths = layout.NaturalWidths.Select(width => Math.Clamp(width, 104, 420)).ToArray();
+        if (viewportWidth <= 0)
+        {
+            SetColumnWidths(layout.Table, widths);
+            return;
+        }
+
+        var minimums = widths.Select((width, column) =>
+        {
+            var isFieldColumn = layout.CodeColumns[column];
+            var preferredFloor = isFieldColumn ? 300d : column == 0 ? 148d : 164d;
+            return Math.Min(width, preferredFloor);
+        }).ToArray();
+        if (minimums.Sum() > viewportWidth)
+        {
+            SetColumnWidths(layout.Table, widths);
+            return;
+        }
+
+        var excess = widths.Sum() - viewportWidth;
+        if (excess <= 0)
+        {
+            SetColumnWidths(layout.Table, widths);
+            return;
+        }
+
+        // Long narrative columns yield before the code-field column so common H3 fields stay whole.
+        foreach (var column in Enumerable.Range(0, widths.Length)
+                     .Where(column => !layout.CodeColumns[column])
+                     .OrderByDescending(column => widths[column] - minimums[column]))
+        {
+            var reducible = widths[column] - minimums[column];
+            var reduction = Math.Min(excess, reducible);
+            widths[column] -= reduction;
+            excess -= reduction;
+            if (excess <= 0) break;
+        }
+        SetColumnWidths(layout.Table, widths);
+    }
+
+    private static bool IsCodeColumn(IReadOnlyList<MarkdownBlock> rows, int column)
+        => rows.Any(row => row.Cells is not null
+            && column < row.Cells.Count
+            && row.Cells[column].Any(inline => inline.Style.HasFlag(MarkdownInlineStyle.Code)));
+
+    private static void SetColumnWidths(Grid table, IReadOnlyList<double> widths)
+    {
+        for (var column = 0; column < widths.Count; column++)
+            table.ColumnDefinitions[column].Width = new GridLength(widths[column]);
+    }
+
+    private void FitTableViewports()
+    {
+        if (ActualWidth <= 0) return;
+        foreach (var layout in _tableLayouts) ApplyTableViewport(layout, ActualWidth);
+    }
+
+    private static void UpdateTopScrollbar(TableLayout layout)
+    {
+        var maximum = Math.Max(0, layout.Scroller.ExtentWidth - layout.Scroller.ViewportWidth);
+        layout.Syncing = true;
+        layout.TopScrollbar.Maximum = maximum;
+        layout.TopScrollbar.ViewportSize = layout.Scroller.ViewportWidth;
+        layout.TopScrollbar.Value = Math.Min(maximum, layout.Scroller.HorizontalOffset);
+        layout.TopScrollbar.Visibility = maximum > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+        layout.Syncing = false;
+    }
+
+    private Paragraph CreateParagraph(MarkdownBlock block)
+    {
+        if (block.Kind == MarkdownBlockKind.Code) return CreateCodeParagraph(block);
+
         var paragraph = new Paragraph
         {
             Margin = new Thickness(0, 0, 0, 8),
+            FontSize = BodyFontSize,
+            LineHeight = EffectiveParagraphLineHeight,
         };
 
         switch (block.Kind)
         {
             case MarkdownBlockKind.Heading:
-                paragraph.FontSize = block.Level <= 1 ? 20 : block.Level == 2 ? 18 : 16;
+                paragraph.FontSize = BodyFontSize + (block.Level <= 1 ? 7 : block.Level == 2 ? 5 : 2);
+                paragraph.LineHeight = Math.Max(22, paragraph.FontSize * 1.35);
                 paragraph.FontWeight = FontWeights.SemiBold;
                 paragraph.Margin = new Thickness(0, 4, 0, 8);
                 break;
@@ -66,16 +311,7 @@ public sealed class MarkdownPresenter : Grid
                 break;
             case MarkdownBlockKind.Quote:
                 paragraph.Margin = new Thickness(12, 2, 0, 8);
-                paragraph.Inlines.Add(new Run
-                {
-                    Text = "│ ",
-                    Foreground = (Brush)Application.Current.Resources["TextMutedBrush"],
-                });
-                break;
-            case MarkdownBlockKind.Code:
-                paragraph.FontFamily = new FontFamily("Cascadia Mono");
-                paragraph.Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"];
-                paragraph.Margin = new Thickness(12, 4, 0, 8);
+                paragraph.Inlines.Add(new Run { Text = "│ ", Foreground = (Brush)Application.Current.Resources["TextMutedBrush"] });
                 break;
             case MarkdownBlockKind.Rule:
                 paragraph.Foreground = (Brush)Application.Current.Resources["TextMutedBrush"];
@@ -88,35 +324,90 @@ public sealed class MarkdownPresenter : Grid
         return paragraph;
     }
 
-    private static void AppendInlines(InlineCollection target, IReadOnlyList<MarkdownInline> source)
+    private Paragraph CreateCodeParagraph(MarkdownBlock block)
+    {
+        var code = new RichTextBlock
+        {
+            Style = (Style)Application.Current.Resources["MarkdownBodyTextStyle"],
+            IsTextSelectionEnabled = true,
+            TextWrapping = WrapCode ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            FontFamily = new FontFamily("Cascadia Mono"),
+            FontSize = Math.Max(12, BodyFontSize - 1),
+            LineHeight = Math.Max(18, BodyFontSize * 1.45),
+            Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"],
+        };
+        var inner = new Paragraph
+        {
+            FontFamily = code.FontFamily,
+            FontSize = code.FontSize,
+            LineHeight = code.LineHeight,
+        };
+        AppendInlines(inner.Inlines, block.Inlines);
+        code.Blocks.Add(inner);
+
+        var viewport = new ScrollViewer
+        {
+            Content = code,
+            HorizontalScrollMode = WrapCode ? ScrollMode.Disabled : ScrollMode.Enabled,
+            HorizontalScrollBarVisibility = WrapCode ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
+            VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        AutomationProperties.SetName(viewport, WrapCode ? "可换行代码块" : "可横向滚动代码块");
+
+        var paragraph = new Paragraph { Margin = new Thickness(12, 4, 0, 8) };
+        paragraph.Inlines.Add(new InlineUIContainer { Child = viewport });
+        return paragraph;
+    }
+
+    private double EffectiveParagraphLineHeight => ParagraphLineHeight > 0 ? ParagraphLineHeight : BodyLineHeight;
+
+    private static void AppendInlines(InlineCollection target, IReadOnlyList<MarkdownInline> source, bool trimContinuationIndent = false)
     {
         foreach (var item in source)
         {
-            if (item.Text == "\n")
+            var lines = item.Text.Split('\n');
+            for (var index = 0; index < lines.Length; index++)
             {
-                target.Add(new LineBreak());
-                continue;
-            }
+                if (index > 0) target.Add(new LineBreak());
+                var line = index > 0 && trimContinuationIndent ? lines[index].TrimStart(' ', '\t') : lines[index];
+                if (line.Length == 0) continue;
 
-            var run = new Run { Text = item.Text };
-            if (item.Style.HasFlag(MarkdownInlineStyle.Strong)) run.FontWeight = FontWeights.SemiBold;
-            if (item.Style.HasFlag(MarkdownInlineStyle.Emphasis)) run.FontStyle = Windows.UI.Text.FontStyle.Italic;
-            if (item.Style.HasFlag(MarkdownInlineStyle.Code))
-            {
-                run.FontFamily = new FontFamily("Cascadia Mono");
-                run.Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"];
-            }
+                var run = new Run { Text = line };
+                if (item.Style.HasFlag(MarkdownInlineStyle.Strong)) run.FontWeight = FontWeights.SemiBold;
+                if (item.Style.HasFlag(MarkdownInlineStyle.Emphasis)) run.FontStyle = Windows.UI.Text.FontStyle.Italic;
+                if (item.Style.HasFlag(MarkdownInlineStyle.Code))
+                {
+                    run.FontFamily = new FontFamily("Cascadia Mono");
+                    run.Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"];
+                }
 
-            if (item.Link is not null)
-            {
-                var hyperlink = new Hyperlink { NavigateUri = new Uri(item.Link) };
-                hyperlink.Inlines.Add(run);
-                target.Add(hyperlink);
-            }
-            else
-            {
-                target.Add(run);
+                if (item.Link is not null)
+                {
+                    var hyperlink = new Hyperlink { NavigateUri = new Uri(item.Link) };
+                    hyperlink.Inlines.Add(run);
+                    target.Add(hyperlink);
+                }
+                else target.Add(run);
             }
         }
+    }
+
+    private sealed class TableLayout(
+        Grid table,
+        ScrollViewer scroller,
+        ScrollBar topScrollbar,
+        Grid host,
+        double[] naturalWidths,
+        bool[] codeColumns)
+    {
+        public Grid Table { get; } = table;
+        public ScrollViewer Scroller { get; } = scroller;
+        public ScrollBar TopScrollbar { get; } = topScrollbar;
+        public Grid Host { get; } = host;
+        public double[] NaturalWidths { get; } = naturalWidths;
+        public bool[] CodeColumns { get; } = codeColumns;
+        public bool Syncing { get; set; }
     }
 }

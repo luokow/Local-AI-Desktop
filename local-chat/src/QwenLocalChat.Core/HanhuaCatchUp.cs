@@ -66,16 +66,6 @@ public static class HanhuaCatchUp
         ArgumentNullException.ThrowIfNull(jobs);
         if (string.IsNullOrWhiteSpace(sourcePath))
             return false;
-        if (kind == HanhuaKind.Game)
-        {
-            if (!HanhuaCommand.LooksLikeUnity(sourcePath))
-                return false;
-            if (currentJob is { CanResume: true, Kind: HanhuaKind.Game }
-                && SameSource(currentJob.SourcePath, sourcePath))
-                return false;
-            return Latest(jobs.Where(job => SameSource(job.SourcePath, sourcePath))) is not null
-                || HanhuaCommand.UnityHasDump(sourcePath);
-        }
         if (kind != HanhuaKind.Image)
             return false;
         if (currentJob is { CanResume: true, Kind: HanhuaKind.Image }
@@ -146,6 +136,8 @@ public static class HanhuaCatchUp
         {
             Status = HanhuaJobStatus.Running,
             Phase = start,
+            Done = 0,
+            Total = 0,
             Error = null,
             Message = "补翻译",
             UpdatedUtc = DateTimeOffset.UtcNow,

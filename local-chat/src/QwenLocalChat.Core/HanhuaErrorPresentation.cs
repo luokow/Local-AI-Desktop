@@ -3,6 +3,8 @@ namespace QwenLocalChat.Core;
 /// <summary>Short status-bar copy versus the full backend dump kept for details.</summary>
 public static class HanhuaErrorPresentation
 {
+    public const string CancelledMessage = "已取消。若显示「补翻译」，可用它处理未译内容。";
+
     public static string Summarize(string? error, HanhuaPhase phase)
     {
         if (string.IsNullOrWhiteSpace(error))
@@ -39,13 +41,11 @@ public static class HanhuaErrorPresentation
         int total = 0)
         => status switch
         {
-            HanhuaJobStatus.Succeeded => kind == HanhuaKind.Image
-                ? "汉化完成。可点打开结果看嵌好字的图片。"
-                : done <= 0
-                    ? "插件已就绪。请完全退出游戏，点打开结果启动（不要直接开 exe）。Local AI 不会给正在开着的游戏改字。新对白要先玩到，再点开始汉化预填。"
-                    : "汉化完成。可点打开结果启动游戏。Unity 玩过新场景后再点开始汉化填新句子。",
+            HanhuaJobStatus.Succeeded => string.IsNullOrWhiteSpace(raw)
+                ? "流程结束，但未收到结果回执。请打开输出核对。"
+                : raw,
             HanhuaJobStatus.Interrupted => "上次汉化未完成。点开始汉化可从当前步继续。",
-            HanhuaJobStatus.Cancelled => "已取消。要补未译内容，点补翻译。",
+            HanhuaJobStatus.Cancelled => CancelledMessage,
             HanhuaJobStatus.Failed => FormatFailed(Summarize(raw, phase)),
             _ => raw,
         };

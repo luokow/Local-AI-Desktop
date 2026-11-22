@@ -1,17 +1,26 @@
+using System.Text.RegularExpressions;
+
 namespace QwenLocalChat.Core;
 
 /// <summary>
-/// Footer status for a hanhua job. Reuses the video elapsed/ETA formatter so the
-/// two long-running workspaces read the same clock.
+/// Footer status for a hanhua job. The progress bar represents only a count the
+/// current script has actually reported. Pipeline position remains descriptive
+/// because different stages do not have comparable units or durations.
 /// </summary>
 public sealed record HanhuaLiveProgress(
     string StatusText,
+    string PhaseText,
+    string DetailText,
     string PercentText,
     double? Fraction,
     bool Determinate);
 
 public static class HanhuaProgressStatus
 {
+    public static bool IsCounterOnlyLog(string line)
+        => Regex.IsMatch(line, @"^\s*(?:progress\s+)?[0-9]+\s*/\s*[0-9]+\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public static string PhaseLabel(HanhuaPhase phase) => phase switch
     {
         HanhuaPhase.Copy => "复制",
@@ -78,6 +87,9 @@ public static class HanhuaProgressStatus
         return (Math.Clamp(incomingDone, 0, incomingTotal), incomingTotal);
     }
 
+    public static (int Done, int Total) TerminalCounters(int done, int total)
+        => (Math.Max(0, done), Math.Max(0, total));
+
     public static double? OverallFraction(HanhuaJob job, IReadOnlyList<HanhuaPhase>? phases = null)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -96,18 +108,20 @@ public static class HanhuaProgressStatus
         => kind == HanhuaKind.Image
             ? "漫画图片分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。"
             : unity
-                ? "Unity 会先装插件并预填抽出的句子。漏句玩过后再点补翻译。不用点右上角启动。"
+                ? "正在准备 Unity 汉化。完成后点「启动汉化版」，游玩时自动收集并翻译新出现的文字。"
                 : "游戏文本会自动：复制 → 抽字 → 翻译 → 回写。本机模型会自动启动。";
 
     public static string EmptyHint(HanhuaKind kind)
         => kind == HanhuaKind.Image
-            ? "选含 png 的目录，点开始汉化即可。会自动抽字、填字、嵌字。不用点右上角启动。"
-            : "选 RPG Maker（Game.exe）或 Unity 游戏目录，点开始汉化即可。不用点右上角启动。";
+            ? "选择含 PNG 的图片目录，自动完成抽字、填字和嵌字。"
+            : "选择 RPG Maker 或 Unity 游戏目录，开始后自动处理。";
 
-    public static string ComposerHint(HanhuaKind kind)
+    public static string ComposerHint(HanhuaKind kind, HanhuaEngine engine = HanhuaEngine.LocalQwen)
         => kind == HanhuaKind.Image
             ? "自动三步：抽字 → 填字 → 嵌字。完成后可点补翻译，只补未译句子和缺页。"
-            : "RPG Maker：复制 → 抽字 → 翻译 → 回写。Unity：装插件并预填；漏句点补翻译。本机模型会自动启动。";
+            : engine == HanhuaEngine.Aliyun
+                ? "Unity 先预译，启动汉化版后自动补译新句。使用云端翻译。RPG Maker 会生成汉化副本。"
+                : "Unity 先预译，启动汉化版后自动补译新句。本机模型会自动启动。RPG Maker 会生成汉化副本。";
 
     public static string DuplicateStartPrompt
         => "这个目录已经汉化过。接着上次只补未译对白和缺页；全新会整本重抽。";
@@ -127,26 +141,37 @@ public static class HanhuaProgressStatus
             PhaseLabel: PhaseLabel(job.Phase),
             UnitLabel: UnitLabel(job.Phase));
         var estimate = VideoProgressEstimator.Estimate(observation);
-        var running = job.Status is HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling or HanhuaJobStatus.Queued;
-        if (running && OverallFraction(job, phases) is double overall)
-        {
-            var countable = estimate.Source is VideoProgressSource.Units or VideoProgressSource.Steps;
-            estimate = estimate with
-            {
-                Fraction = overall,
-                Remaining = VideoProgressEstimator.EstimateRemaining(elapsed, overall),
-                Source = countable ? estimate.Source : VideoProgressSource.Units,
-            };
-        }
         var label = RunningLabel(job, phases);
+        var running = job.Status is HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling or HanhuaJobStatus.Queued;
+        var overall = running ? OverallFraction(job, phases) : null;
+        var totalRemaining = overall is double fraction
+            ? VideoProgressEstimator.EstimateRemaining(elapsed, fraction)
+            : null;
         var determinate = estimate.HasDeterminateProgress
-            && estimate.Source is not VideoProgressSource.Phase
-            && (estimate.Fraction ?? 0) > 0;
+            && estimate.Source is not VideoProgressSource.Phase;
+        var percent = determinate ? VideoProgressEstimator.FormatPercent(estimate) : "";
+        var detail = FormatLiveDetail(job, elapsed, totalRemaining);
         return new HanhuaLiveProgress(
-            VideoProgressEstimator.FormatLiveStatus(label, estimate, elapsed),
-            VideoProgressEstimator.FormatPercent(estimate),
+            string.IsNullOrWhiteSpace(detail) ? label : $"{label}  {detail}",
+            label,
+            detail,
+            percent,
             estimate.Fraction,
             determinate);
+    }
+
+    private static string FormatLiveDetail(HanhuaJob job, TimeSpan elapsed, TimeSpan? totalRemaining)
+    {
+        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        var parts = new List<string>();
+        if (job.Total > 0)
+            parts.Add($"{Math.Clamp(job.Done, 0, job.Total)}/{job.Total} {UnitLabel(job.Phase)}");
+        parts.Add($"已用时 {elapsed.ToString(@"hh\:mm\:ss")}");
+        if (totalRemaining is { } remaining && remaining > TimeSpan.Zero)
+            parts.Add($"预计总剩余 {remaining.ToString(@"hh\:mm\:ss")}");
+        else if (totalRemaining == TimeSpan.Zero)
+            parts.Add("预计总剩余 00:00:00");
+        return string.Join("  ", parts);
     }
 
     public static string FormatFinished(string message, TimeSpan elapsed)

@@ -6,6 +6,12 @@ namespace QwenLocalChat.Core;
 /// </summary>
 public static class SystemNoticePolicy
 {
+    public static bool IsEmptySessionPlaceholder(string label, string? text)
+        => string.Equals(label, "SYSTEM", StringComparison.OrdinalIgnoreCase)
+           && text is "新会话已开始。可在顶栏切换或新建会话；切换不会中断其它会话的生成。"
+               or "当前会话为空。"
+               or "已清空当前会话内容。其它会话与 MemOS/日志文件未被删除。";
+
     public static bool IsModelLifecycleNotice(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;

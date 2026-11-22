@@ -1,4 +1,6 @@
+using System.Text;
 using Markdig;
+using Markdig.Extensions.Tables;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -21,6 +23,7 @@ public enum MarkdownBlockKind
     Code,
     ListItem,
     Rule,
+    TableRow,
 }
 
 public sealed record MarkdownInline(string Text, MarkdownInlineStyle Style = MarkdownInlineStyle.None, string? Link = null);
@@ -30,7 +33,8 @@ public sealed record MarkdownBlock(
     IReadOnlyList<MarkdownInline> Inlines,
     int Level = 0,
     string? Prefix = null,
-    string? Language = null);
+    string? Language = null,
+    IReadOnlyList<IReadOnlyList<MarkdownInline>>? Cells = null);
 
 public static class MarkdownPresentation
 {
@@ -50,19 +54,21 @@ public static class MarkdownPresentation
     public static string ToPlainText(string markdown)
     {
         var blocks = Parse(markdown);
-        var result = new System.Text.StringBuilder();
+        var result = new StringBuilder();
         MarkdownBlockKind? previousKind = null;
 
         foreach (var block in blocks)
         {
             if (result.Length > 0)
             {
-                result.Append(previousKind == MarkdownBlockKind.ListItem && block.Kind == MarkdownBlockKind.ListItem
-                    ? '\n'
-                    : "\n\n");
+                var adjacentRows = previousKind == block.Kind
+                    && block.Kind is MarkdownBlockKind.ListItem or MarkdownBlockKind.TableRow;
+                result.Append(adjacentRows ? '\n' : "\n\n");
             }
 
-            var text = string.Concat(block.Inlines.Select(run => run.Text)).TrimEnd('\r', '\n');
+            var text = block.Kind == MarkdownBlockKind.TableRow && block.Cells is not null
+                ? string.Join('\t', block.Cells.Select(cell => string.Concat(cell.Select(run => run.Text)).TrimEnd('\r', '\n')))
+                : string.Concat(block.Inlines.Select(run => run.Text)).TrimEnd('\r', '\n');
             switch (block.Kind)
             {
                 case MarkdownBlockKind.ListItem:
@@ -107,6 +113,9 @@ public static class MarkdownPresentation
                 case ListBlock list:
                     AppendList(list, result);
                     break;
+                case Table table:
+                    AppendTable(table, result);
+                    break;
                 case FencedCodeBlock fenced:
                     result.Add(new MarkdownBlock(
                         MarkdownBlockKind.Code,
@@ -133,6 +142,25 @@ public static class MarkdownPresentation
                     result.Add(new MarkdownBlock(forcedKind ?? MarkdownBlockKind.Paragraph, ParseInlines(leaf.Inline)));
                     break;
             }
+        }
+    }
+
+    private static void AppendTable(Table table, List<MarkdownBlock> result)
+    {
+        var rows = table.OfType<TableRow>().Select(row => (
+            row.IsHeader,
+            Cells: row.OfType<TableCell>().Select(cell => cell.OfType<ParagraphBlock>()
+                .SelectMany(paragraph => ParseInlines(paragraph.Inline))
+                .ToArray()).ToArray())).ToArray();
+
+        foreach (var row in rows)
+        {
+            var cells = row.Cells.Cast<IReadOnlyList<MarkdownInline>>().ToArray();
+            result.Add(new MarkdownBlock(
+                MarkdownBlockKind.TableRow,
+                cells.SelectMany(cell => cell).ToArray(),
+                Level: row.IsHeader ? 1 : 0,
+                Cells: cells));
         }
     }
 
@@ -190,7 +218,7 @@ public static class MarkdownPresentation
                     AppendInlines(markdownLink.FirstChild, result, style, SafeLink(markdownLink.Url));
                     break;
                 case HtmlInline html:
-                    AddRun(result, html.Tag, style, link);
+                    AddRun(result, IsLineBreakTag(html.Tag) ? "\n" : html.Tag, style, link);
                     break;
                 case ContainerInline nested:
                     AppendInlines(nested.FirstChild, result, style, link);
@@ -199,6 +227,11 @@ public static class MarkdownPresentation
             current = current.NextSibling;
         }
     }
+
+    private static bool IsLineBreakTag(string tag)
+        => tag.Equals("<br>", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("<br/>", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("<br />", StringComparison.OrdinalIgnoreCase);
 
     private static string? SafeLink(string? candidate)
     {
@@ -209,6 +242,12 @@ public static class MarkdownPresentation
     private static void AddRun(List<MarkdownInline> result, string text, MarkdownInlineStyle style, string? link)
     {
         if (text.Length == 0) return;
+        // A real line break must remain its own inline so UI renderers can create a LineBreak.
+        if (text == "\n")
+        {
+            result.Add(new MarkdownInline(text, style, link));
+            return;
+        }
         if (result.Count > 0 && result[^1].Style == style && result[^1].Link == link)
         {
             result[^1] = result[^1] with { Text = result[^1].Text + text };

@@ -13,6 +13,9 @@
             Background="{StaticResource RaisedBrush}"
             BorderThickness="0">
             <Grid x:Name="SettingsPageColumn" AutomationProperties.AutomationId="SettingsPageColumn" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="36,24,36,16" RowSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="1064" />
+                </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -24,38 +27,42 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Spacing="6" VerticalAlignment="Center">
-                            <TextBlock Text="模型设置" Style="{StaticResource SettingsPageTitleStyle}" />
+                            <TextBlock Text="设置" Style="{StaticResource SettingsPageTitleStyle}" />
                             <SelectorBar x:Name="SettingsSectionSelector" AutomationProperties.AutomationId="SettingsSectionSelector" SelectionChanged="SettingsSectionSelector_SelectionChanged">
                                 <SelectorBarItem x:Name="TextSettingsSectionItem" Text="文本模型" />
                                 <SelectorBarItem x:Name="VideoSettingsSectionItem" Text="视频模型" />
                                 <SelectorBarItem x:Name="HanhuaSettingsSectionItem" Text="汉化" />
+                                <SelectorBarItem x:Name="ReadingSettingsSectionItem" AutomationProperties.AutomationId="ReadingSettingsSectionItem" AutomationProperties.Name="阅读与布局" Text="阅读与布局" />
                             </SelectorBar>
                         </StackPanel>
                         <Button Grid.Column="1" AutomationProperties.AutomationId="CloseSettingsButton" AutomationProperties.Name="关闭设置" Content="关闭" Click="CloseButton_Click" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="关闭面板；若有未保存修改会先确认" VerticalAlignment="Top" />
                     </Grid>
-                    <toolkit:SettingsCard Header="保存后何时生效" Description="点「保存」先写入磁盘。即时：下一句对话就用新参数。需重启：要先停止模型再打开软件，新参数才会进模型进程。" />
                 </StackPanel>
 
                 <ScrollViewer x:Name="SettingsContentScrollViewer" Grid.Row="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="SettingsCardStack" MaxWidth="1064" HorizontalAlignment="Stretch" Padding="0,2,6,8" Spacing="4">
-                        <TextBlock Text="启动与驻留" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
-                        <toolkit:SettingsCard Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
-                            <ComboBox x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
-                                <ComboBoxItem Content="聊天" Tag="chat" />
-                                <ComboBoxItem Content="视频" Tag="video" />
-                                <ComboBoxItem Content="汉化" Tag="hanhua" />
-                            </ComboBox>
-                        </toolkit:SettingsCard>
-                        <toolkit:SettingsCard Header="打开应用后启动" Description="下面再决定是否启动模型。">
-                            <ComboBox x:Name="StartupModelBox" AutomationProperties.AutomationId="StartupModelSetting" AutomationProperties.Name="打开应用后启动的模型" MinWidth="160">
-                                <ComboBoxItem Content="文本模型" Tag="text" />
-                                <ComboBoxItem Content="视频模型" Tag="video" />
-                                <ComboBoxItem Content="不自动启动" Tag="none" />
-                            </ComboBox>
-                        </toolkit:SettingsCard>
-                        <toolkit:SettingsCard Header="聊天、视频与汉化显存互斥">
-                            <ToggleSwitch x:Name="ModelExclusivityToggle" AutomationProperties.AutomationId="ModelExclusivitySetting" AutomationProperties.Name="聊天、视频与汉化显存互斥" OnContent="开启" OffContent="关闭" />
-                        </toolkit:SettingsCard>
+                        <toolkit:SettingsExpander x:Name="StartupSettingsExpander" AutomationProperties.AutomationId="StartupSettingsExpander"
+                                                  Header="启动与驻留" Description="三个模式共用的启动页、自动启动与显存设置" IsExpanded="False">
+                            <toolkit:SettingsExpander.Items>
+                                <toolkit:SettingsCard Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
+                                    <ComboBox x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
+                                        <ComboBoxItem Content="聊天" Tag="chat" />
+                                        <ComboBoxItem Content="视频" Tag="video" />
+                                        <ComboBoxItem Content="汉化" Tag="hanhua" />
+                                    </ComboBox>
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard Header="打开应用时启动模型">
+                                    <ComboBox x:Name="StartupModelBox" AutomationProperties.AutomationId="StartupModelSetting" AutomationProperties.Name="打开应用后启动的模型" MinWidth="160">
+                                        <ComboBoxItem Content="文本模型" Tag="text" />
+                                        <ComboBoxItem Content="视频模型" Tag="video" />
+                                        <ComboBoxItem Content="不自动启动" Tag="none" />
+                                    </ComboBox>
+                                </toolkit:SettingsCard>
+                                <toolkit:SettingsCard Header="聊天、视频与汉化显存互斥">
+                                    <ToggleSwitch x:Name="ModelExclusivityToggle" AutomationProperties.AutomationId="ModelExclusivitySetting" AutomationProperties.Name="聊天、视频与汉化显存互斥" OnContent="开启" OffContent="关闭" />
+                                </toolkit:SettingsCard>
+                            </toolkit:SettingsExpander.Items>
+                        </toolkit:SettingsExpander>
 
                         <StackPanel x:Name="TextSettingsSection" Spacing="4">
                             <TextBlock Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
@@ -403,7 +410,7 @@
 
                         <StackPanel x:Name="HanhuaSettingsSection" Visibility="Collapsed" Spacing="4">
                             <TextBlock Text="汉化路径" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="即时。密钥留在云端 JSON 里，不要填到这里。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                            <TextBlock Text="保存后用于下一次汉化。云端密钥由对应的 JSON 配置管理。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
                             <toolkit:SettingsCard Header="汉化工具包根目录">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBox x:Name="HanhuaPackRootBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaPackRootSetting" AutomationProperties.Name="汉化工具包根目录" PlaceholderText="选择内嵌汉化工具包目录" TextWrapping="Wrap" />
@@ -437,6 +444,61 @@
                                     <Button x:Name="HanhuaCloudConfigPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaCloudConfigPickButton" AutomationProperties.Name="浏览云端配置文件" Content="浏览" Click="HanhuaCloudConfigPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
+                        </StackPanel>
+
+                        <StackPanel x:Name="ReadingSettingsSection" Visibility="Collapsed" Spacing="4">
+                            <TextBlock Text="阅读与布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock Text="字号与间距全局生效，调整后自动保存。字号单位为 Windows 逻辑像素（DIP）。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
+                            <toolkit:SettingsCard Header="正文字号">
+                                <NumberBox x:Name="ReadingBodyFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingBodyFontSizeSetting" AutomationProperties.Name="正文字号" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="输入字号">
+                                <NumberBox x:Name="ReadingInputFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingInputFontSizeSetting" AutomationProperties.Name="输入文字大小" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="界面字号">
+                                <NumberBox x:Name="ReadingUiFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingUiFontSizeSetting" AutomationProperties.Name="界面文字大小" Minimum="12" Maximum="22" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="正文行距" Description="影响聊天、视频和汉化的正文行距。">
+                                <NumberBox x:Name="ReadingLineSpacingBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingLineSpacingSetting" AutomationProperties.Name="正文行距百分比" Minimum="85" Maximum="135" SmallChange="5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingLineSpacingBox_ValueChanged" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="紧凑密度" Description="收紧辅助间距。">
+                                <ToggleSwitch x:Name="CompactDensityToggle" AutomationProperties.AutomationId="CompactDensitySetting" AutomationProperties.Name="紧凑界面密度" OnContent="紧凑" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="显示状态徽标">
+                                <ToggleSwitch x:Name="ShowStatusBadgesToggle" AutomationProperties.AutomationId="ShowStatusBadgesSetting" AutomationProperties.Name="显示状态徽标" OnContent="显示" OffContent="隐藏" Toggled="ReadingLayoutToggle_Toggled" />
+                            </toolkit:SettingsCard>
+                            <TextBlock Text="各页布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,18,0,2" />
+                            <toolkit:SettingsCard Header="聊天阅读宽度">
+                                <ComboBox x:Name="ChatReadingWidthBox" AutomationProperties.AutomationId="ChatReadingWidthSetting" AutomationProperties.Name="聊天阅读宽度" SelectionChanged="ChatReadingWidthBox_SelectionChanged" MinWidth="180">
+                                    <ComboBoxItem Content="标准（720）" Tag="720" />
+                                    <ComboBoxItem Content="宽阅读（1040）" Tag="1040" />
+                                    <ComboBoxItem Content="不限制" Tag="0" />
+                                </ComboBox>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="代码自动换行">
+                                <ToggleSwitch x:Name="WrapCodeToggle" AutomationProperties.AutomationId="WrapCodeSetting" AutomationProperties.Name="代码自动换行" OnContent="换行" OffContent="横向滚动" Toggled="ReadingLayoutToggle_Toggled" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="设置页宽幅布局">
+                                <ToggleSwitch x:Name="WideSettingsToggle" AutomationProperties.AutomationId="WideSettingsSetting" AutomationProperties.Name="设置页宽阅读" OnContent="宽" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="聊天输入区高度" Description="恢复后，输入框高度随草稿内容调整。">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="RestoreAutomaticInputHeightButton" AutomationProperties.AutomationId="RestoreAutomaticInputHeightButton" AutomationProperties.Name="恢复输入自动高度" Content="恢复自动高度" Click="RestoreAutomaticInputHeightButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                    <Button x:Name="ResetReadingLayoutButton" AutomationProperties.AutomationId="ResetReadingLayoutButton" AutomationProperties.Name="恢复阅读与布局默认值" Content="恢复默认" Click="ResetReadingLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="重置页面布局" Description="只重置所选页面的阅读宽度、分栏和日志布局。">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ComboBox x:Name="LayoutWorkspaceBox" AutomationProperties.AutomationId="LayoutWorkspaceSetting" AutomationProperties.Name="要重置的页面布局" SelectionChanged="LayoutWorkspaceBox_SelectionChanged" MinWidth="140">
+                                        <ComboBoxItem Content="聊天" Tag="chat" />
+                                        <ComboBoxItem Content="视频" Tag="video" />
+                                        <ComboBoxItem Content="汉化" Tag="hanhua" />
+                                        <ComboBoxItem Content="设置" Tag="settings" />
+                                    </ComboBox>
+                                    <Button x:Name="ResetWorkspaceLayoutButton" AutomationProperties.AutomationId="ResetWorkspaceLayoutButton" AutomationProperties.Name="重置所选页面布局" Content="重置所选页" Click="ResetWorkspaceLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                            <TextBlock x:Name="ReadingLayoutStatusText" AutomationProperties.AutomationId="ReadingLayoutStatus" Style="{StaticResource SettingsSectionHintStyle}" />
                         </StackPanel>
 
                         <InfoBar x:Name="ValidationInfo" AutomationProperties.AutomationId="SettingsValidationInfo" IsOpen="False" IsClosable="False" Severity="Error" />

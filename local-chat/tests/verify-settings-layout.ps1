@@ -175,6 +175,16 @@ function Find-Element($Elements, [string]$AutomationId) {
     return $found
 }
 
+$collapsedElements = Get-SettingsElements
+$collapsedStartupCombo = @($collapsedElements | Where-Object {
+    $_.automationId -eq 'StartupPageSetting' -and -not $_.isOffscreen -and $_.width -gt 0
+})
+if ($collapsedStartupCombo.Count -gt 0) { throw 'Shared startup settings must be collapsed on open.' }
+$startupGroup = Find-Element $collapsedElements 'StartupSettingsExpander'
+$startupToggle = @($startupGroup.children | Where-Object { $_.expandState -eq 'collapsed' }) | Select-Object -First 1
+if (-not $startupToggle) { throw 'Shared startup settings expander button was not available.' }
+Invoke-WinAppJson -Arguments @('ui', 'invoke', ([string]$startupToggle.selector), '-w', $hwnd, '--json') | Out-Null
+Start-Sleep -Milliseconds 350
 $openElements = Get-SettingsElements
 $hostWindow = @($openElements | Where-Object { $_.type -eq 'Window' }) | Select-Object -First 1
 if (-not $hostWindow) { throw 'Inspect tree has no Window element.' }

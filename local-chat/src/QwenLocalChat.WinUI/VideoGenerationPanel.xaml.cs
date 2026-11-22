@@ -100,8 +100,15 @@ public sealed partial class VideoGenerationPanel : UserControl
     public VideoGenerationPanel()
     {
         InitializeComponent();
+        VideoInputResizeBar.ResizeBy += VideoInputResizeBar_ResizeBy;
+        VideoInputResizeBar.RestoreAutomatic += VideoInputResizeBar_RestoreAutomatic;
         Loaded += (_, _) => UpdatePromptLayout();
-        SizeChanged += (_, _) => UpdatePromptLayout();
+        SizeChanged += (_, _) =>
+        {
+            ArrangeVideoJobParameters();
+            UpdatePromptLayout();
+            ApplyVideoInputRatio();
+        };
         VideoPromptInput.TextChanged += VideoPromptInput_TextChanged;
         VideoPromptInput.SelectionChanged += VideoPromptInput_SelectionChanged;
         Loaded += (_, _) =>
@@ -153,6 +160,24 @@ public sealed partial class VideoGenerationPanel : UserControl
         _ = ApplySessionToUiAsync(_sessions.Active);
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Shows a session-management or lifecycle notice on the video page without
+    /// displacing its queued, active generation or terminal error status.
+    /// </summary>
+    public void ShowWorkspaceNotice(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)
+            || IsActiveSessionGenerating
+            || IsActiveSessionQueued
+            || !string.IsNullOrWhiteSpace(_fullError))
+            return;
+
+        ActiveSession.LastStatus = message;
+        ActiveSession.UpdatedAt = DateTimeOffset.UtcNow;
+        VideoJobStatus.Text = message;
+        PersistSessions();
     }
 
     public async Task<bool> DeleteActiveSessionAsync()
@@ -282,7 +307,19 @@ public sealed partial class VideoGenerationPanel : UserControl
                 ? TimeSpan.FromSeconds(Math.Max(0, running.ElapsedSeconds))
                 : DateTimeOffset.UtcNow - running.StartedAtUtc;
             if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-            await ExecuteJobAsync(running.Job, running.PromptId, elapsed);
+            var request = running.Job;
+            var checkpoint = RefreshH3CheckpointFromDisk(request.SessionId, "ready_to_resume")
+                ?? _checkpointStore?.Load();
+            if (VideoRetryPresentation.UsesH3NestedTensor(CurrentProfileOrNull())
+                && checkpoint is { CanResume: true, CheckpointFormat: VideoGenerationCheckpoint.H3NestedTensorFormat }
+                && string.Equals(checkpoint.SessionId, request.SessionId, StringComparison.Ordinal))
+            {
+                // The old Comfy prompt may be gone after a service restart. Defer the full
+                // identity check to RunH3CheckpointGenerationAsync, where the current media
+                // bytes and workflow digest are available.
+                request = request with { ResumeRequested = true };
+            }
+            await ExecuteJobAsync(request, running.PromptId, elapsed);
             return;
         }
         await StartNextQueuedAsync();
@@ -489,20 +526,22 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private async void ResumeVideoButton_Click(object sender, RoutedEventArgs e)
     {
-        _resumeRequested = true;
-        var checkpoint = _checkpointStore?.Load();
-        if (checkpoint is null || !checkpoint.CanResume)
+        var checkpoint = GetResumableCheckpointForActiveSession();
+        if (checkpoint is null)
         {
             SetVideoError("没有可恢复的视频检查点。");
             RefreshResumeUi();
             return;
         }
+        _resumeRequested = true;
         await StartVideoAsync();
     }
 
     private async Task StartVideoAsync()
     {
-        var resumeCheckpoint = _resumeRequested ? _checkpointStore?.Load() : null;
+        var resumeCheckpoint = _resumeRequested
+            ? GetResumableCheckpointForActiveSession()
+            : null;
         var prompt = resumeCheckpoint is { CanResume: true }
             ? resumeCheckpoint.Prompt
             : CurrentAssembledPrompt();
@@ -638,7 +677,9 @@ public sealed partial class VideoGenerationPanel : UserControl
                     UpdateOpenOutputButtonState();
                     VideoJobStatus.Text = status;
                 }
-                _checkpointStore?.Clear();
+                var checkpoint = _checkpointStore?.Load();
+                if (VideoGenerationCheckpoint.CanClearAfterVerifiedOutput(checkpoint, jobSessionId))
+                    _checkpointStore?.Clear();
             }
             else if (_job?.Status == "completed")
             {
@@ -800,6 +841,12 @@ public sealed partial class VideoGenerationPanel : UserControl
         else
         {
             settings = settings with { RandomSeed = false };
+        }
+
+        if (VideoRetryPresentation.UsesH3NestedTensor(CurrentProfile))
+        {
+            await RunH3CheckpointGenerationAsync(prompt, settings, media, resume, cancellationToken);
+            return;
         }
 
         // Resume keeps text/seed continuity; media for the current UI selection still applies on resubmit.
@@ -990,6 +1037,185 @@ public sealed partial class VideoGenerationPanel : UserControl
 
         try { await _client.CancelAsync(_job.PromptId, CancellationToken.None); }
         catch { /* best-effort release of a stuck backend job */ }
+    }
+
+    private async Task RunH3CheckpointGenerationAsync(
+        string prompt,
+        VideoGenerationSettings settings,
+        VideoMediaInputs media,
+        VideoGenerationCheckpoint? resume,
+        CancellationToken cancellationToken)
+    {
+        var client = _client ?? throw new InvalidOperationException("视频客户端尚未初始化。");
+        var profile = CurrentProfile;
+        if (resume is not null)
+            resume = RefreshH3CheckpointFromDisk(_runningSessionId ?? _sessions.Active.Id, "ready_to_resume") ?? resume;
+        var isResume = resume is not null;
+
+        if (isResume && !string.Equals(resume!.CheckpointFormat, VideoGenerationCheckpoint.H3NestedTensorFormat, StringComparison.Ordinal))
+            throw new InvalidOperationException($"此检查点与当前的 {profile.DisplayName} 档位不兼容。");
+
+        // Hash local file contents before each resume. The upload name changes per request and
+        // cannot prove that an image/video/audio reference is still the same source material.
+        var checkpointNodeAvailable = await client.SupportsNodeAsync(H3CheckpointWorkflowBuilder.NodeClass, cancellationToken);
+        if (!checkpointNodeAvailable)
+        {
+            if (isResume)
+                throw new InvalidOperationException($"安装 {profile.DisplayName} 的检查点节点并重启 ComfyUI 后，可继续此任务。");
+
+            VideoJobStatus.Text = $"{profile.DisplayName} 的检查点节点未安装，本次从第 1 步生成。";
+            await RunH3WithoutCheckpointAsync(client, prompt, settings, media, cancellationToken);
+            return;
+        }
+
+        // This can read large reference video/audio files.  Keep it off the UI dispatcher and
+        // reuse the result in the binding instead of synchronously re-reading it in Create.
+        var mediaSha = await Task.Run(() => H3CheckpointBinding.ComputeMediaSha256(media), cancellationToken);
+        var request = new VideoGenerationRequest(prompt, settings, media);
+        var graph = await client.BuildGraphObjectAsync(request, cancellationToken: cancellationToken);
+        var resolvedSeed = client.TakeResolvedSeed(graph);
+        var resolvedSettings = settings with { Seed = resolvedSeed, RandomSeed = false };
+        var workflowSha = H3CheckpointWorkflowBuilder.ComputeEffectiveWorkflowSha256(graph, profile.Id, media);
+        var binding = H3CheckpointBinding.Create(
+            isResume ? resume!.RunId ?? string.Empty : H3CheckpointBinding.NewRunId(),
+            _runningSessionId ?? _sessions.Active.Id,
+            profile.Id,
+            workflowSha,
+            prompt,
+            resolvedSettings,
+            mediaSha);
+
+        if (isResume && !resume!.CanResumeH3(binding))
+            throw new InvalidOperationException("检查点与当前视频窗口、提示词、参数、工作流或参考媒体不一致，已拒绝续跑。");
+
+        var checkpointPath = isResume
+            ? H3CheckpointWorkflowBuilder.PathFor(profile.Service.OutputDirectory, binding.RunId, resume!.CompletedSteps)
+            : null;
+        if (isResume && !File.Exists(checkpointPath))
+            throw new InvalidOperationException("找不到完整的检查点文件，无法继续此任务。");
+
+        var startAtStep = isResume ? resume!.CompletedSteps : 0;
+        var segmentSize = isResume && resume!.SegmentSize > 0
+            ? resume.SegmentSize
+            : VideoSegmentedWorkflowBuilder.SegmentSizeFor(settings.Steps);
+        H3CheckpointWorkflowBuilder.Apply(graph, binding, segmentSize, startAtStep);
+
+        VideoJobStatus.Text = startAtStep > 0
+            ? $"已完成 {startAtStep}/{settings.Steps} 步，正在继续生成…"
+            : "正在生成视频，采样进度将分段保存…";
+        ApplyProgressUi(new VideoProgressObservation(
+            DisplayElapsed,
+            "pending",
+            CompletedSteps: startAtStep,
+            TotalSteps: settings.Steps));
+        // Write a durable identity before the first boundary exists.  It is intentionally not
+        // resumable yet, but lets an AppX/service interruption retain ownership instead of
+        // silently attaching a later session to a same-seed run.
+        if (!isResume)
+            _checkpointStore?.Save(VideoGenerationCheckpoint.CreateH3(binding, 0, segmentSize, "running"));
+        try
+        {
+            _job = await client.SubmitGraphAsync(graph, cancellationToken);
+        }
+        catch
+        {
+            if (!isResume)
+                _checkpointStore?.Save(VideoGenerationCheckpoint.CreateH3(binding, 0, segmentSize, "failed"));
+            throw;
+        }
+        PersistRuntime();
+
+        try
+        {
+            await foreach (var update in client.WatchPromptAsync(_job.PromptId, cancellationToken))
+            {
+                _job = update;
+                var refreshed = RefreshH3CheckpointFromDisk(binding.SessionId, "running");
+                var completed = refreshed is not null
+                    && string.Equals(refreshed.RunId, binding.RunId, StringComparison.Ordinal)
+                    ? refreshed.CompletedSteps
+                    : startAtStep;
+                SaveH3Checkpoint(binding, completed, segmentSize, "running", _job.Error);
+                var observation = VideoProgressObservation.FromJob(
+                    _job,
+                    DisplayElapsed,
+                    completedSteps: completed,
+                    totalSteps: settings.Steps);
+                if (!string.IsNullOrWhiteSpace(_job.Error))
+                {
+                    SetVideoError(_job.Error);
+                    ApplyProgressUi(observation, updateStatusText: false);
+                }
+                else
+                {
+                    ApplyProgressUi(observation);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            var completed = RefreshH3CheckpointFromDisk(binding.SessionId, "ready_to_resume")?.CompletedSteps ?? startAtStep;
+            SaveH3Checkpoint(binding, completed, segmentSize,
+                completed > 0 ? "ready_to_resume" : "cancelled");
+            throw;
+        }
+
+        if (_job?.Status == "completed")
+        {
+            // The outer completion branch verifies that ComfyUI returned an actual local
+            // video before clearing the durable identity.  A completed sampler alone is
+            // not sufficient: VAE/save output can still be unavailable at that point.
+            return;
+        }
+
+        var lastCompleted = RefreshH3CheckpointFromDisk(binding.SessionId, "ready_to_resume")?.CompletedSteps ?? startAtStep;
+        SaveH3Checkpoint(binding, lastCompleted, segmentSize,
+            VideoGenerationCheckpoint.TerminalH3Status(_job?.Status, lastCompleted), _job?.Error);
+        try { await client.CancelAsync(_job?.PromptId ?? string.Empty, CancellationToken.None); }
+        catch { /* A terminal backend may already have released this prompt. */ }
+    }
+
+    private async Task RunH3WithoutCheckpointAsync(
+        ComfyUiWorkflowVideoClient client,
+        string prompt,
+        VideoGenerationSettings settings,
+        VideoMediaInputs media,
+        CancellationToken cancellationToken)
+    {
+        var graph = await client.BuildGraphObjectAsync(
+            new VideoGenerationRequest(prompt, settings, media), cancellationToken: cancellationToken);
+        _job = await client.SubmitGraphAsync(graph, cancellationToken);
+        PersistRuntime();
+        await foreach (var update in client.WatchPromptAsync(_job.PromptId, cancellationToken))
+        {
+            _job = update;
+            var observation = VideoProgressObservation.FromJob(_job, DisplayElapsed, totalSteps: settings.Steps);
+            if (!string.IsNullOrWhiteSpace(_job.Error))
+            {
+                SetVideoError(_job.Error);
+                ApplyProgressUi(observation, updateStatusText: false);
+            }
+            else
+            {
+                ApplyProgressUi(observation);
+            }
+        }
+    }
+
+    private void SaveH3Checkpoint(H3CheckpointBinding binding, int completedSteps, int segmentSize, string status, string? error = null)
+    {
+        var hasBoundary = completedSteps > 0 && File.Exists(H3CheckpointWorkflowBuilder.PathFor(
+            CurrentProfile.Service.OutputDirectory, binding.RunId, completedSteps));
+        if (!VideoGenerationCheckpoint.CanPersistH3State(completedSteps, binding.Steps, hasBoundary)) return;
+        var current = _checkpointStore?.Load();
+        if (current is not null
+            && string.Equals(current.RunId, binding.RunId, StringComparison.Ordinal)
+            && current.CompletedSteps == completedSteps
+            && string.Equals(current.Status, status, StringComparison.Ordinal)
+            && string.Equals(current.LastError, error, StringComparison.Ordinal))
+            return;
+        _checkpointStore?.Save(VideoGenerationCheckpoint.CreateH3(
+            binding, completedSteps, segmentSize, status, error));
     }
 
     private static int? FindNewestCheckpointStep(string outputDirectory, string latentPrefix)
@@ -1230,6 +1456,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (IsGenerating) throw new InvalidOperationException("视频仍在生成，不能切换视频模型。");
         await ShutdownAsync(stopModel);
         ClearVideoPreview();
+        RefreshRetryVideoPresentation();
         RefreshPresetSummary();
         RefreshMediaModeUi();
         await RestoreActiveSessionPreviewAsync();
@@ -1283,6 +1510,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         // Same meta style as chat "上下文 / 输出上限": compact values only, no extra labels.
         VideoPresetText.Text = $"{settings.Width} × {settings.Height}";
         VideoDurationSummaryText.Text = $"{settings.DurationSeconds} 秒";
+        UpdateVideoEmptyAspectGuideLayout(settings.Width, settings.Height);
     }
 
     private void VideoJobParameter_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -1301,21 +1529,68 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void VideoJobParametersToggle_Click(object sender, RoutedEventArgs e)
         => SetJobParametersExpanded(VideoJobParametersDetails.Visibility != Visibility.Visible);
 
+    private void CloseVideoJobParametersButton_Click(object sender, RoutedEventArgs e)
+        => SetJobParametersExpanded(false);
+
+    private void VideoJobParametersPane_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        SetJobParametersExpanded(false);
+    }
+
     private void SetJobParametersExpanded(bool expanded)
     {
         VideoJobParametersDetails.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        VideoJobParametersChevron.Glyph = expanded ? "\uE70E" : "\uE70D";
+        VideoJobParametersChevron.Glyph = expanded ? "\uE76B" : "\uE76C";
         AutomationProperties.SetName(VideoJobParametersToggle, expanded ? "收起本次生成参数" : "展开本次生成参数");
+        ArrangeVideoJobParameters();
         UpdatePromptLayout();
+        if (expanded)
+            CloseVideoJobParametersButton.Focus(FocusState.Programmatic);
+        else
+            VideoJobParametersToggle.Focus(FocusState.Programmatic);
+    }
+
+    private void ArrangeVideoJobParameters()
+    {
+        const double paneGap = 12;
+        const double dockedWorkspaceWidth = 1080;
+
+        var expanded = VideoJobParametersDetails.Visibility == Visibility.Visible;
+        var docked = ActualWidth >= dockedWorkspaceWidth;
+        Grid.SetColumn(VideoJobParametersDetails, docked ? 1 : 0);
+        VideoJobParametersDetails.VerticalAlignment = VerticalAlignment.Stretch;
+        VideoJobParametersDetails.Height = double.NaN;
+        VideoJobParametersDetails.Margin = docked ? new Thickness(paneGap, 0, 0, 0) : new Thickness(0);
+        // The narrow drawer remains inside the preview row, so it cannot overlap the composer.
+        VideoPreviewRegion.Margin = expanded && !docked
+            ? new Thickness(0, 0, VideoJobParametersDetails.Width + paneGap, 0)
+            : new Thickness(0);
     }
 
     private void UpdatePromptLayout()
     {
+        var protectPreview = UseNarrowVideoComposer();
+        VideoComposerShortcutHints.Visibility = protectPreview ? Visibility.Collapsed : Visibility.Visible;
+        VideoComposerHintRow.Height = protectPreview ? new GridLength(0) : new GridLength(22);
+        VideoComposerSurface.Padding = protectPreview
+            ? new Thickness(8, 4, 8, 4)
+            : _readingLayout.CompactDensity ? new Thickness(8, 6, 8, 6) : new Thickness(12, 8, 12, 8);
+        VideoComposerGrid.RowSpacing = protectPreview || _readingLayout.CompactDensity ? 4 : 8;
+        VideoPromptInput.MinHeight = protectPreview ? 52 : 78;
+        VideoPromptInput.MaxHeight = protectPreview ? NarrowAutomaticPromptMaximumHeight : 188;
         if (HasAppliedTemplate) return;
         ComposerTextBoxLayout.Apply(
             VideoPromptInput,
             ActualHeight,
             VideoJobParametersDetails.Visibility == Visibility.Visible);
+        var maximumForPreview = MaximumPromptHeightForPreview();
+        if (protectPreview && VideoPromptInput.Height > maximumForPreview)
+        {
+            VideoPromptInput.Height = maximumForPreview;
+            ScrollViewer.SetVerticalScrollBarVisibility(VideoPromptInput, ScrollBarVisibility.Auto);
+        }
     }
 
     private void SetGenerating(bool generating)
@@ -1444,12 +1719,50 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void RefreshResumeUi()
     {
-        var checkpoint = _checkpointStore?.Load();
-        var canResume = !IsGenerating && checkpoint is { CanResume: true }
-            && string.Equals(checkpoint.ProfileId, CurrentProfile.Id, StringComparison.Ordinal);
+        var checkpoint = GetResumableCheckpointForActiveSession();
+        var canResume = !IsGenerating && checkpoint is not null;
         ResumeVideoButton.Visibility = canResume ? Visibility.Visible : Visibility.Collapsed;
         if (canResume && string.IsNullOrWhiteSpace(_fullError))
             VideoJobStatus.Text = $"可继续上次任务：已完成 {checkpoint!.CompletedSteps}/{checkpoint.Steps} 步";
+    }
+
+    // The checkpoint file is global, while a video window is not.  Centralizing this gate keeps
+    // its display and click path bound to the active session, so an old session can never surface
+    // a misleading "continue" action in the currently selected window.
+    private VideoGenerationCheckpoint? GetResumableCheckpointForActiveSession()
+    {
+        var checkpoint = VideoRetryPresentation.UsesH3NestedTensor(CurrentProfile)
+            ? RefreshH3CheckpointFromDisk(_sessions.Active.Id, "ready_to_resume")
+            : _checkpointStore?.Load();
+        if (checkpoint is not { CanResume: true }
+            || !string.Equals(checkpoint.ProfileId, CurrentProfile.Id, StringComparison.Ordinal))
+            return null;
+        if (!VideoRetryPresentation.UsesH3NestedTensor(CurrentProfile))
+            return checkpoint;
+        if (checkpoint is not { CheckpointFormat: VideoGenerationCheckpoint.H3NestedTensorFormat, RunId: not null, SessionId: not null }
+            || !H3CheckpointWorkflowBuilder.IsValidRunId(checkpoint.RunId)
+            || !string.Equals(checkpoint.SessionId, _sessions.Active.Id, StringComparison.Ordinal)
+            || !File.Exists(H3CheckpointWorkflowBuilder.PathFor(
+                CurrentProfile.Service.OutputDirectory, checkpoint.RunId, checkpoint.CompletedSteps)))
+            return null;
+        return checkpoint;
+    }
+
+    private VideoGenerationCheckpoint? RefreshH3CheckpointFromDisk(string sessionId, string statusWhenAdvanced)
+    {
+        var checkpoint = _checkpointStore?.Load();
+        var profile = CurrentProfileOrNull();
+        if (checkpoint is not { CheckpointFormat: VideoGenerationCheckpoint.H3NestedTensorFormat, RunId: not null, SessionId: not null }
+            || !VideoRetryPresentation.UsesH3NestedTensor(profile)
+            || profile is null
+            || !string.Equals(checkpoint.ProfileId, profile.Id, StringComparison.Ordinal)
+            || !string.Equals(checkpoint.SessionId, sessionId, StringComparison.Ordinal))
+            return null;
+        var refreshed = H3CheckpointWorkflowBuilder.DiscoverLatestBoundary(
+            checkpoint, profile.Service.OutputDirectory, statusWhenAdvanced);
+        if (refreshed != checkpoint)
+            _checkpointStore?.Save(refreshed);
+        return refreshed;
     }
 
     private async Task LoadVideoPreviewAsync(string output)
@@ -1460,8 +1773,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         _mediaHeight = properties.Height;
         UpdateVideoPreviewLayout();
         VideoPreview.Source = MediaSource.CreateFromStorageFile(file);
+        VideoPreviewFrame.Visibility = Visibility.Visible;
         VideoPreview.Visibility = Visibility.Visible;
-        VideoEmptyState.Visibility = Visibility.Collapsed;
+        VideoEmptyStateHost.Visibility = Visibility.Collapsed;
         _previewOutputPath = output;
         UpdateOpenOutputButtonState();
     }
@@ -1485,20 +1799,58 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         VideoPreview.Source = null;
         VideoPreview.Visibility = Visibility.Collapsed;
-        VideoEmptyState.Visibility = Visibility.Visible;
+        VideoPreviewFrame.Visibility = Visibility.Collapsed;
+        VideoEmptyStateHost.Visibility = Visibility.Visible;
         _previewOutputPath = null;
         _mediaWidth = 0;
         _mediaHeight = 0;
+        UpdateVideoEmptyAspectGuideLayout();
         UpdateOpenOutputButtonState();
     }
 
-    private void VideoPreviewRegion_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateVideoPreviewLayout();
+    private void VideoPreviewRegion_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateVideoPreviewLayout();
+        UpdateVideoEmptyAspectGuideLayout();
+    }
 
     private void UpdateVideoPreviewLayout()
     {
+        VideoPreviewSizeButton.Visibility = _mediaWidth > 0 && _mediaHeight > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePreviewSizeAction();
+        if (_previewActualSize && _mediaWidth > 0 && _mediaHeight > 0)
+        {
+            var scale = XamlRoot?.RasterizationScale ?? 1d;
+            VideoPreviewFrame.Width = _mediaWidth / scale + 20;
+            VideoPreviewFrame.Height = _mediaHeight / scale + 20;
+            return;
+        }
         var size = VideoPreviewLayout.Fit(VideoPreviewRegion.ActualWidth, VideoPreviewRegion.ActualHeight, _mediaWidth, _mediaHeight);
         VideoPreviewFrame.Width = size.Width;
         VideoPreviewFrame.Height = size.Height;
+    }
+
+    private void UpdateVideoEmptyAspectGuideLayout()
+    {
+        if (_settingsProvider is null || _profileProvider is null) return;
+        var settings = ReadJobOverrides().ApplyTo(CurrentSettings);
+        UpdateVideoEmptyAspectGuideLayout(settings.Width, settings.Height);
+    }
+
+    private void UpdateVideoEmptyAspectGuideLayout(double width, double height)
+    {
+        // A shallow preview places the aspect mark beside the title, keeping both in view.
+        var previewHeight = VideoPreviewRegion.ActualHeight;
+        var compact = previewHeight < 124;
+        VisualStateManager.GoToState(this, compact ? "CompactEmptyPreview" : "FullEmptyPreview", false);
+        var availableWidth = Math.Clamp(VideoPreviewRegion.ActualWidth - 32, 0, 240);
+        var availableHeight = compact
+            ? Math.Clamp(previewHeight - 4, 0, 48)
+            : Math.Clamp(previewHeight - 100, 0, 112);
+        var size = VideoPreviewLayout.Fit(availableWidth, availableHeight, width, height);
+        VideoEmptyAspectGuide.Width = size.Width;
+        VideoEmptyAspectGuide.Height = size.Height;
+        VideoEmptyIcon.Visibility = size.Width >= 38 && size.Height >= 38 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void VideoPreview_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -1602,9 +1954,18 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void SetVideoError(string? error)
     {
         _fullError = string.IsNullOrWhiteSpace(error) ? null : error;
+        RefreshRetryVideoPresentation();
         VideoErrorDetailsButton.Visibility = _fullError is null ? Visibility.Collapsed : Visibility.Visible;
         if (_fullError is not null) VideoJobStatus.Text = VideoErrorPresentation.Summarize(_fullError);
         RetryVideoButton.Visibility = !IsGenerating && _fullError is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshRetryVideoPresentation()
+    {
+        var profile = CurrentProfileOrNull();
+        RetryVideoButton.Content = VideoRetryPresentation.Label(profile);
+        AutomationProperties.SetName(RetryVideoButton, VideoRetryPresentation.AutomationName(profile));
+        ToolTipService.SetToolTip(RetryVideoButton, VideoRetryPresentation.ToolTip(profile));
     }
 
     private void VideoErrorDetailsButton_Click(object sender, RoutedEventArgs e)

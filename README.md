@@ -60,15 +60,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\create-desktop-short
 ## 客户端习惯
 
 - 应用打开时不加载模型；第一次发送或点「立即启动」才拉起
-- 汉化入口是「**开始汉化**」。右上角「启动」只动显卡
+- 汉化入口是「**开始汉化**」。右上角「启动模型」用于单独加载当前模型。
 - 界面说明：[`local-chat/README.md`](local-chat/README.md)
 
 ## MemOS / Codex（可选）
 
 记忆库、向量模型和 MCP 工具（`memos_recall` / `memos_remember` / `memos_health` / `memos_list_recent`）给 Codex 用，不是聊天客户端的前置。
 
+安装使用 Node.js 22 和 npm。`npm ci` 从 npm 仓库获取锁定版本的 MemOS 插件，并按 `package-lock.json` 校验下载包的 SHA-512。首次安装依赖需要联网，后续模型与记忆请求在本机运行。
+
 ```powershell
-npm install
+npm ci
 npm test
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-codex-with-memos.ps1
 ```

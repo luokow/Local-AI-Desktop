@@ -98,6 +98,8 @@ public readonly record struct HanhuaProgressEvent(
     string? Message,
     string? Output,
     int Empty,
+    string? Outcome,
+    int ImagePages,
     string RawLine,
     bool IsJson);
 

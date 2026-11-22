@@ -12,15 +12,20 @@ public static class ComposerHeightPolicy
     public static ComposerHeight Resolve(
         double viewportHeight,
         double desiredContentHeight,
-        bool auxiliarySectionExpanded = false)
+        bool auxiliarySectionExpanded = false,
+        double minimumHeight = MinimumHeight)
     {
+        var resolvedMinimumHeight = double.IsFinite(minimumHeight) && minimumHeight > 0
+            ? minimumHeight
+            : MinimumHeight;
         var maximumHeight = ResolveMaximumHeight(viewportHeight);
         if (auxiliarySectionExpanded)
             maximumHeight = Math.Min(maximumHeight, CompactMaximumHeight);
+        maximumHeight = Math.Max(resolvedMinimumHeight, maximumHeight);
 
         var desiredHeight = double.IsFinite(desiredContentHeight)
-            ? Math.Max(MinimumHeight, desiredContentHeight)
-            : MinimumHeight;
+            ? Math.Max(resolvedMinimumHeight, desiredContentHeight)
+            : resolvedMinimumHeight;
         var appliedHeight = Math.Min(desiredHeight, maximumHeight);
         return new ComposerHeight(appliedHeight, desiredHeight > appliedHeight);
     }

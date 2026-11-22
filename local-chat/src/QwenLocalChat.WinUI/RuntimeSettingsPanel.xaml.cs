@@ -35,6 +35,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private bool _populatingProfiles;
     private bool _isClosing;
     private bool _compositionReady;
+    private bool _populatingReadingLayout = true;
+    private ReadingLayoutPreferences _readingLayout = ReadingLayoutPreferences.SafeDefaults;
+    private string _layoutWorkspace = "chat";
+    private readonly Dictionary<TextBlock, double> _textScaleBaselines = [];
+    private readonly Dictionary<Control, double> _controlScaleBaselines = [];
     private readonly Dictionary<string, TextBox> _phraseBoxes = new(StringComparer.Ordinal);
 
     public RuntimeSettingsPanel()
@@ -43,10 +48,13 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ConfigureTemperatureBox();
         ConfigurePenaltyBoxes();
         ConfigureIntegerBoxes();
+        SetReadingLayout(ReadingLayoutPreferences.SafeDefaults);
         Loaded += (_, _) =>
         {
             EnsureCompositionReady();
             AttachNumberBoxEditDisplay();
+            CacheSettingsTypography();
+            ApplySettingsUiFontSize(_readingLayout.UiFontSize);
         };
         VideoProfileParametersExpander.Expanding += (_, _) => AttachNumberBoxEditDisplay();
         GenerationSettingsExpander.RegisterPropertyChangedCallback(
@@ -69,8 +77,26 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     public event EventHandler? ReleaseTextModelRequested;
     public event EventHandler? ReleaseVideoModelRequested;
     public event EventHandler<string>? HanhuaPathPickRequested;
+    public event Action<ReadingLayoutPreferences>? ReadingLayoutChanged;
     /// <summary>Raised after the panel is fully closed (animation finished or instant hide).</summary>
     public event EventHandler? Closed;
+
+    /// <summary>Updates independent reading controls without feeding a programmatic change back to the owner.</summary>
+    public void SetReadingLayout(ReadingLayoutPreferences preferences)
+        => ApplyReadingLayout(preferences, raiseChanged: false);
+
+    public void SelectLayoutWorkspace(string key)
+    {
+        _layoutWorkspace = NormalizeLayoutWorkspace(key);
+        foreach (var item in LayoutWorkspaceBox.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag as string, _layoutWorkspace, StringComparison.OrdinalIgnoreCase))
+            {
+                LayoutWorkspaceBox.SelectedItem = item;
+                break;
+            }
+        }
+    }
 
     public void Open(
         LocalChatSettings settings,
@@ -92,12 +118,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         };
         _original = _original.ApplySelectedModelCards();
         HideDiscardConfirm();
+        StartupSettingsExpander.IsExpanded = false;
         Populate(settings);
         var kind = SettingsSectionKind.Normalize(section);
         SettingsSectionSelector.SelectedItem = kind switch
         {
             SettingsSectionKind.Video => VideoSettingsSectionItem,
             SettingsSectionKind.Hanhua => HanhuaSettingsSectionItem,
+            SettingsSectionKind.Reading => ReadingSettingsSectionItem,
             _ => TextSettingsSectionItem,
         };
         ApplySectionVisibility(kind);
@@ -184,18 +212,22 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         => ApplySectionVisibility(CurrentSection);
 
     private string CurrentSection
-        => SettingsSectionSelector.SelectedItem == HanhuaSettingsSectionItem ? SettingsSectionKind.Hanhua
+        => SettingsSectionSelector.SelectedItem == ReadingSettingsSectionItem ? SettingsSectionKind.Reading
+            : SettingsSectionSelector.SelectedItem == HanhuaSettingsSectionItem ? SettingsSectionKind.Hanhua
             : SettingsSectionSelector.SelectedItem == VideoSettingsSectionItem ? SettingsSectionKind.Video
             : SettingsSectionKind.Text;
 
     private void ApplySectionVisibility(string section)
     {
-        if (TextSettingsSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null)
+        if (TextSettingsSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null)
             return;
         var kind = SettingsSectionKind.Normalize(section);
         TextSettingsSection.Visibility = kind == SettingsSectionKind.Text ? Visibility.Visible : Visibility.Collapsed;
         VideoSettingsSection.Visibility = kind == SettingsSectionKind.Video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSettingsSection.Visibility = kind == SettingsSectionKind.Hanhua ? Visibility.Visible : Visibility.Collapsed;
+        ReadingSettingsSection.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Visible : Visibility.Collapsed;
+        if (FooterActionsBar is not null) FooterActionsBar.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Collapsed : Visibility.Visible;
+        if (StartupSettingsExpander is not null) StartupSettingsExpander.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Collapsed : Visibility.Visible;
         if (VideoProfileParametersExpander is not null)
             VideoProfileParametersExpander.IsExpanded = kind == SettingsSectionKind.Video;
         ResetSettingsScroll();
@@ -203,6 +235,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         // never received the edit-display hook until the section is shown.
         AttachNumberBoxEditDisplay();
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AttachNumberBoxEditDisplay);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            CacheSettingsTypography();
+            ApplySettingsUiFontSize(_readingLayout.UiFontSize);
+        });
     }
 
     private void ResetSettingsScroll()
@@ -243,6 +280,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             VideoProfileMinimumStepsBox, VideoProfileMaximumStepsBox,
             VideoProfileMaxReferenceImagesBox, VideoProfileMaxReferenceVideosBox, VideoProfileMaxReferenceAudiosBox,
             VideoWidthBox, VideoHeightBox, VideoDurationBox, VideoStepsBox, VideoSeedBox,
+            ReadingBodyFontSizeBox, ReadingInputFontSizeBox, ReadingUiFontSizeBox, ReadingLineSpacingBox,
         })
         {
             box.NumberFormatter = new DecimalFormatter
@@ -252,6 +290,131 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                 IsGrouped = false,
             };
         }
+    }
+
+    private void ReadingFontSize_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        // NumberBox raises ValueChanged before it updates its edit text when a spin button is used.
+        if (_populatingReadingLayout || !double.IsFinite(args.NewValue)) return;
+        int size = (int)Math.Round(args.NewValue, MidpointRounding.AwayFromZero);
+        var next = sender == ReadingBodyFontSizeBox ? _readingLayout with { BodyFontSize = size }
+            : sender == ReadingInputFontSizeBox ? _readingLayout with { InputFontSize = size }
+            : _readingLayout with { UiFontSize = size };
+        ApplyReadingLayout(next, raiseChanged: true);
+    }
+
+    private void ReadingLineSpacingBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_populatingReadingLayout || !double.IsFinite(args.NewValue)) return;
+        ApplyReadingLayout(_readingLayout with { LineSpacingPercent = (int)Math.Round(args.NewValue) }, raiseChanged: true);
+    }
+
+    private void ReadingLayoutToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_populatingReadingLayout) return;
+        ApplyReadingLayout(_readingLayout with
+        {
+            CompactDensity = CompactDensityToggle.IsOn,
+            ShowStatusBadges = ShowStatusBadgesToggle.IsOn,
+            WrapCode = WrapCodeToggle.IsOn,
+            WideSettings = WideSettingsToggle.IsOn,
+        }, raiseChanged: true);
+    }
+
+    private void ChatReadingWidthBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_populatingReadingLayout || ChatReadingWidthBox.SelectedItem is not ComboBoxItem { Tag: string value }
+            || !int.TryParse(value, out var width)) return;
+        ApplyReadingLayout(_readingLayout with { ChatReadingWidth = width }, raiseChanged: true);
+    }
+
+    private void LayoutWorkspaceBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (LayoutWorkspaceBox.SelectedItem is ComboBoxItem { Tag: string key }) _layoutWorkspace = NormalizeLayoutWorkspace(key);
+    }
+
+    private void ResetWorkspaceLayoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        var next = _readingLayout.ResetWorkspace(_layoutWorkspace);
+        ApplyReadingLayout(next, raiseChanged: true);
+    }
+
+    private void RestoreAutomaticInputHeightButton_Click(object sender, RoutedEventArgs e)
+        => ApplyReadingLayout(_readingLayout with { ManualInputRatio = null }, raiseChanged: true);
+
+    private void ResetReadingLayoutButton_Click(object sender, RoutedEventArgs e)
+        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults, raiseChanged: true);
+
+    private void ApplyReadingLayout(ReadingLayoutPreferences preferences, bool raiseChanged)
+    {
+        var normalized = ReadingLayoutPreferences.WithDefaults(preferences);
+        _readingLayout = normalized;
+        _populatingReadingLayout = true;
+        try
+        {
+            ReadingBodyFontSizeBox.Value = normalized.BodyFontSize;
+            ReadingInputFontSizeBox.Value = normalized.InputFontSize;
+            ReadingUiFontSizeBox.Value = normalized.UiFontSize;
+            ReadingLineSpacingBox.Value = normalized.LineSpacingPercent;
+            CompactDensityToggle.IsOn = normalized.CompactDensity;
+            ShowStatusBadgesToggle.IsOn = normalized.ShowStatusBadges;
+            WrapCodeToggle.IsOn = normalized.WrapCode;
+            WideSettingsToggle.IsOn = normalized.WideSettings;
+            SelectTagged(ChatReadingWidthBox, normalized.ChatReadingWidth.ToString());
+            SelectLayoutWorkspace(_layoutWorkspace);
+            ApplySettingsColumnWidth(normalized.WideSettings);
+            SettingsCardStack.Spacing = normalized.CompactDensity ? 2 : 4;
+            SettingsPageColumn.RowSpacing = normalized.CompactDensity ? 6 : 10;
+            SettingsPageColumn.Padding = normalized.CompactDensity ? new Thickness(24, 16, 24, 12) : new Thickness(36, 24, 36, 16);
+            ApplySettingsUiFontSize(normalized.UiFontSize);
+            ReadingLayoutStatusText.Text = normalized.ManualInputRatio is null
+                ? "输入高度：自动"
+                : $"输入高度：手动 {normalized.ManualInputRatio.Value:P0}";
+        }
+        finally
+        {
+            _populatingReadingLayout = false;
+        }
+        if (raiseChanged) ReadingLayoutChanged?.Invoke(normalized);
+    }
+
+    private static string NormalizeLayoutWorkspace(string? key)
+        => key?.Trim().ToLowerInvariant() is "video" or "hanhua" or "settings" ? key.Trim().ToLowerInvariant() : "chat";
+
+    private static void SelectTagged(ComboBox box, string tag)
+    {
+        foreach (var item in box.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedItem = item;
+                return;
+            }
+        }
+    }
+
+    private void ApplySettingsColumnWidth(bool wide)
+    {
+        var width = wide ? 1440d : 1064d;
+        SettingsPageColumn.ColumnDefinitions[0].MaxWidth = width;
+        SettingsHeaderStack.MaxWidth = width;
+        SettingsCardStack.MaxWidth = width;
+    }
+
+    private void CacheSettingsTypography()
+    {
+        foreach (var text in EnumerateDescendants<TextBlock>(this))
+            if (!_textScaleBaselines.ContainsKey(text)) _textScaleBaselines[text] = text.FontSize;
+        foreach (var control in EnumerateDescendants<Control>(this))
+            if (!_controlScaleBaselines.ContainsKey(control)) _controlScaleBaselines[control] = control.FontSize;
+    }
+
+    private void ApplySettingsUiFontSize(int size)
+    {
+        if (_textScaleBaselines.Count == 0 && _controlScaleBaselines.Count == 0) return;
+        var scale = size / 14d;
+        foreach (var (text, baseline) in _textScaleBaselines) text.FontSize = Math.Max(11, baseline * scale);
+        foreach (var (control, baseline) in _controlScaleBaselines) control.FontSize = Math.Max(11, baseline * scale);
     }
 
     private static IEnumerable<T> EnumerateDescendants<T>(DependencyObject root) where T : DependencyObject
@@ -739,7 +902,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ApplyVideoCapabilities();
         var capabilities = profile.Capabilities;
         VideoModelProfileDetails.Text = $"{profile.Adapter}  /  {profile.Service.BindHost}:{profile.Service.Port}  /  {capabilities.FramesPerSecond} fps";
-        VideoCapabilityHint.Text = $"宽高 {capabilities.MinimumDimension}–{capabilities.MaximumDimension}，步进 {capabilities.DimensionStep}；时长 {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} 秒；步数 {capabilities.MinimumSteps}–{capabilities.MaximumSteps}。";
+        VideoCapabilityHint.Text = $"保存后用于下一次视频生成。宽高 {capabilities.MinimumDimension}–{capabilities.MaximumDimension}，步进 {capabilities.DimensionStep}；时长 {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} 秒；步数 {capabilities.MinimumSteps}–{capabilities.MaximumSteps}。";
         VideoProfileDisplayNameBox.Text = profile.DisplayName;
         VideoProfileFpsBox.Value = capabilities.FramesPerSecond;
         VideoProfileAlignmentMultipleBox.Value = capabilities.AlignmentMultiple;
@@ -1035,6 +1198,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                 HanhuaFillProfileId = "",
                 HanhuaCloudConfig = "",
             });
+            return;
+        }
+        if (CurrentSection == SettingsSectionKind.Reading)
+        {
+            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults, raiseChanged: true);
             return;
         }
         var preservedVideo = BuildDraft();

@@ -258,7 +258,7 @@ public sealed class QwenServiceManager(
     public async Task StopServiceAsync(CancellationToken cancellationToken = default)
     {
         await StopOwnedAsync("user_exit_stop", cancellationToken);
-        if (!await IsHealthyAsync(cancellationToken))
+        if (LocalServicePort.HasNoListener(options.Port) || !await IsHealthyAsync(cancellationToken))
             return;
 
         var pid = await TryFindListeningPidAsync(options.Port, cancellationToken);

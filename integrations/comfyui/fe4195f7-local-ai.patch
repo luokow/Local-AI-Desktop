@@ -1,0 +1,231 @@
+diff --git a/comfy_execution/jobs.py b/comfy_execution/jobs.py
+index 34c06363..88241b7b 100644
+--- a/comfy_execution/jobs.py
++++ b/comfy_execution/jobs.py
+@@ -7,6 +7,7 @@ import uuid
+ from typing import Callable, Optional
+ 
+ from comfy_api.internal import prune_dict
++from comfy_execution.progress import NodeState, get_progress_state
+ 
+ 
+ # Result of classifying a job for cancellation.
+@@ -191,14 +192,19 @@ def normalize_queue_item(item: tuple, status: str) -> dict:
+     priority, prompt_id, _, extra_data, _ = item
+     create_time, workflow_id = _extract_job_metadata(extra_data)
+ 
+-    return prune_dict({
++    job = {
+         'id': prompt_id,
+         'status': status,
+         'priority': priority,
+         'create_time': create_time,
+         'outputs_count': 0,
+         'workflow_id': workflow_id,
+-    })
++    }
++    if status == JobStatus.IN_PROGRESS:
++        progress = live_progress_fraction(prompt_id)
++        if progress is not None:
++            job['progress'] = progress
++    return prune_dict(job)
+ 
+ 
+ def normalize_history_item(prompt_id: str, history_item: dict, include_outputs: bool = False) -> dict:
+@@ -345,6 +351,43 @@ def get_outputs_summary(outputs: dict) -> tuple[int, Optional[dict]]:
+     return count, preview_output or fallback_preview or text_file_fallback or text_fallback
+ 
+ 
++def progress_from_nodes(nodes: dict) -> Optional[float]:
++    """Turn ComfyUI node progress into a 0–1 fraction.
++
++    Sampler nodes report the largest ``max`` (e.g. 21 steps). Prefer a running
++    node with the largest max so a 1-step VAE decode cannot hide KSampler.
++    """
++    if not nodes:
++        return None
++    scored = []
++    for state in nodes.values():
++        if not isinstance(state, dict):
++            continue
++        try:
++            max_value = float(state.get('max') or 0)
++            value = float(state.get('value') or 0)
++        except (TypeError, ValueError):
++            continue
++        if max_value <= 0:
++            continue
++        node_state = state.get('state')
++        running = node_state in (NodeState.Running, NodeState.Running.value, 'running')
++        # Largest max first (KSampler 21 beats VAE 1). Running is only a tie-breaker
++        # so a 1-step decode cannot hide a finished or in-flight sampler.
++        scored.append((max_value, 1 if running else 0, min(1.0, max(0.0, value / max_value))))
++    if not scored:
++        return None
++    scored.sort(reverse=True)
++    return scored[0][2]
++
++
++def live_progress_fraction(prompt_id: str) -> Optional[float]:
++    registry = get_progress_state()
++    if registry is None or registry.prompt_id != prompt_id:
++        return None
++    return progress_from_nodes(registry.nodes)
++
++
+ def apply_sorting(jobs: list[dict], sort_by: str, sort_order: str) -> list[dict]:
+     """Sort jobs list by specified field and order."""
+     reverse = (sort_order == 'desc')
+diff --git a/execution.py b/execution.py
+index 0b858969..148e22f3 100644
+--- a/execution.py
++++ b/execution.py
+@@ -642,7 +642,14 @@ async def execute(server, dynprompt, caches, current_item, extra_data, executed,
+             tips = "This error means you ran out of memory on your GPU.\n\nTIPS: If the workflow worked before you might have accidentally set the batch_size to a large number."
+             logging.info("Memory summary:\n{}".format(comfy.model_management.debug_memory_summary()))
+             logging.error("Got an OOM, unloading all loaded models.")
+-            comfy.model_management.unload_all_models()
++            # OOM recovery itself can raise another CUDA error (e.g. mem_get_info).
++            # Never let that secondary failure escape, or the worker skips task_done and
++            # leaves the prompt stuck in queue_running forever with empty history.
++            try:
++                comfy.model_management.unload_all_models()
++            except Exception as unload_ex:
++                logging.error("Failed to unload models after OOM: %s", unload_ex)
++                logging.error(traceback.format_exc())
+         elif isinstance(ex, RuntimeError) and ("mat1 and mat2 shapes" in str(ex)) and "Sampler" in class_type:
+             tips = "\n\nTIPS: If you have any \"Load CLIP\" or \"*CLIP Loader\" nodes in your workflow connected to this sampler node make sure the correct file(s) and type is selected."
+ 
+diff --git a/main.py b/main.py
+index 361b1fc8..c65d1529 100644
+--- a/main.py
++++ b/main.py
+@@ -31,6 +31,7 @@ import faulthandler
+ import logging
+ import signal
+ import sys
++import traceback
+ from comfy_execution.progress import get_progress_state
+ from comfy_execution.utils import get_executing_context
+ from comfy_api import feature_flags
+@@ -369,33 +370,57 @@ def prompt_worker(q, server_instance):
+                 extra_data[k] = sensitive[k]
+ 
+             asset_seeder.pause()
+-            e.execute(item[2], prompt_id, extra_data, item[4])
+-
+-            need_gc = True
+-
+-            remove_sensitive = lambda prompt: prompt[:5] + prompt[6:]
+-            q.task_done(item_id,
+-                        e.history_result,
+-                        status=execution.PromptQueue.ExecutionStatus(
+-                            status_str='success' if e.success else 'error',
+-                            completed=e.success,
+-                            messages=e.status_messages), process_item=remove_sensitive)
+-            if server_instance.client_id is not None:
+-                server_instance.send_sync("executing", {"node": None, "prompt_id": prompt_id}, server_instance.client_id)
+-
+-            current_time = time.perf_counter()
+-            execution_time = current_time - execution_start_time
+-
+-            # Log Time in a more readable way after 10 minutes
+-            if execution_time > 600:
+-                execution_time = time.strftime("%H:%M:%S", time.gmtime(execution_time))
+-                logging.info(f"Prompt executed in {execution_time}", extra={'color': 'green'})
+-            else:
+-                logging.info("Prompt executed in {:.2f} seconds".format(execution_time), extra={'color': 'green'})
++            try:
++                e.execute(item[2], prompt_id, extra_data, item[4])
++            except Exception as ex:
++                # Ensure the queue always reaches a terminal history entry. Without this,
++                # an exception after OOM cleanup leaves the job stuck in currently_running
++                # while /history stays empty and clients poll "in_progress" forever.
++                logging.error("!!! Unhandled exception during prompt execution !!! %s", ex)
++                logging.error(traceback.format_exc())
++                e.success = False
++                if not getattr(e, "history_result", None):
++                    e.history_result = {"outputs": {}, "meta": {}}
++                try:
++                    e.add_message("execution_error", {
++                        "prompt_id": prompt_id,
++                        "node_id": getattr(server_instance, "last_node_id", None),
++                        "node_type": None,
++                        "executed": [],
++                        "exception_message": str(ex),
++                        "exception_type": type(ex).__name__,
++                        "traceback": traceback.format_exc().splitlines(),
++                        "current_inputs": {},
++                        "current_outputs": [],
++                    }, broadcast=True)
++                except Exception as message_ex:
++                    logging.error("Failed to record execution_error message: %s", message_ex)
++            finally:
++                need_gc = True
++
++                remove_sensitive = lambda prompt: prompt[:5] + prompt[6:]
++                q.task_done(item_id,
++                            e.history_result if e.history_result is not None else {"outputs": {}, "meta": {}},
++                            status=execution.PromptQueue.ExecutionStatus(
++                                status_str='success' if e.success else 'error',
++                                completed=e.success,
++                                messages=e.status_messages), process_item=remove_sensitive)
++                if server_instance.client_id is not None:
++                    server_instance.send_sync("executing", {"node": None, "prompt_id": prompt_id}, server_instance.client_id)
++
++                current_time = time.perf_counter()
++                execution_time = current_time - execution_start_time
++
++                # Log Time in a more readable way after 10 minutes
++                if execution_time > 600:
++                    execution_time = time.strftime("%H:%M:%S", time.gmtime(execution_time))
++                    logging.info(f"Prompt executed in {execution_time}", extra={'color': 'green'})
++                else:
++                    logging.info("Prompt executed in {:.2f} seconds".format(execution_time), extra={'color': 'green'})
+ 
+-            if not asset_seeder.is_disabled():
+-                paths = _collect_output_absolute_paths(e.history_result)
+-                register_output_files(paths, job_id=prompt_id)
++                if not asset_seeder.is_disabled():
++                    paths = _collect_output_absolute_paths(e.history_result if e.history_result is not None else {"outputs": {}, "meta": {}})
++                    register_output_files(paths, job_id=prompt_id)
+ 
+         flags = q.get_flags()
+         free_memory = flags.get("free_memory", False)
+diff --git a/tests-unit/jobs_progress_test.py b/tests-unit/jobs_progress_test.py
+new file mode 100644
+index 00000000..1ac15bc0
+--- /dev/null
++++ b/tests-unit/jobs_progress_test.py
+@@ -0,0 +1,31 @@
++from comfy_execution.jobs import progress_from_nodes
++from comfy_execution.progress import NodeState
++
++
++def test_sampler_running_progress_beats_one_step_nodes():
++    nodes = {
++        "10": {"state": NodeState.Finished, "value": 1, "max": 1},
++        "7": {"state": NodeState.Running, "value": 8, "max": 21},
++        "13": {"state": NodeState.Pending, "value": 0, "max": 1},
++    }
++    assert progress_from_nodes(nodes) == 8 / 21
++
++
++def test_empty_nodes_have_no_fraction():
++    assert progress_from_nodes({}) is None
++    assert progress_from_nodes(None) is None
++
++
++def test_finished_sampler_is_complete():
++    nodes = {
++        "7": {"state": NodeState.Finished, "value": 21, "max": 21},
++    }
++    assert progress_from_nodes(nodes) == 1.0
++
++
++def test_finished_sampler_beats_running_one_step_decode():
++    nodes = {
++        "7": {"state": NodeState.Finished, "value": 21, "max": 21},
++        "10": {"state": NodeState.Running, "value": 0, "max": 1},
++    }
++    assert progress_from_nodes(nodes) == 1.0

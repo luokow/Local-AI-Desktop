@@ -309,6 +309,50 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
 
     public string WorkflowPath => _workflowPath;
 
+    /// <summary>
+    /// Confirms that a ComfyUI extension exposes the complete contract required
+    /// for an H3 NestedTensor checkpoint. A name match alone is unsafe because
+    /// an older extension could silently restart from zero.
+    /// </summary>
+    public async Task<bool> SupportsNodeAsync(string nodeClass, CancellationToken cancellationToken = default)
+    {
+        if (!string.Equals(nodeClass, H3CheckpointWorkflowBuilder.NodeClass, StringComparison.Ordinal))
+            return false;
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            using var response = await _http.GetAsync(
+                new Uri(_profile.Service.BaseUri, $"object_info/{Uri.EscapeDataString(nodeClass)}"),
+                timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return false;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+            if (!document.RootElement.TryGetProperty(nodeClass, out var node)
+                || node.ValueKind != JsonValueKind.Object
+                || !node.TryGetProperty("input", out var input)
+                || input.ValueKind != JsonValueKind.Object
+                || !input.TryGetProperty("required", out var required)
+                || required.ValueKind != JsonValueKind.Object)
+                return false;
+
+            foreach (var name in new[]
+            {
+                "model", "positive", "negative", "latent_image", "seed", "steps",
+                "cfg", "sampler_name", "scheduler", "run_id", "workflow_sha256",
+                "segment_size", "start_at_step",
+            })
+            {
+                if (!required.TryGetProperty(name, out _)) return false;
+            }
+            return true;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return false;
+        }
+    }
+
     public object BuildGraph(VideoGenerationRequest request)
         => BuildGraphObject(request);
 
@@ -349,19 +393,17 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
                 await EnsureUpload("last_frame", media.LastFramePath).ConfigureAwait(false);
                 break;
             case VideoConditioningMode.SingleReferenceImage:
+            case VideoConditioningMode.ReferenceVideo:
+            case VideoConditioningMode.ReferenceAudio:
                 var refs = media.ResolvedReferenceImages();
                 for (var i = 0; i < refs.Count; i++)
                     await EnsureUpload($"ref_image_{i}", refs[i]).ConfigureAwait(false);
-                break;
-            case VideoConditioningMode.ReferenceVideo:
-                var videos = media.ResolvedReferenceVideos();
-                for (var i = 0; i < videos.Count; i++)
-                    await EnsureUpload($"ref_video_{i}", videos[i]).ConfigureAwait(false);
-                break;
-            case VideoConditioningMode.ReferenceAudio:
-                var audios = media.ResolvedReferenceAudios();
-                for (var i = 0; i < audios.Count; i++)
-                    await EnsureUpload($"ref_audio_{i}", audios[i]).ConfigureAwait(false);
+                var referenceVideos = media.ResolvedReferenceVideos();
+                for (var i = 0; i < referenceVideos.Count; i++)
+                    await EnsureUpload($"ref_video_{i}", referenceVideos[i]).ConfigureAwait(false);
+                var referenceAudios = media.ResolvedReferenceAudios();
+                for (var i = 0; i < referenceAudios.Count; i++)
+                    await EnsureUpload($"ref_audio_{i}", referenceAudios[i]).ConfigureAwait(false);
                 break;
         }
 
@@ -878,13 +920,14 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
 
     public async Task CancelAsync(string promptId, CancellationToken cancellationToken = default)
     {
-        _ = promptId;
+        if (string.IsNullOrWhiteSpace(promptId))
+            return;
         using var response = await _http.PostAsync(
-            new Uri(_profile.Service.BaseUri, "interrupt"),
+            new Uri(_profile.Service.BaseUri, $"api/jobs/{Uri.EscapeDataString(promptId)}/cancel"),
             null,
             cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"取消视频任务失败：HTTP {(int)response.StatusCode}");
+            throw new HttpRequestException($"定向取消视频任务失败：HTTP {(int)response.StatusCode}");
     }
 
     public async IAsyncEnumerable<VideoJob> WatchPromptAsync(

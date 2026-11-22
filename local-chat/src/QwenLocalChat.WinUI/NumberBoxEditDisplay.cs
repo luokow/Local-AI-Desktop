@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
 namespace QwenLocalChat_WinUI;
@@ -8,11 +10,17 @@ namespace QwenLocalChat_WinUI;
 /// <summary>
 /// NumberBox inline spinners plus the inner TextBox delete glyph leave about one
 /// digit of viewport, so editing 18135 shows only 35. Hide that glyph and keep the
-/// leading digits in view. LayoutUpdated's sender is always null, so the box is captured.
+/// leading digits in view. Never mutate layout from LayoutUpdated: that creates a WinUI
+/// layout cycle when the NumberBox template reacts to the changed button metrics.
 /// </summary>
 internal static class NumberBoxEditDisplay
 {
-    private static readonly ConditionalWeakTable<NumberBox, EventHandler<object>> LayoutHooks = new();
+    private sealed class ApplyState
+    {
+        public bool Pending;
+    }
+
+    private static readonly ConditionalWeakTable<NumberBox, ApplyState> ApplyStates = new();
 
     public static void AttachTree(DependencyObject root)
     {
@@ -28,45 +36,91 @@ internal static class NumberBoxEditDisplay
         box.GotFocus += Box_GotFocus;
         box.ValueChanged -= Box_ValueChanged;
         box.ValueChanged += Box_ValueChanged;
-        if (!LayoutHooks.TryGetValue(box, out var hook))
-        {
-            hook = (_, _) => Apply(box);
-            LayoutHooks.Add(box, hook);
-            box.LayoutUpdated += hook;
-        }
         if (box.IsLoaded)
-            Apply(box);
+            QueueApply(box);
     }
 
     private static void Box_Loaded(object sender, RoutedEventArgs e)
     {
-        if (sender is NumberBox box) Apply(box);
+        if (sender is NumberBox box) QueueApply(box);
     }
 
     private static void Box_GotFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not NumberBox box) return;
-        Apply(box);
         // The delete-button visual state runs after focus and covers the number again.
-        box.DispatcherQueue.TryEnqueue(
-            Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-            () => Apply(box));
+        QueueApply(box);
     }
 
     private static void Box_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
-        => Apply(sender);
+        => QueueApply(sender);
+
+    private static void QueueApply(NumberBox box)
+    {
+        var state = ApplyStates.GetValue(box, _ => new ApplyState());
+        if (state.Pending) return;
+        state.Pending = true;
+        if (!box.DispatcherQueue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () =>
+                {
+                    state.Pending = false;
+                    if (box.IsLoaded) Apply(box);
+                }))
+            state.Pending = false;
+    }
 
     private static void Apply(NumberBox box)
     {
+        // WinUI's NumberBox template names all four spinner glyphs but gives them no
+        // ToolTip. Apply a field-specific pointer description after the template has
+        // materialized. This covers both SpinButtonPlacementMode.Inline and Popup.
+        ConfigureSpinButtonToolTips(box);
+
         var input = FindDescendant<TextBox>(box);
         if (input is null) return;
 
         input.TextChanged -= Input_TextChanged;
         input.TextChanged += Input_TextChanged;
-        input.TextAlignment = TextAlignment.Left;
+        if (input.TextAlignment != TextAlignment.Left)
+            input.TextAlignment = TextAlignment.Left;
         HideInnerDeleteButtons(box);
-        input.UpdateLayout();
         KeepTextInView(input);
+    }
+
+    private static void ConfigureSpinButtonToolTips(NumberBox box)
+    {
+        foreach (var button in EnumerateDescendants<Button>(box))
+        {
+            var direction = button.Name switch
+            {
+                "UpSpinButton" or "PopupUpSpinButton" => "增大",
+                "DownSpinButton" or "PopupDownSpinButton" => "减小",
+                _ => null
+            };
+            if (direction is null || HasToolTip(button)) continue;
+
+            ToolTipService.SetToolTip(button, $"{direction}{GetFieldLabel(box)}");
+        }
+    }
+
+    private static bool HasToolTip(FrameworkElement element)
+    {
+        var toolTip = ToolTipService.GetToolTip(element);
+        return toolTip switch
+        {
+            null => false,
+            string text => !string.IsNullOrWhiteSpace(text),
+            _ => true
+        };
+    }
+
+    private static string GetFieldLabel(NumberBox box)
+    {
+        var accessibilityName = AutomationProperties.GetName(box);
+        if (!string.IsNullOrWhiteSpace(accessibilityName)) return accessibilityName.Trim();
+        if (box.Header is string header && !string.IsNullOrWhiteSpace(header)) return header.Trim();
+        return "数值";
     }
 
     private static void Input_TextChanged(object sender, TextChangedEventArgs e)
@@ -82,14 +136,14 @@ internal static class NumberBoxEditDisplay
         if (input is null) return;
         foreach (var button in EnumerateDescendants<Button>(input))
         {
-            button.Visibility = Visibility.Collapsed;
-            button.Width = 0;
-            button.MinWidth = 0;
-            button.Opacity = 0;
-            button.Margin = new Thickness(0);
-            button.Padding = new Thickness(0);
-            button.IsTabStop = false;
-            button.IsHitTestVisible = false;
+            if (button.Visibility != Visibility.Collapsed) button.Visibility = Visibility.Collapsed;
+            if (button.Width != 0) button.Width = 0;
+            if (button.MinWidth != 0) button.MinWidth = 0;
+            if (button.Opacity != 0) button.Opacity = 0;
+            if (!button.Margin.Equals(default(Thickness))) button.Margin = default;
+            if (!button.Padding.Equals(default(Thickness))) button.Padding = default;
+            if (button.IsTabStop) button.IsTabStop = false;
+            if (button.IsHitTestVisible) button.IsHitTestVisible = false;
         }
     }
 
@@ -112,6 +166,17 @@ internal static class NumberBoxEditDisplay
 
     private static IEnumerable<T> EnumerateDescendants<T>(DependencyObject root) where T : DependencyObject
     {
+        // Popup.Child is hosted outside the ordinary visual subtree. NumberBox keeps
+        // its popup spinner pair there, so include it explicitly rather than making
+        // popup-mode icons silently miss their pointer help.
+        if (root is Popup popup && popup.Child is DependencyObject popupChild)
+        {
+            if (popupChild is T popupMatch)
+                yield return popupMatch;
+            foreach (var nested in EnumerateDescendants<T>(popupChild))
+                yield return nested;
+        }
+
         var count = VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)
         {

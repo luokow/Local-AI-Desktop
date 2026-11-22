@@ -18,7 +18,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" Title="Local AI" Subtitle="LOCAL CORE  /  加载配置">
+        <TitleBar x:Name="AppTitleBar" Title="Local AI">
             <TitleBar.IconSource>
                 <BitmapIconSource UriSource="ms-appx:///Assets/AppIconMark.png" ShowAsMonochrome="False" />
             </TitleBar.IconSource>

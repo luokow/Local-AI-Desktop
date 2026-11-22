@@ -6,6 +6,8 @@ public static class HanhuaCommand
     public const string LocalModelEnv = "HANHUA_LOCAL_MODEL";
     public const string LocalPortEnv = "HANHUA_LOCAL_PORT";
     public const string CloudConfigEnv = "HANHUA_CLOUD_CONFIG";
+    public const string UnityEngineEnv = "HANHUA_UNITY_ENGINE";
+    public const string UnityRuntimeMarker = ".hanhua-unity-runtime.json";
 
     public static string? ResolveFillModel(LocalChatSettings settings, string? localModel = null)
     {
@@ -99,7 +101,7 @@ public static class HanhuaCommand
         int? localPort = null)
     {
         if (LooksLikeUnity(gamePath))
-            return Unity(settings, engine, gamePath, fill: engine == HanhuaEngine.LocalQwen, localModel, localPort);
+            return UnityCommand(settings, engine, gamePath, null, localModel, localPort);
         var launch = Python(
             settings,
             "one_click_rm.py",
@@ -119,16 +121,36 @@ public static class HanhuaCommand
         string? localModel = null,
         int? localPort = null)
     {
+        return UnityCommand(settings, engine, gamePath, fill ? "--fill" : "--install-only", localModel, localPort);
+    }
+
+    public static HanhuaLaunch UnityPlay(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
+        string? localModel = null, int? localPort = null)
+        => UnityCommand(settings, engine, gamePath, "--play", localModel, localPort);
+
+    public static HanhuaLaunch UnityPrefill(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
+        string? localModel = null, int? localPort = null)
+        => UnityCommand(settings, engine, gamePath, "--prepared-fill", localModel, localPort);
+
+    private static HanhuaLaunch UnityCommand(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
+        string? action, string? localModel, int? localPort)
+    {
         var root = ResolveUnityRoot(gamePath) ?? Path.GetFullPath(gamePath);
-        var args = new List<string> { "--progress-jsonl" };
-        args.Add(fill ? "--fill" : "--install-only");
-        args.Add(root);
+        string[] args = action switch
+        {
+            "--play" => [action, root],
+            null => ["--progress-jsonl", root],
+            _ => ["--progress-jsonl", action, root],
+        };
         var launch = Python(settings, "one_click_unity.py", args);
+        var environment = new Dictionary<string, string>(launch.Environment)
+        {
+            [UnityEngineEnv] = HanhuaEngineCodec.ToJson(engine),
+        };
+        launch = launch with { Environment = environment };
         if (engine != HanhuaEngine.LocalQwen)
             return WithCloudConfig(launch, settings);
-        if (!fill)
-            return launch;
-        return WithFillModel(launch, settings, localModel, localPort);
+        return AttachLocalPort(WithFillModel(launch, settings, localModel), localPort);
     }
 
     public static HanhuaLaunch ImageOcr(LocalChatSettings settings, string sourcePath, string workPath)
@@ -150,6 +172,22 @@ public static class HanhuaCommand
             engine == HanhuaEngine.Aliyun
                 ? ["--mt", "--progress-jsonl", workPath]
                 : ["--progress-jsonl", workPath]);
+        if (engine == HanhuaEngine.Aliyun)
+            return WithCloudConfig(launch, settings);
+        return WithFillModel(launch, settings, localModel, localPort);
+    }
+
+    public static HanhuaLaunch ImageFillCatchUp(
+        LocalChatSettings settings,
+        HanhuaEngine engine,
+        string workPath,
+        string? localModel = null,
+        int? localPort = null)
+    {
+        var arguments = new List<string> { "--leftover", "--progress-jsonl", workPath };
+        if (engine == HanhuaEngine.Aliyun)
+            arguments.Insert(0, "--mt");
+        var launch = Python(settings, "fill_ocr_local.py", arguments);
         if (engine == HanhuaEngine.Aliyun)
             return WithCloudConfig(launch, settings);
         return WithFillModel(launch, settings, localModel, localPort);

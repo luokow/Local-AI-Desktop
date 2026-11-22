@@ -172,12 +172,13 @@ public static class SettingsSectionKind
     public const string Text = "text";
     public const string Video = "video";
     public const string Hanhua = "hanhua";
+    public const string Reading = "reading";
 
     public static string ForWorkspace(bool videoSelected, bool hanhuaSelected)
         => hanhuaSelected ? Hanhua : videoSelected ? Video : Text;
 
     public static string Normalize(string? value)
-        => value is Video or Hanhua ? value : Text;
+        => value is Video or Hanhua or Reading ? value : Text;
 }
 
 public static class HanhuaSettingsPathKind
@@ -195,11 +196,16 @@ public sealed record StartupModelPlan(
     bool StartVideoModel,
     string? ChatNotice)
 {
+    public static string ChatNoticeForTextServiceAvailability(bool isAvailable)
+        => isAvailable
+            ? "已发现可用的本地模型服务，可以开始聊天。"
+            : "已按设置打开客户端，未自动启动模型。";
+
     public static StartupModelPlan Resolve(string? selection)
         => StartupModelSelection.Normalize(selection) switch
         {
             StartupModelSelection.Video => new(StartupModelSelection.Video, false, true, null),
-            StartupModelSelection.None => new(StartupModelSelection.None, false, false, "已按设置打开客户端，未自动启动模型。"),
+            StartupModelSelection.None => new(StartupModelSelection.None, false, false, ChatNoticeForTextServiceAvailability(false)),
             _ => new(StartupModelSelection.Text, true, false, "正在启动当前文本模型…"),
         };
 }

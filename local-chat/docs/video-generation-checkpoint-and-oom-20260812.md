@@ -26,11 +26,15 @@
 
 ### MiniMax H3（当前本地默认）
 
-H3 的 AV latent 是 **`NestedTensor`（视频 + 音频）**，不是普通 `torch.Tensor`。
+默认 H3 档位使用 Euler 采样器和 simple 调度。客户端检测到 `LocalAiH3CheckpointSampler` 后，默认每完成 5 个采样步，将视频和音频两路采样状态写入 ComfyUI 的 `output/local-ai/checkpoints`。文件按任务区分，两路数据写完后才发布为 `.h3latent`。安装节点见[本机部署说明](../../docs/deploy-local-ai.md)。
 
-- 标准 `SaveLatent` 会执行 `samples["samples"].contiguous()` → **`AttributeError: 'NestedTensor' object has no attribute 'contiguous'`**。
-- 因此客户端对含 `MiniMaxH3ReferenceToVideo` / `MiniMaxH3ImageToVideo` 的图 **禁用** 分段 `SaveLatent` / 步级续跑，回退为 **整图 `KSampler`**。
-- 失败后仍可保存提示词与种子做 **整任务重跑**，不能从中间采样步续跑。
+中断后，在原视频会话中点 **继续上次**。客户端核对任务参数、工作流与参考素材，后端核对种子、采样进度和音视频张量，再执行剩余步骤。最后一个完整保存点之后的计算需要重做。首次保存点之前中断，可以从头重新生成。
+
+带参考素材的任务会核对每个已选文件的内容。即使路径相同，替换图像、视频或音频后也需要重新生成。后端报告任务完成但本地找不到成片时，客户端会保留同一会话的检查点，方便继续。
+
+取消使用 ComfyUI 的单任务接口 `POST /api/jobs/{job_id}/cancel`。取消等待中的视频只移除该队列项，其他正在生成的视频可以继续。缺少这个接口的服务会报告取消失败。
+
+缺少专用节点的服务仍支持普通 H3 生成。历史版本只保存过提示词、种子和任务参数的 H3 任务，可以重新生成。普通 `SaveLatent` 无法直接存储 H3 的双路 `NestedTensor`。
 
 ### 其他普通 LATENT 模型（预留）
 

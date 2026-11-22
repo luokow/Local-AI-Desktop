@@ -10,7 +10,10 @@ internal static class ComposerTextBoxLayout
     public static void Apply(TextBox input, double viewportHeight, bool auxiliarySectionExpanded = false)
     {
         var availableTextWidth = input.ActualWidth - input.Padding.Left - input.Padding.Right;
-        var desiredHeight = ComposerHeightPolicy.MinimumHeight;
+        var minimumHeight = double.IsFinite(input.MinHeight) && input.MinHeight > 0
+            ? input.MinHeight
+            : ComposerHeightPolicy.MinimumHeight;
+        var desiredHeight = minimumHeight;
         if (double.IsFinite(availableTextWidth) && availableTextWidth > 0)
         {
             var probe = new TextBlock
@@ -31,7 +34,8 @@ internal static class ComposerTextBoxLayout
         var resolved = ComposerHeightPolicy.Resolve(
             viewportHeight,
             desiredHeight,
-            auxiliarySectionExpanded);
+            auxiliarySectionExpanded,
+            minimumHeight);
         input.Height = resolved.AppliedHeight;
         ScrollViewer.SetVerticalScrollBarVisibility(
             input,

@@ -15,10 +15,10 @@ GGUF 权重、`llama-server` 和运行数据不入库，必须按下面步骤放
 
 | 项 | 聊天可用 | 说明 |
 |---|---|---|
-| 系统 | Windows 11，SDK `10.0.26100` | WinUI 目标框架 `net9.0-windows10.0.26100.0` |
+| 系统 | Windows 11，SDK `10.0.26100` | WinUI 目标框架 `net10.0-windows10.0.26100.0` |
 | GPU | NVIDIA，CUDA 12 | 显存按你选的 GGUF 和上下文来；不够就在设置里降低 `context_size` / `parallel_slots`，或换更小量化 |
 | 磁盘 | 聊天 GGUF 约 5.3 GiB；加填字再约 5.8 GiB | 不含 ComfyUI 视频权重 |
-| 开发 | [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)、Windows 开发人员模式 | 用于 `deploy-winui.ps1` 注册 loose AppX |
+| 开发 | [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)、Windows 开发人员模式 | 用于 `deploy-winui.ps1` 注册 loose AppX |
 
 聊天、填字、漫画 OCR/嵌字、视频各自会占 GPU。设置里默认开启互斥，也可关掉。
 
@@ -113,6 +113,14 @@ Get-FileHash models\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf -Algor
 
 也可用 `huggingface-cli download`。校验必须与上表 SHA-256 一致。同一 Hugging Face 仓库还有 Q6_K、Q8_0 等量化，换文件后改档案里的 `model_path`。聊天默认不加载 `mmproj`。上下文和并发在设置里改，保存后重启模型。
 
+#### 本机 Prism 27B 档案
+
+仓库示例采用标准 llama.cpp 和上表的 9B 模型，配置为 32768 上下文、单并发。本机已有一套可选档案，使用 Prism 的 `llama-prism/bin/llama-server.exe` 和 `Ternary-Bonsai-2-27B-Abliterated-PTQ1_0.gguf`，配置为 8192 上下文、单并发。两档复用同一个回环端口 `127.0.0.1:18135`。Prism 二进制与 GGUF 由本机单独管理，bootstrap 只初始化标准档案。
+
+客户端读取 `runtime/model-profiles.json`。启用 MemOS 共用文本服务时，也要核对 `runtime/model-service.json` 的服务程序、端口和模型别名与当前档案一致。更换档案后，用 `/health` 和 `/v1/models` 确认服务状态和实际加载的模型。
+
+比较速度时逐个运行两档，使用同一批提示、8192 上下文、单并发、相同生成长度及推理模式。分别记录首次请求和预热后的首字延迟、生成速度、峰值显存。切换到视频时另外记录聊天资源释放时间和视频后端就绪时间。
+
 ### 汉化填字（可选）
 
 | | |
@@ -138,6 +146,15 @@ Get-FileHash models\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf -Algor
 - MiniMax H3 工作流节点与权重（见 `runtime\workflows\minimax-h3-api.json` 里的文件名）
 - 把 `runtime\video-model-profiles.json` 里的 `comfyUiRoot` / `outputDirectory` 改成你的绝对路径（输出目录必须在 ComfyUI 根之内）
 
+本机视频部署在 ComfyUI `v0.31.1`（`fe4195f7f4275f2626cbafc703acc3ddde1e5490`）上使用了一份 [Local AI 补丁](../integrations/comfyui/fe4195f7-local-ai.patch)。补丁让客户端能读取 `/api/jobs` 的采样进度，并修补显存不足时任务无法写入失败终态的问题。重装同一版本时，从 Local AI 仓库根目录运行：
+
+```powershell
+.\integrations\comfyui\Apply-LocalAiPatch.ps1 -ComfyUiRoot C:\ComfyUI
+.\integrations\comfyui\Apply-LocalAiPatch.ps1 -ComfyUiRoot C:\ComfyUI -Check
+```
+
+第一条命令也会安装 MiniMax H3 断点续跑节点 `LocalAiH3CheckpointSampler`。可在已有补丁的检出中重跑；第二条命令同时核对上游提交、补丁和节点文件。安装后重启 ComfyUI，客户端会从服务的 `/object_info` 检查节点是否可用。
+
 默认互斥开启时，开始视频会停掉当前聊天模型。
 
 ## 6. 构建并打开客户端
@@ -150,7 +167,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy-winui.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\create-desktop-shortcut.ps1
 ```
 
-`deploy-winui.ps1` 会跑核心测试、注册 loose AppX，并核对应 DLL 哈希。不要只用 `dotnet build` 然后去点桌面快捷方式。脚本可能关掉**这一份** AppX 窗口；正在跑的汉化不要为了热更中断。
+`deploy-winui.ps1` 会跑核心测试、注册 loose AppX，并核对两份 DLL 哈希。成功后把哈希、源码提交、工作树状态和 .NET SDK 版本写入 `local-chat\diagnostics\winui-deploy.json`。脚本可能关掉当前检出注册的 AppX 窗口，请先保存工作并结束正在运行的汉化。
 
 桌面会出现 `Local AI.lnk`。打开后：
 
@@ -173,9 +190,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\create-desktop-short
 
 ## 8. 可选功能
 
-**汉化页**（`hanhua/`）：在设置里填写汉化工具包目录和 Python 3.12。入口是「开始汉化」，不是右上角「启动」。Unity 开始汉化只装插件/预填已抽出的句子，不会改正在开着的游戏窗口。填字用 GalTransl 档案。
+**汉化页**使用设置中的汉化工具包和 Python 3.12。选择 Unity 游戏文件夹，点「开始汉化」预读本地资源，再点「启动汉化版」。选用本机引擎时，页面会启动填字模型。游玩期间，支持的文字组件自动将新句送到本机补译进程，并保存译文供下次使用。升级旧游戏时，先关闭游戏，再点一次「开始汉化」。
 
-**MemOS / Codex MCP**：`npm install` 后见仓库根 README 的记忆工具一节。不是打开聊天客户端的前置条件。
+**MemOS / Codex MCP（可选）**：按[仓库 README](../README.md) 的 MemOS 一节运行 `npm ci`，安装依赖需要联网。
 
 ## 9. 常见失败
 

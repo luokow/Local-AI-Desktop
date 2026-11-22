@@ -148,7 +148,7 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
     public async Task StopServiceAsync(CancellationToken cancellationToken = default)
     {
         await StopOwnedAsync(cancellationToken);
-        if (!await IsHealthyAsync(cancellationToken)) return;
+        if (LocalServicePort.HasNoListener(configuration.Port) || !await IsHealthyAsync(cancellationToken)) return;
 
         var pid = await QwenServiceManager.TryFindListeningPidAsync(configuration.Port, cancellationToken);
         if (pid is null) return;

@@ -11,16 +11,16 @@ public static class HanhuaProgress
         var raw = line ?? "";
         var trimmed = raw.Trim();
         if (string.IsNullOrEmpty(trimmed))
-            return new("log", null, 0, 0, null, null, 0, raw, false);
+            return new("log", null, 0, 0, null, null, 0, null, 0, raw, false);
         try
         {
             using var doc = JsonDocument.Parse(trimmed);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
-                return new("log", null, 0, 0, trimmed, null, 0, raw, false);
+                return new("log", null, 0, 0, trimmed, null, 0, null, 0, raw, false);
             var type = ReadString(root, "type");
             if (type is not "progress" and not "phase" and not "done" and not "error")
-                return new("log", null, 0, 0, trimmed, null, 0, raw, false);
+                return new("log", null, 0, 0, trimmed, null, 0, null, 0, raw, false);
             return new(
                 type,
                 ReadString(root, "phase"),
@@ -29,12 +29,14 @@ public static class HanhuaProgress
                 ReadString(root, "message"),
                 ReadString(root, "output"),
                 ReadInt(root, "empty"),
+                ReadString(root, "outcome"),
+                ReadInt(root, "image_pages"),
                 raw,
                 true);
         }
         catch (JsonException)
         {
-            return new("log", null, 0, 0, trimmed, null, 0, raw, false);
+            return new("log", null, 0, 0, trimmed, null, 0, null, 0, raw, false);
         }
     }
 

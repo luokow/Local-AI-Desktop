@@ -49,6 +49,9 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     }
     public Brush LabelBrush { get; set; }
     public double LabelFontSize { get; set; }
+    /// <summary>Only the user's own turns receive the quiet visual anchor in the transcript.</summary>
+    public Thickness TurnMargin => CanEdit ? new Thickness(18, 0, 0, 0) : new Thickness(0);
+    public Visibility UserAccentVisibility => CanEdit ? Visibility.Visible : Visibility.Collapsed;
     public Visibility CopyVisibility { get; }
     public bool CanEdit { get; }
     public bool IsEditing => _isEditing;

@@ -10,16 +10,29 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <local:ReadingTypography x:Key="ReadingTypeScale" />
             <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#0B0C0F" />
             <SolidColorBrush x:Key="SurfaceBrush" Color="#111318" />
-            <SolidColorBrush x:Key="RaisedBrush" Color="#171A20" />
+            <SolidColorBrush x:Key="RaisedBrush" Color="#161920" />
             <SolidColorBrush x:Key="BorderBrush" Color="#2A2F38" />
             <SolidColorBrush x:Key="StrongBorderBrush" Color="#3A424E" />
             <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F6F8" />
             <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A6AFBC" />
-            <SolidColorBrush x:Key="TextMutedBrush" Color="#707A88" />
-            <SolidColorBrush x:Key="AccentBrush" Color="#D6DCE5" />
+            <SolidColorBrush x:Key="TextMutedBrush" Color="#8792A2" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#878E95" />
+            <SolidColorBrush x:Key="PrimaryActionFillBrush" Color="#454B52" />
+            <SolidColorBrush x:Key="PrimaryActionBorderBrush" Color="#6A727A" />
+            <SolidColorBrush x:Key="ReadingEdgeBrush" Color="#252933" />
+            <SolidColorBrush x:Key="ComposerSurfaceBrush" Color="#1B1D20" />
+            <LinearGradientBrush x:Key="ComposerEdgeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#41474D" />
+                <GradientStop Offset="0.22" Color="#31363B" />
+                <GradientStop Offset="1" Color="#2A2E33" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="VideoCanvasBrush" Color="#0D0E12" />
             <SolidColorBrush x:Key="DangerBrush" Color="#FF6B6B" />
+            <x:Double x:Key="WorkspaceColumnWidth">1440</x:Double>
+            <x:Double x:Key="WorkspaceComposerBodyMinHeight">78</x:Double>
 
             <!-- Keep text controls on their assigned surface in every interaction state. -->
             <SolidColorBrush x:Key="TransparentBrush" Color="#00000000" />
@@ -44,20 +57,40 @@
             -->
 
             <ControlTemplate x:Key="StableButtonTemplate" TargetType="Button">
-                <ContentPresenter
-                    x:Name="ContentPresenter"
-                    Background="{TemplateBinding Background}"
-                    BackgroundSizing="{TemplateBinding BackgroundSizing}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    Content="{TemplateBinding Content}"
-                    ContentTemplate="{TemplateBinding ContentTemplate}"
-                    ContentTransitions="{TemplateBinding ContentTransitions}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}"
-                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                    AutomationProperties.AccessibilityView="Raw" />
+                <Grid>
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="InteractionTint.Opacity" Value="0.08" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="InteractionTint.Opacity" Value="0.14" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled" />
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter
+                        x:Name="ContentPresenter"
+                        Background="{TemplateBinding Background}"
+                        BackgroundSizing="{TemplateBinding BackgroundSizing}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        ContentTransitions="{TemplateBinding ContentTransitions}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                        AutomationProperties.AccessibilityView="Raw" />
+                    <Border x:Name="InteractionTint" IsHitTestVisible="False" Opacity="0"
+                            Background="White" CornerRadius="{TemplateBinding CornerRadius}" />
+                </Grid>
             </ControlTemplate>
 
             <!--
@@ -67,23 +100,28 @@
             <Style x:Key="TitleTextStyle" TargetType="TextBlock">
                 <!-- Product wordmark: Segoe Variable keeps the Latin product name compact and legible. -->
                 <Setter Property="FontFamily" Value="Segoe UI Variable Display" />
-                <Setter Property="FontSize" Value="24" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="18" />
                 <Setter Property="FontWeight" Value="Bold" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             </Style>
             <Style x:Key="MetaTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Cascadia Mono" />
-                <Setter Property="FontSize" Value="11" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="11" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="StatusTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="12" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            </Style>
+            <Style x:Key="ModelNameTextStyle" TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
             <Style x:Key="RoleLabelTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="12" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
@@ -105,24 +143,24 @@
             </Style>
             <Style x:Key="CaptionTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="11" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="11" />
                 <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
             </Style>
             <Style x:Key="ComposerTitleTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="12" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="ComposerMetaTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="12" />
                 <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="ComposerHintTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="11" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="11" />
                 <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
             </Style>
@@ -154,14 +192,14 @@
             </Style>
             <Style x:Key="SettingsSectionTitleStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="14" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="Margin" Value="0" />
             </Style>
             <Style x:Key="SettingsSectionHintStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="11" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="11" />
                 <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Setter Property="Margin" Value="0" />
@@ -169,11 +207,12 @@
             </Style>
             <Style x:Key="SettingsPageTitleStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="18" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="22" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             </Style>
             <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="MinWidth" Value="112" />
                 <Setter Property="Padding" Value="16,0" />
@@ -182,7 +221,7 @@
                 <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
             </Style>
             <!-- Compact actions for the main chrome; keep SecondaryButtonStyle for settings and dialogs. -->
@@ -191,22 +230,28 @@
                 <Setter Property="MinWidth" Value="0" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
+            </Style>
+            <Style x:Key="QuietToolbarButtonStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="ComposerSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="Padding" Value="14,0" />
             </Style>
             <Style x:Key="PrimaryButtonStyle" TargetType="Button">
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="MinWidth" Value="88" />
                 <Setter Property="Padding" Value="16,0" />
                 <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Background" Value="{StaticResource PrimaryActionFillBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource PrimaryActionBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Foreground" Value="#0B0C0F" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
             </Style>
             <Style x:Key="VideoPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
@@ -214,15 +259,113 @@
                 <Setter Property="MinWidth" Value="0" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
+            </Style>
+            <Style x:Key="WorkspaceSurfaceBaseStyle" TargetType="local:WorkspaceSurface">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="local:WorkspaceSurface">
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="WorkspaceReadingSurfaceStyle" TargetType="local:WorkspaceSurface" BasedOn="{StaticResource WorkspaceSurfaceBaseStyle}">
+                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource ReadingEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="Padding" Value="14" />
+            </Style>
+            <Style x:Key="ReadingSurfaceStyle" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource ReadingEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="Padding" Value="14" />
+            </Style>
+            <Style x:Key="WorkspaceComposerGridStyle" TargetType="Grid">
+                <Setter Property="RowSpacing" Value="6" />
+                <Setter Property="ColumnSpacing" Value="12" />
+            </Style>
+            <Style x:Key="WorkspaceComposerHeaderStyle" TargetType="Grid">
+                <Setter Property="MinHeight" Value="32" />
+            </Style>
+            <Style x:Key="WorkspaceEmptyStateStyle" TargetType="StackPanel">
+                <Setter Property="MaxWidth" Value="420" />
+                <Setter Property="Margin" Value="24" />
+                <Setter Property="Spacing" Value="8" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="WorkspaceEmptyIconStyle" TargetType="FontIcon">
+                <Setter Property="FontSize" Value="24" />
+                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+            <Style x:Key="WorkspaceEmptyTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="18" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="WorkspaceEmptyDescriptionStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
+                <Setter Property="LineHeight" Value="18" />
+                <Setter Property="MinHeight" Value="36" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="ComposerSurfaceStyle" TargetType="local:WorkspaceSurface" BasedOn="{StaticResource WorkspaceSurfaceBaseStyle}">
+                <Setter Property="Background" Value="{StaticResource ComposerSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource ComposerEdgeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="Padding" Value="14,12,12,10" />
+                <Setter Property="Margin" Value="0,10,0,10" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="local:WorkspaceSurface">
+                            <Grid>
+                                <Border Height="36" VerticalAlignment="Bottom" Margin="1,0" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
+                                    <Border.RenderTransform><TranslateTransform Y="5" /></Border.RenderTransform>
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Offset="0.84" Color="#54000000" />
+                                            <GradientStop Offset="1" Color="#00000000" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                </Border>
+                                <Border x:Name="ComposerFocusEdge" Opacity="0" IsHitTestVisible="False"
+                                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" CornerRadius="{TemplateBinding CornerRadius}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
             <!-- Shared 64-high footer on chat, video, and hanhua. -->
-            <Style x:Key="CommandSurfaceStyle" TargetType="Border">
-                <Setter Property="Background" Value="{StaticResource RaisedBrush}" />
+            <Style x:Key="CommandSurfaceStyle" TargetType="local:WorkspaceSurface" BasedOn="{StaticResource WorkspaceSurfaceBaseStyle}">
+                <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="12" />
-                <Setter Property="Padding" Value="12,8" />
+                <Setter Property="BorderThickness" Value="0,1,0,0" />
+                <Setter Property="CornerRadius" Value="0" />
+                <Setter Property="Padding" Value="4,8" />
+            </Style>
+            <Style x:Key="WorkspaceStatusSurfaceStyle" TargetType="local:WorkspaceSurface" BasedOn="{StaticResource WorkspaceSurfaceBaseStyle}">
+                <Setter Property="MinHeight" Value="44" />
+                <Setter Property="Padding" Value="4,6" />
+                <Setter Property="Margin" Value="0,0,0,10" />
             </Style>
             <Style x:Key="CommandStatusTextBoxStyle" TargetType="TextBox">
                 <Setter Property="AcceptsReturn" Value="False" />
@@ -237,7 +380,7 @@
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="13" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
                 <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             </Style>
@@ -245,6 +388,23 @@
                 <Setter Property="Width" Value="120" />
                 <Setter Property="Height" Value="6" />
                 <Setter Property="MinHeight" Value="6" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="WorkspaceStatusTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
+                <Setter Property="LineHeight" Value="20" />
+                <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="MaxLines" Value="2" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="IsTextSelectionEnabled" Value="True" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="WorkspaceStatusActionsStyle" TargetType="StackPanel">
+                <Setter Property="Orientation" Value="Horizontal" />
+                <Setter Property="Spacing" Value="8" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="CopyMessageButtonStyle" TargetType="Button">

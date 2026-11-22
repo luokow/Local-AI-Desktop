@@ -23,7 +23,7 @@ public sealed partial class MainPage : Page
 {
     private static readonly Color PrimaryText = ColorHelper.FromArgb(255, 244, 246, 248);
     private static readonly Color SecondaryText = ColorHelper.FromArgb(255, 166, 175, 188);
-    private static readonly Color MutedText = ColorHelper.FromArgb(255, 112, 122, 136);
+    private static readonly Color MutedText = ColorHelper.FromArgb(255, 135, 146, 162);
     private static readonly Color WarningText = ColorHelper.FromArgb(255, 231, 204, 136);
     private static readonly Color ErrorText = ColorHelper.FromArgb(255, 255, 107, 107);
 
@@ -69,7 +69,6 @@ public sealed partial class MainPage : Page
     private bool _drainChatQueue = true;
     /// <summary>Last conversation that used llama-server. Switching threads must drop that slot KV.</summary>
     private string? _lastModelSessionId;
-    private string? _hanhuaLaunchNotice;
     private ModelLifecycleState _chatModelState = ModelLifecycleState.NotStarted;
 
     private enum ExpandedEditorMode { Chat, Video, ReadOnly }
@@ -84,8 +83,10 @@ public sealed partial class MainPage : Page
         var hanhua = sender.SelectedItem == HanhuaModeItem;
         VideoModeHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaModeHost.Visibility = hanhua ? Visibility.Visible : Visibility.Collapsed;
+        ChatContentHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ChatTranscriptHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ChatComposerHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
+        ChatInputResizeHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ChatFooterHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ChatToolsHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         VideoSessionToolsHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
@@ -96,13 +97,15 @@ public sealed partial class MainPage : Page
         VideoStatusBorder.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         NoticeText.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         if (hanhua)
-            UpdateTextModelStatus(_hanhuaFillManager is null ? ModelLifecycleState.NotStarted : ModelLifecycleState.Ready, role: "填字");
+        {
+            RefreshHanhuaModelChrome();
+        }
         else if (chat)
+        {
+            ShowWorkspaceModel();
+            ToolTipService.SetToolTip(StartTextModelPageButton, null);
             UpdateTextModelStatus(_chatModelState);
-        ShowWorkspaceEndpoint();
-        ToolTipService.SetToolTip(
-            StartTextModelPageButton,
-            hanhua ? "启动汉化填字模型。开始汉化时也会自动启动。" : null);
+        }
         if (video) VideoPanel.RefreshPresetSummary();
         else if (chat) UpdateChatComposerLayout();
     }
@@ -147,10 +150,21 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        TranscriptItems.CollectionChanged += (_, _) => UpdateChatEmptyState();
+        UpdateChatEmptyState();
         ModeSelector.SelectedItem = ChatModeItem;
         Loaded += MainPage_Loaded;
         SizeChanged += (_, _) => UpdateChatComposerLayout();
         InputBox.TextChanged += (_, _) => UpdateChatComposerLayout();
+        ConnectWorkspacePreferences();
+        SettingsPanel.ReadingLayoutChanged += ReadingLayoutChanged;
+        WorkspaceLayoutHost.SizeChanged += (_, _) => UpdateChatComposerLayout();
+        ChatComposerTools.SizeChanged += (_, _) => UpdateChatComposerLayout();
+        ChatAttachmentsHost.SizeChanged += (_, _) => UpdateChatComposerLayout();
+        InputBox.SizeChanged += (_, args) =>
+        {
+            if (args.NewSize.Width != args.PreviousSize.Width) UpdateChatComposerLayout();
+        };
         ExpandedEditorText.TextChanged += (_, _) => UpdateExpandedMentions();
         ExpandedEditorText.SelectionChanged += (_, _) => UpdateExpandedMentions();
         _memoryQueue.StateChanged += MemoryQueue_StateChanged;
@@ -166,6 +180,11 @@ public sealed partial class MainPage : Page
         HanhuaPanel.SettingsRequested += (_, _) => OpenSettings(SettingsSectionKind.Hanhua);
         SettingsPanel.HanhuaPathPickRequested += SettingsPanel_HanhuaPathPickRequested;
         HanhuaPanel.GpuNeedChanged += HanhuaPanel_GpuNeedChanged;
+        HanhuaPanel.WorkspaceContextChanged += (_, _) =>
+        {
+            if (ModeSelector.SelectedItem == HanhuaModeItem)
+                RefreshHanhuaModelChrome();
+        };
         VideoPanel.ExpandedTextRequested += ShowVideoExpandedText;
         VideoPanel.SessionsChanged += (_, _) => RefreshVideoSessionPicker();
         HanhuaPanel.SessionsChanged += (_, _) => RefreshHanhuaSessionPicker();
@@ -184,6 +203,7 @@ public sealed partial class MainPage : Page
         {
             _initializationStage = "解析本地路径";
             _paths = AppPaths.Discover();
+            LoadReadingLayout(_paths);
             _initializationStage = "加载设置";
             _settingsStore = new SettingsStore(_paths.SettingsFile);
             _modelConfigStore = new ModelServiceConfigStore(_paths.ProjectRoot, _paths.ModelServiceConfigFile);
@@ -205,6 +225,7 @@ public sealed partial class MainPage : Page
                 () => _generations.Count > 0,
                 () => VideoPanel.IsGenerating,
                 PrepareForHanhuaGpuAsync,
+                ReleaseCancelledHanhuaFillModelAsync,
                 PickHanhuaFolderAsync,
                 PersistHanhuaEngine,
                 _paths.LocalChatRoot,
@@ -246,7 +267,7 @@ public sealed partial class MainPage : Page
             if (StartupPageSelection.ResumeInterruptedVideo(_settings.StartupPage, VideoPanel.HasInterruptedWork))
             {
                 try { await StartVideoModelAsync(); }
-                catch (Exception error) { SetNotice($"恢复视频任务前启动服务失败：{error.Message}", ErrorText); }
+                catch (Exception error) { VideoPanel.ShowWorkspaceNotice($"恢复视频任务前启动服务失败：{error.Message}"); }
                 _ = RestoreInterruptedVideoWorkAsync();
             }
             else
@@ -256,14 +277,13 @@ public sealed partial class MainPage : Page
             if (VideoPanel.HasInterruptedWork)
             {
                 if (VideoPanel.InterruptedWorkSummary is { } summary)
-                    SetNotice(summary, WarningText);
+                    VideoPanel.ShowWorkspaceNotice(summary);
             }
             else if (HanhuaPanel.HasInterruptedWork)
             {
                 if (HanhuaPanel.InterruptedWorkSummary is { } summary)
                 {
-                    _hanhuaLaunchNotice = summary;
-                    SetNotice(summary, WarningText);
+                    HanhuaPanel.ShowWorkspaceNotice(summary);
                 }
             }
             UpdateContinueButtonState();
@@ -342,6 +362,8 @@ public sealed partial class MainPage : Page
         _memoryQueue.StateChanged -= MemoryQueue_StateChanged;
         SettingsPanel.SaveRequested -= SettingsPanel_SaveRequested;
         SettingsPanel.CloseRequested -= SettingsPanel_CloseRequested;
+        FlushLayoutSave();
+        SettingsPanel.ReadingLayoutChanged -= ReadingLayoutChanged;
         SettingsPanel.HanhuaPathPickRequested -= SettingsPanel_HanhuaPathPickRequested;
         foreach (var gen in _generations.Values.ToList())
         {
@@ -477,12 +499,12 @@ public sealed partial class MainPage : Page
         _chatClient = new QwenChatClient(options.ChatCompletionsUri);
         _activeModelSettings = settings;
         var videoProfile = _videoProfiles.Resolve(settings.SelectedVideoProfileId);
-        EndpointText.Text = $"LOCAL CORE  /  {_modelConfig.BindHost}:{_modelConfig.Port}";
-        ShowWorkspaceEndpoint();
-        ChatComposerMetaText.Text = FormatTextComposerMeta(settings);
-        VideoModelSummaryText.Text = $"{videoProfile.DisplayName}  {videoProfile.Service.BindHost}:{videoProfile.Service.Port}";
-        if (App.Window is MainWindow window) window.SetEndpointSubtitle(_modelConfig.BindHost, _modelConfig.Port);
+        ShowWorkspaceModel();
+        SetModelSummary(VideoModelSummaryText, videoProfile.DisplayName, videoProfile.Service.BindHost, videoProfile.Service.Port);
     }
+
+    private void ChatWideReadingItem_Click(object sender, RoutedEventArgs e)
+        => ReadingLayoutChanged(_reading with { ChatReadingWidth = ChatWideReadingItem.IsChecked ? 0 : 1040 });
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
@@ -527,7 +549,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception error)
         {
-            SetNotice($"选择汉化路径失败：{error.Message}", ErrorText);
+            HanhuaPanel.ShowWorkspaceNotice($"选择汉化路径失败：{error.Message}");
         }
     }
 
@@ -547,18 +569,15 @@ public sealed partial class MainPage : Page
 
     private void HanhuaPanel_GpuNeedChanged(object? sender, HanhuaGpuNeedChangedEventArgs e)
     {
+        if (IsCloudGameHanhua())
+        {
+            RefreshHanhuaModelChrome();
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(e.StatusText))
             SetStatus(QwenStatusText, "• " + e.StatusText, WarningText);
-        if (e.Need == HanhuaGpuNeed.None
-            && !HanhuaPanel.HasInterruptedWork
-            && _hanhuaLaunchNotice is not null
-            && NoticeText.Text == _hanhuaLaunchNotice)
-        {
-            _hanhuaLaunchNotice = null;
-            SetNotice("", MutedText);
-        }
         var label = StartTextModelPageButton.Content as string;
-        var occupied = label is "启动中" or "已启动";
+        var occupied = label is "模型启动中" or "模型已启动";
         StartTextModelPageButton.IsEnabled = !occupied && !HanhuaPanel.IsBusy;
     }
 
@@ -639,7 +658,28 @@ public sealed partial class MainPage : Page
         if (!await _hanhuaFillManager.IsHealthyAsync(cancellationToken))
             throw new InvalidOperationException("汉化填字模型没能自动启动。");
         UpdateTextModelStatus(_hanhuaFillManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused, role: "填字");
-        SetNotice($"填字模型只监听 {fillProfile.Service.BindHost}:{fillProfile.Service.Port}。", MutedText);
+        HanhuaPanel.ShowWorkspaceNotice($"填字模型只监听 {fillProfile.Service.BindHost}:{fillProfile.Service.Port}。");
+    }
+
+    private async Task ReleaseCancelledHanhuaFillModelAsync()
+    {
+        if (_hanhuaFillManager is not { } fill) return;
+        if (!fill.OwnsModel && await fill.IsHealthyAsync()) return;
+
+        // The job token is already cancelled. Wait for the model process to exit before showing completion.
+        await fill.StopOwnedAsync("hanhua_cancel");
+        await fill.DisposeAsync();
+        _hanhuaFillManager = null;
+
+        var chatModel = _modelManager;
+        _chatModelState = ModelLifecycleState.Released;
+        if (chatModel is not null && await chatModel.IsHealthyAsync())
+            _chatModelState = chatModel.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused;
+
+        if (ModeSelector.SelectedItem == HanhuaModeItem)
+            UpdateTextModelStatus(ModelLifecycleState.Released, role: "填字");
+        else
+            UpdateTextModelStatus(_chatModelState);
     }
 
     private async Task StopHanhuaFillModelAsync(CancellationToken cancellationToken)
@@ -657,6 +697,9 @@ public sealed partial class MainPage : Page
         if (_modelProfiles is null || _videoProfiles is null) return;
         var kind = SettingsSectionKind.Normalize(section);
         _settingsOpenedForVideo = kind == SettingsSectionKind.Video;
+        SettingsPanel.SetReadingLayout(_reading);
+        SettingsPanel.SelectLayoutWorkspace(ModeSelector.SelectedItem == VideoModeItem ? "video" :
+            ModeSelector.SelectedItem == HanhuaModeItem ? "hanhua" : "chat");
         SettingsPanel.Open(_settings, _modelProfiles, _videoProfiles, kind);
     }
 
@@ -722,9 +765,8 @@ public sealed partial class MainPage : Page
             if (videoProfileChanged || videoProfileEdited)
                 await VideoPanel.ResetProfileAsync(stopModel: VideoPanel.HasInitializedRuntime);
             VideoPanel.RefreshPresetSummary();
-            ShowWorkspaceEndpoint();
-            ChatComposerMetaText.Text = FormatTextComposerMeta(candidate);
-            VideoModelSummaryText.Text = $"{selectedVideo.DisplayName}  {selectedVideo.Service.BindHost}:{selectedVideo.Service.Port}";
+            ShowWorkspaceModel();
+            SetModelSummary(VideoModelSummaryText, selectedVideo.DisplayName, selectedVideo.Service.BindHost, selectedVideo.Service.Port);
             ApplySessionSortMode(candidate.ResolveSessionSortMode());
             // Long-form toggles affect the continue / next-segment button immediately.
             if (!candidate.SegmentedLongForm)
@@ -865,7 +907,7 @@ public sealed partial class MainPage : Page
         }
         catch (Exception error)
         {
-            SetNotice($"恢复视频任务失败：{error.Message}", ErrorText);
+            VideoPanel.ShowWorkspaceNotice($"恢复视频任务失败：{error.Message}");
         }
     }
 
@@ -892,9 +934,14 @@ public sealed partial class MainPage : Page
                 if (plan.StartVideoModel) await StartVideoModelAsync();
                 break;
             case StartupModelSelection.None:
-                if (plan.ChatNotice is not null) SetNotice(plan.ChatNotice, MutedText);
-                if (_modelManager is not null && await _modelManager.IsHealthyAsync())
+                var textServiceAvailable = _modelManager is not null && await _modelManager.IsHealthyAsync();
+                if (textServiceAvailable)
+                {
                     UpdateTextModelStatus(ModelLifecycleState.Reused);
+                    SetNotice(StartupModelPlan.ChatNoticeForTextServiceAvailability(true), MutedText);
+                }
+                else if (plan.ChatNotice is not null)
+                    SetNotice(plan.ChatNotice, MutedText);
                 await VideoPanel.RefreshModelStatusAsync();
                 break;
             default:
@@ -968,12 +1015,12 @@ public sealed partial class MainPage : Page
         if (_videoProfileStore is null || _videoProfiles is null || _settingsStore is null || SettingsPanel.CurrentVideoProfile is not { } template)
             return;
         SettingsPanel.SetModelOperationStatus(video: true, "正在选择 ComfyUI 根目录…", busy: true);
-        SetNotice("正在打开视频模型目录选择器…", WarningText);
+        VideoPanel.ShowWorkspaceNotice("正在打开视频模型目录选择器…");
         try
         {
             var picker = CreateModelFolderPicker("导入兼容视频模型");
             var folder = await picker.PickSingleFolderAsync();
-            if (folder is null) { SettingsPanel.SetModelOperationStatus(true, "已取消目录选择。", false); SetNotice("已取消视频模型目录选择。", MutedText); return; }
+            if (folder is null) { SettingsPanel.SetModelOperationStatus(true, "已取消目录选择。", false); VideoPanel.ShowWorkspaceNotice("已取消视频模型目录选择。"); return; }
             var imported = VideoModelProfileImport.CreateCompatibleProfile(_videoProfiles, template, folder.Path);
             await VideoPanel.ResetProfileAsync(stopModel: true);
             _videoProfiles = _videoProfiles.AddOrReplace(imported);
@@ -982,11 +1029,11 @@ public sealed partial class MainPage : Page
             _settingsStore.Save(_settings);
             SettingsPanel.RefreshVideoProfiles(_videoProfiles, imported.Id);
             VideoPanel.RefreshPresetSummary();
-            VideoModelSummaryText.Text = $"{imported.DisplayName}  {imported.Service.BindHost}:{imported.Service.Port}";
+            SetModelSummary(VideoModelSummaryText, imported.DisplayName, imported.Service.BindHost, imported.Service.Port);
             SettingsPanel.SetModelOperationStatus(true, $"已导入 {imported.DisplayName}；沿用所选档案的兼容工作流，首次生成前会校验节点。", false);
-            SetNotice($"已导入视频模型：{imported.DisplayName}。", MutedText);
+            VideoPanel.ShowWorkspaceNotice($"已导入视频模型：{imported.DisplayName}。");
         }
-        catch (Exception error) { SettingsPanel.SetModelOperationStatus(true, $"未导入：{error.Message}", false); SetNotice($"视频模型目录选择失败：{error.Message}", ErrorText); }
+        catch (Exception error) { SettingsPanel.SetModelOperationStatus(true, $"未导入：{error.Message}", false); VideoPanel.ShowWorkspaceNotice($"视频模型目录选择失败：{error.Message}"); }
     }
 
     private async Task StartTextModelAsync()
@@ -1016,7 +1063,7 @@ public sealed partial class MainPage : Page
     private async Task StartVideoModelAsync()
     {
         try { await VideoPanel.StartModelAsync(); }
-        catch (Exception error) { SetNotice($"视频模型启动失败：{error.Message}", ErrorText); }
+        catch (Exception error) { VideoPanel.ShowWorkspaceNotice($"视频模型启动失败：{error.Message}"); }
     }
 
     private async Task ReleaseVideoModelAsync()
@@ -1029,11 +1076,17 @@ public sealed partial class MainPage : Page
     {
         if (ModeSelector.SelectedItem == HanhuaModeItem)
         {
+            if (IsCloudGameHanhua())
+            {
+                HanhuaPanel.ShowWorkspaceNotice("当前游戏任务使用云端翻译，不会启动本机填字模型。");
+                RefreshHanhuaModelChrome();
+                return;
+            }
             try { await EnsureHanhuaFillModelAsync(CancellationToken.None); }
             catch (Exception error)
             {
                 UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message, "填字");
-                SetNotice($"填字模型启动失败：{error.Message}", ErrorText);
+                HanhuaPanel.ShowWorkspaceNotice($"填字模型启动失败：{error.Message}");
             }
             return;
         }
@@ -1042,20 +1095,42 @@ public sealed partial class MainPage : Page
 
     private async void StartVideoModelPageButton_Click(object sender, RoutedEventArgs e) => await StartVideoModelAsync();
 
-    private void ShowWorkspaceEndpoint()
+    private void ShowWorkspaceModel()
     {
         if (TextModelSummaryText is null || _modelProfiles is null || _modelConfig is null) return;
         if (ModeSelector.SelectedItem == HanhuaModeItem)
         {
-            var fill = _modelProfiles.FindHanhuaFillProfile(_settings.HanhuaFillProfileId);
-            if (fill is not null)
+            if (IsCloudGameHanhua())
             {
-                TextModelSummaryText.Text = $"{fill.DisplayName}  {fill.Service.BindHost}:{fill.Service.Port}";
+                TextModelSummaryText.Text = "云端翻译";
+                const string detail = "游戏文本使用云端翻译，不会启动本机填字模型。";
+                ToolTipService.SetToolTip(TextModelSummaryText, detail);
+                AutomationProperties.SetHelpText(TextModelSummaryText, detail);
                 return;
             }
+            var fill = _modelProfiles.FindHanhuaFillProfile(_settings.HanhuaFillProfileId);
+            if (fill is null)
+            {
+                TextModelSummaryText.Text = "未配置填字模型";
+                ToolTipService.SetToolTip(TextModelSummaryText, null);
+                AutomationProperties.SetHelpText(TextModelSummaryText, "");
+            }
+            else
+            {
+                SetModelSummary(TextModelSummaryText, fill.DisplayName, fill.Service.BindHost, fill.Service.Port);
+            }
+            return;
         }
         var textProfile = _modelProfiles.Resolve(_settings.SelectedTextProfileId);
-        TextModelSummaryText.Text = $"{textProfile.DisplayName}  {_modelConfig.BindHost}:{_modelConfig.Port}";
+        SetModelSummary(TextModelSummaryText, textProfile.DisplayName, _modelConfig.BindHost, _modelConfig.Port);
+    }
+
+    private static void SetModelSummary(TextBlock summary, string name, string host, int port)
+    {
+        summary.Text = name;
+        var detail = $"{name}\n服务地址 {host}:{port}";
+        ToolTipService.SetToolTip(summary, detail);
+        AutomationProperties.SetHelpText(summary, detail);
     }
 
     private void UpdateTextModelStatus(ModelLifecycleState state, string? detail = null, string role = "聊天")
@@ -1074,10 +1149,41 @@ public sealed partial class MainPage : Page
             _ => ($"○ {name}未启动", MutedText, false, false),
         };
         if (QwenStatusText is null || StartTextModelPageButton is null) return;
-        SetStatus(QwenStatusText, text, color);
-        StartTextModelPageButton.Content = busy ? "启动中" : ready ? "已启动" : state == ModelLifecycleState.Failed ? "重试" : "启动";
-        StartTextModelPageButton.IsEnabled = !busy && !ready && !HanhuaPanel.IsBusy;
         SettingsPanel.SetModelOperationStatus(false, detail is null ? text.TrimStart('•', '×', '○', ' ') : $"{text.TrimStart('•', '×', '○', ' ')}：{detail}", busy);
+        if ((role == "填字") != (ModeSelector.SelectedItem == HanhuaModeItem)) return;
+        if (IsCloudGameHanhua())
+        {
+            RefreshHanhuaModelChrome();
+            return;
+        }
+        StartTextModelPageButton.Visibility = Visibility.Visible;
+        SetStatus(QwenStatusText, text, color);
+        StartTextModelPageButton.Content = busy ? "模型启动中" : ready ? "模型已启动" : state == ModelLifecycleState.Failed ? "重新启动模型" : "启动模型";
+        StartTextModelPageButton.IsEnabled = !busy && !ready && !HanhuaPanel.IsBusy;
+    }
+
+    private bool IsCloudGameHanhua()
+        => ModeSelector.SelectedItem == HanhuaModeItem
+           && HanhuaPanel.CurrentKind == HanhuaKind.Game
+           && HanhuaPanel.CurrentEngine == HanhuaEngine.Aliyun;
+
+    private void RefreshHanhuaModelChrome()
+    {
+        if (TextModelSummaryText is null || QwenStatusText is null || StartTextModelPageButton is null) return;
+        ShowWorkspaceModel();
+        if (IsCloudGameHanhua())
+        {
+            SetStatus(QwenStatusText, "○ 开始任务时连接", MutedText);
+            ToolTipService.SetToolTip(StartTextModelPageButton, null);
+            StartTextModelPageButton.Visibility = Visibility.Collapsed;
+            StartTextModelPageButton.IsEnabled = false;
+            return;
+        }
+
+        ToolTipService.SetToolTip(StartTextModelPageButton, "启动汉化填字模型。开始汉化时也会自动启动。");
+        UpdateTextModelStatus(
+            _hanhuaFillManager is null ? ModelLifecycleState.NotStarted : ModelLifecycleState.Ready,
+            role: "填字");
     }
 
     private void UpdateVideoModelStatus(ModelLifecycleUpdate update)
@@ -1092,7 +1198,7 @@ public sealed partial class MainPage : Page
             _ => ("○ 视频模型未启动", MutedText, false, false),
         };
         SetStatus(VideoModelStatusText, text, color);
-        StartVideoModelPageButton.Content = busy ? "启动中" : ready ? "已启动" : update.State == ModelLifecycleState.Failed ? "重试" : "启动";
+        StartVideoModelPageButton.Content = busy ? "模型启动中" : ready ? "模型已启动" : update.State == ModelLifecycleState.Failed ? "重新启动模型" : "启动模型";
         StartVideoModelPageButton.IsEnabled = !busy && !ready;
         SettingsPanel.SetModelOperationStatus(true, update.Detail is null ? text.TrimStart('•', '×', '○', ' ') : $"{text.TrimStart('•', '×', '○', ' ')}：{update.Detail}", busy);
     }
@@ -1162,8 +1268,12 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void UpdateChatComposerLayout()
-        => ComposerTextBoxLayout.Apply(InputBox, ActualHeight);
+    private void UpdateChatEmptyState()
+    {
+        var empty = TranscriptItems.Count == 0;
+        ChatEmptySurface.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        TranscriptList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void ExpandChatInputButton_Click(object sender, RoutedEventArgs e)
         => ShowExpandedEditor(ExpandedEditorMode.Chat, "展开编辑聊天消息", InputBox.Text, "发送");
@@ -2456,7 +2566,8 @@ public sealed partial class MainPage : Page
             var turn = turns[i];
             if (string.Equals(turn.Label, "SYSTEM", StringComparison.OrdinalIgnoreCase))
             {
-                if (SystemNoticePolicy.IsModelLifecycleNotice(turn.Text))
+                if (SystemNoticePolicy.IsModelLifecycleNotice(turn.Text)
+                    || SystemNoticePolicy.IsEmptySessionPlaceholder(turn.Label, turn.Text))
                     continue;
                 AppendSystem(turn.Text);
                 continue;
@@ -2519,15 +2630,11 @@ public sealed partial class MainPage : Page
         if (session.Transcript.Count == 0 && liveGen is null)
         {
             TranscriptItems.Clear();
-            AppendSystem(announce
-                ? "新会话已开始。可在顶栏切换或新建会话；切换不会中断其它会话的生成。"
-                : "当前会话为空。");
+            if (announce) SetNotice("已新建聊天会话。", MutedText);
         }
         else if (session.Transcript.Count == 0 && liveGen is not null)
         {
             TranscriptItems.Clear();
-            if (announce)
-                AppendSystem("新会话已开始。可在顶栏切换或新建会话；切换不会中断其它会话的生成。");
             EnsureLiveGenerationBubbles(liveGen);
         }
         else
@@ -2580,21 +2687,21 @@ public sealed partial class MainPage : Page
     {
         VideoPanel.NewSession();
         RefreshVideoSessionPicker();
-        SetNotice(VideoPanel.HasRunningJob
+        VideoPanel.ShowWorkspaceNotice(VideoPanel.HasRunningJob
             ? "已新建视频窗口。上一窗口的任务继续在后台跑。"
-            : "已新建视频窗口。", MutedText);
+            : "已新建视频窗口。");
     }
 
     private async void DeleteVideoSessionButton_Click(object sender, RoutedEventArgs e)
     {
         if (!await VideoPanel.DeleteActiveSessionAsync())
         {
-            SetNotice("至少保留一个视频窗口。", WarningText);
+            VideoPanel.ShowWorkspaceNotice("至少保留一个视频窗口。");
             return;
         }
 
         RefreshVideoSessionPicker();
-        SetNotice("已删除视频窗口。", MutedText);
+        VideoPanel.ShowWorkspaceNotice("已删除视频窗口。");
     }
 
     private void VideoSessionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2609,11 +2716,11 @@ public sealed partial class MainPage : Page
         }
 
         RefreshVideoSessionPicker();
-        SetNotice(VideoPanel.IsActiveSessionGenerating
+        VideoPanel.ShowWorkspaceNotice(VideoPanel.IsActiveSessionGenerating
             ? $"已回到生成中的视频窗口：{selected.Title}"
             : VideoPanel.HasRunningJob
                 ? $"当前视频窗口：{selected.Title}（另一窗口仍在生成）"
-                : $"当前视频窗口：{selected.Title}", MutedText);
+                : $"当前视频窗口：{selected.Title}");
     }
 
     private void RefreshHanhuaSessionPicker()
@@ -2636,20 +2743,20 @@ public sealed partial class MainPage : Page
     {
         HanhuaPanel.NewSession();
         RefreshHanhuaSessionPicker();
-        SetNotice(HanhuaPanel.IsBusy
+        HanhuaPanel.ShowWorkspaceNotice(HanhuaPanel.IsBusy
             ? "已新建汉化任务。上一本继续跑，这本会排队。"
-            : "已新建汉化任务。", MutedText);
+            : "已新建汉化任务。");
     }
 
     private void DeleteHanhuaSessionButton_Click(object sender, RoutedEventArgs e)
     {
         if (!HanhuaPanel.DeleteActiveSession(out var blocked))
         {
-            SetNotice(blocked ?? "至少保留一个汉化任务。", WarningText);
+            HanhuaPanel.ShowWorkspaceNotice(blocked ?? "至少保留一个汉化任务。");
             return;
         }
         RefreshHanhuaSessionPicker();
-        SetNotice("已删除汉化任务。", MutedText);
+        HanhuaPanel.ShowWorkspaceNotice("已删除汉化任务。");
     }
 
     private void HanhuaSessionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2663,9 +2770,9 @@ public sealed partial class MainPage : Page
             return;
         }
         RefreshHanhuaSessionPicker();
-        SetNotice(HanhuaPanel.IsBusy
+        HanhuaPanel.ShowWorkspaceNotice(HanhuaPanel.IsBusy
             ? $"当前汉化任务：{selected.Title}（另一本仍在运行或排队）"
-            : $"当前汉化任务：{selected.Title}", MutedText);
+            : $"当前汉化任务：{selected.Title}");
     }
 
     private async void ExportButton_Click(object sender, RoutedEventArgs e)
@@ -2845,6 +2952,12 @@ public sealed partial class MainPage : Page
 
     private void AppendSystem(string text, bool dedupeIdentical = false)
     {
+        if (SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", text))
+        {
+            SetNotice(text, MutedText);
+            return;
+        }
+
         if (dedupeIdentical
             && TranscriptItems.Any(item =>
                 string.Equals(item.Label, "SYSTEM", StringComparison.OrdinalIgnoreCase)
@@ -3001,8 +3114,8 @@ public sealed partial class MainPage : Page
         UpdateChatComposerLayout();
     }
 
-    private static string FormatTextComposerMeta(LocalChatSettings settings)
-        => $"上下文 {settings.ContextSize}      输出上限 {settings.MaxOutputTokens}";
+    private void ChatInputInfoFlyout_Opening(object sender, object e)
+        => ChatComposerMetaText.Text = $"上下文 {_settings.ContextSize}　　输出上限 {_settings.MaxOutputTokens}";
 
     private void RefreshComposerBusyState()
     {

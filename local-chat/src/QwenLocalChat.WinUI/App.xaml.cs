@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using System.Threading;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -15,6 +16,7 @@ namespace QwenLocalChat_WinUI;
 /// </summary>
 public partial class App : Application
 {
+    private static int _redirectedActivationPending;
     /// <summary>
     /// The main application window. Use <c>App.Window</c> from any class that needs
     /// the window reference (for dialogs, pickers, interop, etc.).
@@ -36,6 +38,14 @@ public partial class App : Application
     public static nint WindowHandle =>
         WinRT.Interop.WindowNative.GetWindowHandle(Window);
 
+    public static void BringMainWindowToFront()
+    {
+        Interlocked.Exchange(ref _redirectedActivationPending, 1);
+        var dispatcher = DispatcherQueue;
+        if (dispatcher is not null)
+            dispatcher.TryEnqueue(BringMainWindowToFrontOnUiThread);
+    }
+
     /// <summary>
     /// Initializes the singleton application object.
     /// </summary>
@@ -53,5 +63,14 @@ public partial class App : Application
         Window = new MainWindow();
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         Window.Activate();
+
+        if (Interlocked.Exchange(ref _redirectedActivationPending, 0) != 0)
+            BringMainWindowToFrontOnUiThread();
+    }
+
+    private static void BringMainWindowToFrontOnUiThread()
+    {
+        if (Window is MainWindow window)
+            window.BringToFront();
     }
 }
