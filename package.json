@@ -15,11 +15,12 @@
     "verify:embedding": "node scripts/verify-offline-embedding.mjs"
   },
   "dependencies": {
-    "@memtensor/memos-local-plugin": "file:artifacts/memos-local-plugin-2.0.12.tgz",
-    "@modelcontextprotocol/sdk": "1.30.0"
+    "@memtensor/memos-local-plugin": "2.0.12",
+    "@modelcontextprotocol/sdk": "1.32.2"
   },
   "overrides": {
-    "sharp": "0.35.0",
-    "uuid": "11.1.1"
+    "sharp": "0.35.5",
+    "uuid": "11.1.1",
+    "proxy-addr": "2.0.8"
   }
 }
