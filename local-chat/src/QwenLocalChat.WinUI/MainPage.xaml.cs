@@ -21,14 +21,16 @@ namespace QwenLocalChat_WinUI;
 
 public sealed partial class MainPage : Page
 {
-    private static readonly Color PrimaryText = ColorHelper.FromArgb(255, 244, 246, 248);
-    private static readonly Color SecondaryText = ColorHelper.FromArgb(255, 166, 175, 188);
-    private static readonly Color MutedText = ColorHelper.FromArgb(255, 135, 146, 162);
-    private static readonly Color WarningText = ColorHelper.FromArgb(255, 231, 204, 136);
-    private static readonly Color ErrorText = ColorHelper.FromArgb(255, 255, 107, 107);
+    private static SolidColorBrush PrimaryText => (SolidColorBrush)Application.Current.Resources["TextPrimaryBrush"];
+    private static SolidColorBrush SecondaryText => (SolidColorBrush)Application.Current.Resources["TextSecondaryBrush"];
+    private static SolidColorBrush MutedText => (SolidColorBrush)Application.Current.Resources["TextMutedBrush"];
+    private static SolidColorBrush WarningText => (SolidColorBrush)Application.Current.Resources["WarningBrush"];
+    private static SolidColorBrush ErrorText => (SolidColorBrush)Application.Current.Resources["DangerBrush"];
 
     private readonly List<ChatMessage> _history = [];
     private readonly List<string> _attachmentPaths = [];
+    private ChatAttachmentLoadResult? _attachmentPreview;
+    private string? _attachmentPreviewKey;
     private readonly InputHistoryNavigator _inputHistory = new();
     private readonly MemoryWriteQueue _memoryQueue = new();
     private readonly SemaphoreSlim _memosGate = new(1, 1);
@@ -45,6 +47,9 @@ public sealed partial class MainPage : Page
     private VideoModelProfileCatalogStore? _videoProfileStore;
     private VideoModelProfileCatalog? _videoProfiles;
     private ConversationSessionStore? _sessionStore;
+    private ChatInstructionPresetStore? _instructionPresetStore;
+    private IReadOnlyList<ChatInstructionPreset> _instructionPresets = [];
+    private bool _syncingInstructionEditor;
     private QwenServiceManager? _modelManager;
     private QwenServiceManager? _hanhuaFillManager;
     private QwenChatClient? _chatClient;
@@ -52,8 +57,6 @@ public sealed partial class MainPage : Page
     private MarkdownChatLog? _chatLog;
     private LocalChatSettings _settings = LocalChatSettings.SafeDefaults;
     private LocalChatSettings _activeModelSettings = LocalChatSettings.SafeDefaults;
-    private bool _loadingSettings;
-    private bool _settingsOpenedForVideo;
     private bool _busy;
     private bool _initialized;
     private bool _disposed;
@@ -70,17 +73,86 @@ public sealed partial class MainPage : Page
     /// <summary>Last conversation that used llama-server. Switching threads must drop that slot KV.</summary>
     private string? _lastModelSessionId;
     private ModelLifecycleState _chatModelState = ModelLifecycleState.NotStarted;
+    private ModelLifecycleState _hanhuaFillModelState = ModelLifecycleState.NotStarted;
+    private ModelLifecycleState _videoModelState = ModelLifecycleState.NotStarted;
+    private bool _chatCloseFailed;
+    private bool _hanhuaCloseFailed;
+    private bool _videoCloseFailed;
+    private bool _textModelPageActionInFlight;
+    private bool _videoModelPageActionInFlight;
 
     private enum ExpandedEditorMode { Chat, Video, ReadOnly }
 
     public ObservableCollection<TranscriptEntry> TranscriptItems { get; } = [];
 
-    private void ModeSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private ListViewItem? SelectedWorkspace => ModeSelector.SelectedItem as ListViewItem;
+
+    private void WorkspaceShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (SettingsPanel.IsHitTestVisible || ExpandedEditorOverlay.IsHitTestVisible || ClosePromptOverlay.IsHitTestVisible)
+            return;
+
+        var target = sender.Key switch
+        {
+            VirtualKey.Number1 => ChatModeItem,
+            VirtualKey.Number2 => VideoModeItem,
+            _ => HanhuaModeItem
+        };
+        if (target.Visibility != Visibility.Visible) return;
+        ModeSelector.SelectedItem = target;
+        SelectedWorkspace?.Focus(FocusState.Keyboard);
+        args.Handled = true;
+    }
+
+    private void ResumeRecentChat_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: ConversationSession recent }) return;
+        ModeSelector.SelectedItem = ChatModeItem;
+        // The picker owns switching, including saving the outgoing draft and restoring history.
+        SessionPicker.SelectedItem = recent;
+        InputBox.Focus(FocusState.Keyboard);
+    }
+
+    private void UpdateChatLandingLayout()
+    {
+        // A draft and its attachments use the same editor before and after the first turn.
+        bool landing = TranscriptItems.Count == 0 && SelectedWorkspace == ChatModeItem;
+        double readingWidth = _reading.ChatReadingWidth == 0 ? double.PositiveInfinity : _reading.ChatReadingWidth;
+        double columnWidth = landing ? WorkspaceLayoutMetrics.LandingColumnWidth : readingWidth;
+        ChatTranscriptHost.MaxWidth = columnWidth;
+        ChatIntroduction.MaxWidth = columnWidth;
+        ChatComposerHost.MaxWidth = columnWidth;
+        RecentChatStrip.MaxWidth = columnWidth;
+        ChatInputResizeHost.MaxWidth = columnWidth;
+        ChatInputResizeHost.Visibility = SelectedWorkspace == ChatModeItem
+            ? Visibility.Visible : Visibility.Collapsed;
+        double availableHeight = WorkspaceLayoutHost.ActualHeight - ChatComposerHost.ActualHeight;
+        bool roomy = availableHeight >= 370;
+        double width = WorkspaceLayoutHost.ActualWidth;
+        WorkspaceIntroduction.ArrangeTail(
+            ChatLandingTailRow,
+            landing,
+            ChatLayoutBudget,
+            ChatComposerHost,
+            chat: true,
+            manualCardHeight: SharedComposerHeight,
+            naturalCardHeight: SharedComposerMinimumHeight,
+            minimumContentHeight: WorkspaceLayoutMetrics.MinimumLandingContentHeight);
+        StarterPrompts.Visibility = landing && StarterController.Items.Count > 0 && availableHeight >= 255 && width >= 170 && string.IsNullOrEmpty(InputBox.Text)
+            ? Visibility.Visible : Visibility.Collapsed;
+        RecentChatStrip.Visibility = landing && CompactRail && ResumeRecentChat.Tag is not null && roomy
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ModeSelector_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         // View navigation deliberately does not cancel a running chat, video, or hanhua job.
-        var chat = sender.SelectedItem == ChatModeItem;
-        var video = sender.SelectedItem == VideoModeItem;
-        var hanhua = sender.SelectedItem == HanhuaModeItem;
+        var chat = SelectedWorkspace == ChatModeItem;
+        var video = SelectedWorkspace == VideoModeItem;
+        var hanhua = SelectedWorkspace == HanhuaModeItem;
+        foreach (ListViewItem item in ModeSelector.Items)
+            item.Background = (Brush)Application.Current.Resources[item == SelectedWorkspace ? "RailSelectedBrush" : "TransparentBrush"];
+        WorkspaceTitle.Text = video ? "视频创作" : hanhua ? "游戏汉化" : "对话";
         VideoModeHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaModeHost.Visibility = hanhua ? Visibility.Visible : Visibility.Collapsed;
         ChatContentHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
@@ -91,6 +163,9 @@ public sealed partial class MainPage : Page
         ChatToolsHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         VideoSessionToolsHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSessionToolsHost.Visibility = hanhua ? Visibility.Visible : Visibility.Collapsed;
+        // The rail is the single New command. Keep the top bar for recovery/picking and deletion.
+        NewVideoSessionButton.Visibility = Visibility.Collapsed;
+        NewHanhuaSessionButton.Visibility = Visibility.Collapsed;
         TextModelToolsHost.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
         VideoToolsHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         QwenStatusBorder.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
@@ -106,15 +181,29 @@ public sealed partial class MainPage : Page
             ToolTipService.SetToolTip(StartTextModelPageButton, null);
             UpdateTextModelStatus(_chatModelState);
         }
-        if (video) VideoPanel.RefreshPresetSummary();
-        else if (chat) UpdateChatComposerLayout();
+        UpdateRailWorkspaceAction();
+        RefreshRailHistory();
+        UpdateChatLandingLayout();
+        if (IsLoaded) ApplyArtwork();
+        if (chat) UpdateChatComposerLayout();
+
+        if (IsLoaded && (chat || video || hanhua) && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+        {
+            var canvas = chat ? ChatContentHost : video ? VideoModeHost : HanhuaModeHost;
+            var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(canvas);
+            var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(0, 0.70f);
+            fade.InsertKeyFrame(1, 1f);
+            fade.Duration = TimeSpan.FromMilliseconds(160);
+            visual.StartAnimation("Opacity", fade);
+        }
     }
 
     private sealed class SessionGeneration
     {
         public required string SessionId { get; init; }
         public required ConversationSession Session { get; init; }
-        public required string UserMessage { get; init; }
+        public required string UserMessage { get; set; }
         public required string VisibleUserText { get; init; }
         public required bool IsContinuation { get; init; }
         /// <summary>True when this turn is a planned long-form segment (new user turn, not prefill).</summary>
@@ -129,6 +218,9 @@ public sealed partial class MainPage : Page
         public TranscriptEntry? SubmittedEntry { get; set; }
         public TranscriptEntry? ReplyEntry { get; set; }
         public int RequestedMaxOutputTokens { get; set; }
+        public string SystemInstruction { get; init; } = string.Empty;
+        public IReadOnlyList<ChatAttachment>? AttachmentSnapshot { get; init; }
+        public string? UserPrompt { get; init; }
         /// <summary>Actual max_tokens after context budget clamp.</summary>
         public int AppliedMaxOutputTokens { get; set; }
         public long StartedTimestamp { get; set; }
@@ -154,11 +246,31 @@ public sealed partial class MainPage : Page
         UpdateChatEmptyState();
         ModeSelector.SelectedItem = ChatModeItem;
         Loaded += MainPage_Loaded;
-        SizeChanged += (_, _) => UpdateChatComposerLayout();
-        InputBox.TextChanged += (_, _) => UpdateChatComposerLayout();
+        Loaded += (_, _) =>
+        {
+            AppearanceController.Changed -= ApplyArtwork;
+            AppearanceController.Changed += ApplyArtwork;
+            StarterController.Changed -= RefreshStarters;
+            StarterController.Changed += RefreshStarters;
+            RefreshStarters();
+            ApplyArtwork();
+        };
+        Unloaded += (_, _) => AppearanceController.Changed -= ApplyArtwork;
+        Unloaded += (_, _) => StarterController.Changed -= RefreshStarters;
+        SizeChanged += (_, _) =>
+        {
+            UpdateRailLayout();
+            ApplySharedComposerHeight();
+        };
+        ChatComposerHost.SizeChanged += (_, _) =>
+        {
+            UpdateChatLandingLayout();
+            UpdateChatComposerToolOverflow();
+        };
+        InputBox.TextChanged += (_, _) => { UpdateChatComposerLayout(); UpdateAttachmentBudgetPreview(); };
         ConnectWorkspacePreferences();
         SettingsPanel.ReadingLayoutChanged += ReadingLayoutChanged;
-        WorkspaceLayoutHost.SizeChanged += (_, _) => UpdateChatComposerLayout();
+        WorkspaceLayoutHost.SizeChanged += (_, _) => ApplySharedComposerHeight();
         ChatComposerTools.SizeChanged += (_, _) => UpdateChatComposerLayout();
         ChatAttachmentsHost.SizeChanged += (_, _) => UpdateChatComposerLayout();
         InputBox.SizeChanged += (_, args) =>
@@ -174,25 +286,21 @@ public sealed partial class MainPage : Page
         SettingsPanel.VideoImportRequested += async (_, _) => await ImportVideoModelAsync();
         SettingsPanel.ReleaseTextModelRequested += async (_, _) => await ReleaseTextModelAsync();
         SettingsPanel.ReleaseVideoModelRequested += async (_, _) => await ReleaseVideoModelAsync();
+        SettingsPanel.OpenLogsRequested += SettingsPanel_OpenLogsRequested;
+        SettingsPanel.MemoryAndLogSettingsChanged += SettingsPanel_MemoryAndLogSettingsChanged;
         // Focus only after close animation finishes — focusing mid-slide causes UI thrash/jank.
-        VideoPanel.SettingsRequested += (_, _) => OpenSettings(SettingsSectionKind.Video);
         VideoPanel.ModelStatusChanged += UpdateVideoModelStatus;
-        HanhuaPanel.SettingsRequested += (_, _) => OpenSettings(SettingsSectionKind.Hanhua);
         SettingsPanel.HanhuaPathPickRequested += SettingsPanel_HanhuaPathPickRequested;
         HanhuaPanel.GpuNeedChanged += HanhuaPanel_GpuNeedChanged;
         HanhuaPanel.WorkspaceContextChanged += (_, _) =>
         {
-            if (ModeSelector.SelectedItem == HanhuaModeItem)
+            if (SelectedWorkspace == HanhuaModeItem)
                 RefreshHanhuaModelChrome();
         };
         VideoPanel.ExpandedTextRequested += ShowVideoExpandedText;
         VideoPanel.SessionsChanged += (_, _) => RefreshVideoSessionPicker();
         HanhuaPanel.SessionsChanged += (_, _) => RefreshHanhuaSessionPicker();
-        SettingsPanel.Closed += (_, _) =>
-        {
-            if (_settingsOpenedForVideo) VideoPanel.FocusSettingsButton();
-            else SettingsButton.Focus(FocusState.Programmatic);
-        };
+        SettingsPanel.Closed += (_, _) => SettingsButton.Focus(FocusState.Programmatic);
     }
 
     private async void MainPage_Loaded(object sender, RoutedEventArgs e)
@@ -203,6 +311,9 @@ public sealed partial class MainPage : Page
         {
             _initializationStage = "解析本地路径";
             _paths = AppPaths.Discover();
+            _instructionPresetStore = new ChatInstructionPresetStore(Path.Combine(_paths.LocalChatRoot, "data"));
+            AppearanceController.Initialize(_paths.LocalChatRoot);
+            StarterController.Initialize(_paths.LocalChatRoot);
             LoadReadingLayout(_paths);
             _initializationStage = "加载设置";
             _settingsStore = new SettingsStore(_paths.SettingsFile);
@@ -227,7 +338,6 @@ public sealed partial class MainPage : Page
                 PrepareForHanhuaGpuAsync,
                 ReleaseCancelledHanhuaFillModelAsync,
                 PickHanhuaFolderAsync,
-                PersistHanhuaEngine,
                 _paths.LocalChatRoot,
                 () => _modelProfiles?.FindHanhuaFillProfile(_settings.HanhuaFillProfileId)?.Service.ModelAlias,
                 () => _modelProfiles?.FindHanhuaFillProfile(_settings.HanhuaFillProfileId)?.Service.Port);
@@ -240,19 +350,14 @@ public sealed partial class MainPage : Page
             _sessionStore = new ConversationSessionStore(_paths.SessionsFile);
             _sessions.SortMode = _settings.ResolveSessionSortMode();
             var sessionLoad = _sessionStore.LoadInto(_sessions);
+            if (sessionLoad.Warning is not null)
+                SetNotice(sessionLoad.Warning, WarningText);
             if (sessionLoad.Restored)
             {
-                ApplySessionToUi(_sessions.Active, announce: false);
-                SetNotice($"已恢复 {_sessions.Sessions.Count} 个会话（含草稿）。", MutedText);
-                if (sessionLoad.Warning is not null)
-                    SetNotice(sessionLoad.Warning, WarningText);
+                ApplySessionToUi(_sessions.Active);
             }
             else
             {
-                if (sessionLoad.Warning is not null)
-                    SetNotice(sessionLoad.Warning, WarningText);
-                AppendSystem("正在检查本地模型服务；长期记忆和磁盘日志默认关闭。");
-                MaybeShowOnboardingTips();
                 CaptureActiveSession();
                 PersistSessions();
             }
@@ -264,6 +369,8 @@ public sealed partial class MainPage : Page
             UpdateTextModelStatus(ModelLifecycleState.NotStarted);
             UpdateVideoModelStatus(new(ModelLifecycleState.NotStarted));
             ApplyStartupPage();
+            if (SelectedWorkspace == ChatModeItem && TranscriptItems.Count == 0)
+                InputBox.Focus(FocusState.Keyboard);
             if (StartupPageSelection.ResumeInterruptedVideo(_settings.StartupPage, VideoPanel.HasInterruptedWork))
             {
                 try { await StartVideoModelAsync(); }
@@ -293,22 +400,6 @@ public sealed partial class MainPage : Page
             SendButton.IsEnabled = false;
             ContinueButton.IsEnabled = false;
             SetNotice($"初始化失败（{_initializationStage}）：{error.Message}", ErrorText);
-        }
-    }
-
-    private void MaybeShowOnboardingTips()
-    {
-        if (_settings.OnboardingSeen || _settingsStore is null) return;
-        AppendSystem("欢迎使用 Local AI：聊天和视频模型仅监听本机回环地址，不调用云端 API。");
-        AppendSystem("快速上手：顶栏可切换/新建会话；底部开关控制 MemOS 与日志；「设置」调参数；停止或达上限后可用「继续生成」；「更多」里可导出对话。");
-        try
-        {
-            _settings = _settings with { OnboardingSeen = true };
-            _settingsStore.Save(_settings);
-        }
-        catch (Exception error)
-        {
-            SetNotice($"引导状态保存失败：{error.Message}", WarningText);
         }
     }
 
@@ -362,6 +453,8 @@ public sealed partial class MainPage : Page
         _memoryQueue.StateChanged -= MemoryQueue_StateChanged;
         SettingsPanel.SaveRequested -= SettingsPanel_SaveRequested;
         SettingsPanel.CloseRequested -= SettingsPanel_CloseRequested;
+        SettingsPanel.OpenLogsRequested -= SettingsPanel_OpenLogsRequested;
+        SettingsPanel.MemoryAndLogSettingsChanged -= SettingsPanel_MemoryAndLogSettingsChanged;
         FlushLayoutSave();
         SettingsPanel.ReadingLayoutChanged -= ReadingLayoutChanged;
         SettingsPanel.HanhuaPathPickRequested -= SettingsPanel_HanhuaPathPickRequested;
@@ -426,7 +519,6 @@ public sealed partial class MainPage : Page
     private void LoadSettings()
     {
         if (_settingsStore is null || _modelProfiles is null || _videoProfiles is null || _modelConfigStore is null) return;
-        _loadingSettings = true;
         var loaded = _settingsStore.Load();
         var selectedText = _modelProfiles.Resolve(loaded.Settings.SelectedTextProfileId);
         var selectedVideo = _videoProfiles.Resolve(loaded.Settings.SelectedVideoProfileId);
@@ -441,49 +533,8 @@ public sealed partial class MainPage : Page
         if (!string.Equals(loaded.Settings.SelectedTextProfileId, selectedText.Id, StringComparison.Ordinal)
             || !string.Equals(loaded.Settings.SelectedVideoProfileId, selectedVideo.Id, StringComparison.Ordinal))
             _settingsStore.Save(_settings);
-        UseMemosToggle.IsOn = loaded.Settings.UseMemos;
-        SaveLogsToggle.IsOn = loaded.Settings.SaveChatLogs;
         if (_chatLog is not null) _chatLog.Enabled = loaded.Settings.SaveChatLogs;
-        _loadingSettings = false;
-        UpdateMemosStatus();
-        UpdateLogStatus();
         if (loaded.Warning is not null) SetNotice(loaded.Warning, WarningText);
-    }
-
-    private async void UseMemosToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        await SaveSettingsAsync();
-    }
-
-    private async void SaveLogsToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        await SaveSettingsAsync();
-    }
-
-    private async Task SaveSettingsAsync()
-    {
-        if (_loadingSettings || _settingsStore is null) return;
-        try
-        {
-            _settings = _settings with
-            {
-                UseMemos = UseMemosToggle.IsOn,
-                SaveChatLogs = SaveLogsToggle.IsOn,
-            };
-            _settingsStore.Save(_settings);
-            if (_chatLog is not null) _chatLog.Enabled = SaveLogsToggle.IsOn;
-            UpdateMemosStatus();
-            UpdateLogStatus();
-            if (!UseMemosToggle.IsOn)
-            {
-                await _memoryQueue.DrainAsync();
-                if (!UseMemosToggle.IsOn) await DisposeMemosAsync();
-            }
-        }
-        catch (Exception error)
-        {
-            SetNotice($"设置保存失败：{error.Message}", ErrorText);
-        }
     }
 
     private void CreateModelClients(LocalChatSettings settings)
@@ -503,23 +554,11 @@ public sealed partial class MainPage : Page
         SetModelSummary(VideoModelSummaryText, videoProfile.DisplayName, videoProfile.Service.BindHost, videoProfile.Service.Port);
     }
 
-    private void ChatWideReadingItem_Click(object sender, RoutedEventArgs e)
-        => ReadingLayoutChanged(_reading with { ChatReadingWidth = ChatWideReadingItem.IsChecked ? 0 : 1040 });
-
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         OpenSettings(SettingsSectionKind.ForWorkspace(
-            ModeSelector.SelectedItem == VideoModeItem,
-            ModeSelector.SelectedItem == HanhuaModeItem));
-    }
-
-    private void PersistHanhuaEngine(HanhuaEngine engine)
-    {
-        if (_settingsStore is null) return;
-        var json = HanhuaEngineCodec.ToJson(engine);
-        if (string.Equals(_settings.HanhuaEngine, json, StringComparison.Ordinal)) return;
-        _settings = _settings with { HanhuaEngine = json };
-        _settingsStore.Save(_settings);
+            SelectedWorkspace == VideoModeItem,
+            SelectedWorkspace == HanhuaModeItem));
     }
 
     private async Task<string?> PickHanhuaFolderAsync(string commitButtonText)
@@ -576,9 +615,7 @@ public sealed partial class MainPage : Page
         }
         if (!string.IsNullOrWhiteSpace(e.StatusText))
             SetStatus(QwenStatusText, "• " + e.StatusText, WarningText);
-        var label = StartTextModelPageButton.Content as string;
-        var occupied = label is "模型启动中" or "模型已启动";
-        StartTextModelPageButton.IsEnabled = !occupied && !HanhuaPanel.IsBusy;
+        RefreshHanhuaModelChrome();
     }
 
     private async Task PrepareForHanhuaGpuAsync(HanhuaGpuNeed need, CancellationToken cancellationToken)
@@ -597,7 +634,9 @@ public sealed partial class MainPage : Page
             await _modelManager.EnsureAvailableAsync(cancellationToken);
             if (!await _modelManager.IsHealthyAsync(cancellationToken))
                 throw new InvalidOperationException("本机填字模型没能自动启动，填字无法继续。");
-            UpdateTextModelStatus(_modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused, role: "填字");
+            var state = _modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused;
+            _chatModelState = state;
+            UpdateTextModelStatus(state, role: "填字");
             return;
         }
         if (need == HanhuaGpuNeed.GalTransl)
@@ -626,7 +665,9 @@ public sealed partial class MainPage : Page
             await _modelManager.EnsureAvailableAsync(cancellationToken);
             if (!await _modelManager.IsHealthyAsync(cancellationToken))
                 throw new InvalidOperationException("本机填字模型没能自动启动，填字无法继续。");
-            UpdateTextModelStatus(_modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused, role: "填字");
+            var state = _modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused;
+            _chatModelState = state;
+            UpdateTextModelStatus(state, role: "填字");
             return;
         }
         if (_paths is null) throw new InvalidOperationException("文本模型尚未初始化。");
@@ -641,7 +682,13 @@ public sealed partial class MainPage : Page
             return;
         }
         if (_modelManager is not null)
+        {
             await _modelManager.StopServiceAsync(cancellationToken);
+            if (await _modelManager.IsHealthyAsync(cancellationToken))
+                throw new InvalidOperationException("聊天模型还在运行，无法切换到独立填字模型。");
+            _chatCloseFailed = false;
+            UpdateTextModelStatus(ModelLifecycleState.Released);
+        }
         if (_hanhuaFillManager is not null && await _hanhuaFillManager.IsHealthyAsync(cancellationToken))
         {
             UpdateTextModelStatus(_hanhuaFillManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused, role: "填字");
@@ -676,7 +723,7 @@ public sealed partial class MainPage : Page
         if (chatModel is not null && await chatModel.IsHealthyAsync())
             _chatModelState = chatModel.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused;
 
-        if (ModeSelector.SelectedItem == HanhuaModeItem)
+        if (SelectedWorkspace == HanhuaModeItem)
             UpdateTextModelStatus(ModelLifecycleState.Released, role: "填字");
         else
             UpdateTextModelStatus(_chatModelState);
@@ -685,7 +732,15 @@ public sealed partial class MainPage : Page
     private async Task StopHanhuaFillModelAsync(CancellationToken cancellationToken)
     {
         if (_hanhuaFillManager is null) return;
-        try { await _hanhuaFillManager.StopServiceAsync(cancellationToken); }
+        try
+        {
+            await _hanhuaFillManager.StopServiceAsync(cancellationToken);
+            if (!await _hanhuaFillManager.IsHealthyAsync(cancellationToken))
+            {
+                _hanhuaCloseFailed = false;
+                UpdateTextModelStatus(ModelLifecycleState.Released, role: "填字");
+            }
+        }
         catch { /* fill model is best-effort; MIT still needs the GPU */ }
         try { await _hanhuaFillManager.DisposeAsync(); }
         catch { /* already stopped */ }
@@ -696,10 +751,9 @@ public sealed partial class MainPage : Page
     {
         if (_modelProfiles is null || _videoProfiles is null) return;
         var kind = SettingsSectionKind.Normalize(section);
-        _settingsOpenedForVideo = kind == SettingsSectionKind.Video;
         SettingsPanel.SetReadingLayout(_reading);
-        SettingsPanel.SelectLayoutWorkspace(ModeSelector.SelectedItem == VideoModeItem ? "video" :
-            ModeSelector.SelectedItem == HanhuaModeItem ? "hanhua" : "chat");
+        SettingsPanel.SelectLayoutWorkspace(SelectedWorkspace == VideoModeItem ? "video" :
+            SelectedWorkspace == HanhuaModeItem ? "hanhua" : "chat");
         SettingsPanel.Open(_settings, _modelProfiles, _videoProfiles, kind);
     }
 
@@ -715,7 +769,7 @@ public sealed partial class MainPage : Page
     private void DismissSettingsPanel()
     {
         // Keep focus on the panel content until Closed; transferring focus early freezes the slide.
-        SettingsPanel.Close();
+        if (_reading.Workspaces.Resolve(null) is not null) SettingsPanel.Close();
     }
 
     private async Task ApplyRuntimeSettingsAsync(
@@ -756,6 +810,12 @@ public sealed partial class MainPage : Page
             _videoProfileStore!.Save(candidateVideoProfiles);
             _settingsStore.Save(candidate);
             _settings = candidate;
+            if (_chatLog is not null) _chatLog.Enabled = candidate.SaveChatLogs;
+            if (previous.UseMemos && !candidate.UseMemos)
+            {
+                await _memoryQueue.DrainAsync();
+                await DisposeMemosAsync();
+            }
             _modelConfig = candidateModelConfig;
             _modelProfiles = candidateProfiles;
             _videoProfiles = candidateVideoProfiles;
@@ -764,7 +824,8 @@ public sealed partial class MainPage : Page
             var videoProfileEdited = previousVideoProfile != editedVideoProfile;
             if (videoProfileChanged || videoProfileEdited)
                 await VideoPanel.ResetProfileAsync(stopModel: VideoPanel.HasInitializedRuntime);
-            VideoPanel.RefreshPresetSummary();
+            else if (previous.VideoGeneration != candidate.VideoGeneration)
+                VideoPanel.RefreshPresetSummary();
             ShowWorkspaceModel();
             SetModelSummary(VideoModelSummaryText, selectedVideo.DisplayName, selectedVideo.Service.BindHost, selectedVideo.Service.Port);
             ApplySessionSortMode(candidate.ResolveSessionSortMode());
@@ -847,6 +908,7 @@ public sealed partial class MainPage : Page
         catch (Exception error)
         {
             _settings = previous;
+            if (_chatLog is not null) _chatLog.Enabled = previous.SaveChatLogs;
             _modelConfig = previousModelConfig;
             _modelProfiles = previousProfiles;
             _videoProfiles = previousVideoProfiles;
@@ -883,12 +945,8 @@ public sealed partial class MainPage : Page
             UpdateTextModelStatus(ModelLifecycleState.Starting);
             var availability = await _modelManager.EnsureAvailableAsync();
             UpdateTextModelStatus(availability.Reused ? ModelLifecycleState.Reused : ModelLifecycleState.Ready);
-            SetNotice($"模型只监听 127.0.0.1:{_activeModelSettings.Port}。", MutedText);
-            // Lifecycle notice: dedupe + not persisted (avoids duplicate rows after session restore).
-            AppendSystem(availability.Reused
-                ? "已复用当前本地模型服务，可以开始对话。"
-                : "本地模型服务已由本窗口启动，可以开始对话。",
-                dedupeIdentical: true);
+            var action = availability.Reused ? "已连接本地模型" : "本地模型已启动";
+            SetNotice($"{action}，服务地址 127.0.0.1:{_activeModelSettings.Port}。", MutedText);
             InputBox.Focus(FocusState.Programmatic);
         }
         catch (Exception error)
@@ -917,12 +975,8 @@ public sealed partial class MainPage : Page
             _settings.StartupPage,
             HanhuaPanel.HasInterruptedWork,
             VideoPanel.HasInterruptedWork);
-        ModeSelector.SelectedItem = page switch
-        {
-            StartupPageSelection.Video => VideoModeItem,
-            StartupPageSelection.Hanhua => HanhuaModeItem,
-            _ => ChatModeItem,
-        };
+        ApplyWorkspaceVisibility(page);
+        if (SelectedWorkspace is null) OpenSettings(SettingsSectionKind.Reading);
     }
 
     private async Task ApplyStartupModelSelectionAsync()
@@ -940,8 +994,8 @@ public sealed partial class MainPage : Page
                     UpdateTextModelStatus(ModelLifecycleState.Reused);
                     SetNotice(StartupModelPlan.ChatNoticeForTextServiceAvailability(true), MutedText);
                 }
-                else if (plan.ChatNotice is not null)
-                    SetNotice(plan.ChatNotice, MutedText);
+                else
+                    SetNotice(AppearanceController.Current.PageTextFor("chat").Idle, MutedText);
                 await VideoPanel.RefreshModelStatusAsync();
                 break;
             default:
@@ -1043,6 +1097,7 @@ public sealed partial class MainPage : Page
             SetNotice("汉化正在占用 GPU，请等它结束或取消后再启动文本模型。", WarningText);
             return;
         }
+        _chatCloseFailed = false;
         UpdateTextModelStatus(ModelLifecycleState.Starting);
         try
         {
@@ -1055,50 +1110,151 @@ public sealed partial class MainPage : Page
 
     private async Task ReleaseTextModelAsync()
     {
-        UpdateTextModelStatus(ModelLifecycleState.Starting, "正在释放");
-        try { if (_modelManager is not null) await _modelManager.StopServiceAsync(); _lastModelSessionId = null; UpdateTextModelStatus(ModelLifecycleState.Released); }
-        catch (Exception error) { UpdateTextModelStatus(ModelLifecycleState.Failed, $"释放失败：{error.Message}"); }
+        if (_generations.Count > 0 || HanhuaPanel.IsBusy || VideoPanel.IsGenerating)
+        {
+            SetNotice("当前有任务正在使用模型，请等任务结束或先取消后再关闭模型。", WarningText);
+            return;
+        }
+        _chatCloseFailed = false;
+        UpdateTextModelStatus(ModelLifecycleState.Starting, "正在关闭");
+        try
+        {
+            if (_modelManager is not null)
+            {
+                if (!_modelManager.OwnsModel && await _modelManager.HasBusySlotsAsync())
+                    throw new InvalidOperationException("复用的聊天模型仍有进行中的槽位，或无法确认其已空闲，未执行关闭。");
+                await _modelManager.StopServiceAsync();
+                if (await _modelManager.IsHealthyAsync())
+                    throw new InvalidOperationException("服务仍在运行。它不属于当前模型档案或拒绝关闭，请在对应程序中停止它。");
+            }
+            _lastModelSessionId = null;
+            if (IsHanhuaFillSharedWithChat())
+                _hanhuaFillModelState = ModelLifecycleState.Released;
+            UpdateTextModelStatus(ModelLifecycleState.Released);
+        }
+        catch (Exception error)
+        {
+            _chatCloseFailed = true;
+            UpdateTextModelStatus(ModelLifecycleState.Failed, $"关闭失败：{error.Message}");
+        }
+    }
+
+    private async Task ReleaseHanhuaFillModelAsync()
+    {
+        if (HanhuaPanel.IsBusy || _generations.Count > 0 || VideoPanel.IsGenerating)
+        {
+            HanhuaPanel.ShowWorkspaceNotice("当前有任务正在使用模型，请等任务结束或先取消后再关闭模型。");
+            return;
+        }
+
+        _hanhuaCloseFailed = false;
+        UpdateTextModelStatus(ModelLifecycleState.Starting, "正在关闭", "填字");
+        try
+        {
+            var sharedWithChat = IsHanhuaFillSharedWithChat();
+            var manager = sharedWithChat ? _modelManager : _hanhuaFillManager;
+            if (manager is null)
+                throw new InvalidOperationException("独立填字模型尚未初始化，未回退关闭聊天模型。");
+            if (!manager.OwnsModel && await manager.HasBusySlotsAsync())
+                throw new InvalidOperationException("复用的填字模型仍有进行中的槽位，或无法确认其已空闲，未执行关闭。");
+            await manager.StopServiceAsync();
+            if (await manager.IsHealthyAsync())
+                throw new InvalidOperationException("服务仍在运行。它不属于当前填字模型档案或拒绝关闭，请在对应程序中停止它。");
+            if (_hanhuaFillManager is not null)
+            {
+                await _hanhuaFillManager.DisposeAsync();
+                _hanhuaFillManager = null;
+            }
+            _lastModelSessionId = null;
+            if (sharedWithChat) _chatModelState = ModelLifecycleState.Released;
+            UpdateTextModelStatus(ModelLifecycleState.Released, role: "填字");
+            HanhuaPanel.ShowWorkspaceNotice("填字模型已关闭。");
+        }
+        catch (Exception error)
+        {
+            _hanhuaCloseFailed = true;
+            UpdateTextModelStatus(ModelLifecycleState.Failed, $"关闭失败：{error.Message}", "填字");
+            HanhuaPanel.ShowWorkspaceNotice($"填字模型关闭失败：{error.Message}");
+        }
     }
 
     private async Task StartVideoModelAsync()
     {
+        _videoCloseFailed = false;
         try { await VideoPanel.StartModelAsync(); }
         catch (Exception error) { VideoPanel.ShowWorkspaceNotice($"视频模型启动失败：{error.Message}"); }
     }
 
     private async Task ReleaseVideoModelAsync()
     {
-        try { await VideoPanel.ReleaseModelAsync(); }
-        catch (Exception error) { UpdateVideoModelStatus(new(ModelLifecycleState.Failed, $"释放失败：{error.Message}")); }
+        if (VideoPanel.IsGenerating)
+        {
+            VideoPanel.ShowWorkspaceNotice("视频正在生成，请等待完成或先取消后再关闭模型。");
+            return;
+        }
+        _videoCloseFailed = false;
+        UpdateVideoModelStatus(new(ModelLifecycleState.Starting, "正在关闭"));
+        try { await VideoPanel.StopModelServiceAsync(); }
+        catch (Exception error)
+        {
+            _videoCloseFailed = true;
+            UpdateVideoModelStatus(new(ModelLifecycleState.Failed, $"关闭失败：{error.Message}"));
+        }
     }
 
     private async void StartTextModelPageButton_Click(object sender, RoutedEventArgs e)
     {
-        if (ModeSelector.SelectedItem == HanhuaModeItem)
+        if (_textModelPageActionInFlight) return;
+        _textModelPageActionInFlight = true;
+        try
         {
-            if (IsCloudGameHanhua())
+            if (SelectedWorkspace == HanhuaModeItem)
             {
-                HanhuaPanel.ShowWorkspaceNotice("当前游戏任务使用云端翻译，不会启动本机填字模型。");
-                RefreshHanhuaModelChrome();
+                if (IsCloudGameHanhua())
+                {
+                    HanhuaPanel.ShowWorkspaceNotice("当前游戏任务使用云端翻译，不会启动本机填字模型。");
+                    RefreshHanhuaModelChrome();
+                    return;
+                }
+                if (_hanhuaFillModelState is ModelLifecycleState.Ready or ModelLifecycleState.Reused || _hanhuaCloseFailed)
+                {
+                    await ReleaseHanhuaFillModelAsync();
+                    return;
+                }
+                try { await EnsureHanhuaFillModelAsync(CancellationToken.None); }
+                catch (Exception error)
+                {
+                    UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message, "填字");
+                    HanhuaPanel.ShowWorkspaceNotice($"填字模型启动失败：{error.Message}");
+                }
                 return;
             }
-            try { await EnsureHanhuaFillModelAsync(CancellationToken.None); }
-            catch (Exception error)
-            {
-                UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message, "填字");
-                HanhuaPanel.ShowWorkspaceNotice($"填字模型启动失败：{error.Message}");
-            }
-            return;
+            if (_chatModelState is ModelLifecycleState.Ready or ModelLifecycleState.Reused || _chatCloseFailed)
+                await ReleaseTextModelAsync();
+            else
+                await StartTextModelAsync();
         }
-        await StartTextModelAsync();
+        finally { _textModelPageActionInFlight = false; }
     }
 
-    private async void StartVideoModelPageButton_Click(object sender, RoutedEventArgs e) => await StartVideoModelAsync();
+    private async void StartVideoModelPageButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_videoModelPageActionInFlight) return;
+        _videoModelPageActionInFlight = true;
+        try
+        {
+            if (_videoModelState is ModelLifecycleState.Ready or ModelLifecycleState.Reused || _videoCloseFailed)
+                await ReleaseVideoModelAsync();
+            else
+                await StartVideoModelAsync();
+        }
+        finally { _videoModelPageActionInFlight = false; }
+    }
 
     private void ShowWorkspaceModel()
     {
         if (TextModelSummaryText is null || _modelProfiles is null || _modelConfig is null) return;
-        if (ModeSelector.SelectedItem == HanhuaModeItem)
+        if (SelectedWorkspace == HanhuaModeItem)
         {
             if (IsCloudGameHanhua())
             {
@@ -1135,22 +1291,33 @@ public sealed partial class MainPage : Page
 
     private void UpdateTextModelStatus(ModelLifecycleState state, string? detail = null, string role = "聊天")
     {
-        if (role == "聊天")
+        if (IsHanhuaFillSharedWithChat())
+        {
+            _chatModelState = _hanhuaFillModelState = state;
+            if (role == "聊天") _hanhuaCloseFailed = _chatCloseFailed;
+            else _chatCloseFailed = _hanhuaCloseFailed;
+        }
+        else if (role == "聊天")
+        {
             _chatModelState = state;
+        }
+        else if (role == "填字") _hanhuaFillModelState = state;
         var name = role + "模型";
+        bool closeFailed = role == "聊天" ? _chatCloseFailed : _hanhuaCloseFailed;
         var (text, color, busy, ready) = state switch
         {
-            ModelLifecycleState.Starting when detail == "正在释放" => ($"• {name}正在释放", WarningText, true, false),
+            ModelLifecycleState.Starting when detail is "正在释放" or "正在关闭" => ($"• {name}正在关闭", WarningText, true, false),
             ModelLifecycleState.Starting => ($"• {name}正在启动", WarningText, true, false),
             ModelLifecycleState.Ready => ($"• {name}已启动", PrimaryText, false, true),
             ModelLifecycleState.Reused => ($"• {name}已复用", PrimaryText, false, true),
+            ModelLifecycleState.Failed when closeFailed => ($"× {name}关闭失败", ErrorText, false, true),
             ModelLifecycleState.Failed => ($"× {name}启动失败", ErrorText, false, false),
             ModelLifecycleState.Released => ($"○ {name}已释放", MutedText, false, false),
             _ => ($"○ {name}未启动", MutedText, false, false),
         };
         if (QwenStatusText is null || StartTextModelPageButton is null) return;
         SettingsPanel.SetModelOperationStatus(false, detail is null ? text.TrimStart('•', '×', '○', ' ') : $"{text.TrimStart('•', '×', '○', ' ')}：{detail}", busy);
-        if ((role == "填字") != (ModeSelector.SelectedItem == HanhuaModeItem)) return;
+        if ((role == "填字") != (SelectedWorkspace == HanhuaModeItem)) return;
         if (IsCloudGameHanhua())
         {
             RefreshHanhuaModelChrome();
@@ -1158,14 +1325,29 @@ public sealed partial class MainPage : Page
         }
         StartTextModelPageButton.Visibility = Visibility.Visible;
         SetStatus(QwenStatusText, text, color);
-        StartTextModelPageButton.Content = busy ? "模型启动中" : ready ? "模型已启动" : state == ModelLifecycleState.Failed ? "重新启动模型" : "启动模型";
-        StartTextModelPageButton.IsEnabled = !busy && !ready && !HanhuaPanel.IsBusy;
+        StartTextModelPageButton.Content = busy ? (detail is "正在释放" or "正在关闭" ? "模型关闭中" : "模型启动中")
+            : closeFailed ? "重试关闭模型"
+            : ready ? "关闭模型"
+            : state == ModelLifecycleState.Failed ? "重新启动模型" : "启动模型";
+        StartTextModelPageButton.IsEnabled = !busy;
+        var actionName = closeFailed ? $"重试关闭当前{name}" : ready ? $"关闭当前{name}" : $"启动当前{name}";
+        AutomationProperties.SetName(StartTextModelPageButton, actionName);
+        ToolTipService.SetToolTip(StartTextModelPageButton, ready ? $"关闭当前{name}" : null);
     }
 
     private bool IsCloudGameHanhua()
-        => ModeSelector.SelectedItem == HanhuaModeItem
+        => SelectedWorkspace == HanhuaModeItem
            && HanhuaPanel.CurrentKind == HanhuaKind.Game
            && HanhuaPanel.CurrentEngine == HanhuaEngine.Aliyun;
+
+    private bool IsHanhuaFillSharedWithChat()
+    {
+        var fillProfile = _modelProfiles?.FindHanhuaFillProfile(_settings.HanhuaFillProfileId);
+        return fillProfile is null
+            || (_modelConfig is not null
+                && _modelManager is not null
+                && string.Equals(_modelConfig.ModelPath, fillProfile.Service.ModelPath, StringComparison.OrdinalIgnoreCase));
+    }
 
     private void RefreshHanhuaModelChrome()
     {
@@ -1181,25 +1363,34 @@ public sealed partial class MainPage : Page
         }
 
         ToolTipService.SetToolTip(StartTextModelPageButton, "启动汉化填字模型。开始汉化时也会自动启动。");
-        UpdateTextModelStatus(
-            _hanhuaFillManager is null ? ModelLifecycleState.NotStarted : ModelLifecycleState.Ready,
-            role: "填字");
+        UpdateTextModelStatus(_hanhuaFillModelState, role: "填字");
     }
 
     private void UpdateVideoModelStatus(ModelLifecycleUpdate update)
     {
+        _videoModelState = update.State;
         var (text, color, busy, ready) = update.State switch
         {
+            ModelLifecycleState.Starting when update.Detail == "正在关闭" => ("• 视频模型正在关闭", WarningText, true, false),
             ModelLifecycleState.Starting => ("• 视频模型正在启动", WarningText, true, false),
             ModelLifecycleState.Ready => ("• 视频模型已启动", PrimaryText, false, true),
             ModelLifecycleState.Reused => ("• 视频模型已复用", PrimaryText, false, true),
+            ModelLifecycleState.Failed when _videoCloseFailed => ("× 视频模型关闭失败", ErrorText, false, true),
             ModelLifecycleState.Failed => ("× 视频模型启动失败", ErrorText, false, false),
             ModelLifecycleState.Released => ("○ 视频模型已释放", MutedText, false, false),
             _ => ("○ 视频模型未启动", MutedText, false, false),
         };
         SetStatus(VideoModelStatusText, text, color);
-        StartVideoModelPageButton.Content = busy ? "模型启动中" : ready ? "模型已启动" : update.State == ModelLifecycleState.Failed ? "重新启动模型" : "启动模型";
-        StartVideoModelPageButton.IsEnabled = !busy && !ready;
+        StartVideoModelPageButton.Content = busy ? (update.Detail == "正在关闭" ? "模型关闭中" : "模型启动中")
+            : _videoCloseFailed ? "重试关闭模型"
+            : ready ? "关闭模型"
+            : update.State == ModelLifecycleState.Failed ? "重新启动模型" : "启动模型";
+        StartVideoModelPageButton.IsEnabled = !busy;
+        AutomationProperties.SetName(StartVideoModelPageButton,
+            _videoCloseFailed ? "重试关闭当前视频模型"
+            : ready ? "关闭当前视频模型" : "启动当前视频模型");
+        ToolTipService.SetToolTip(StartVideoModelPageButton, ready
+            ? _videoCloseFailed ? "重试关闭当前视频模型" : "关闭当前视频模型" : null);
         SettingsPanel.SetModelOperationStatus(true, update.Detail is null ? text.TrimStart('•', '×', '○', ' ') : $"{text.TrimStart('•', '×', '○', ' ')}：{update.Detail}", busy);
     }
 
@@ -1242,6 +1433,8 @@ public sealed partial class MainPage : Page
         await SendAsync(isContinuation: true);
     }
 
+    private static bool ControlDown => InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+
     private async void InputBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (sender is not TextBox input) return;
@@ -1259,7 +1452,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var enterAction = ChatInteractionPolicy.ResolveEnter(e.Key == VirtualKey.Enter, shift);
+        var enterAction = ChatInteractionPolicy.ResolveEnter(e.Key == VirtualKey.Enter, shift, ControlDown, _reading.Workspaces.ChatCtrlEnter);
         if (enterAction == ComposerKeyAction.Send)
         {
             e.Handled = true;
@@ -1271,8 +1464,9 @@ public sealed partial class MainPage : Page
     private void UpdateChatEmptyState()
     {
         var empty = TranscriptItems.Count == 0;
-        ChatEmptySurface.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ChatIntroduction.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         TranscriptList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        UpdateChatLandingLayout();
     }
 
     private void ExpandChatInputButton_Click(object sender, RoutedEventArgs e)
@@ -1290,8 +1484,8 @@ public sealed partial class MainPage : Page
         ExpandedEditorHint.Text = mode == ExpandedEditorMode.ReadOnly
             ? "完整内容可选择，也可以复制到剪贴板"
             : mode == ExpandedEditorMode.Chat
-                ? "Enter 发送    Shift+Enter 换行"
-                : "Enter 生成    Shift+Enter 换行    输入 @ 插入参考标签";
+                ? ChatInteractionPolicy.EnterHint(_reading.Workspaces.ChatCtrlEnter, "发送")
+                : ChatInteractionPolicy.EnterHint(_reading.Workspaces.VideoCtrlEnter, "生成") + "    输入 @ 插入参考标签";
         ExpandedEditorCopyButton.Visibility = mode == ExpandedEditorMode.ReadOnly ? Visibility.Visible : Visibility.Collapsed;
         ExpandedEditorCloseButton.Content = mode == ExpandedEditorMode.ReadOnly ? "关闭" : "收起";
         ExpandedEditorActionButton.Content = actionLabel;
@@ -1364,7 +1558,8 @@ public sealed partial class MainPage : Page
             }
         }
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
-        if (ChatInteractionPolicy.ResolveEnter(e.Key == VirtualKey.Enter, shift) != ComposerKeyAction.Send) return;
+        bool controlRequired = _expandedEditorMode == ExpandedEditorMode.Video ? _reading.Workspaces.VideoCtrlEnter : _reading.Workspaces.ChatCtrlEnter;
+        if (ChatInteractionPolicy.ResolveEnter(e.Key == VirtualKey.Enter, shift, ControlDown, controlRequired) != ComposerKeyAction.Send) return;
         e.Handled = true;
         var mode = _expandedEditorMode;
         var text = ExpandedEditorText.Text;
@@ -1533,6 +1728,8 @@ public sealed partial class MainPage : Page
         List<ChatMessage> requestHistory;
         var isSegmentTurn = false;
         var requestedMax = _settings.MaxOutputTokens;
+        IReadOnlyList<ChatAttachment>? attachmentSnapshot = null;
+        string? attachmentPrompt = null;
 
         if (isContinuation && !isSegmentContinue)
         {
@@ -1585,10 +1782,18 @@ public sealed partial class MainPage : Page
             }
             else
             {
-                var loaded = ChatAttachmentComposer.Load(_attachmentPaths, CurrentAttachmentPolicy());
+                var loaded = LoadAttachments(refresh: true);
+                attachmentSnapshot = loaded.Attachments;
+                attachmentPrompt = prompt;
                 if (loaded.Errors.Count > 0)
                     SetNotice(string.Join(" ", loaded.Errors), WarningText);
                 userMessage = ChatAttachmentComposer.BuildModelMessage(prompt, loaded.Attachments);
+                var truncated = loaded.Attachments.Where(item => item.Truncated).ToArray();
+                if (truncated.Length > 0)
+                {
+                    var limit = CurrentAttachmentPolicy().MaxCharsPerFile;
+                    SetNotice($"已读入 {loaded.Readable.Sum(item => item.TextContent?.Length ?? 0):N0} 字。{string.Join("、", truncated.Select(item => item.FileName))} 已按每文件 {limit:N0} 字截断。", WarningText);
+                }
                 if (userMessage.Length == 0)
                 {
                     if (loaded.Errors.Count == 0)
@@ -1609,7 +1814,7 @@ public sealed partial class MainPage : Page
             // New user turn replaces any unfinished long-form plan.
             owner.LongFormPlan = null;
             if (_settings.SegmentedLongForm
-                && LongFormPlanner.TryBeginSegmentedPlan(userMessage) is { } newPlan)
+                && LongFormPlanner.TryBeginSegmentedPlan(prompt) is { } newPlan)
             {
                 owner.LongFormPlan = newPlan;
                 userMessage = LongFormPlanner.BuildSegmentUserMessage(newPlan, 0);
@@ -1628,6 +1833,11 @@ public sealed partial class MainPage : Page
             {
                 requestedMax = _settings.MaxOutputTokens;
             }
+            // The first segment keeps the original attachment snapshot. Its segment
+            // instruction becomes the protected prompt, and the real tokenizer still
+            // decides how much file content can accompany that segment.
+            if (isSegmentTurn && attachmentSnapshot is not null)
+                attachmentPrompt = userMessage;
         }
 
         var turn = new ChatQueuedTurn(
@@ -1637,12 +1847,15 @@ public sealed partial class MainPage : Page
             submittedInput,
             isContinuation && !isSegmentContinue,
             isSegmentTurn,
-            !(isContinuation && !isSegmentContinue) && UseMemosToggle.IsOn,
-            SaveLogsToggle.IsOn,
+            !(isContinuation && !isSegmentContinue) && _settings.UseMemos,
+            _settings.SaveChatLogs,
             owner.MemosSessionId,
             requestHistory,
             requestedMax,
-            RestoreInputOnCancel: !isContinuation && !isSegmentContinue && forcedUserMessage is null);
+            RestoreInputOnCancel: !isContinuation && !isSegmentContinue && forcedUserMessage is null,
+            SystemInstruction: owner.SystemInstruction,
+            AttachmentSnapshot: attachmentSnapshot,
+            UserPrompt: attachmentPrompt);
 
         if (_generations.Count >= MaxParallelGenerations)
         {
@@ -1673,6 +1886,9 @@ public sealed partial class MainPage : Page
             MemosSessionId = turn.MemosSessionId,
             RequestHistory = turn.RequestHistory.ToList(),
             RequestedMaxOutputTokens = turn.RequestedMaxOutputTokens,
+            SystemInstruction = turn.SystemInstruction,
+            AttachmentSnapshot = turn.AttachmentSnapshot,
+            UserPrompt = turn.UserPrompt,
         };
 
         var sendToken = gen.Cts.Token;
@@ -1732,11 +1948,9 @@ public sealed partial class MainPage : Page
                 try
                 {
                     if (IsViewingSession(gen.SessionId))
-                        SetStatus(MemosStatusText, "• 记忆召回中", WarningText);
+                        SetNotice("记忆召回中", WarningText);
                     memoryClient = await EnsureMemosAsync();
                     memoryContext = await memoryClient.RecallAsync(gen.UserMessage, _settings.MemosTopK, sendToken);
-                    if (IsViewingSession(gen.SessionId))
-                        SetStatus(MemosStatusText, "• 记忆已开启", PrimaryText);
                 }
                 catch (OperationCanceledException) when (sendToken.IsCancellationRequested)
                 {
@@ -1747,7 +1961,6 @@ public sealed partial class MainPage : Page
                     if (IsViewingSession(gen.SessionId))
                     {
                         SetNotice($"MemOS 召回失败，本轮按无记忆模式继续：{error.Message}", WarningText);
-                        SetStatus(MemosStatusText, "△ 记忆降级", WarningText);
                     }
                 }
             }
@@ -1764,12 +1977,36 @@ public sealed partial class MainPage : Page
             FittedPrompt fitted;
             if (gen.IsContinuation)
             {
-                fitted = await AssistantContinuation.BuildPrefillAsync(gen.RequestHistory, _chatClient, contextPolicy, sendToken);
+                fitted = await AssistantContinuation.BuildPrefillAsync(
+                    gen.RequestHistory, _chatClient, contextPolicy, sendToken, gen.SystemInstruction);
             }
             else
             {
+                // The chip preview is an estimate. Before the actual request, count the
+                // current system instruction, recalled memory and retained history with
+                // the model tokenizer, then trim only the attachment suffix if needed.
+                if (gen.AttachmentSnapshot is { Count: > 0 } && gen.UserPrompt is not null)
+                {
+                    var prefix = await ConversationContext.BuildAsync(
+                        gen.RequestHistory, string.Empty, _chatClient,
+                        recalledMemory: memoryContext,
+                        systemInstruction: gen.SystemInstruction,
+                        policy: contextPolicy,
+                        cancellationToken: sendToken);
+                    var prefixMessages = prefix.Messages.Take(prefix.Messages.Count - 1).ToArray();
+                    var exact = await ChatAttachmentContextFitter.FitAttachmentsAsync(
+                        prefixMessages, gen.UserPrompt, gen.AttachmentSnapshot,
+                        ContextBudget.InputTokenBudget(contextPolicy), _chatClient, sendToken);
+                    gen.UserMessage = exact.Message;
+                    if (exact.OmittedAttachmentCharacters > 0 && IsViewingSession(gen.SessionId))
+                        SetNotice($"附件按当前上下文实际读入 {exact.IncludedAttachmentCharacters:N0} 字，省略 {exact.OmittedAttachmentCharacters:N0} 字。", WarningText);
+                }
                 fitted = await ConversationContext.BuildAsync(
-                    gen.RequestHistory, gen.UserMessage, _chatClient, memoryContext, contextPolicy, sendToken);
+                    gen.RequestHistory, gen.UserMessage, _chatClient,
+                    recalledMemory: memoryContext,
+                    systemInstruction: gen.SystemInstruction,
+                    policy: contextPolicy,
+                    cancellationToken: sendToken);
             }
             var requestMessages = fitted.Messages;
             var thinking = _activeModelSettings.ReasoningEnabled && !gen.IsContinuation;
@@ -2148,14 +2385,12 @@ public sealed partial class MainPage : Page
                 _chatLog.RecordSuccessfulRound(
                     gen.IsContinuation ? ConversationExport.ContinueUserLabel : gen.UserMessage,
                     assistantMessage);
-                if (viewing) UpdateLogStatus();
             }
             catch (Exception error)
             {
                 if (viewing)
                 {
                     SetNotice($"日志写入失败：{error.Message}", WarningText);
-                    SetStatus(LogStatusText, "× 日志失败", WarningText);
                 }
             }
         }
@@ -2310,7 +2545,8 @@ public sealed partial class MainPage : Page
         {
             if (_memos is { IsStarted: true }) return _memos;
             if (_memos is not null) await _memos.DisposeAsync();
-            _memos = new MemosStdioClient("node.exe", _paths.McpServerScript, _paths.ProjectRoot);
+            _memos = new MemosStdioClient(
+                "node.exe", _paths.McpServerScript, _paths.ProjectRoot, _paths.MemosConfigFile);
             await _memos.StartAsync();
             _ = await _memos.HealthAsync();
             return _memos;
@@ -2321,11 +2557,12 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task DisposeMemosAsync()
+    private async Task DisposeMemosAsync(bool onlyIfDisabled = false)
     {
         await _memosGate.WaitAsync();
         try
         {
+            if (onlyIfDisabled && _settings.UseMemos) return;
             if (_memos is null) return;
             await _memos.DisposeAsync();
             _memos = null;
@@ -2338,34 +2575,47 @@ public sealed partial class MainPage : Page
 
     private async void ClearButton_Click(object sender, RoutedEventArgs e)
     {
+        var session = _sessions.Active;
         CancelActiveChatQueue();
         // Clearing the session that is generating must stop that job first.
         if (ActiveGeneration is { } activeGen)
         {
             try { activeGen.Cts.Cancel(); } catch { }
-            for (var i = 0; i < 80 && FindGeneration(activeGen.SessionId) is not null; i++)
+            for (var i = 0; i < 80 && ReferenceEquals(FindGeneration(session.Id), activeGen); i++)
                 await Task.Delay(50);
         }
 
-        _history.Clear();
-        _inputHistory.Clear();
-        _lastFinishReason = null;
-        // Keep composer draft — clearing chat should not throw away unsent text.
-        TranscriptItems.Clear();
-        AppendSystem("已清空当前会话内容。其它会话与 MemOS/日志文件未被删除。");
-        CaptureActiveSession();
-        _sessions.Active.Title = "新会话";
+        if (_sessions.Find(session.Id) is null) return;
+        if (FindGeneration(session.Id) is not null)
+        {
+            if (IsViewingSession(session.Id)) SetNotice("回复尚未停止，请稍后再清空。", WarningText);
+            return;
+        }
+        var visible = IsViewingSession(session.Id);
+        session.Capture([], [], null, visible ? InputBox.Text : null, visible ? _attachmentPaths : null);
+        session.LongFormPlan = null;
+        session.Title = "新会话";
+        if (visible)
+        {
+            ApplySessionToUi(session);
+            AppendSystem("已清空当前会话内容。其它会话与 MemOS/日志文件未被删除。");
+            SetNotice("当前会话已清空。", MutedText);
+        }
         PersistSessions();
         RefreshSessionPicker();
-        SetNotice("当前会话已清空。", MutedText);
         UpdateContinueButtonState();
     }
 
     private void NewSessionButton_Click(object sender, RoutedEventArgs e)
+        => NewWorkspaceSession();
+
+    private void NewChatSession()
     {
+        ModeSelector.SelectedItem = ChatModeItem;
         // Free switch: current generation keeps running on the previous session.
         _sessions.CreateAndActivate(CaptureIntoSession);
-        ApplySessionToUi(_sessions.Active, announce: true);
+        SetNotice(string.Empty, MutedText);
+        ApplySessionToUi(_sessions.Active);
         PersistSessions();
         RefreshSessionPicker();
         RefreshComposerBusyState();
@@ -2374,8 +2624,7 @@ public sealed partial class MainPage : Page
             var titles = string.Join("、", _generations.Values.Select(g => g.Session.Title));
             SetNotice($"已新建会话。后台仍在生成：{titles}。", MutedText);
         }
-        else
-            SetNotice("已新建会话。", MutedText);
+        InputBox.Focus(FocusState.Keyboard);
     }
 
     private async void DeleteSessionButton_Click(object sender, RoutedEventArgs e)
@@ -2394,7 +2643,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        ApplySessionToUi(next, announce: false);
+        ApplySessionToUi(next);
         PersistSessions();
         RefreshSessionPicker();
         RefreshComposerBusyState();
@@ -2415,7 +2664,8 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        ApplySessionToUi(session, announce: false);
+        SetNotice(string.Empty, MutedText);
+        ApplySessionToUi(session);
         PersistSessions();
         RefreshSessionPicker();
         RefreshComposerBusyState();
@@ -2427,8 +2677,6 @@ public sealed partial class MainPage : Page
                 : $"已回到生成中的会话：{session.Title}", WarningText);
         else if (others.Count > 0)
             SetNotice($"当前会话：{session.Title}（后台生成中：{string.Join("、", others)}）", MutedText);
-        else
-            SetNotice($"当前会话：{session.Title}", MutedText);
     }
 
     private void CaptureActiveSession()
@@ -2613,7 +2861,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void ApplySessionToUi(ConversationSession session, bool announce)
+    private void ApplySessionToUi(ConversationSession session)
     {
         _history.Clear();
         _history.AddRange(session.History.Select(m => new ChatMessage(m.Role, m.Content)));
@@ -2625,28 +2873,35 @@ public sealed partial class MainPage : Page
         _attachmentPaths.Clear();
         _attachmentPaths.AddRange(session.DraftAttachmentPaths);
         RebuildChatAttachmentChips();
+        SyncChatInstructionEditor(session);
 
         var liveGen = FindGeneration(session.Id);
-        if (session.Transcript.Count == 0 && liveGen is null)
+        if (session.Transcript.Count == 0)
         {
             TranscriptItems.Clear();
-            if (announce) SetNotice("已新建聊天会话。", MutedText);
-        }
-        else if (session.Transcript.Count == 0 && liveGen is not null)
-        {
-            TranscriptItems.Clear();
-            EnsureLiveGenerationBubbles(liveGen);
+            if (liveGen is not null) EnsureLiveGenerationBubbles(liveGen);
         }
         else
         {
             RebuildVisibleTranscriptFromSession(session, liveGen);
-            if (announce && TranscriptItems.All(t => t.Label != "SYSTEM"))
-            {
-                // Rare: restored session with content; no extra system line needed.
-            }
         }
 
         UpdateContinueButtonState();
+    }
+
+    private void SyncChatInstructionEditor(ConversationSession session)
+    {
+        // A Flyout stays in the visual tree during session-picker navigation.
+        // Assign under the guard so the prior session's editor text cannot be
+        // written back into the newly active session by TextChanged.
+        _syncingInstructionEditor = true;
+        try
+        {
+            ChatInstructionBox.Text = session.SystemInstruction ?? string.Empty;
+            ChatInstructionPresetPicker.SelectedItem = null;
+            ChatInstructionPresetNameBox.Text = string.Empty;
+        }
+        finally { _syncingInstructionEditor = false; }
     }
 
     private void RefreshSessionPicker()
@@ -2657,8 +2912,18 @@ public sealed partial class MainPage : Page
             SessionPicker.ItemsSource = null;
             SessionPicker.ItemsSource = _sessions.Sessions.ToList();
             SessionPicker.DisplayMemberPath = nameof(ConversationSession.Title);
-            SessionPicker.SelectedItem = _sessions.Sessions.FirstOrDefault(s => s.Id == _sessions.Active.Id);
+            var active = _sessions.Sessions.Count > 0 ? _sessions.Active : null;
+            SessionPicker.SelectedItem = active;
             DeleteSessionButton.IsEnabled = _sessions.Sessions.Count > 1;
+            var recent = _sessions.Sessions
+                .Where(session => session != active && WorkspaceHistoryPolicy.HasConversationContent(session))
+                .MaxBy(session => session.UpdatedAt);
+            ResumeRecentChat.Tag = recent;
+            RefreshRailHistory();
+            RecentChatTitle.Text = recent?.Title ?? string.Empty;
+            AutomationProperties.SetName(ResumeRecentChat, $"继续最近对话 {RecentChatTitle.Text}");
+            ToolTipService.SetToolTip(ResumeRecentChat, recent?.Title);
+            UpdateChatLandingLayout();
         }
         finally
         {
@@ -2676,6 +2941,7 @@ public sealed partial class MainPage : Page
             VideoSessionPicker.DisplayMemberPath = nameof(VideoSession.Title);
             VideoSessionPicker.SelectedItem = VideoPanel.Sessions.FirstOrDefault(s => s.Id == VideoPanel.ActiveSession.Id);
             DeleteVideoSessionButton.IsEnabled = VideoPanel.Sessions.Count > 1;
+            if (SelectedWorkspace == VideoModeItem) RefreshRailHistory();
         }
         finally
         {
@@ -2684,6 +2950,9 @@ public sealed partial class MainPage : Page
     }
 
     private void NewVideoSessionButton_Click(object sender, RoutedEventArgs e)
+        => NewVideoSession();
+
+    private void NewVideoSession()
     {
         VideoPanel.NewSession();
         RefreshVideoSessionPicker();
@@ -2716,6 +2985,11 @@ public sealed partial class MainPage : Page
         }
 
         RefreshVideoSessionPicker();
+        // The session picker already names this task. Keep the status of its
+        // saved result when there is no concurrent job to announce.
+        if (!VideoPanel.HasRunningJob &&
+            VideoPreviewHistory.ResolveSessionPreview(selected.LastOutputPath, null) is not null)
+            return;
         VideoPanel.ShowWorkspaceNotice(VideoPanel.IsActiveSessionGenerating
             ? $"已回到生成中的视频窗口：{selected.Title}"
             : VideoPanel.HasRunningJob
@@ -2732,6 +3006,7 @@ public sealed partial class MainPage : Page
             HanhuaSessionPicker.ItemsSource = HanhuaPanel.Sessions.ToList();
             HanhuaSessionPicker.DisplayMemberPath = nameof(HanhuaSession.Title);
             HanhuaSessionPicker.SelectedItem = HanhuaPanel.Sessions.FirstOrDefault(session => session.Id == HanhuaPanel.ActiveSession.Id);
+            if (SelectedWorkspace == HanhuaModeItem) RefreshRailHistory();
         }
         finally
         {
@@ -2740,6 +3015,9 @@ public sealed partial class MainPage : Page
     }
 
     private void NewHanhuaSessionButton_Click(object sender, RoutedEventArgs e)
+        => NewHanhuaSession();
+
+    private void NewHanhuaSession()
     {
         HanhuaPanel.NewSession();
         RefreshHanhuaSessionPicker();
@@ -2832,16 +3110,58 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
+    private async void SettingsPanel_OpenLogsRequested(object? sender, EventArgs e)
     {
         if (_paths is null) return;
-        Directory.CreateDirectory(_paths.LogsRoot);
-        Process.Start(new ProcessStartInfo
+        try
         {
-            FileName = "explorer.exe",
-            Arguments = $"\"{_paths.LogsRoot}\"",
-            UseShellExecute = true,
-        });
+            var directory = Directory.CreateDirectory(_paths.LogsRoot);
+            var folder = await StorageFolder.GetFolderFromPathAsync(directory.FullName);
+            if (!await Launcher.LaunchFolderAsync(folder))
+                throw new InvalidOperationException("Windows 未能打开此文件夹。");
+            SettingsPanel.ShowMemoryAndLogFeedback("已打开日志目录。");
+        }
+        catch (Exception error)
+        {
+            var message = $"无法打开日志目录：{error.Message}";
+            SetNotice(message, WarningText);
+            SettingsPanel.ShowMemoryAndLogFeedback(message);
+        }
+    }
+
+    private async void SettingsPanel_MemoryAndLogSettingsChanged(object? sender, MemoryAndLogSettingsChangedEventArgs e)
+    {
+        if (_settingsStore is null) return;
+        var previous = _settings;
+        var candidate = previous with { UseMemos = e.UseMemos, SaveChatLogs = e.SaveChatLogs };
+        try
+        {
+            _settingsStore.Save(candidate);
+        }
+        catch (Exception error)
+        {
+            var message = $"设置保存失败：{error.Message}";
+            SettingsPanel.RestoreMemoryAndLogSettings(previous.UseMemos, previous.SaveChatLogs, message);
+            SetNotice(message, ErrorText);
+            return;
+        }
+
+        _settings = candidate;
+        if (_chatLog is not null) _chatLog.Enabled = e.SaveChatLogs;
+        if (previous.UseMemos && !e.UseMemos)
+        {
+            try
+            {
+                await _memoryQueue.DrainAsync();
+                await DisposeMemosAsync(onlyIfDisabled: true);
+            }
+            catch (Exception error)
+            {
+                var message = $"记忆清理失败：{error.Message}";
+                SettingsPanel.ShowMemoryAndLogFeedback(message);
+                SetNotice(message, WarningText);
+            }
+        }
     }
 
     private void EditUserMessageButton_Click(object sender, RoutedEventArgs e)
@@ -2984,21 +3304,22 @@ public sealed partial class MainPage : Page
         ScrollTranscriptToEnd(entry);
     }
 
-    private TranscriptEntry AppendTurn(string speaker, string text, Color speakerColor, bool isStreaming = false)
+    private TranscriptEntry AppendTurn(string speaker, string text, SolidColorBrush speakerColor, bool isStreaming = false)
     {
         // Role labels are display text, not enum keys; new assistant rows use the generic AI label.
         return AppendFormatted(speaker, text, speakerColor, 13, isStreaming);
     }
 
-    private TranscriptEntry AppendFormatted(string label, string text, Color labelColor, double labelSize, bool isStreaming = false)
+    private TranscriptEntry AppendFormatted(string label, string text, SolidColorBrush labelColor, double labelSize, bool isStreaming = false)
     {
         var entry = new TranscriptEntry(
             label,
             text,
-            new SolidColorBrush(labelColor),
+            labelColor,
             labelSize,
             TranscriptPresentationPolicy.CanCopy(label),
             isStreaming);
+        entry.SetBrandIcon(AppearanceController.IconBitmap(AppearanceController.Current.IconId, 64));
         TranscriptItems.Add(entry);
         return entry;
     }
@@ -3081,6 +3402,9 @@ public sealed partial class MainPage : Page
     {
         if (ChatAttachmentsHost is null) return;
         ChatAttachmentsHost.Items.Clear();
+        var loaded = LoadAttachments();
+        var byPath = loaded.Attachments.ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase);
+        var budget = AttachmentBudget(loaded.Attachments);
         foreach (var path in _attachmentPaths.ToArray())
         {
             var current = path;
@@ -3106,16 +3430,117 @@ public sealed partial class MainPage : Page
                 MaxWidth = 140,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
+            if (byPath.TryGetValue(current, out var attachment) && attachment.HasTextForModel)
+            {
+                var suffix = attachment.Truncated ? "已按文件上限截断" : $"{attachment.TextContent!.Length:N0} 字";
+                row.Children.Add(new TextBlock { Text = suffix, Style = (Style)Application.Current.Resources["ComposerMetaTextStyle"], VerticalAlignment = VerticalAlignment.Center });
+            }
             row.Children.Add(clear);
             ChatAttachmentsHost.Items.Add(row);
         }
 
         ChatAttachmentsHost.Visibility = _attachmentPaths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (budget.OmittedCharacters > 0)
+            ToolTipService.SetToolTip(ChatAttachmentsHost, $"估算：本次发送最多读入 {budget.IncludedCharacters:N0} 字，另有 {budget.OmittedCharacters:N0} 字会因当前上下文空间省略。发送前会按模型实际 tokenizer 复核。");
+        else ToolTipService.SetToolTip(ChatAttachmentsHost, $"估算：本次发送将读入 {budget.IncludedCharacters:N0} 字。发送前会按模型实际 tokenizer 复核。");
         UpdateChatComposerLayout();
+    }
+
+    private ChatAttachmentBudget AttachmentBudget(IReadOnlyList<ChatAttachment> attachments)
+    {
+        var context = _modelManager?.EffectiveContextSize > 0 ? _modelManager.EffectiveContextSize : _settings.ContextSize;
+        var output = Math.Min(_settings.MaxOutputTokens, Math.Max(256, context / 3));
+        var tokens = ContextBudget.InputTokenBudget(new ContextWindowPolicy(context, output, _settings.MaxHistoryRounds));
+        var availableCharacters = Math.Max(0, tokens * 3 - (InputBox.Text?.Length ?? 0));
+        return ChatAttachmentComposer.FitToContext(attachments, availableCharacters);
+    }
+
+    private ChatAttachmentLoadResult LoadAttachments(bool refresh = false)
+    {
+        var policy = CurrentAttachmentPolicy();
+        var key = string.Join("\u001F", _attachmentPaths) + "\u001E" + policy;
+        if (!refresh && _attachmentPreviewKey == key && _attachmentPreview is not null) return _attachmentPreview;
+        _attachmentPreview = ChatAttachmentComposer.Load(_attachmentPaths, policy);
+        _attachmentPreviewKey = key;
+        return _attachmentPreview;
+    }
+
+    private void UpdateAttachmentBudgetPreview()
+    {
+        if (_attachmentPaths.Count > 0) RebuildChatAttachmentChips();
     }
 
     private void ChatInputInfoFlyout_Opening(object sender, object e)
         => ChatComposerMetaText.Text = $"上下文 {_settings.ContextSize}　　输出上限 {_settings.MaxOutputTokens}";
+
+    private void ChatInstructionFlyout_Opening(object sender, object e)
+    {
+        if (_sessions.Sessions.Count == 0) return;
+        _syncingInstructionEditor = true;
+        try
+        {
+            ChatInstructionBox.Text = _sessions.Active.SystemInstruction;
+            _instructionPresets = _instructionPresetStore?.Load(out _) ?? [];
+            ChatInstructionPresetPicker.ItemsSource = _instructionPresets;
+            ChatInstructionPresetPicker.DisplayMemberPath = nameof(ChatInstructionPreset.Name);
+            ChatInstructionPresetPicker.SelectedItem = null;
+            ChatInstructionPresetNameBox.Text = string.Empty;
+        }
+        finally { _syncingInstructionEditor = false; }
+    }
+
+    private void OpenChatInstructionFromMore_Click(object sender, RoutedEventArgs e)
+        => ChatInstructionFlyout.ShowAt(ChatComposerMoreButton);
+
+    private void ChatInstructionBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateCurrentInstruction();
+    }
+
+    private void UpdateCurrentInstruction()
+    {
+        if (_syncingInstructionEditor || !_initialized || _sessions.Sessions.Count == 0) return;
+        var value = ChatInstructionBox.Text.Trim();
+        if (string.Equals(value, _sessions.Active.SystemInstruction, StringComparison.Ordinal)) return;
+        _sessions.Active.SystemInstruction = value;
+        PersistSessions();
+    }
+
+    private void ChatInstructionPresetPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingInstructionEditor || ChatInstructionPresetPicker.SelectedItem is not ChatInstructionPreset preset) return;
+        _syncingInstructionEditor = true;
+        try { ChatInstructionBox.Text = preset.Instruction; ChatInstructionPresetNameBox.Text = preset.Name; }
+        finally { _syncingInstructionEditor = false; }
+        UpdateCurrentInstruction();
+    }
+
+    private void SaveChatInstructionPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var name = ChatInstructionPresetNameBox.Text.Trim();
+            var instruction = ChatInstructionBox.Text.Trim();
+            _instructionPresetStore?.Save(name, instruction);
+            _instructionPresets = _instructionPresetStore?.Load(out _) ?? [];
+            ChatInstructionPresetPicker.ItemsSource = _instructionPresets;
+            SetNotice($"已保存指令预设「{name}」。", MutedText);
+        }
+        catch (Exception error) { SetNotice($"指令预设未保存：{error.Message}", WarningText); }
+    }
+
+    private void DeleteChatInstructionPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChatInstructionPresetPicker.SelectedItem is not ChatInstructionPreset preset) return;
+        try
+        {
+            _instructionPresetStore?.Remove(preset.Id);
+            _instructionPresets = _instructionPresetStore?.Load(out _) ?? [];
+            ChatInstructionPresetPicker.ItemsSource = _instructionPresets;
+            ChatInstructionPresetPicker.SelectedItem = null;
+        }
+        catch (Exception error) { SetNotice($"指令预设未删除：{error.Message}", WarningText); }
+    }
 
     private void RefreshComposerBusyState()
     {
@@ -3130,6 +3555,7 @@ public sealed partial class MainPage : Page
         if (busyHere || queuedHere)
         {
             SendButton.Content = ChatInteractionPolicy.ActionLabel(busy: true);
+            SendButton.ContentTemplate = null;
             SendButton.Style = (Style)Application.Current.Resources["SecondaryButtonStyle"];
             AutomationProperties.SetName(SendButton, queuedHere ? "取消排队" : "停止生成");
             SendButton.IsEnabled = true;
@@ -3137,6 +3563,7 @@ public sealed partial class MainPage : Page
         else
         {
             SendButton.Content = ChatInteractionPolicy.ActionLabel(busy: false);
+            SendButton.ContentTemplate = (DataTemplate)Resources["SendLabelTemplate"];
             SendButton.Style = (Style)Application.Current.Resources["PrimaryButtonStyle"];
             AutomationProperties.SetName(SendButton, "发送消息");
         }
@@ -3221,28 +3648,8 @@ public sealed partial class MainPage : Page
 
     private void UpdateMemosStatus()
     {
-        if (!UseMemosToggle.IsOn)
-        {
-            SetStatus(MemosStatusText, "○ 记忆关闭", MutedText);
-        }
-        else if (_memoryQueue.PendingCount > 0)
-        {
-            SetStatus(MemosStatusText, $"• 记忆保存中 ({_memoryQueue.PendingCount})", WarningText);
-        }
-        else if (_memoryQueue.LastError is not null)
-        {
-            SetStatus(MemosStatusText, "× 记忆保存失败", WarningText);
-            SetNotice($"MemOS 写入失败：{_memoryQueue.LastError.Message}", WarningText);
-        }
-        else
-        {
-            SetStatus(MemosStatusText, "• 记忆已开启", PrimaryText);
-        }
-    }
-
-    private void UpdateLogStatus()
-    {
-        SetStatus(LogStatusText, SaveLogsToggle.IsOn ? "• 日志已开启" : "○ 日志关闭", SaveLogsToggle.IsOn ? PrimaryText : MutedText);
+        if (!_settings.UseMemos || _memoryQueue.LastError is null) return;
+        SetNotice($"MemOS 写入失败：{_memoryQueue.LastError.Message}", WarningText);
     }
 
     private MarkdownChatLog NewLog()
@@ -3254,19 +3661,20 @@ public sealed partial class MainPage : Page
             : active.Id;
         return new MarkdownChatLog(_paths.LogsRoot, stamp)
         {
-            Enabled = SaveLogsToggle.IsOn,
+            Enabled = _settings.SaveChatLogs,
         };
     }
 
-    private void SetNotice(string text, Color color)
+    private void SetNotice(string text, SolidColorBrush brush)
     {
         NoticeText.Text = text;
-        NoticeText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
+        NoticeText.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+        NoticeText.Foreground = brush;
     }
 
-    private static void SetStatus(TextBlock target, string text, Color color)
+    private static void SetStatus(TextBlock target, string text, SolidColorBrush brush)
     {
         target.Text = text;
-        target.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
+        target.Foreground = brush;
     }
 }

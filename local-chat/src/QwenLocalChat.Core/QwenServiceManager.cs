@@ -187,6 +187,48 @@ public sealed class QwenServiceManager(
         }
     }
 
+    /// <summary>Checks llama-server slots before stopping a reused listener.</summary>
+    public async Task<bool> HasBusySlotsAsync(CancellationToken cancellationToken = default)
+    {
+        if (LocalServicePort.HasNoListener(options.Port)) return false;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            using var response = await _http.GetAsync(new Uri(options.HealthUri, "/slots"), timeout.Token);
+            if (!response.IsSuccessStatusCode) return true;
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
+            var slots = document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.EnumerateArray().ToArray()
+                : document.RootElement.TryGetProperty("slots", out var list) && list.ValueKind == JsonValueKind.Array
+                    ? list.EnumerateArray().ToArray() : null;
+            if (slots is null) return true;
+            foreach (var slot in slots)
+            {
+                if (slot.ValueKind != JsonValueKind.Object) return true;
+                var hasProcessing = slot.TryGetProperty("is_processing", out var processing)
+                    && processing.ValueKind is JsonValueKind.True or JsonValueKind.False;
+                var hasAlternate = slot.TryGetProperty("processing", out var alternate)
+                    && alternate.ValueKind is JsonValueKind.True or JsonValueKind.False;
+                if (hasProcessing || hasAlternate)
+                {
+                    if (processing.ValueKind == JsonValueKind.True || alternate.ValueKind == JsonValueKind.True)
+                        return true;
+                    continue; // idle slots retain the previous id_task on some server versions
+                }
+                if (slot.TryGetProperty("id_task", out var task) && task.TryGetInt32(out var id) && id >= 0)
+                    return true;
+                return true; // an unrecognised slot shape is not safe to stop
+            }
+            return false;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException or IOException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>Read live n_ctx from llama-server /props (best-effort).</summary>
     public async Task RefreshEffectiveContextSizeAsync(CancellationToken cancellationToken = default)
     {
@@ -276,17 +318,27 @@ public sealed class QwenServiceManager(
             if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
                 return;
 
-            process.Kill(entireProcessTree: false);
-            await process.WaitForExitAsync(cancellationToken);
+            // Reuse validation may intentionally allow a partially identified
+            // endpoint, but stopping is destructive. Always require an exact
+            // alias match here so another profile hosted by the same binary and
+            // port can never be terminated by this page.
+            await EnsureExpectedAliasForCloseAsync(cancellationToken);
+
+            try
+            {
+                process.Kill(entireProcessTree: false);
+                await process.WaitForExitAsync(cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                // The inspected listener exited between identity validation and kill.
+                return;
+            }
             await ModelServiceLifecycleLog.AppendAsync(options, "stop", "user_exit_stop", "success", pid, cancellationToken: cancellationToken);
         }
         catch (ArgumentException)
         {
             // process already gone
-        }
-        catch (InvalidOperationException)
-        {
-            // process exited while we inspected it
         }
     }
 
@@ -357,6 +409,35 @@ public sealed class QwenServiceManager(
             return true; // alias unavailable is partial after executable path matched
         }
         return true;
+    }
+
+    private async Task EnsureExpectedAliasForCloseAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            using var response = await _http.GetAsync(new Uri(options.HealthUri, "/v1/models"), timeout.Token);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"无法验证端口 {options.BindHost}:{options.Port} 的模型别名，已拒绝关闭服务");
+
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
+            if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException($"端口 {options.BindHost}:{options.Port} 未返回模型别名，已拒绝关闭服务");
+
+            var aliases = data.EnumerateArray()
+                .Where(item => item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetProperty("id").GetString())
+                .Where(alias => !string.IsNullOrWhiteSpace(alias))
+                .ToArray();
+            if (!aliases.Contains(options.ModelAlias, StringComparer.Ordinal))
+                throw new InvalidOperationException($"端口 {options.BindHost}:{options.Port} 的模型别名与当前档案不一致，拒绝关闭服务");
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException or IOException)
+        {
+            throw new InvalidOperationException($"无法验证端口 {options.BindHost}:{options.Port} 的模型别名，已拒绝关闭服务", error);
+        }
     }
 
     private string IdentityAuditResult() => _lastIdentityPartial ? "partial" : "success";

@@ -1,0 +1,461 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace QwenLocalChat.Core;
+
+public sealed record AppearanceColors(string Rail, string Canvas, string Accent)
+{
+    public static bool IsHex(string? value) => value is { Length: 7 } && value[0] == '#'
+        && value.Skip(1).All(Uri.IsHexDigit);
+
+    [JsonIgnore] public bool IsValid => IsHex(Rail) && IsHex(Canvas) && IsHex(Accent);
+
+    public AppearanceColors Normalize() => IsValid
+        ? new(Rail.ToUpperInvariant(), Canvas.ToUpperInvariant(), Accent.ToUpperInvariant())
+        : throw new ArgumentException("颜色需要使用六位十六进制值，例如 #24624F。");
+}
+
+// A built-in theme always declares its complete set of default assets. Users can
+// still mix assets freely. Adding a preset also supplies both galleries and the UI.
+public sealed record AppearancePreset(string Id, string Name, string Description, AppearanceColors Colors,
+    string ArtworkName, string ArtworkFile, string IconFile)
+{
+    public string ArtworkId => Id;
+    public string IconId => Id;
+}
+public sealed record AppearanceArtwork(string Id, string Name, string AssetFile);
+public sealed record ImportedArtwork(string Id, string Name, string FileName);
+public sealed record ImportedBrandIcon(string Id, string Name, string FileName);
+public sealed record SavedAppearance(string Id, string Name, AppearanceColors Colors, string ArtworkId, string Placement, string? IconId = null);
+public sealed record WorkspacePageText(string Section, string Heading, string Description, string Idle)
+{
+    public static WorkspacePageText DefaultFor(string workspace) => workspace switch
+    {
+        "chat" => new("CONVERSATION", "今天想聊些什么？", "从一个问题开始，也可以带上一份文件。", "就绪"),
+        "video" => new("VIDEO", "想拍怎样的画面？", "描述画面、镜头与声音，成片会在这里播放。", "就绪"),
+        "hanhua" => new("TRANSLATION", "从原文到译文", "选择游戏或图片目录，开始汉化。", "就绪"),
+        _ => throw new ArgumentOutOfRangeException(nameof(workspace))
+    };
+
+    public WorkspacePageText Normalize() => new(Section?.Trim() ?? "", Heading?.Trim() ?? "",
+        Description?.Trim() ?? "", Idle?.Trim() ?? "");
+}
+
+public sealed record WorkspaceArtwork(string ArtworkId, string Placement, double Opacity)
+{
+    public WorkspaceArtwork Normalize() => this with
+    {
+        Placement = Placement == "background" ? "background" : "header",
+        Opacity = double.IsFinite(Opacity) ? Math.Clamp(Opacity, 0.02, 0.60) : 0.16,
+    };
+}
+// This is the editable view of both catalog and user styles. Built-in IDs are
+// stable so an edit can become an override without breaking an existing choice.
+public sealed record AppearanceOption(string Id, string Name, string Description, AppearanceColors Colors,
+    string ArtworkId, string Placement, string IconId, bool IsBuiltIn, bool IsOverridden, bool IsHidden)
+{
+    // Name can be disambiguated for a legacy custom style that predates a new
+    // catalog entry. Editors should seed their text box with this original name.
+    public string EditableName { get; init; } = Name;
+}
+
+public static class AppearanceCatalog
+{
+    public static IReadOnlyList<AppearancePreset> Presets { get; } =
+    [
+        new("pine", "松山", "松绿与暖纸", new("#183C35", "#F8F6EF", "#24624F"),
+            "山岚版画", "ConversationLandscape.png", "BrandPine.png"),
+        new("coast", "海风", "海蓝与冰白", new("#183954", "#F2F7FA", "#27648B"),
+            "海湾剪纸", "ConversationCoast.png", "BrandCoast.png"),
+        new("apricot", "杏庭", "赭红与杏黄", new("#603C36", "#FCF4E9", "#A54F3B"),
+            "水巷斜阳", "ConversationApricot.png", "BrandApricot.png"),
+        new("orbit", "星夜", "靛蓝与月紫", new("#16192B", "#1D2136", "#BDACEB"),
+            "星轨丝印", "ConversationOrbit.png", "BrandOrbit.png"),
+        new("folio", "纸墨", "石墨、象牙纸与陶土橙", new("#36312E", "#F6F0E4", "#C96B45"),
+            "页间版画", "ConversationFolio.png", "BrandFolio.png"),
+        new("cinema", "放映", "炭黑、银灰与珊瑚红", new("#171717", "#252525", "#E45A4E"),
+            "银幕光束", "ConversationCinema.png", "BrandCinema.png"),
+        new("tempo", "律动", "炭黑、石墨与亮绿", new("#191414", "#242424", "#1ED760"),
+            "夜间唱片", "ConversationTempo.png", "BrandTempo.png"),
+        new("monotype", "墨版", "炭黑、雾灰与白", new("#151515", "#FAFAFA", "#202020"),
+            "黑白曲廊", "ConversationMonotype.png", "BrandMonotype.png")
+    ];
+
+    public static IReadOnlyList<AppearanceArtwork> Artworks { get; } =
+        Presets.Select(p => new AppearanceArtwork(p.ArtworkId, p.ArtworkName, p.ArtworkFile)).ToArray();
+
+    public static IReadOnlyList<AppearanceArtwork> BrandIcons { get; } =
+        Presets.Select(p => new AppearanceArtwork(p.IconId, p.Name + "标识", p.IconFile)).ToArray();
+
+    // Old named combinations only stored colors and artwork. Infer a matching
+    // theme only from an exact palette match. Artwork can be chosen independently.
+    public static string DefaultIcon(string? paletteId, AppearanceColors? colors = null)
+    {
+        if (Presets.FirstOrDefault(p => p.Id == paletteId) is { } preset) return preset.IconId;
+        var normalized = colors is { IsValid: true } ? colors.Normalize() : null;
+        return Presets.FirstOrDefault(p => p.Colors == normalized)?.IconId ?? "pine";
+    }
+}
+
+public sealed record AppearancePreferences
+{
+    public string PaletteId { get; init; } = "pine";
+    public string ArtworkId { get; init; } = "pine";
+    public string Placement { get; init; } = "header";
+    public AppearanceColors? CustomColors { get; init; }
+    public string CustomArtworkId { get; init; } = "pine";
+    public string CustomPlacement { get; init; } = "header";
+    public IReadOnlyList<ImportedArtwork> Library { get; init; } = [];
+    // Older appearance.json files do not have icon data. "auto" lets Normalize
+    // derive the matching mark from PaletteId instead of silently reverting to pine.
+    public string IconId { get; init; } = "auto";
+    public string CustomIconId { get; init; } = "auto";
+    public IReadOnlyList<ImportedBrandIcon> IconLibrary { get; init; } = [];
+    public IReadOnlyList<SavedAppearance> Saved { get; init; } = [];
+    // Saved entries whose IDs match the catalog are user overrides. Keeping them
+    // separate from the catalog lets later app updates add or revise defaults.
+    public IReadOnlyList<string> HiddenBuiltInPresetIds { get; init; } = [];
+    public IReadOnlyDictionary<string, WorkspacePageText> PageTextOverrides { get; init; }
+        = new Dictionary<string, WorkspacePageText>(StringComparer.Ordinal);
+    public WorkspacePageText PageTextFor(string workspace)
+        => PageTextOverrides.TryGetValue(workspace, out var text) ? text : WorkspacePageText.DefaultFor(workspace);
+
+    public AppearancePreferences WithPageText(string workspace, WorkspacePageText? text)
+    {
+        var defaults = WorkspacePageText.DefaultFor(workspace);
+        var updated = PageTextOverrides.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        if (text is null || text.Normalize() == defaults) updated.Remove(workspace);
+        else updated[workspace] = text.Normalize();
+        return this with { PageTextOverrides = updated };
+    }
+
+    public IReadOnlyDictionary<string, WorkspaceArtwork> WorkspaceArtworkOverrides { get; init; }
+        = new Dictionary<string, WorkspaceArtwork>(StringComparer.Ordinal);
+
+    private SavedAppearance? Combination => Saved.FirstOrDefault(p => p.Id == PaletteId);
+    private AppearancePreset? Preset => Combination is null && !HiddenBuiltInPresetIds.Contains(PaletteId)
+        ? AppearanceCatalog.Presets.FirstOrDefault(p => p.Id == PaletteId) : null;
+    [JsonIgnore] public IReadOnlyList<AppearanceOption> BuiltInAppearances => AppearanceCatalog.Presets.Select(p =>
+    {
+        var saved = Saved.FirstOrDefault(s => s.Id == p.Id);
+        var hidden = HiddenBuiltInPresetIds.Contains(p.Id);
+        var actual = saved ?? new SavedAppearance(p.Id, p.Name, p.Colors, p.ArtworkId, "header", p.IconId);
+        var hasLegacyNameCollision = saved is null && Saved.Any(item =>
+            !AppearanceCatalog.Presets.Any(preset => preset.Id == item.Id)
+            && string.Equals(item.Name, p.Name, StringComparison.OrdinalIgnoreCase));
+        var displayName = hasLegacyNameCollision ? p.Name + "（内置）" : actual.Name;
+        return new AppearanceOption(p.Id, displayName, saved is null ? p.Description : "自定义覆盖", actual.Colors,
+            actual.ArtworkId, actual.Placement, actual.IconId ?? AppearanceCatalog.DefaultIcon(actual.Id, actual.Colors),
+            true, saved is not null, hidden) { EditableName = actual.Name };
+    }).ToArray();
+    [JsonIgnore] public IReadOnlyList<AppearanceOption> ManageableAppearances =>
+        [.. BuiltInAppearances.Where(item => !item.IsHidden),
+         .. Saved.Where(item => !AppearanceCatalog.Presets.Any(p => p.Id == item.Id)).Select(item =>
+             new AppearanceOption(item.Id, item.Name, "自定义搭配", item.Colors, item.ArtworkId, item.Placement,
+                 item.IconId ?? AppearanceCatalog.DefaultIcon(item.Id, item.Colors), false, false, false)
+             { EditableName = item.Name })];
+    [JsonIgnore] public AppearanceColors Colors =>
+        Combination?.Colors ?? Preset?.Colors ?? CustomColors ?? AppearanceCatalog.Presets[0].Colors;
+    [JsonIgnore] public string PaletteName => Combination?.Name ?? Preset?.Name ?? "自定义";
+    [JsonIgnore] public string DefaultIconId => Combination?.IconId ?? Preset?.IconId
+        ?? (PaletteId == "custom" && CustomIconId != "auto" ? CustomIconId : AppearanceCatalog.DefaultIcon(PaletteId, Colors));
+    [JsonIgnore] public string? ImageFile => Library.FirstOrDefault(p => p.Id == ArtworkId)?.FileName;
+    [JsonIgnore] public string? IconFile => IconLibrary.FirstOrDefault(p => p.Id == IconId)?.FileName;
+
+    public AppearancePreferences SelectPreset(string id)
+    {
+        if (Saved.FirstOrDefault(p => p.Id == id) is { } saved)
+            return this with { PaletteId = saved.Id, ArtworkId = saved.ArtworkId, Placement = saved.Placement,
+                IconId = saved.IconId ?? AppearanceCatalog.DefaultIcon(saved.Id, saved.Colors) };
+        if (!HiddenBuiltInPresetIds.Contains(id) && AppearanceCatalog.Presets.FirstOrDefault(p => p.Id == id) is { } preset)
+            return this with { PaletteId = preset.Id, ArtworkId = preset.ArtworkId, Placement = "header", IconId = preset.IconId };
+        if (id == "custom" && CustomColors != null)
+            return this with { PaletteId = id, ArtworkId = CustomArtworkId, Placement = CustomPlacement, IconId = CustomIconId };
+        throw new ArgumentException("找不到这套搭配，请重新选择。");
+    }
+
+    public AppearancePreferences WithColors(AppearanceColors colors) => this with
+    {
+        PaletteId = "custom", CustomColors = colors.Normalize(),
+        CustomArtworkId = ArtworkId, CustomPlacement = Placement, CustomIconId = IconId
+    };
+
+    private bool HasArtwork(string id) => id == "none"
+        || AppearanceCatalog.Artworks.Any(a => a.Id == id) || Library.Any(a => a.Id == id);
+
+    public WorkspaceArtwork ArtworkFor(string workspace)
+    {
+        if (WorkspaceArtworkOverrides.TryGetValue(workspace, out var overrideValue) && HasArtwork(overrideValue.ArtworkId))
+            return overrideValue.Normalize();
+        return new WorkspaceArtwork(ArtworkId, Placement, 0.16);
+    }
+
+    public AppearancePreferences SetWorkspaceArtwork(string workspace, string artworkId, string placement, double opacity)
+    {
+        if (workspace is not ("chat" or "video" or "hanhua")) throw new ArgumentException("未知工作区。");
+        if (!HasArtwork(artworkId)) throw new ArgumentException("图片已移除，请重新选择。");
+        var updated = WorkspaceArtworkOverrides.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        updated[workspace] = new WorkspaceArtwork(artworkId, placement, opacity).Normalize();
+        return this with { WorkspaceArtworkOverrides = updated };
+    }
+
+    public AppearancePreferences ClearWorkspaceArtwork(string workspace)
+    {
+        var updated = WorkspaceArtworkOverrides.Where(pair => pair.Key != workspace)
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        return this with { WorkspaceArtworkOverrides = updated };
+    }
+    private bool HasIcon(string id) => AppearanceCatalog.BrandIcons.Any(a => a.Id == id) || IconLibrary.Any(a => a.Id == id);
+
+    public AppearancePreferences WithImage(string id, string placement)
+    {
+        if (!HasArtwork(id)) throw new ArgumentException("图片已移除，请重新选择。");
+        if (placement is not ("header" or "background")) throw new ArgumentException("请选择图片显示位置。");
+        if (id == ArtworkId && placement == Placement) return this;
+        var updated = this with { ArtworkId = id, Placement = placement };
+        return Combination is not null || Preset is not null ? updated : updated.WithColors(Colors);
+    }
+
+    public AppearancePreferences SaveCombination(string name)
+        => UpsertCombination(null, name, Colors, ArtworkId, Placement, IconId);
+
+    public AppearancePreferences UpsertCombination(string? id, string name, AppearanceColors colors,
+        string artworkId, string placement, string? iconId)
+    {
+        name = name.Trim();
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("请给这套搭配起一个名字。");
+        var isOwnBuiltInName = id is not null && AppearanceCatalog.Presets.Any(p =>
+            p.Id == id && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (string.Equals(name, "自定义", StringComparison.Ordinal)
+            || AppearanceCatalog.Presets.Any(p => p.Id != id && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+            || (!isOwnBuiltInName && Saved.Any(p => p.Id != id && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))))
+            throw new ArgumentException("这个名字已经在用，请换个名字。");
+        if (id is not null && !Saved.Any(p => p.Id == id) && !AppearanceCatalog.Presets.Any(p => p.Id == id))
+            throw new ArgumentException("找不到这套搭配，请重新选择。");
+        if (!HasArtwork(artworkId)) throw new ArgumentException("图片已移除，请重新选择。");
+        var requestedIcon = string.IsNullOrWhiteSpace(iconId) || iconId == "auto"
+            ? AppearanceCatalog.DefaultIcon(id, colors) : iconId;
+        if (!HasIcon(requestedIcon)) throw new ArgumentException("标识图片已移除，请重新选择。");
+        if (placement is not ("header" or "background")) throw new ArgumentException("请选择图片显示位置。");
+
+        var itemId = id ?? "saved-" + Guid.NewGuid().ToString("N");
+        var normalized = colors.Normalize();
+        var item = new SavedAppearance(itemId, name, normalized, artworkId, placement, requestedIcon);
+        var updatedSaved = Saved.Where(p => p.Id != itemId).Append(item).ToArray();
+        return this with { PaletteId = item.Id, ArtworkId = item.ArtworkId, Placement = item.Placement,
+            IconId = item.IconId!, Saved = updatedSaved, HiddenBuiltInPresetIds = HiddenBuiltInPresetIds.Where(p => p != itemId).ToArray() };
+    }
+
+    public AppearancePreferences RemoveCombination(string id)
+    {
+        var isBuiltIn = AppearanceCatalog.Presets.Any(p => p.Id == id);
+        if (!isBuiltIn && !Saved.Any(p => p.Id == id)) throw new ArgumentException("找不到这套搭配，请重新选择。");
+        var updated = PaletteId == id ? WithColors(Colors) : this;
+        return updated with
+        {
+            Saved = updated.Saved.Where(s => s.Id != id).ToArray(),
+            HiddenBuiltInPresetIds = isBuiltIn
+                ? [.. updated.HiddenBuiltInPresetIds.Where(p => p != id), id]
+                : updated.HiddenBuiltInPresetIds
+        };
+    }
+
+    public AppearancePreferences RestoreBuiltIn(string id)
+    {
+        if (!AppearanceCatalog.Presets.Any(p => p.Id == id)) throw new ArgumentException("找不到内置风格，请重新选择。");
+        var restored = this with
+        {
+            Saved = Saved.Where(item => item.Id != id).ToArray(),
+            HiddenBuiltInPresetIds = HiddenBuiltInPresetIds.Where(item => item != id).ToArray()
+        };
+        return PaletteId == id ? restored.SelectPreset(id) : restored;
+    }
+
+    public AppearancePreferences AddImage(ImportedArtwork image)
+    {
+        var updated = Library.Any(a => a.Id == image.Id) ? this : this with { Library = [.. Library, image] };
+        return updated.WithImage(image.Id, Placement);
+    }
+
+    public AppearancePreferences WithIcon(string id)
+    {
+        if (!HasIcon(id)) throw new ArgumentException("标识图片已移除，请重新选择。");
+        var updated = this with { IconId = id };
+        return Combination is not null || Preset is not null ? updated : updated.WithColors(Colors);
+    }
+
+    public AppearancePreferences AddIcon(ImportedBrandIcon icon)
+    {
+        var updated = IconLibrary.Any(a => a.Id == icon.Id) ? this : this with { IconLibrary = [.. IconLibrary, icon] };
+        return updated.WithIcon(icon.Id);
+    }
+
+    public AppearancePreferences RemoveIcon(string id)
+    {
+        if (Saved.FirstOrDefault(p => p.IconId == id) is { } saved)
+            throw new InvalidOperationException($"「{saved.Name}」正在使用这个标识，请先移除该搭配。");
+        return this with
+        {
+            IconLibrary = IconLibrary.Where(s => s.Id != id).ToArray(),
+            IconId = IconId == id ? AppearanceCatalog.DefaultIcon(PaletteId, Colors) : IconId,
+            CustomIconId = CustomIconId == id ? AppearanceCatalog.DefaultIcon(null, CustomColors) : CustomIconId
+        };
+    }
+
+    public AppearancePreferences RemoveImage(string id)
+    {
+        if (Saved.FirstOrDefault(p => p.ArtworkId == id) is { } saved)
+            throw new InvalidOperationException($"「{saved.Name}」正在使用这张图，请先移除该搭配。");
+        return this with
+        {
+            Library = Library.Where(s => s.Id != id).ToArray(),
+            ArtworkId = ArtworkId == id ? "none" : ArtworkId,
+            CustomArtworkId = CustomArtworkId == id ? "none" : CustomArtworkId
+        };
+    }
+
+    internal AppearancePreferences Normalize(Func<ImportedArtwork, bool> exists)
+    {
+        var prefs = this with
+        {
+            Library = (Library ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && exists(a))
+                .DistinctBy(a => a.Id).ToArray(),
+            IconLibrary = (IconLibrary ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && exists(new ImportedArtwork(a.Id, a.Name, a.FileName)))
+                .DistinctBy(a => a.Id).ToArray(),
+            CustomColors = CustomColors is { IsValid: true } ? CustomColors.Normalize() : null
+        };
+        string Image(string id) => prefs.HasArtwork(id) ? id : "none";
+        string Icon(string? id, string? paletteId, AppearanceColors? colors)
+            => id != null && prefs.HasIcon(id) ? id : AppearanceCatalog.DefaultIcon(paletteId, colors);
+        var activeSaved = Saved?.FirstOrDefault(item => item != null && item.Id == PaletteId);
+        var activeIcon = (string.IsNullOrEmpty(IconId) || IconId == "auto") && activeSaved != null ? activeSaved.IconId : IconId;
+        static string Place(string id) => id == "background" ? "background" : "header";
+        prefs = prefs with
+        {
+            ArtworkId = Image(ArtworkId), Placement = Place(Placement), IconId = Icon(activeIcon, PaletteId, activeSaved?.Colors ?? prefs.CustomColors),
+            CustomArtworkId = Image(CustomArtworkId), CustomPlacement = Place(CustomPlacement), CustomIconId = Icon(CustomIconId, "custom", prefs.CustomColors),
+            Saved = (Saved ?? []).Where(s => s != null && (s.Id?.StartsWith("saved-", StringComparison.Ordinal) == true
+                    || AppearanceCatalog.Presets.Any(p => p.Id == s.Id))
+                && !string.IsNullOrWhiteSpace(s.Name) && s.Colors is { IsValid: true }).DistinctBy(s => s.Id)
+                .Select(s => s with { ArtworkId = Image(s.ArtworkId), Placement = Place(s.Placement), IconId = Icon(s.IconId, s.Id, s.Colors) }).ToArray(),
+            HiddenBuiltInPresetIds = (HiddenBuiltInPresetIds ?? []).Where(id => AppearanceCatalog.Presets.Any(p => p.Id == id))
+                .Distinct(StringComparer.Ordinal).ToArray(),
+            PageTextOverrides = (PageTextOverrides ?? new Dictionary<string, WorkspacePageText>())
+                .Where(pair => pair.Key is "chat" or "video" or "hanhua" && pair.Value is not null)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Normalize(), StringComparer.Ordinal),
+            WorkspaceArtworkOverrides = (WorkspaceArtworkOverrides ?? new Dictionary<string, WorkspaceArtwork>())
+                .Where(pair => pair.Key is "chat" or "video" or "hanhua" && pair.Value is not null && prefs.HasArtwork(pair.Value.ArtworkId))
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Normalize(), StringComparer.Ordinal)
+        };
+        if (prefs.Preset != null || prefs.Combination != null || (PaletteId == "custom" && prefs.CustomColors != null))
+            return prefs;
+        // A hand-edited legacy file can hide every catalog entry. Keep the
+        // current usable colors as a custom state instead of selecting a hidden
+        // fallback and failing to load settings.
+        return prefs.WithColors(prefs.CustomColors ?? AppearanceCatalog.Presets[0].Colors);
+    }
+}
+
+public sealed class AppearanceStore(string dataDirectory)
+{
+    private string ConfigPath => Path.Combine(dataDirectory, "appearance.json");
+    private string GalleryPath => Path.Combine(dataDirectory, "appearance-artwork");
+    private string IconGalleryPath => Path.Combine(dataDirectory, "appearance-icon");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+
+    // A stored filename is always derived from the import ID. Never resolve a path supplied by JSON.
+    public string? ImagePath(ImportedArtwork image)
+    {
+        if (image.Id is not { Length: 70 } || !image.Id.StartsWith("image-", StringComparison.Ordinal)
+            || !image.Id.Skip(6).All(Uri.IsHexDigit) || image.FileName != image.Id + ".png") return null;
+        return Path.Combine(GalleryPath, image.FileName);
+    }
+
+    public string? IconPath(ImportedBrandIcon icon)
+    {
+        if (icon.Id is not { Length: 69 } || !icon.Id.StartsWith("icon-", StringComparison.Ordinal)
+            || !icon.Id.Skip(5).All(Uri.IsHexDigit) || icon.FileName != icon.Id + ".png") return null;
+        return Path.Combine(IconGalleryPath, icon.FileName);
+    }
+
+    public AppearancePreferences Load(out string? warning)
+    {
+        warning = null;
+        if (!File.Exists(ConfigPath)) return new() { IconId = "pine" };
+        try
+        {
+            var current = JsonSerializer.Deserialize<AppearancePreferences>(File.ReadAllText(ConfigPath), Json)
+                ?? throw new JsonException("外观文件为空");
+            var result = current.Normalize(image =>
+                image.Id.StartsWith("icon-", StringComparison.Ordinal)
+                    ? File.Exists(IconPath(new ImportedBrandIcon(image.Id, image.Name, image.FileName)))
+                    : File.Exists(ImagePath(image)));
+            // IconId="auto" is a deliberate legacy migration marker, not a missing file.
+            if (current.ArtworkId != result.ArtworkId || (!string.IsNullOrWhiteSpace(current.IconId) && current.IconId != "auto" && current.IconId != result.IconId) ||
+                current.Library?.Count != result.Library.Count || current.IconLibrary?.Count != result.IconLibrary.Count)
+                warning = "有图片无法读取，可以在外观中重新上传。";
+            return result;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            warning = $"外观文件读取失败，已使用松山。{e.Message}";
+            return new() { IconId = "pine" };
+        }
+    }
+
+    public void Save(AppearancePreferences prefs)
+    {
+        Directory.CreateDirectory(dataDirectory);
+        var temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(prefs, Json));
+            File.Move(temp, ConfigPath, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    public ImportedArtwork StoreImage(string name, byte[] png)
+    {
+        string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png));
+        string id = "image-" + hash;
+        var item = new ImportedArtwork(id, name, id + ".png");
+        var dest = ImagePath(item)!;
+        Directory.CreateDirectory(GalleryPath);
+        var temp = Path.Combine(GalleryPath, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            File.WriteAllBytes(temp, png);
+            File.Move(temp, dest, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+        return item;
+    }
+
+    public ImportedBrandIcon StoreIcon(string name, byte[] png)
+    {
+        string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(png));
+        string id = "icon-" + hash;
+        var item = new ImportedBrandIcon(id, name, id + ".png");
+        var dest = IconPath(item)!;
+        Directory.CreateDirectory(IconGalleryPath);
+        var temp = Path.Combine(IconGalleryPath, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            File.WriteAllBytes(temp, png);
+            File.Move(temp, dest, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+        return item;
+    }
+
+    public void DeleteImage(ImportedArtwork item)
+    {
+        if (ImagePath(item) is { } path && File.Exists(path)) File.Delete(path);
+    }
+
+    public void DeleteIcon(ImportedBrandIcon item)
+    {
+        if (IconPath(item) is { } path && File.Exists(path)) File.Delete(path);
+    }
+}

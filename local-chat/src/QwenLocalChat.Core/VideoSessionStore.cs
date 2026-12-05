@@ -131,6 +131,8 @@ public sealed class VideoSessionStore(string path)
         Steps = session.JobOverrides?.Steps,
         Seed = session.JobOverrides?.Seed,
         RandomSeed = session.JobOverrides?.RandomSeed,
+        LoraEnabled = session.JobOverrides?.LoraEnabled,
+        LoraStrength = session.JobOverrides?.LoraStrength,
     };
 
     private static VideoSession? ToSession(SessionDto dto)
@@ -140,7 +142,8 @@ public sealed class VideoSessionStore(string path)
         var updated = dto.UpdatedAt == default ? created : dto.UpdatedAt;
         VideoGenerationOverrides? overrides = null;
         if (dto.Width is not null || dto.Height is not null || dto.DurationSeconds is not null
-            || dto.Steps is not null || dto.Seed is not null || dto.RandomSeed is not null)
+            || dto.Steps is not null || dto.Seed is not null || dto.RandomSeed is not null
+            || dto.LoraEnabled is not null || dto.LoraStrength is not null)
         {
             overrides = new VideoGenerationOverrides
             {
@@ -150,6 +153,8 @@ public sealed class VideoSessionStore(string path)
                 Steps = dto.Steps,
                 Seed = dto.Seed,
                 RandomSeed = dto.RandomSeed,
+                LoraEnabled = dto.LoraEnabled,
+                LoraStrength = dto.LoraStrength,
             };
         }
 
@@ -284,5 +289,11 @@ public sealed class VideoSessionStore(string path)
 
         [JsonPropertyName("randomSeed")]
         public bool? RandomSeed { get; set; }
+
+        [JsonPropertyName("loraEnabled")]
+        public bool? LoraEnabled { get; set; }
+
+        [JsonPropertyName("loraStrength")]
+        public double? LoraStrength { get; set; }
     }
 }

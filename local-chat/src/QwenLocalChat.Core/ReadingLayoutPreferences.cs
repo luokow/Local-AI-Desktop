@@ -19,6 +19,8 @@ public sealed record ReadingLayoutPreferences
     public int UiFontSize { get; init; } = 14;
     public double? ManualInputRatio { get; init; }
 
+    // Read only for migration.  A composer height is shared by all workspaces,
+    // so new saves use ManualInputRatio as the one persisted source of truth.
     public double? VideoInputRatio { get; init; }
     public double? HanhuaInputRatio { get; init; }
     public bool VideoPreviewActualSize { get; init; }
@@ -31,12 +33,13 @@ public sealed record ReadingLayoutPreferences
     public int ChatReadingWidth { get; init; } = 1040;
     public bool WrapCode { get; init; } = true;
     public bool WideSettings { get; init; }
+    public WorkspacePreferences Workspaces { get; init; } = new();
 
     public ReadingLayoutPreferences ResetWorkspace(string key) => key switch
     {
-        "chat" => this with { ManualInputRatio = null, ChatReadingWidth = 1040, WrapCode = true },
-        "video" => this with { VideoInputRatio = null, VideoPreviewActualSize = false },
-        "hanhua" => this with { HanhuaInputRatio = null, LogWrap = true, LogFollow = true },
+        "chat" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, ChatReadingWidth = 1040, WrapCode = true },
+        "video" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, VideoPreviewActualSize = false },
+        "hanhua" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, LogWrap = true, LogFollow = true },
         "settings" => this with { WideSettings = false },
         _ => this,
     };
@@ -52,17 +55,27 @@ public sealed record ReadingLayoutPreferences
         => (value ?? SafeDefaults).Normalize();
 
     public ReadingLayoutPreferences Normalize()
-        => this with
+    {
+        // Files written before shared composer sizing can contain three independent
+        // ratios.  Their write order is unknowable, so retain the first declared
+        // valid value rather than guessing which page was adjusted most recently.
+        var sharedComposerRatio = NormalizeRatio(ManualInputRatio)
+            ?? NormalizeRatio(VideoInputRatio)
+            ?? NormalizeRatio(HanhuaInputRatio);
+
+        return this with
         {
+            Workspaces = (Workspaces ?? new()).Normalize(),
             BodyFontSize = Math.Clamp(BodyFontSize, MinimumBodyFontSize, MaximumBodyFontSize),
             InputFontSize = Math.Clamp(InputFontSize, MinimumInputFontSize, MaximumInputFontSize),
             UiFontSize = Math.Clamp(UiFontSize, MinimumUiFontSize, MaximumUiFontSize),
             LineSpacingPercent = Math.Clamp(LineSpacingPercent, 85, 135),
             ChatReadingWidth = ChatReadingWidth switch { 0 => 0, 720 => 720, _ => 1040 },
-            ManualInputRatio = NormalizeRatio(ManualInputRatio),
-            VideoInputRatio = NormalizeRatio(VideoInputRatio),
-            HanhuaInputRatio = NormalizeRatio(HanhuaInputRatio),
+            ManualInputRatio = sharedComposerRatio,
+            VideoInputRatio = null,
+            HanhuaInputRatio = null,
         };
+    }
 }
 
 public sealed record ReadingLayoutLoadResult(
@@ -77,6 +90,7 @@ public sealed class ReadingLayoutStore(string path)
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
     public string Path { get; } = path;

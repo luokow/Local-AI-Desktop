@@ -25,6 +25,8 @@ public sealed class ConversationSession
     /// <summary>Unsent composer text preserved when switching away from this session.</summary>
     public string DraftInput { get; set; } = string.Empty;
     public List<string> DraftAttachmentPaths { get; set; } = [];
+    /// <summary>Instruction that applies to every normal turn in this conversation.</summary>
+    public string SystemInstruction { get; set; } = string.Empty;
     /// <summary>
     /// In-progress segmented long-form job (约 N 字 → multi-turn). Not required for short chats.
     /// </summary>

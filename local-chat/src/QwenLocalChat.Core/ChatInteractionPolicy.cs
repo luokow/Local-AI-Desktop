@@ -15,11 +15,14 @@ public readonly record struct ComposerInteractionState(
 
 public static class ChatInteractionPolicy
 {
-    public static ComposerKeyAction ResolveEnter(bool isEnter, bool shift)
+    public static ComposerKeyAction ResolveEnter(bool isEnter, bool shift, bool control = false, bool requireControl = false)
     {
         if (!isEnter) return ComposerKeyAction.None;
-        return shift ? ComposerKeyAction.InsertLineBreak : ComposerKeyAction.Send;
+        return shift || (requireControl && !control) ? ComposerKeyAction.InsertLineBreak : ComposerKeyAction.Send;
     }
+
+    public static string EnterHint(bool requireControl, string action)
+        => requireControl ? $"Ctrl+Enter {action}    Enter 换行" : $"Enter {action}    Shift+Enter 换行";
 
     public static ComposerInteractionState ComposerState(bool busy)
     {

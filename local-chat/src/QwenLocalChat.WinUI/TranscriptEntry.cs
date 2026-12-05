@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
@@ -12,6 +13,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     private string _editText;
     private bool _isStreaming;
     private bool _isEditing;
+    private ImageSource? _brandIconSource;
 
     public TranscriptEntry(string label, string text, Brush labelBrush, double labelFontSize, bool canCopy, bool isStreaming = false)
     {
@@ -50,8 +52,11 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public Brush LabelBrush { get; set; }
     public double LabelFontSize { get; set; }
     /// <summary>Only the user's own turns receive the quiet visual anchor in the transcript.</summary>
-    public Thickness TurnMargin => CanEdit ? new Thickness(18, 0, 0, 0) : new Thickness(0);
-    public Visibility UserAccentVisibility => CanEdit ? Visibility.Visible : Visibility.Collapsed;
+    public Brush MessageSurfaceBrush => CanEdit
+        ? (Brush)Application.Current.Resources["UserMessageBrush"]
+        : (Brush)Application.Current.Resources["TransparentBrush"];
+    public Thickness MessagePadding => CanEdit ? new Thickness(16, 9, 16, 11) : new Thickness(0);
+    public CornerRadius MessageCornerRadius => CanEdit ? new CornerRadius(12) : new CornerRadius(0);
     public Visibility CopyVisibility { get; }
     public bool CanEdit { get; }
     public bool IsEditing => _isEditing;
@@ -60,6 +65,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public Visibility EditingVisibility
         => _isEditing ? Visibility.Visible : Visibility.Collapsed;
     public bool IsStreaming => _isStreaming;
+    public ImageSource? BrandIconSource => _brandIconSource;
     /// <summary>Legacy plain-text stream surface — kept collapsed; live Markdown is used instead.</summary>
     public Visibility StreamingVisibility => Visibility.Collapsed;
     /// <summary>Markdown body is shown unless this user turn is being edited.</summary>
@@ -68,6 +74,13 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public void UpdateStreamingText(string text) => Text = text;
+
+    public void SetBrandIcon(ImageSource? source)
+    {
+        if (ReferenceEquals(_brandIconSource, source)) return;
+        _brandIconSource = source;
+        OnPropertyChanged(nameof(BrandIconSource));
+    }
 
     /// <summary>Reuse a finished assistant bubble for continuation streaming.</summary>
     public void ResumeStreaming(string text)

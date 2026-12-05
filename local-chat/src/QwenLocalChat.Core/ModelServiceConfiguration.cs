@@ -219,7 +219,11 @@ public sealed class ModelServiceConfigStore(string projectRoot, string configPat
                 throw new JsonException($"共享模型服务配置缺少必填字段：{string.Join(", ", missing)}");
             var config = JsonSerializer.Deserialize<ModelServiceConfig>(text, JsonOptions)
                 ?? throw new JsonException("共享模型服务配置内容为空");
-            ThrowIfInvalid(config);
+            // A fresh distributable install intentionally has no bundled GGUF. Keep the
+            // editable template loadable so the application can open Settings and let the
+            // user import a model. Starting or saving a model configuration still verifies
+            // the selected files.
+            ThrowIfInvalid(config, checkFiles: false);
             return config;
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
@@ -285,9 +289,9 @@ public sealed class ModelServiceConfigStore(string projectRoot, string configPat
         return Path.GetRelativePath(ProjectRoot, expected);
     }
 
-    private void ThrowIfInvalid(ModelServiceConfig config)
+    private void ThrowIfInvalid(ModelServiceConfig config, bool checkFiles = true)
     {
-        var errors = config.Validate(checkFiles: true, ProjectRoot);
+        var errors = config.Validate(checkFiles, ProjectRoot);
         if (errors.Count > 0) throw new ArgumentException(string.Join("；", errors), nameof(config));
     }
 

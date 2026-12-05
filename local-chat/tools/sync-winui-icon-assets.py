@@ -29,29 +29,12 @@ def save_square(source: Image.Image, name: str, size: int, side: int) -> None:
 
 
 def save_mark(source: Image.Image) -> None:
-    """Create the small transparent speech mark used by XAML surfaces.
+    """Keep the page mark aligned with the current Local AI app icon.
 
-    The canonical app tile includes a rounded-square frame. That frame is useful
-    for package identity, but it becomes a muddy black tile when reduced to a
-    16px title-bar icon. Crop the canonical bubble, keep its anti-aliased white
-    edge, and make the dark tile plus the three dark dots transparent so the
-    same mark can compose on both the title bar and the page container.
+    This intentionally no longer crops the retired three-dot mark: the source ICO
+    is the current bubble-and-L design, and all shell/package assets follow it.
     """
-    bubble = source.crop((42, 60, 214, 204)).resize((196, 164), Image.Resampling.LANCZOS)
-    pixels = bubble.load()
-    for y in range(bubble.height):
-        for x in range(bubble.width):
-            red, green, blue, _ = pixels[x, y]
-            luminance = (red + green + blue) / 3
-            if luminance < 70:
-                pixels[x, y] = (255, 255, 255, 0)
-            else:
-                alpha = max(0, min(255, int((luminance - 70) * 255 / 185)))
-                pixels[x, y] = (255, 255, 255, alpha)
-
-    canvas = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
-    canvas.alpha_composite(bubble, (30, 46))
-    canvas.save(ASSETS / "AppIconMark.png", format="PNG", optimize=True)
+    centered_icon(source, 64, 64, 60).save(ASSETS / "AppIconMark.png", format="PNG", optimize=True)
 
 
 def main() -> None:

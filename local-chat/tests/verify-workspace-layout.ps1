@@ -10,6 +10,16 @@ $ErrorActionPreference = 'Stop'
 
 $EdgeTolerancePx = 4
 $MaximumWorkspaceMinimumDip = 1400
+$CompactRailDip = 60
+$StandardRailDip = 188
+$UltraWideRailDip = 220
+$CompactRailThresholdDip = 760
+$UltraWideRailThresholdDip = 1120
+$RailWidthToleranceDip = 4
+
+function Test-SharedMetricReference([string]$Reference, [string]$Expected) {
+    return $Reference -eq $Expected
+}
 
 function Convert-ToDip([double]$Pixels, [int]$Dpi) {
     if ($Dpi -le 0) { throw "DPI must be positive. Actual=$Dpi" }
@@ -23,8 +33,26 @@ function Assert-NearlyEqual([double]$Expected, [double]$Actual, [double]$Toleran
     }
 }
 
+function Get-ExpectedRailWidthDip([double]$WindowWidthDip) {
+    if ($WindowWidthDip -lt $CompactRailThresholdDip) { return $CompactRailDip }
+    if ($WindowWidthDip -ge $UltraWideRailThresholdDip) { return $UltraWideRailDip }
+    return $StandardRailDip
+}
+
+function Assert-RailWidthDip([double]$WidthDip, [double]$WindowWidthDip) {
+    $expected = Get-ExpectedRailWidthDip -WindowWidthDip $WindowWidthDip
+    Assert-NearlyEqual -Expected $expected -Actual $WidthDip -Tolerance $RailWidthToleranceDip -Description "WorkspaceRail width does not match the $([math]::Round($WindowWidthDip, 1))-DIP viewport band"
+    return $expected
+}
+
+function Assert-RecentStripBounds($Strip, $Workspace) {
+    if ([double]$Strip.x -lt [double]$Workspace.x -or (Get-Right $Strip) -gt (Get-Right $Workspace)) {
+        throw 'RecentChatStrip must remain inside WorkspaceLayoutHost.'
+    }
+}
+
 function Assert-StatePageEdges([string]$State, [object[]]$Measurements) {
-    $pages = @($Measurements)
+    $pages = @($Measurements | Where-Object { -not $_.IsLanding })
     if ($pages.Count -lt 2) { throw "$State requires at least two page measurements." }
     $reference = $pages[0]
     foreach ($measurement in $pages | Select-Object -Skip 1) {
@@ -48,10 +76,26 @@ function Assert-RestoredMatchesOrdinary([object[]]$Ordinary, [object[]]$Restored
         }
         Assert-NearlyEqual -Expected ([double]$ordinary.LeadingPx) -Actual ([double]$restored.LeadingPx) -Tolerance $EdgeTolerancePx -Description "$page restored leading edge differs from ordinary state"
         Assert-NearlyEqual -Expected ([double]$ordinary.TrailingPx) -Actual ([double]$restored.TrailingPx) -Tolerance $EdgeTolerancePx -Description "$page restored trailing edge differs from ordinary state"
+        if ([bool]$ordinary.IsLanding -ne [bool]$restored.IsLanding) {
+            throw "$page restored chat state differs from ordinary state."
+        }
+        if ($ordinary.IsLanding) {
+            Assert-NearlyEqual -Expected ([double]$ordinary.CenterPx) -Actual ([double]$restored.CenterPx) -Tolerance $EdgeTolerancePx -Description "$page restored empty-chat center differs from ordinary state"
+            Assert-NearlyEqual -Expected ([double]$ordinary.WidthDip) -Actual ([double]$restored.WidthDip) -Tolerance 8 -Description "$page restored empty-chat editor width differs from ordinary state"
+        }
     }
 }
 
 function Assert-WorkspaceSelfTest {
+    if (-not (Test-SharedMetricReference '{StaticResource WorkspaceCommandAreaHeight}' '{StaticResource WorkspaceCommandAreaHeight}')) {
+        throw 'Shared command-area metric check rejected a shared reference.'
+    }
+    if (Test-SharedMetricReference '64' '{StaticResource WorkspaceCommandAreaHeight}') {
+        throw 'Shared command-area metric check accepted the old per-page literal.'
+    }
+    if (Test-SharedMetricReference '32' '{StaticResource WindowCaptionHeight}') {
+        throw 'Shared caption metric check accepted the old independent literal.'
+    }
     $maximumWidth = Convert-ToDip -Pixels 2160 -Dpi 144
     if ($maximumWidth -lt $MaximumWorkspaceMinimumDip) {
         throw "Maximum workspace threshold rejected 1440 DIP. Actual=$maximumWidth"
@@ -61,6 +105,16 @@ function Assert-WorkspaceSelfTest {
         throw "Ordinary workspace threshold accepted a non-maximum layout. Actual=$ordinaryWidth"
     }
     Assert-NearlyEqual -Expected 133 -Actual 136 -Tolerance $EdgeTolerancePx -Description 'Shared leading edge check rejected an aligned surface'
+    Assert-RailWidthDip -WidthDip 60 -WindowWidthDip 720 | Out-Null
+    Assert-RailWidthDip -WidthDip 188 -WindowWidthDip 940 | Out-Null
+    Assert-RailWidthDip -WidthDip 220 -WindowWidthDip 1440 | Out-Null
+    try {
+        Assert-RailWidthDip -WidthDip 220 -WindowWidthDip 940 | Out-Null
+        throw 'Standard-width rail accepted the ultra-wide 220-DIP value.'
+    }
+    catch [System.Management.Automation.RuntimeException] {
+        if ($_.Exception.Message -eq 'Standard-width rail accepted the ultra-wide 220-DIP value.') { throw }
+    }
     try {
         Assert-NearlyEqual -Expected 133 -Actual 145 -Tolerance $EdgeTolerancePx -Description 'Shared leading edge check accepted a misaligned surface'
         throw 'Shared leading edge check accepted a 12px mismatch.'
@@ -134,7 +188,7 @@ if (-not (Get-Process -Name $AppName -ErrorAction SilentlyContinue)) {
     Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$Aumid"
     $deadline = [DateTime]::UtcNow.AddSeconds(12)
     do {
-        Start-Sleep -Milliseconds 150
+        Start-Sleep -Milliseconds 50
         $main = Get-MainWindow
     } while ($null -eq $main -and [DateTime]::UtcNow -lt $deadline)
     if ($null -eq $main) { throw 'Registered Local AI AppX did not expose its main window.' }
@@ -152,7 +206,7 @@ function Wait-ForWindowState([bool]$Maximized) {
     $deadline = [DateTime]::UtcNow.AddSeconds(6)
     do {
         if ([WorkspaceLayoutNative]::IsZoomed($hwndPtr) -eq $Maximized) { return }
-        Start-Sleep -Milliseconds 100
+        Start-Sleep -Milliseconds 50
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Window maximized state did not become $Maximized."
 }
@@ -167,15 +221,81 @@ function Get-Element([string]$AutomationId, [switch]$AllowOffscreen) {
     return $match
 }
 
+function Find-VisibleElement([string]$AutomationId) {
+    $found = Invoke-WinAppJson -Arguments @('ui', 'search', $AutomationId, '-w', $hwnd, '--json')
+    return @($found.matches | Where-Object {
+        $_.automationId -eq $AutomationId -and $_.width -gt 0 -and $_.height -gt 0 -and -not $_.isOffscreen
+    }) | Select-Object -First 1
+}
+
 function Wait-ForElement([string]$AutomationId) {
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
-        try { return Get-Element $AutomationId } catch { Start-Sleep -Milliseconds 100 }
+        try { return Get-Element $AutomationId } catch { Start-Sleep -Milliseconds 50 }
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Timed out waiting for visible UIA element: $AutomationId"
 }
 
 function Get-Right($Element) { return [double]$Element.x + [double]$Element.width }
+
+function Wait-ForLayoutSettled([string[]]$AutomationIds) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    $previous = $null
+    do {
+        try {
+            $elements = @($AutomationIds | ForEach-Object { Get-Element $_ })
+            $snapshot = ($elements | ForEach-Object {
+                "$($_.automationId):$([int]$_.x),$([int]$_.y),$([int]$_.width),$([int]$_.height)"
+            }) -join ';'
+            if ($snapshot -eq $previous) { return }
+            $previous = $snapshot
+        }
+        catch {
+            $previous = $null
+        }
+        Start-Sleep -Milliseconds 50
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Timed out waiting for layout to settle: $($AutomationIds -join ', ')"
+}
+
+function Assert-WorkspaceRail([int]$Dpi) {
+    $rail = Get-Element 'WorkspaceRail'
+    $modeSelector = Get-Element 'ModeSelector'
+    $modeSelectorType = Invoke-WinAppJson -Arguments @('ui', 'get-property', 'ModeSelector', '-w', $hwnd, '--property', 'ControlType', '--json')
+    $controlType = [string]$modeSelectorType.properties.ControlType
+    if ($controlType -notmatch 'List|50008') {
+        throw "ModeSelector must expose the List UIA control type. Actual=$controlType"
+    }
+    $railWidthDip = Convert-ToDip -Pixels ([double]$rail.width) -Dpi $Dpi
+    $clientWidthDip = Get-ClientWidthDip -Dpi $Dpi
+    $expectedRailWidthDip = Assert-RailWidthDip -WidthDip $railWidthDip -WindowWidthDip $clientWidthDip
+    $compact = $expectedRailWidthDip -eq $CompactRailDip
+
+    foreach ($id in @('ChatModeItem', 'VideoModeItem', 'HanhuaModeItem')) {
+        Get-Element $id | Out-Null
+    }
+
+    $recentStrip = Find-VisibleElement 'RecentChatStrip'
+    if ($compact) {
+        if ($null -ne $recentStrip) {
+            Assert-RecentStripBounds -Strip $recentStrip -Workspace (Get-Element 'WorkspaceLayoutHost')
+            Get-Element 'ResumeRecentChat' | Out-Null
+        }
+    }
+    elseif ($null -ne $recentStrip) {
+        throw 'RecentChatStrip must be hidden while WorkspaceRail is in its wide layout.'
+    }
+
+    return [pscustomobject]@{
+        RailWidthDip = [math]::Round($railWidthDip, 1)
+        ClientWidthDip = [math]::Round($clientWidthDip, 1)
+        ExpectedRailWidthDip = $expectedRailWidthDip
+        IsCompact = $compact
+        ModeSelector = $modeSelector.automationId
+        ModeSelectorControlType = $controlType
+        RecentChatStripVisible = $null -ne $recentStrip
+    }
+}
 
 function Get-SelectedMode($Modes) {
     foreach ($mode in $Modes) {
@@ -201,6 +321,14 @@ function Get-MaximumWorkspaceWidthDip([int]$Dpi) {
     return [math]::Min(1440.0, $clientWidthDip - 48.0)
 }
 
+function Get-ClientWidthDip([int]$Dpi) {
+    $client = [WorkspaceLayoutNative+RECT]::new()
+    if (-not [WorkspaceLayoutNative]::GetClientRect($hwndPtr, [ref]$client)) {
+        throw 'GetClientRect failed for the Local AI window.'
+    }
+    return Convert-ToDip -Pixels ($client.Right - $client.Left) -Dpi $Dpi
+}
+
 function Assert-SharedEdges([string]$Mode, [string[]]$SurfaceIds, [int]$Dpi) {
     $surfaces = @($SurfaceIds | ForEach-Object { Get-Element $_ })
     $reference = $surfaces[0]
@@ -211,10 +339,70 @@ function Assert-SharedEdges([string]$Mode, [string[]]$SurfaceIds, [int]$Dpi) {
     $widthDip = Convert-ToDip -Pixels ([double]$reference.width) -Dpi $Dpi
     return [pscustomobject]@{
         Mode = $Mode
+        IsLanding = $false
         LeadingPx = [int]$reference.x
         TrailingPx = [int](Get-Right $reference)
+        CenterPx = $null
         WidthDip = [math]::Round($widthDip, 1)
     }
+}
+
+function Assert-EmptyChatLanding([string]$Mode, [int]$Dpi) {
+    $landingTitle = Get-Element 'ChatEmptyState'
+    $composer = Get-Element 'ChatComposerSurface'
+    $input = Get-Element 'MessageInput'
+    $workspace = Get-Element 'WorkspaceLayoutHost'
+    if ($null -ne (Find-VisibleElement 'ChatInputResizeBar')) {
+        throw 'Automatic empty-chat layout must hide the chat resize bar.'
+    }
+    $composerWidthDip = Convert-ToDip -Pixels ([double]$composer.width) -Dpi $Dpi
+    Assert-NearlyEqual -Expected 720 -Actual $composerWidthDip -Tolerance 8 -Description 'Empty-chat editor must use the centered 720-DIP landing column'
+    $composerCenter = [double]$composer.x + [double]$composer.width / 2
+    $workspaceCenter = [double]$workspace.x + [double]$workspace.width / 2
+    $inputCenter = [double]$input.x + [double]$input.width / 2
+    Assert-NearlyEqual -Expected $workspaceCenter -Actual $composerCenter -Tolerance $EdgeTolerancePx -Description 'Empty-chat editor must remain centered in the shared workspace'
+    Assert-NearlyEqual -Expected $composerCenter -Actual $inputCenter -Tolerance $EdgeTolerancePx -Description 'Real MessageInput must share the empty-chat editor column'
+    if ([double]$landingTitle.x -lt [double]$composer.x -or (Get-Right $landingTitle) -gt (Get-Right $composer)) {
+        throw 'The empty-chat title must remain inside the centered editor column.'
+    }
+    $recent = Find-VisibleElement 'ResumeRecentChat'
+    if ($null -ne $recent -and ([double]$recent.x -lt [double]$composer.x -or (Get-Right $recent) -gt (Get-Right $composer))) {
+        throw 'Recent-chat continuation must remain inside the centered empty-chat editor column.'
+    }
+    return [pscustomobject]@{
+        Mode = $Mode
+        IsLanding = $true
+        LeadingPx = [int]$composer.x
+        TrailingPx = [int](Get-Right $composer)
+        CenterPx = [math]::Round($composerCenter, 1)
+        WidthDip = [math]::Round($composerWidthDip, 1)
+    }
+}
+
+function Assert-EmptyTaskLanding([string]$Mode, [string]$TitleId, [string]$ComposerId, [string]$InputId, [int]$Dpi) {
+    $title = Get-Element $TitleId
+    $composer = Get-Element $ComposerId
+    $input = Get-Element $InputId
+    $workspace = Get-Element 'WorkspaceLayoutHost'
+    $composerWidthDip = Convert-ToDip -Pixels ([double]$composer.width) -Dpi $Dpi
+    Assert-NearlyEqual -Expected 720 -Actual $composerWidthDip -Tolerance 8 -Description "$Mode empty-task editor must use the shared 720-DIP landing column"
+    $composerCenter = [double]$composer.x + [double]$composer.width / 2
+    $workspaceCenter = [double]$workspace.x + [double]$workspace.width / 2
+    Assert-NearlyEqual -Expected $workspaceCenter -Actual $composerCenter -Tolerance $EdgeTolerancePx -Description "$Mode empty-task editor must remain centered in the workspace"
+    if ([double]$title.x -lt [double]$composer.x -or (Get-Right $title) -gt (Get-Right $composer)) {
+        throw "$Mode empty-task title must remain inside the shared 720-DIP landing column."
+    }
+    return [pscustomobject]@{
+        Mode = $Mode; IsLanding = $true; LeadingPx = [int]$composer.x; TrailingPx = [int](Get-Right $composer)
+        CenterPx = [math]::Round($composerCenter, 1); WidthDip = [math]::Round($composerWidthDip, 1)
+    }
+}
+
+function Assert-ChatGeometry([string]$Mode, [string[]]$SurfaceIds, [int]$Dpi) {
+    if ($null -ne (Find-VisibleElement 'ChatEmptyState')) {
+        return Assert-EmptyChatLanding -Mode $Mode -Dpi $Dpi
+    }
+    return Assert-SharedEdges -Mode $Mode -SurfaceIds $SurfaceIds -Dpi $Dpi
 }
 
 $modes = @(
@@ -229,18 +417,25 @@ $modes = @(
         Ready = 'VideoTaskStatusSurface'
         Surfaces = @('WorkspaceModeToolbar', 'VideoTaskStatusSurface', 'VideoPreviewSurface', 'VideoComposerSurface', 'VideoCommandSurface')
         Name = 'video'
+        LandingTitle = 'VideoEmptyStateHost'
+        LandingComposer = 'VideoComposerSurface'
+        LandingInput = 'VideoPromptInput'
     },
     [pscustomobject]@{
         Item = 'HanhuaModeItem'
         Ready = 'HanhuaTaskStatusSurface'
         Surfaces = @('WorkspaceModeToolbar', 'HanhuaTaskStatusSurface', 'HanhuaPrimarySurface', 'HanhuaComposerSurface', 'HanhuaCommandSurface')
         Name = 'hanhua'
+        LandingTitle = 'HanhuaEmptyState'
+        LandingComposer = 'HanhuaComposerSurface'
+        LandingInput = 'HanhuaPickFolderSurface'
     }
 )
 
 function Select-Mode($Mode) {
     Invoke-WinAppJson -Arguments @('ui', 'invoke', $Mode.Item, '-w', $hwnd, '--json') | Out-Null
     Wait-ForElement $Mode.Ready | Out-Null
+    Wait-ForLayoutSettled -AutomationIds @('WorkspaceRail', 'WorkspaceLayoutHost', $Mode.Ready)
 }
 
 $dpi = [int][WorkspaceLayoutNative]::GetDpiForWindow($hwndPtr)
@@ -252,36 +447,44 @@ try {
     if ($wasMinimized) { [WorkspaceLayoutNative]::ShowWindow($hwndPtr, 9) | Out-Null }
     if ($wasMaximized) { [WorkspaceLayoutNative]::ShowWindow($hwndPtr, 9) | Out-Null }
     Wait-ForWindowState $false
+    Wait-ForLayoutSettled -AutomationIds @('WorkspaceRail', 'WorkspaceLayoutHost')
 
     $ordinary = @()
     foreach ($mode in $modes) {
         Select-Mode $mode
-        $ordinary += Assert-SharedEdges -Mode "ordinary-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi
+        $ordinary += if ($mode.Name -eq 'chat') { Assert-ChatGeometry -Mode "ordinary-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi } elseif ($mode.LandingTitle -and $null -ne (Find-VisibleElement $mode.LandingTitle)) { Assert-EmptyTaskLanding -Mode "ordinary-$($mode.Name)" -TitleId $mode.LandingTitle -ComposerId $mode.LandingComposer -InputId $mode.LandingInput -Dpi $dpi } else { Assert-SharedEdges -Mode "ordinary-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi }
     }
     Assert-StatePageEdges -State 'ordinary' -Measurements $ordinary
+    $ordinaryRail = Assert-WorkspaceRail -Dpi $dpi
 
     [WorkspaceLayoutNative]::ShowWindow($hwndPtr, 3) | Out-Null
     Wait-ForWindowState $true
+    Wait-ForLayoutSettled -AutomationIds @('WorkspaceRail', 'WorkspaceLayoutHost')
     $expectedMaximumDip = Get-MaximumWorkspaceWidthDip -Dpi $dpi
     if ($expectedMaximumDip -le 0) { throw "The maximized client width leaves no workspace. ExpectedDip=$expectedMaximumDip" }
     $maximum = @()
     foreach ($mode in $modes) {
         Select-Mode $mode
-        $state = Assert-SharedEdges -Mode "maximum-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi
-        Assert-NearlyEqual -Expected $expectedMaximumDip -Actual $state.WidthDip -Tolerance 8 -Description "Maximum $($mode.Name) workspace width differs from the client-width budget"
+        $state = if ($mode.Name -eq 'chat') { Assert-ChatGeometry -Mode "maximum-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi } elseif ($mode.LandingTitle -and $null -ne (Find-VisibleElement $mode.LandingTitle)) { Assert-EmptyTaskLanding -Mode "maximum-$($mode.Name)" -TitleId $mode.LandingTitle -ComposerId $mode.LandingComposer -InputId $mode.LandingInput -Dpi $dpi } else { Assert-SharedEdges -Mode "maximum-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi }
+        if (-not $state.IsLanding) {
+            Assert-NearlyEqual -Expected $expectedMaximumDip -Actual $state.WidthDip -Tolerance 8 -Description "Maximum $($mode.Name) workspace width differs from the client-width budget"
+        }
         $maximum += $state
     }
     Assert-StatePageEdges -State 'maximum' -Measurements $maximum
+    $maximumRail = Assert-WorkspaceRail -Dpi $dpi
 
     [WorkspaceLayoutNative]::ShowWindow($hwndPtr, 9) | Out-Null
     Wait-ForWindowState $false
+    Wait-ForLayoutSettled -AutomationIds @('WorkspaceRail', 'WorkspaceLayoutHost')
     $restored = @()
     foreach ($mode in $modes) {
         Select-Mode $mode
-        $restored += Assert-SharedEdges -Mode "restored-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi
+        $restored += if ($mode.Name -eq 'chat') { Assert-ChatGeometry -Mode "restored-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi } elseif ($mode.LandingTitle -and $null -ne (Find-VisibleElement $mode.LandingTitle)) { Assert-EmptyTaskLanding -Mode "restored-$($mode.Name)" -TitleId $mode.LandingTitle -ComposerId $mode.LandingComposer -InputId $mode.LandingInput -Dpi $dpi } else { Assert-SharedEdges -Mode "restored-$($mode.Name)" -SurfaceIds $mode.Surfaces -Dpi $dpi }
     }
     Assert-StatePageEdges -State 'restored' -Measurements $restored
     Assert-RestoredMatchesOrdinary -Ordinary $ordinary -Restored $restored
+    $restoredRail = Assert-WorkspaceRail -Dpi $dpi
 
     [pscustomobject]@{
         Result = 'PASS'
@@ -291,6 +494,11 @@ try {
         Dpi = $dpi
         ExpectedMaximumWorkspaceDip = [math]::Round($expectedMaximumDip, 1)
         WidthCapCoverage = if ($expectedMaximumDip -gt 1040) { 'covered' } else { 'not-covered: maximized client width does not cross 1040 DIP' }
+        Rails = [pscustomobject]@{
+            Ordinary = $ordinaryRail
+            Maximum = $maximumRail
+            Restored = $restoredRail
+        }
         Ordinary = $ordinary
         Maximum = $maximum
         Restored = $restored

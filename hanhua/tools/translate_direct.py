@@ -42,7 +42,7 @@ def resolve_engine(engine: str | None) -> str:
     return "mt"
 
 
-def call(url: str, key: str, model: str, texts: list[str], *, engine: str) -> list[str]:
+def call(url: str, key: str, model: str, texts: list[str], *, engine: str, glossary: str = "") -> list[str]:
     if engine == "local" or not local_qwen.is_qwen_mt(model):
         return local_qwen.translate_chat(
             url,
@@ -51,19 +51,20 @@ def call(url: str, key: str, model: str, texts: list[str], *, engine: str) -> li
             texts,
             local_qwen.GAME_SYSTEM,
             timeout=local_qwen.TIMEOUT if engine == "local" else 180,
+            glossary=glossary,
         )
-    payload = local_qwen.mt_payload(model, texts)
+    payload = local_qwen.mt_payload(model, texts, terms=local_qwen.glossary_terms(glossary))
     data = local_qwen.post_chat(url, payload, key, timeout=180)
     return local_qwen.parse_reply(local_qwen.message_text(data), len(texts))
 
 
 def _call_with_retry(
-    url: str, key: str, model: str, batch: list[str], *, engine: str
+    url: str, key: str, model: str, batch: list[str], *, engine: str, glossary: str = ""
 ) -> list[str]:
     last_exc: Exception | None = None
     for attempt in range(4):
         try:
-            return call(url, key, model, batch, engine=engine)
+            return call(url, key, model, batch, engine=engine, glossary=glossary)
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
             wait = 2 ** attempt
@@ -76,6 +77,7 @@ def _call_with_retry(
 def translate_mapping(
     data: dict[str, str], dest: Path, *, engine: str | None = None
 ) -> dict[str, str]:
+    glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
     keys = [k for k, v in data.items() if not v or v == k]
     kind = resolve_engine(engine)
     if kind == "local":
@@ -97,13 +99,13 @@ def translate_mapping(
     for i in range(0, len(keys), chunk):
         batch = keys[i : i + chunk]
         try:
-            out = _call_with_retry(url, key, model, batch, engine=kind)
+            out = _call_with_retry(url, key, model, batch, engine=kind, glossary=glossary)
         except Exception as exc:  # noqa: BLE001
             print(f"batch failed, trying one by one: {type(exc).__name__}: {exc}")
             out = []
             for one in batch:
                 try:
-                    out.extend(_call_with_retry(url, key, model, [one], engine=kind))
+                    out.extend(_call_with_retry(url, key, model, [one], engine=kind, glossary=glossary))
                 except Exception as one_exc:  # noqa: BLE001
                     preview = one.replace("\n", " ")[:40]
                     print(f"skip {type(one_exc).__name__}: {preview}")

@@ -21,7 +21,7 @@ process.env.HF_HUB_OFFLINE = "1";
 process.env.TRANSFORMERS_OFFLINE = "1";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(scriptDir, "..");
+const root = path.resolve(process.env.LOCAL_AI_APPLICATION_ROOT || path.join(scriptDir, ".."));
 const runtimeRoot = path.resolve(process.env.MEMOS_HOME || path.join(root, "runtime"));
 const configFile = path.resolve(process.env.MEMOS_CONFIG_FILE || path.join(runtimeRoot, "config.yaml"));
 const transformersCache = path.resolve(process.env.MEMOS_TRANSFORMERS_CACHE || path.join(root, "runtime", "transformers-cache"));

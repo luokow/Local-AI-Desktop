@@ -68,6 +68,36 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
         return true;
     }
 
+    /// <summary>
+    /// A service shutdown is unsafe while ComfyUI reports any pending or
+    /// running work, including work submitted by another client.
+    /// An unavailable queue endpoint is treated as occupied by the caller.
+    /// </summary>
+    public async Task<bool> HasRunningOrQueuedWorkAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            using var response = await _http.GetAsync(new Uri(configuration.BaseUri, "queue"), timeout.Token);
+            if (!response.IsSuccessStatusCode) return true;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return true;
+            foreach (var name in new[] { "queue_running", "queue_pending" })
+            {
+                if (!document.RootElement.TryGetProperty(name, out var items)
+                    || items.ValueKind != JsonValueKind.Array
+                    || items.GetArrayLength() > 0)
+                    return true;
+            }
+            return false;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return true;
+        }
+    }
+
     public async Task<bool> EnsureAvailableAsync(CancellationToken cancellationToken = default)
     {
         await _startGate.WaitAsync(cancellationToken);
@@ -97,7 +127,7 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            foreach (var argument in new[] { "main.py", "--listen", configuration.BindHost, "--port", configuration.Port.ToString(), "--lowvram", "--reserve-vram", "1.0" })
+            foreach (var argument in new[] { main, "--listen", configuration.BindHost, "--port", configuration.Port.ToString(), "--lowvram", "--reserve-vram", "1.0" })
                 startInfo.ArgumentList.Add(argument);
 
             _owned = Process.Start(startInfo) ?? throw new InvalidOperationException("无法启动本地 ComfyUI。");
@@ -145,25 +175,44 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
         }
     }
 
+    public async Task StopIdleServiceAsync(CancellationToken cancellationToken = default)
+    {
+        if (!LocalServicePort.HasNoListener(configuration.Port) && await HasRunningOrQueuedWorkAsync(cancellationToken))
+            throw new InvalidOperationException("视频服务仍有任务，或无法确认队列已经清空，请稍后重试。");
+        await StopServiceAsync(cancellationToken);
+    }
+
     public async Task StopServiceAsync(CancellationToken cancellationToken = default)
     {
         await StopOwnedAsync(cancellationToken);
-        if (LocalServicePort.HasNoListener(configuration.Port) || !await IsHealthyAsync(cancellationToken)) return;
+        if (LocalServicePort.HasNoListener(configuration.Port)) return;
+        if (!await IsHealthyAsync(cancellationToken))
+            throw new InvalidOperationException($"端口 {configuration.BindHost}:{configuration.Port} 仍有未能确认的服务，未执行关闭。");
 
         var pid = await QwenServiceManager.TryFindListeningPidAsync(configuration.Port, cancellationToken);
-        if (pid is null) return;
+        if (pid is null)
+            throw new InvalidOperationException($"未能读取端口 {configuration.BindHost}:{configuration.Port} 的监听进程，未执行关闭。");
 
         try
         {
             using var process = Process.GetProcessById(pid.Value);
             string? actualExecutable = null;
             try { actualExecutable = process.MainModule?.FileName; }
-            catch (System.ComponentModel.Win32Exception) { return; }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                throw new InvalidOperationException("无法读取监听进程路径，未执行关闭。", error);
+            }
 
-            var venvPython = Path.Combine(configuration.ComfyUiRoot, ".venv", "Scripts", "python.exe");
+            var venvPython = Path.GetFullPath(Path.Combine(configuration.ComfyUiRoot, ".venv", "Scripts", "python.exe"));
             var expected = ComfyUiProcessIdentity.ExpectedExecutables(venvPython);
             if (actualExecutable is null || !ComfyUiProcessIdentity.MatchesExpectedExecutable(actualExecutable, expected))
-                return;
+                throw new InvalidOperationException("监听进程不属于当前 ComfyUI 环境，未执行关闭。");
+
+            var argv = await TryGetSystemArgumentsAsync(cancellationToken);
+            var configuredMain = Path.GetFullPath(Path.Combine(configuration.ComfyUiRoot, "main.py"));
+            if (argv is not [var startedMain, ..]
+                || !MatchesConfiguredMain(startedMain, configuredMain))
+                throw new InvalidOperationException("无法确认复用的 ComfyUI 由当前档案启动，未执行关闭。");
 
             process.Kill(entireProcessTree: true);
             await process.WaitForExitAsync(cancellationToken);
@@ -175,6 +224,7 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
         catch (InvalidOperationException)
         {
             // Listener exited while its identity was being checked.
+            throw;
         }
     }
 
@@ -228,6 +278,49 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
 
     private async Task<bool> ProbeSystemStatsAsync(CancellationToken cancellationToken)
         => await ProbeAsync("system_stats", static _ => true, cancellationToken);
+
+    private async Task<IReadOnlyList<string>?> TryGetSystemArgumentsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            using var response = await _http.GetAsync(new Uri(configuration.BaseUri, "system_stats"), timeout.Token);
+            if (!response.IsSuccessStatusCode) return null;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+            if (!document.RootElement.TryGetProperty("system", out var system)
+                || system.ValueKind != JsonValueKind.Object
+                || !system.TryGetProperty("argv", out var argv)
+                || argv.ValueKind != JsonValueKind.Array)
+                return null;
+
+            var values = new List<string>();
+            foreach (var argument in argv.EnumerateArray())
+            {
+                if (argument.ValueKind != JsonValueKind.String || argument.GetString() is not { } value)
+                    return null;
+                values.Add(value);
+            }
+            return values;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool MatchesConfiguredMain(string startedMain, string configuredMain)
+    {
+        if (!Path.IsPathFullyQualified(startedMain)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(startedMain), configuredMain, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 
     private async Task<bool> ProbeNodeAsync(string nodeClass, CancellationToken cancellationToken)
         => await ProbeAsync($"object_info/{Uri.EscapeDataString(nodeClass)}", raw =>

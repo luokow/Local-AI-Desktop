@@ -7,6 +7,8 @@ public static class HanhuaCommand
     public const string LocalPortEnv = "HANHUA_LOCAL_PORT";
     public const string CloudConfigEnv = "HANHUA_CLOUD_CONFIG";
     public const string UnityEngineEnv = "HANHUA_UNITY_ENGINE";
+    public const string GlossaryEnv = "HANHUA_GLOSSARY";
+    public const string WorkRootEnv = "LOCAL_AI_HANHUA_WORK_ROOT";
     public const string UnityRuntimeMarker = ".hanhua-unity-runtime.json";
 
     public static string? ResolveFillModel(LocalChatSettings settings, string? localModel = null)
@@ -50,7 +52,13 @@ public static class HanhuaCommand
     }
 
     public static string ImageWorkPath(string packRoot, string jobId)
-        => Path.Combine(packRoot, "work", "_local_ai", jobId);
+    {
+        var configured = Environment.GetEnvironmentVariable(WorkRootEnv);
+        var root = string.IsNullOrWhiteSpace(configured)
+            ? Path.Combine(packRoot, "work")
+            : Path.GetFullPath(configured);
+        return Path.Combine(root, "_local_ai", jobId);
+    }
 
     public static bool LooksLikeUnity(string path)
         => ResolveUnityRoot(path) is not null;
@@ -98,19 +106,18 @@ public static class HanhuaCommand
         HanhuaEngine engine,
         string gamePath,
         string? localModel = null,
-        int? localPort = null)
+        int? localPort = null, string? glossary = null)
     {
         if (LooksLikeUnity(gamePath))
-            return UnityCommand(settings, engine, gamePath, null, localModel, localPort);
+            return UnityCommand(settings, engine, gamePath, null, localModel, localPort, glossary);
         var launch = Python(
             settings,
             "one_click_rm.py",
             engine == HanhuaEngine.LocalQwen
                 ? ["--local", "--progress-jsonl", gamePath]
                 : ["--progress-jsonl", gamePath]);
-        if (engine != HanhuaEngine.LocalQwen)
-            return WithCloudConfig(launch, settings);
-        return WithFillModel(launch, settings, localModel, localPort);
+        var configured = engine != HanhuaEngine.LocalQwen ? WithCloudConfig(launch, settings) : WithFillModel(launch, settings, localModel, localPort);
+        return WithGlossary(configured, glossary);
     }
 
     public static HanhuaLaunch Unity(
@@ -119,21 +126,21 @@ public static class HanhuaCommand
         string gamePath,
         bool fill,
         string? localModel = null,
-        int? localPort = null)
+        int? localPort = null, string? glossary = null)
     {
-        return UnityCommand(settings, engine, gamePath, fill ? "--fill" : "--install-only", localModel, localPort);
+        return UnityCommand(settings, engine, gamePath, fill ? "--fill" : "--install-only", localModel, localPort, glossary);
     }
 
     public static HanhuaLaunch UnityPlay(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
-        string? localModel = null, int? localPort = null)
-        => UnityCommand(settings, engine, gamePath, "--play", localModel, localPort);
+        string? localModel = null, int? localPort = null, string? glossary = null)
+        => UnityCommand(settings, engine, gamePath, "--play", localModel, localPort, glossary);
 
     public static HanhuaLaunch UnityPrefill(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
-        string? localModel = null, int? localPort = null)
-        => UnityCommand(settings, engine, gamePath, "--prepared-fill", localModel, localPort);
+        string? localModel = null, int? localPort = null, string? glossary = null)
+        => UnityCommand(settings, engine, gamePath, "--prepared-fill", localModel, localPort, glossary);
 
     private static HanhuaLaunch UnityCommand(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
-        string? action, string? localModel, int? localPort)
+        string? action, string? localModel, int? localPort, string? glossary)
     {
         var root = ResolveUnityRoot(gamePath) ?? Path.GetFullPath(gamePath);
         string[] args = action switch
@@ -148,9 +155,8 @@ public static class HanhuaCommand
             [UnityEngineEnv] = HanhuaEngineCodec.ToJson(engine),
         };
         launch = launch with { Environment = environment };
-        if (engine != HanhuaEngine.LocalQwen)
-            return WithCloudConfig(launch, settings);
-        return AttachLocalPort(WithFillModel(launch, settings, localModel), localPort);
+        var configured = engine != HanhuaEngine.LocalQwen ? WithCloudConfig(launch, settings) : AttachLocalPort(WithFillModel(launch, settings, localModel), localPort);
+        return WithGlossary(configured, glossary);
     }
 
     public static HanhuaLaunch ImageOcr(LocalChatSettings settings, string sourcePath, string workPath)
@@ -164,7 +170,7 @@ public static class HanhuaCommand
         HanhuaEngine engine,
         string workPath,
         string? localModel = null,
-        int? localPort = null)
+        int? localPort = null, string? glossary = null)
     {
         var launch = Python(
             settings,
@@ -172,9 +178,7 @@ public static class HanhuaCommand
             engine == HanhuaEngine.Aliyun
                 ? ["--mt", "--progress-jsonl", workPath]
                 : ["--progress-jsonl", workPath]);
-        if (engine == HanhuaEngine.Aliyun)
-            return WithCloudConfig(launch, settings);
-        return WithFillModel(launch, settings, localModel, localPort);
+        return WithGlossary(engine == HanhuaEngine.Aliyun ? WithCloudConfig(launch, settings) : WithFillModel(launch, settings, localModel, localPort), glossary);
     }
 
     public static HanhuaLaunch ImageFillCatchUp(
@@ -182,15 +186,13 @@ public static class HanhuaCommand
         HanhuaEngine engine,
         string workPath,
         string? localModel = null,
-        int? localPort = null)
+        int? localPort = null, string? glossary = null)
     {
         var arguments = new List<string> { "--leftover", "--progress-jsonl", workPath };
         if (engine == HanhuaEngine.Aliyun)
             arguments.Insert(0, "--mt");
         var launch = Python(settings, "fill_ocr_local.py", arguments);
-        if (engine == HanhuaEngine.Aliyun)
-            return WithCloudConfig(launch, settings);
-        return WithFillModel(launch, settings, localModel, localPort);
+        return WithGlossary(engine == HanhuaEngine.Aliyun ? WithCloudConfig(launch, settings) : WithFillModel(launch, settings, localModel, localPort), glossary);
     }
 
     public static HanhuaLaunch ImageTypeset(LocalChatSettings settings, string workPath)
@@ -263,6 +265,14 @@ public static class HanhuaCommand
         {
             [LocalPortEnv] = localPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
+        return launch with { Environment = env };
+    }
+
+    public static HanhuaLaunch WithGlossary(HanhuaLaunch launch, string? glossary)
+    {
+        var value = (glossary ?? "").Trim();
+        if (value.Length == 0) return launch;
+        var env = new Dictionary<string, string>(launch.Environment, StringComparer.Ordinal) { [GlossaryEnv] = value };
         return launch with { Environment = env };
     }
 

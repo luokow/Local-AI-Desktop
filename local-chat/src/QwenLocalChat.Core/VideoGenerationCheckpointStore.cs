@@ -30,7 +30,9 @@ public sealed record VideoGenerationCheckpoint(
     [property: JsonPropertyName("run_id")] string? RunId = null,
     [property: JsonPropertyName("session_id")] string? SessionId = null,
     [property: JsonPropertyName("prompt_sha256")] string? PromptSha256 = null,
-    [property: JsonPropertyName("media_sha256")] string? MediaSha256 = null)
+    [property: JsonPropertyName("media_sha256")] string? MediaSha256 = null,
+    [property: JsonPropertyName("lora_enabled")] bool LoraEnabled = false,
+    [property: JsonPropertyName("lora_strength")] double LoraStrength = 0.8)
 {
     public const int CurrentSchemaVersion = 2;
     public const string H3NestedTensorFormat = "h3_nested_tensor_v1";
@@ -75,7 +77,9 @@ public sealed record VideoGenerationCheckpoint(
         && Height == binding.Height
         && DurationSeconds == binding.DurationSeconds
         && Steps == binding.Steps
-        && Seed == binding.Seed;
+        && Seed == binding.Seed
+        && LoraEnabled == binding.LoraEnabled
+        && LoraStrength.Equals(binding.LoraStrength);
 
     public static VideoGenerationCheckpoint CreateH3(
         H3CheckpointBinding binding,
@@ -110,7 +114,9 @@ public sealed record VideoGenerationCheckpoint(
             binding.RunId,
             binding.SessionId,
             binding.PromptSha256,
-            binding.MediaSha256);
+            binding.MediaSha256,
+            binding.LoraEnabled,
+            binding.LoraStrength);
     }
 }
 
@@ -131,7 +137,9 @@ public sealed record H3CheckpointBinding(
     int DurationSeconds,
     int Steps,
     long Seed,
-    string Prompt = "")
+    string Prompt = "",
+    bool LoraEnabled = false,
+    double LoraStrength = 0.8)
 {
     public bool IsValid =>
         IsHex(RunId, 32)
@@ -140,7 +148,8 @@ public sealed record H3CheckpointBinding(
         && IsLowerHex(MediaSha256, 64)
         && !string.IsNullOrWhiteSpace(SessionId)
         && !string.IsNullOrWhiteSpace(ProfileId)
-        && Width > 0 && Height > 0 && DurationSeconds > 0 && Steps > 1 && Seed >= 0;
+        && Width > 0 && Height > 0 && DurationSeconds > 0 && Steps > 1 && Seed >= 0
+        && double.IsFinite(LoraStrength) && LoraStrength is >= 0 and <= 1;
 
     public static H3CheckpointBinding Create(
         string runId,
@@ -162,7 +171,9 @@ public sealed record H3CheckpointBinding(
             settings.DurationSeconds,
             settings.Steps,
             settings.Seed,
-            prompt);
+            prompt,
+            settings.LoraEnabled,
+            settings.LoraStrength);
 
     public static string NewRunId() => Guid.NewGuid().ToString("N");
 

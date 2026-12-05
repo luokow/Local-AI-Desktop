@@ -1,0 +1,116 @@
+// Private loopback stand-in for the text, translation and video services. No inference.
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+internal static class ModelFixture
+{
+    private static int Main(string[] args)
+    {
+        string root = Environment.GetEnvironmentVariable("LOCAL_AI_FRAME_TEST");
+        if (String.IsNullOrEmpty(root)) return 2;
+        string marker = Path.Combine(root, "enable-model-fixture");
+        if (!File.Exists(marker)) return 2;
+        int portIndex = Array.IndexOf(args, "--port");
+        int aliasIndex = Array.IndexOf(args, "--alias");
+        if (portIndex < 0 || portIndex + 1 >= args.Length) return 2;
+        int port = Int32.Parse(args[portIndex + 1]);
+        string alias = aliasIndex >= 0 ? args[aliasIndex + 1] : "comfy";
+        var listener = new TcpListener(IPAddress.Loopback, port);
+        listener.Start();
+        int pid = Process.GetCurrentProcess().Id;
+        File.WriteAllText(Path.Combine(root, "listener-" + port + ".pid"), pid.ToString());
+        string stop = Path.Combine(root, "exit-fixture-" + pid);
+        var deadline = DateTime.UtcNow.AddMinutes(3);
+        try
+        {
+            while (File.Exists(marker) && !File.Exists(stop) && DateTime.UtcNow < deadline)
+            {
+                if (!listener.Pending()) { Thread.Sleep(20); continue; }
+                using (var client = listener.AcceptTcpClient())
+                {
+                    client.ReceiveTimeout = 1500;
+                    try { Respond(client, alias, root, args); } catch (IOException) { }
+                }
+            }
+        }
+        finally { listener.Stop(); }
+        return 0;
+    }
+
+    private static string JsonString(string value)
+    {
+        return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    }
+
+    private static void Respond(TcpClient client, string alias, string root, string[] args)
+    {
+        var stream = client.GetStream();
+        var reader = new StreamReader(stream, Encoding.ASCII, false);
+        var request = reader.ReadLine();
+        if (String.IsNullOrEmpty(request)) return;
+        string path = request.Split(' ')[1];
+        int contentLength = 0;
+        bool chunked = false;
+        string line;
+        while (!String.IsNullOrEmpty(line = reader.ReadLine()))
+        {
+            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                contentLength = Int32.Parse(line.Substring(15).Trim(), CultureInfo.InvariantCulture);
+            if (line.StartsWith("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase))
+                chunked = line.IndexOf("chunked", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        if (chunked)
+        {
+            int count;
+            while ((count = Int32.Parse(reader.ReadLine().Split(';')[0], NumberStyles.HexNumber)) > 0)
+            {
+                Drain(reader, count);
+                reader.ReadLine();
+            }
+            reader.ReadLine();
+        }
+        else Drain(reader, contentLength);
+        string json = "{}";
+        if (path == "/v1/models") json = "{\"data\":[{\"id\":\"" + alias + "\"}]}";
+        else if (path == "/system_stats")
+            json = "{\"system\":{\"argv\":[" + String.Join(",", Array.ConvertAll(args, JsonString)) + "]}}";
+        else if (path == "/health") json = "{\"status\":\"ok\"}";
+        else if (path == "/props") json = "{\"default_generation_settings\":{\"n_ctx\":8192}}";
+        else if (path == "/slots") json = "[]";
+        else if (path == "/apply-template") json = "{\"prompt\":\"fixture\"}";
+        else if (path == "/tokenize") json = "{\"tokens\":[1,2]}";
+        else if (path == "/v1/chat/completions")
+        {
+            File.WriteAllText(Path.Combine(root, "chat-request-received"), "");
+            var deadline = DateTime.UtcNow.AddSeconds(12);
+            while (DateTime.UtcNow < deadline && !File.Exists(Path.Combine(root, "reply-to-chat")))
+                Thread.Sleep(25);
+            json = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"private-window-ok\"},\"finish_reason\":\"stop\"}]}";
+        }
+        else if (path.StartsWith("/object_info/")) json = "{\"" + Uri.UnescapeDataString(path.Substring(13)) + "\":{}}";
+        else if (path == "/queue") json = File.Exists(Path.Combine(root, "private-video-job"))
+            ? "{\"queue_running\":[[1,\"private-video-job\"]],\"queue_pending\":[]}"
+            : "{\"queue_running\":[],\"queue_pending\":[]}";
+        byte[] body = Encoding.UTF8.GetBytes(json);
+        byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+        stream.Write(header, 0, header.Length);
+        stream.Write(body, 0, body.Length);
+    }
+
+    private static void Drain(StreamReader reader, int count)
+    {
+        var buffer = new char[4096];
+        while (count > 0)
+        {
+            int n = reader.Read(buffer, 0, Math.Min(buffer.Length, count));
+            if (n == 0) throw new EndOfStreamException();
+            count -= n;
+        }
+    }
+}

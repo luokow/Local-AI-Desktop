@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.Storage.Pickers;
 using QwenLocalChat.Core;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -20,21 +22,13 @@ public sealed class HanhuaGpuNeedChangedEventArgs(HanhuaGpuNeed need, string? st
 
 public sealed partial class HanhuaPanel : UserControl
 {
-    // These fallbacks describe the status, divider, and command rows before WinUI has measured them.
-    // Composer and log limits live in Core so the bounds have an executable regression test.
-    private const double FallbackStatusOuterHeight = 54;
-    // The resize target remains a 24-DIP touch-sized control until it is measured.
-    // Reserving that full target avoids a first layout that accepts a drag only to
-    // move the command surface underneath it.
-    private const double FallbackResizeBarHeight = 24;
-    private const double FallbackCommandSurfaceHeight = 64;
     private readonly List<string> _log = [];
     private bool _logRefreshQueued;
     private bool _followJobLogOnLayout = true;
     private bool _changingLogViewport;
     private bool _logWrap = true;
     private bool _logFollow = true;
-    private double? _inputRatio;
+    private double? _sharedComposerHeight;
     private readonly HanhuaProcessHost _host = new();
     private readonly StringBuilder _detail = new();
     // The final script receipt describes what really changed. Do not replace it
@@ -50,27 +44,31 @@ public sealed partial class HanhuaPanel : UserControl
     private Func<HanhuaGpuNeed, CancellationToken, Task>? _prepareGpu;
     private Func<Task>? _releaseCancelledFillModel;
     private Func<string, Task<string?>>? _pickFolder;
-    private Action<HanhuaEngine>? _persistEngine;
     private Func<string?>? _fillModel;
     private Func<int?>? _fillPort;
     private CancellationTokenSource? _runCts;
     private HanhuaJob? _job;
     private IReadOnlyList<HanhuaPhase>? _runPhases;
     private bool _suppressEngine;
+    private bool _suppressGlossary;
+    private const int MaxGlossaryCharacters = 12_000;
     private HanhuaSessionWorkspace _sessions = HanhuaSessionWorkspace.FromJobs([]);
     private readonly SessionJobQueue<HanhuaQueuedStart> _queue = new(item => item.SessionId);
     private readonly Dictionary<string, List<string>> _sessionLogs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _sessionStatus = new(StringComparer.Ordinal);
     private string? _runningSessionId;
+    private string _idleStatus = "就绪";
     private readonly HashSet<string> _launchedUnityGames = new(StringComparer.OrdinalIgnoreCase);
 
     public HanhuaPanel()
     {
         InitializeComponent();
+        HanhuaComposerHost.SizeChanged += (_, _) => UpdateLandingTail();
         KindBox.SelectedIndex = 0;
         EngineBox.SelectedIndex = 0;
         HanhuaInputResizeBar.ResizeBy += ResizeInputArea;
         HanhuaInputResizeBar.RestoreAutomatic += RestoreAutomaticInputArea;
+        Loaded += (_, _) => UpdateLandingTail();
     }
 
     public bool IsBusy => _job?.Status is HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling;
@@ -95,10 +93,25 @@ public sealed partial class HanhuaPanel : UserControl
         SetIdleStatus(text);
     }
 
-    public event EventHandler? SettingsRequested;
+    /// <summary>Refreshes customizable empty-state copy without hiding task feedback.</summary>
+    public void SetIdleStatusText(string? text)
+    {
+        var previous = _idleStatus;
+        _idleStatus = NormalizeIdleStatus(text);
+        if (!ViewingRunning && DisplayedJob() is null
+            && (string.IsNullOrWhiteSpace(HanhuaStatusBox.Text)
+                || string.Equals(HanhuaStatusBox.Text, previous, StringComparison.Ordinal)
+                || string.Equals(HanhuaStatusBox.Text, "等待开始", StringComparison.Ordinal)))
+        {
+            HanhuaStatusBox.Text = _idleStatus;
+            HanhuaStatusBox.Visibility = string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetName(HanhuaStatusBox, _idleStatus);
+        }
+    }
+
     public event EventHandler<HanhuaGpuNeedChangedEventArgs>? GpuNeedChanged;
     public event EventHandler? WorkspaceContextChanged;
-    public event Action<double?>? InputRatioChanged;
+    public event Action<double?>? ComposerHeightChanged;
     public event Action<bool>? LogWrapChanged;
     public event Action<bool>? LogFollowChanged;
 
@@ -108,7 +121,6 @@ public sealed partial class HanhuaPanel : UserControl
     public void ApplyReadingLayout(ReadingLayoutPreferences preferences)
     {
         var value = ReadingLayoutPreferences.WithDefaults(preferences);
-        _inputRatio = value.HanhuaInputRatio;
         _logWrap = value.LogWrap;
         _logFollow = value.LogFollow;
         JobLogWrapToggle.IsChecked = _logWrap;
@@ -116,7 +128,7 @@ public sealed partial class HanhuaPanel : UserControl
         JobLogScrollViewer.HorizontalScrollMode = _logWrap ? ScrollMode.Disabled : ScrollMode.Enabled;
         JobLogScrollViewer.HorizontalScrollBarVisibility = _logWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         JobLogScrollViewer.Padding = value.CompactDensity ? new Thickness(6) : new Thickness(8);
-        HanhuaTaskOptions.Spacing = value.CompactDensity ? 8 : 12;
+        HanhuaComposerHost.Padding = WorkspaceLayoutMetrics.ComposerPadding(value.CompactDensity);
         JobLogHeader.Margin = value.CompactDensity ? new Thickness(4, 0, 4, 4) : new Thickness(4, 0, 4, 8);
         ApplyInputRatio();
         UpdateLogFollowChrome();
@@ -124,73 +136,90 @@ public sealed partial class HanhuaPanel : UserControl
 
     private void ResizeInputArea(double delta)
     {
-        if (HanhuaLayoutRoot.ActualHeight <= 0 || delta == 0) return;
-
-        var bounds = GetComposerRowBounds();
-        // DragDelta can arrive more than once before layout has refreshed ActualHeight.
-        // A pixel RowDefinition records the previous intended height immediately, unlike the
-        // composer surface whose 10-DIP top and bottom margins distort its rendered height.
-        var current = HanhuaComposerRow.Height.GridUnitType == GridUnitType.Pixel
-            ? HanhuaComposerRow.Height.Value
-            : Math.Clamp(HanhuaComposerRow.ActualHeight, bounds.Minimum, bounds.Maximum);
-        var next = Math.Clamp(current + delta, bounds.Minimum, bounds.Maximum);
-        HanhuaComposerRow.Height = new GridLength(next);
-        _inputRatio = Math.Clamp(next / HanhuaLayoutRoot.ActualHeight,
-            ReadingLayoutPreferences.MinimumManualInputRatio, ReadingLayoutPreferences.MaximumManualInputRatio);
-        InputRatioChanged?.Invoke(_inputRatio);
+        if (delta == 0) return;
+        var current = _sharedComposerHeight ?? HanhuaComposerHost.ActualHeight;
+        ComposerHeightChanged?.Invoke(current + delta);
     }
 
     private void RestoreAutomaticInputArea()
     {
-        _inputRatio = null;
+        ComposerHeightChanged?.Invoke(null);
+    }
+
+    public void SetSharedComposerHeight(double? height)
+    {
+        _sharedComposerHeight = height;
         ApplyInputRatio();
-        InputRatioChanged?.Invoke(null);
     }
 
     private void HanhuaLayoutRoot_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        UpdateLandingTail();
         ApplyInputRatio();
-        UpdateCompactPrimaryAction();
     }
 
-    // The command surface is fixed at the bottom.  Keep the primary action there only
-    // when both dimensions are constrained, so normal and wide workspaces retain the
-    // composer-local action while a manually shortened narrow composer cannot hide it.
-    private bool NeedsCompactPrimaryAction => HanhuaLayoutRoot.ActualWidth < 720
-        && HanhuaLayoutRoot.ActualHeight < 640;
-
-    private void UpdateCompactPrimaryAction()
+    private void UpdateEmptyPathDetails()
     {
-        var compact = NeedsCompactPrimaryAction;
-        ComposerStartButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        CompactComposerStartButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        if (HanhuaIntroduction is null || SourcePathText is null) return;
+        var path = SourcePathText.Text.Trim();
+        HanhuaIntroduction.Description = path.Length > 0 ? path : HanhuaProgressStatus.EmptyHint(SelectedKind);
+        UpdateDirectoryPickerChrome();
+    }
+
+    private string SourcePath => SourcePathText.Text.Trim();
+
+    private void SetSourcePath(string? path)
+    {
+        SourcePathText.Text = path?.Trim() ?? string.Empty;
+        UpdateEmptyPathDetails();
+    }
+
+    private void UpdateDirectoryPickerChrome()
+    {
+        if (HanhuaPickFolderSurface is null) return;
+        var kind = SelectedKind == HanhuaKind.Image ? "图片" : "游戏";
+        var hasSource = !string.IsNullOrWhiteSpace(SourcePath);
+        var action = hasSource ? $"更换{kind}目录" : $"选择{kind}目录";
+        HanhuaPickFolderLabel.Text = action;
+        SourcePathText.Visibility = hasSource ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(HanhuaPickFolderSurface,
+            hasSource ? $"{action}，当前目录 {SourcePath}" : action);
+        ToolTipService.SetToolTip(HanhuaPickFolderSurface,
+            hasSource ? $"{action}\n{SourcePath}" : $"从本机选择待汉化{kind}文件夹");
     }
 
     private void ApplyInputRatio()
     {
-        if (_inputRatio is not { } ratio || HanhuaLayoutRoot.ActualHeight <= 0)
+        if (DuplicateConfirmBar?.Visibility == Visibility.Visible || _sharedComposerHeight is null)
         {
+            HanhuaComposerHost.ClearValue(FrameworkElement.HeightProperty);
             HanhuaComposerRow.Height = GridLength.Auto;
             return;
         }
 
-        var bounds = GetComposerRowBounds();
-        HanhuaComposerRow.Height = new GridLength(Math.Clamp(
-            HanhuaLayoutRoot.ActualHeight * ratio,
-            bounds.Minimum,
-            bounds.Maximum));
+        // Row heights include the surface margin; setting the card itself keeps its
+        // visible outer height aligned with Chat and Video. The row remains Auto so
+        // the landing tail and command strip retain their normal flow.
+        HanhuaComposerRow.Height = GridLength.Auto;
+        HanhuaComposerHost.Height = _sharedComposerHeight.Value;
     }
 
-    private HanhuaComposerRowBounds GetComposerRowBounds()
+    internal WorkspaceIntroduction Introduction => HanhuaIntroduction;
+
+    private void UpdateLandingTail()
     {
-        var fixedOutsideComposer = OuterHeight(HanhuaTaskProgressSurface, FallbackStatusOuterHeight)
-            + OuterHeight(HanhuaInputResizeBar, FallbackResizeBarHeight)
-            + OuterHeight(HanhuaCommandSurface, FallbackCommandSurfaceHeight);
-        return HanhuaLayoutBounds.Calculate(HanhuaLayoutRoot.ActualHeight, fixedOutsideComposer);
+        if (HanhuaComposerHost is null) return;
+        bool landing = Introduction.Visibility == Visibility.Visible;
+        HanhuaComposerHost.MaxWidth = HanhuaInputResizeBar.MaxWidth = landing ? WorkspaceIntroduction.ColumnWidth : double.PositiveInfinity;
+        WorkspaceIntroduction.ArrangeTail(
+            HanhuaLandingTailRow,
+            landing,
+            HanhuaLayoutRoot.ActualHeight - HanhuaLayoutRoot.RowDefinitions[4].ActualHeight,
+            HanhuaComposerHost,
+            manualCardHeight: _sharedComposerHeight,
+            naturalCardHeight: WorkspaceLayoutMetrics.ComposerNaturalCardHeight(HanhuaComposerHost, HanhuaComposerGrid),
+            minimumContentHeight: WorkspaceLayoutMetrics.MinimumLandingContentHeight);
     }
-
-    private static double OuterHeight(FrameworkElement element, double fallback)
-        => Math.Max(fallback, element.ActualHeight + element.Margin.Top + element.Margin.Bottom);
 
     public void Configure(
         Func<LocalChatSettings> settings,
@@ -199,31 +228,28 @@ public sealed partial class HanhuaPanel : UserControl
         Func<HanhuaGpuNeed, CancellationToken, Task> prepareGpu,
         Func<Task> releaseCancelledFillModel,
         Func<string, Task<string?>> pickFolder,
-        Action<HanhuaEngine> persistEngine,
         string localChatRoot,
         Func<string?>? fillModel = null,
         Func<int?>? fillPort = null)
     {
+        string? restoredStatus = null;
         _settings = settings;
         _chatBusy = chatBusy;
         _videoBusy = videoBusy;
         _prepareGpu = prepareGpu;
         _releaseCancelledFillModel = releaseCancelledFillModel;
         _pickFolder = pickFolder;
-        _persistEngine = persistEngine;
         _fillModel = fillModel;
         _fillPort = fillPort;
         _store = new HanhuaJobStore(HanhuaJobStore.DefaultPath(localChatRoot));
-        _suppressEngine = true;
-        SelectTagged(EngineBox, HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(settings().HanhuaEngine)));
-        _suppressEngine = false;
         RefreshComposerHint();
         var freshInterrupt = _store.MarkInterruptedIfRunning();
         if (freshInterrupt is not null)
         {
             HasInterruptedWork = true;
             InterruptedWorkSummary = "有未完成的汉化任务。打开汉化页后可继续，不会自动开始。";
-            RestoreJob(freshInterrupt, freshInterrupt.Message ?? "上次汉化未完成。");
+            restoredStatus = freshInterrupt.Message ?? "上次汉化未完成。";
+            _job = freshInterrupt;
         }
         else
         {
@@ -235,7 +261,8 @@ public sealed partial class HanhuaPanel : UserControl
                 .FirstOrDefault();
             if (parked is not null)
             {
-                RestoreJob(parked, "上次汉化未完成。点「开始汉化」可从当前步骤继续。");
+                restoredStatus = "上次汉化未完成。点「开始汉化」可从当前步骤继续。";
+                _job = parked;
             }
             else
             {
@@ -243,30 +270,36 @@ public sealed partial class HanhuaPanel : UserControl
                 if (catchUp is not null)
                 {
                     _job = catchUp;
-                    SourcePathBox.Text = catchUp.SourcePath;
-                    SelectTagged(KindBox, catchUp.Kind == HanhuaKind.Image ? "image" : "game");
-                    OpenHanhuaOutputButton.IsEnabled = !string.IsNullOrWhiteSpace(catchUp.OutputPath);
-                    SetIdleStatus(HanhuaCompletion.RestoredMessage(
+                    restoredStatus = HanhuaCompletion.RestoredMessage(
                         catchUp,
                         catchUp.Kind == HanhuaKind.Image
                             ? "上次图片汉化可点补翻译，或点开始汉化选择接着上次/全新。"
-                            : "点「开始汉化」可更新游戏的预译资源和启动器。"));
+                            : "点「开始汉化」可更新游戏的预译资源和启动器。");
                 }
             }
         }
         _sessionStore = new HanhuaSessionStore(Path.Combine(localChatRoot, "data", "hanhua-sessions.json"));
-        var restored = _sessionStore.Load(_store.Load().Jobs);
+        var restored = _sessionStore.Load(
+            _store.Load().Jobs,
+            HanhuaEngineCodec.Parse(settings().HanhuaEngine));
         _sessions = restored.Workspace;
         _queue.ReplaceAll(restored.Queue);
+        HanhuaSession? recoveredSession = null;
         if (_job is not null)
         {
             var match = _sessions.Sessions.FirstOrDefault(session => session.JobId == _job.Id);
-            if (match is not null) _sessions.Select(match.Id);
+            if (match is null)
+            {
+                _sessions.Append(HanhuaSessionWorkspace.FromJob(_job));
+                match = _sessions.Sessions.First(session => session.JobId == _job.Id);
+            }
+            recoveredSession = match;
+            if (!restored.HasSavedSessions)
+                _sessions.Select(match.Id);
         }
-        else
-        {
-            ApplyActiveSessionToForm();
-        }
+        ApplyActiveSessionToForm();
+        if (_job is not null && recoveredSession is not null && restoredStatus is not null)
+            RestoreRecoveredJobState(recoveredSession.Id, _job, restoredStatus);
         PersistSessions();
         UpdateButtons();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
@@ -278,7 +311,8 @@ public sealed partial class HanhuaPanel : UserControl
     public void NewSession()
     {
         CaptureActiveForm();
-        _sessions.NewSession();
+        var defaultEngine = HanhuaEngineCodec.Parse(_settings?.Invoke().HanhuaEngine);
+        _sessions.NewSession(defaultEngine);
         ApplyActiveSessionToForm();
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
@@ -327,20 +361,24 @@ public sealed partial class HanhuaPanel : UserControl
         _sessionStatus[active.Id] = HanhuaStatusBox.Text;
         _sessions.Remember(active with
         {
-            SourcePath = SourcePathBox.Text.Trim(),
+            SourcePath = SourcePath,
             Kind = SelectedKind,
             Engine = SelectedEngine,
-            Title = HanhuaSession.TitleFor(SourcePathBox.Text),
+            Title = HanhuaSession.TitleFor(SourcePath),
+            Glossary = ActiveGlossary.Length <= MaxGlossaryCharacters ? ActiveGlossary : active.Glossary,
         });
     }
 
     private void ApplyActiveSessionToForm()
     {
         var active = _sessions.Active;
-        SourcePathBox.Text = active.SourcePath;
+        SetSourcePath(active.SourcePath);
         _suppressEngine = true;
         SelectTagged(KindBox, active.Kind == HanhuaKind.Image ? "image" : "game");
         SelectTagged(EngineBox, HanhuaEngineCodec.ToJson(active.Engine));
+        _suppressGlossary = true;
+        HanhuaGlossaryBox.Text = active.Glossary ?? "";
+        _suppressGlossary = false;
         _suppressEngine = false;
         RefreshComposerHint();
         _log.Clear();
@@ -351,7 +389,7 @@ public sealed partial class HanhuaPanel : UserControl
         if (ViewingRunning) ApplyProgressUi();
         else SetIdleStatus(_sessionStatus.TryGetValue(active.Id, out var status)
             ? status
-            : HanhuaCompletion.RestoredMessage(DisplayedJob(), "等待开始"));
+            : HanhuaCompletion.RestoredMessage(DisplayedJob(), _idleStatus));
         UpdateButtons();
     }
 
@@ -363,12 +401,14 @@ public sealed partial class HanhuaPanel : UserControl
         return _store.Load().Jobs.FirstOrDefault(job => job.Id == jobId);
     }
 
-    private void RestoreJob(HanhuaJob job, string status)
+    private void RestoreRecoveredJobState(string sessionId, HanhuaJob job, string status)
     {
-        _job = job;
-        SourcePathBox.Text = job.SourcePath;
-        SelectTagged(KindBox, job.Kind == HanhuaKind.Image ? "image" : "game");
-        AppendLog(status);
+        _sessionLogs[sessionId] = [status];
+        _sessionStatus[sessionId] = status;
+        if (_sessions.Active.Id != sessionId) return;
+        _log.Clear();
+        _log.Add(status);
+        RenderJobLog(resetScroll: true);
         OpenHanhuaOutputButton.IsEnabled = !string.IsNullOrWhiteSpace(job.OutputPath);
         SetIdleStatus(status);
     }
@@ -384,6 +424,82 @@ public sealed partial class HanhuaPanel : UserControl
     private HanhuaEngine SelectedEngine
         => HanhuaEngineCodec.Parse(EngineBox.SelectedItem is ComboBoxItem { Tag: string tag } ? tag : HanhuaEngineCodec.Local);
 
+    private string ActiveGlossary => NormalizeGlossary(HanhuaGlossaryBox.Text);
+
+    private static string NormalizeGlossary(string? value)
+        => string.Join('\n', (value ?? "").Replace("\r\n", "\n").Replace('\r', '\n')
+            .Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+
+    private static void ValidateGlossaryLength(string glossary)
+    {
+        if (glossary.Length > MaxGlossaryCharacters)
+            throw new ArgumentException($"术语表最多 {MaxGlossaryCharacters:N0} 个字符，避免超过 Windows 进程环境限制。请拆分后再导入。");
+    }
+
+    private void HanhuaGlossaryButton_Click(object sender, RoutedEventArgs e)
+    {
+        HanhuaGlossaryEditor.Visibility = HanhuaGlossaryEditor.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
+        if (HanhuaGlossaryEditor.Visibility == Visibility.Visible)
+            HanhuaGlossaryBox.Focus(FocusState.Keyboard);
+    }
+
+    private void ShowHanhuaComposerInfoFromMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (HanhuaComposerInfoButton.Flyout is Flyout flyout)
+            flyout.ShowAt(HanhuaComposerMoreButton);
+    }
+
+    private void FocusHanhuaTaskOptions_Click(object sender, RoutedEventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!KindBox.IsEnabled) return;
+            KindBox.Focus(FocusState.Programmatic);
+            KindBox.IsDropDownOpen = true;
+        });
+    }
+
+    private void FocusHanhuaJobLog_Click(object sender, RoutedEventArgs e)
+        => JobLogScrollViewer.Focus(FocusState.Keyboard);
+
+    private void HanhuaGlossaryBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressGlossary || _sessions.Sessions.Count == 0) return;
+        var glossary = ActiveGlossary;
+        if (glossary.Length > MaxGlossaryCharacters)
+        {
+            SetIdleStatus($"术语表最多 {MaxGlossaryCharacters:N0} 个字符，当前内容未保存。请拆分后再导入。");
+            return;
+        }
+        _sessions.Remember(_sessions.Active with { Glossary = glossary });
+        PersistSessions();
+    }
+
+    private async void ImportHanhuaGlossaryButton_Click(object sender, RoutedEventArgs e)
+    {
+        var requestedSessionId = _sessions.Active.Id;
+        var picker = new FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId);
+        picker.FileTypeFilter.Add(".txt");
+        picker.FileTypeFilter.Add(".csv");
+        picker.FileTypeFilter.Add(".json");
+        var file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+        try
+        {
+            var imported = HanhuaGlossary.Import(await File.ReadAllTextAsync(file.Path), Path.GetExtension(file.Path));
+            if (_sessions.Active.Id != requestedSessionId) return;
+            var combined = string.IsNullOrWhiteSpace(HanhuaGlossaryBox.Text)
+                ? imported : HanhuaGlossaryBox.Text.TrimEnd() + Environment.NewLine + imported;
+            ValidateGlossaryLength(NormalizeGlossary(combined));
+            HanhuaGlossaryBox.Text = combined;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException or ArgumentException)
+        {
+            SetIdleStatus($"读取术语表失败：{error.Message}");
+        }
+    }
+
     private string? FillModel(LocalChatSettings settings)
     {
         var fromCatalog = _fillModel?.Invoke();
@@ -398,15 +514,18 @@ public sealed partial class HanhuaPanel : UserControl
         var path = await _pickFolder(SelectedKind == HanhuaKind.Image ? "选择图片目录" : "选择游戏目录");
         if (string.IsNullOrWhiteSpace(path)) return;
         HideDuplicateConfirm();
-        SourcePathBox.Text = path;
+        SetSourcePath(path);
+        CaptureActiveForm();
+        PersistSessions();
+        SessionsChanged?.Invoke(this, EventArgs.Empty);
         UpdateButtons();
     }
 
     private void KindBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (HanhuaEmptyStateHint is null || CatchUpHanhuaButton is null) return;
+        if (HanhuaIntroduction is null || CatchUpHanhuaButton is null) return;
         HideDuplicateConfirm();
-        HanhuaEmptyStateHint.Text = HanhuaProgressStatus.EmptyHint(SelectedKind);
+        UpdateEmptyPathDetails();
         RefreshComposerHint();
         UpdateButtons();
         WorkspaceContextChanged?.Invoke(this, EventArgs.Empty);
@@ -415,8 +534,12 @@ public sealed partial class HanhuaPanel : UserControl
     private void EngineBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         RefreshComposerHint();
-        if (!_suppressEngine && _persistEngine is not null)
-            _persistEngine(SelectedEngine);
+        if (!_suppressEngine && _sessions.Sessions.Count > 0)
+        {
+            var active = _sessions.Active;
+            _sessions.Remember(active with { Engine = SelectedEngine });
+            PersistSessions();
+        }
         WorkspaceContextChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -460,9 +583,6 @@ public sealed partial class HanhuaPanel : UserControl
 
     private void DuplicateCancelButton_Click(object sender, RoutedEventArgs e)
         => HideDuplicateConfirm();
-
-    private void SettingsButton_Click(object sender, RoutedEventArgs e)
-        => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
     private static bool CanPlayUnity(HanhuaJob? job)
         => job is { Kind: HanhuaKind.Game, Status: HanhuaJobStatus.Succeeded, OutputPath.Length: > 0 }
@@ -563,7 +683,7 @@ public sealed partial class HanhuaPanel : UserControl
 
     private HanhuaJob? CatchUpTarget()
     {
-        var source = SourcePathBox.Text.Trim();
+        var source = SourcePath;
         var displayed = DisplayedJob();
         if (HanhuaCatchUp.CanCatchUp(displayed)
             && (string.IsNullOrWhiteSpace(source)
@@ -584,7 +704,7 @@ public sealed partial class HanhuaPanel : UserControl
         => _store is not null
             && HanhuaCatchUp.ShouldPromptInsteadOfFreshStart(
                 SelectedKind,
-                SourcePathBox.Text.Trim(),
+                SourcePath,
                 _job,
                 _store.Load().Jobs);
 
@@ -593,6 +713,7 @@ public sealed partial class HanhuaPanel : UserControl
         if (DuplicateConfirmBar is null) return;
         DuplicateConfirmText.Text = HanhuaProgressStatus.DuplicateStartPrompt;
         DuplicateConfirmBar.Visibility = Visibility.Visible;
+        ApplyInputRatio();
         SetIdleStatus(HanhuaProgressStatus.DuplicateStartPrompt);
     }
 
@@ -601,21 +722,25 @@ public sealed partial class HanhuaPanel : UserControl
         if (DuplicateConfirmBar is null || DuplicateConfirmBar.Visibility == Visibility.Collapsed)
             return;
         DuplicateConfirmBar.Visibility = Visibility.Collapsed;
+        ApplyInputRatio();
     }
 
-    private async Task StartAsync(bool catchUp = false)
+    private async Task StartAsync(bool catchUp = false, string? queuedGlossary = null)
     {
         HideDuplicateConfirm();
         if (_settings is null || _store is null || _prepareGpu is null || _releaseCancelledFillModel is null) return;
         var settings = _settings();
         var kind = SelectedKind;
         var engine = SelectedEngine;
-        var source = SourcePathBox.Text.Trim();
+        var source = SourcePath;
+        var glossary = queuedGlossary ?? ActiveGlossary;
+        try { ValidateGlossaryLength(glossary); }
+        catch (ArgumentException error) { SetIdleStatus(error.Message); return; }
         var blocked = HanhuaArbitration.RefuseHanhua(_chatBusy?.Invoke() == true, _videoBusy?.Invoke() == true);
         if (blocked is not null) { SetIdleStatus(blocked); return; }
         if (IsBusy && !HanhuaSlotPolicy.CanStart(1))
         {
-            QueueActiveStart(kind, engine, source, catchUp);
+            QueueActiveStart(kind, engine, source, catchUp, glossary);
             return;
         }
         HanhuaJob job;
@@ -637,7 +762,7 @@ public sealed partial class HanhuaPanel : UserControl
             }
             var missingCatchUp = HanhuaCommand.Validate(settings, kind);
             if (missingCatchUp is not null) { SetIdleStatus(missingCatchUp); return; }
-            SourcePathBox.Text = source;
+            SetSourcePath(source);
             SelectTagged(KindBox, kind == HanhuaKind.Image ? "image" : "game");
             _runPhases = HanhuaCatchUp.Phases(target);
             job = HanhuaCatchUp.Begin(target);
@@ -695,7 +820,7 @@ public sealed partial class HanhuaPanel : UserControl
         _completionReceipts.Clear();
         _log.Clear();
         RenderJobLog(resetScroll: true);
-        HanhuaEmptyState.Visibility = Visibility.Collapsed;
+        HanhuaIntroduction.Visibility = Visibility.Collapsed;
         ResultPreview.Visibility = Visibility.Collapsed;
         var unityJob = kind == HanhuaKind.Game && HanhuaCommand.LooksLikeUnity(source);
         AppendLog(catchUp
@@ -711,16 +836,16 @@ public sealed partial class HanhuaPanel : UserControl
             if (kind == HanhuaKind.Game && HanhuaCommand.LooksLikeUnity(source))
             {
                 if (catchUp)
-                    await RunUnityCatchUpAsync(settings, job, source, _runCts.Token);
+                    await RunUnityCatchUpAsync(settings, job, source, glossary, _runCts.Token);
                 else
-                    await RunUnityAsync(settings, job, source, _runCts.Token);
+                    await RunUnityAsync(settings, job, source, glossary, _runCts.Token);
             }
             else if (kind == HanhuaKind.Game)
-                await RunLaunchAsync(HanhuaCommand.Game(settings, job.Engine, source, FillModel(settings), FillPort()), job.Engine, HanhuaPhase.Translate, _runCts.Token);
+                await RunLaunchAsync(HanhuaCommand.Game(settings, job.Engine, source, FillModel(settings), FillPort(), glossary), job.Engine, HanhuaPhase.Translate, _runCts.Token);
             else if (catchUp)
-                await RunImageCatchUpAsync(settings, job, _runCts.Token);
+                await RunImageCatchUpAsync(settings, job, glossary, _runCts.Token);
             else
-                await RunImageAsync(settings, job, _runCts.Token);
+                await RunImageAsync(settings, job, glossary, _runCts.Token);
             if (_job.Status == HanhuaJobStatus.Cancelling)
                 throw new OperationCanceledException();
             Finish(
@@ -759,7 +884,7 @@ public sealed partial class HanhuaPanel : UserControl
         }
     }
 
-    private void QueueActiveStart(HanhuaKind kind, HanhuaEngine engine, string source, bool catchUp)
+    private void QueueActiveStart(HanhuaKind kind, HanhuaEngine engine, string source, bool catchUp, string glossary)
     {
         if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
         {
@@ -785,7 +910,7 @@ public sealed partial class HanhuaPanel : UserControl
                 null,
                 DateTimeOffset.UtcNow,
                 DateTimeOffset.UtcNow);
-        var position = _queue.Enqueue(new HanhuaQueuedStart(active.Id, source, kind, engine, catchUp));
+        var position = _queue.Enqueue(new HanhuaQueuedStart(active.Id, source, kind, engine, catchUp, glossary));
         var message = SessionJobQueue<HanhuaQueuedStart>.FormatStatus(position);
         job = job with { Message = message };
         _store?.Upsert(job);
@@ -811,14 +936,17 @@ public sealed partial class HanhuaPanel : UserControl
         _sessions.Select(next.SessionId);
         ApplyActiveSessionToForm();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
-        await StartAsync(next.CatchUp);
+        // Legacy queue documents predate the glossary snapshot. They retain the
+        // session's saved glossary, while new queued entries preserve an empty
+        // string deliberately when the user submitted without terms.
+        await StartAsync(next.CatchUp, next.Glossary ?? _sessions.Active.Glossary);
     }
 
-    private async Task RunUnityAsync(LocalChatSettings settings, HanhuaJob job, string source, CancellationToken cancellationToken)
+    private async Task RunUnityAsync(LocalChatSettings settings, HanhuaJob job, string source, string glossary, CancellationToken cancellationToken)
     {
         var root = HanhuaCommand.ResolveUnityRoot(source) ?? source;
         await RunLaunchAsync(
-            HanhuaCommand.Unity(settings, job.Engine, root, fill: false, FillModel(settings), FillPort()),
+            HanhuaCommand.Unity(settings, job.Engine, root, fill: false, FillModel(settings), FillPort(), glossary),
             job.Engine,
             HanhuaPhase.Copy,
             cancellationToken);
@@ -827,7 +955,7 @@ public sealed partial class HanhuaPanel : UserControl
         if (HanhuaCommand.UnityHasDump(root))
         {
             await RunLaunchAsync(
-                HanhuaCommand.UnityPrefill(settings, job.Engine, root, FillModel(settings), FillPort()),
+                HanhuaCommand.UnityPrefill(settings, job.Engine, root, FillModel(settings), FillPort(), glossary),
                 job.Engine,
                 HanhuaPhase.Translate,
                 cancellationToken);
@@ -836,11 +964,11 @@ public sealed partial class HanhuaPanel : UserControl
         _job = _job with { OutputPath = root, UpdatedUtc = DateTimeOffset.UtcNow };
     }
 
-    private async Task RunUnityCatchUpAsync(LocalChatSettings settings, HanhuaJob job, string source, CancellationToken cancellationToken)
+    private async Task RunUnityCatchUpAsync(LocalChatSettings settings, HanhuaJob job, string source, string glossary, CancellationToken cancellationToken)
     {
         var root = HanhuaCommand.ResolveUnityRoot(source) ?? source;
         await RunLaunchAsync(
-            HanhuaCommand.Unity(settings, job.Engine, root, fill: true, FillModel(settings), FillPort()),
+            HanhuaCommand.Unity(settings, job.Engine, root, fill: true, FillModel(settings), FillPort(), glossary),
             job.Engine,
             HanhuaPhase.Translate,
             cancellationToken);
@@ -848,7 +976,7 @@ public sealed partial class HanhuaPanel : UserControl
         _job = _job with { OutputPath = root, UpdatedUtc = DateTimeOffset.UtcNow };
     }
 
-    private async Task RunImageAsync(LocalChatSettings settings, HanhuaJob job, CancellationToken cancellationToken)
+    private async Task RunImageAsync(LocalChatSettings settings, HanhuaJob job, string glossary, CancellationToken cancellationToken)
     {
         var work = job.WorkPath ?? HanhuaCommand.ImageWorkPath(settings.HanhuaPackRoot, job.Id);
         Directory.CreateDirectory(work);
@@ -856,7 +984,7 @@ public sealed partial class HanhuaPanel : UserControl
         var phases = new (HanhuaPhase Phase, HanhuaLaunch Launch)[]
         {
             (HanhuaPhase.Ocr, HanhuaCommand.AttachLocalPort(HanhuaCommand.ImageOcr(settings, job.SourcePath, work), FillPort())),
-            (HanhuaPhase.Fill, HanhuaCommand.ImageFill(settings, job.Engine, work, FillModel(settings), FillPort())),
+            (HanhuaPhase.Fill, HanhuaCommand.ImageFill(settings, job.Engine, work, FillModel(settings), FillPort(), glossary)),
             (HanhuaPhase.Typeset, HanhuaCommand.AttachLocalPort(HanhuaCommand.ImageTypeset(settings, work), FillPort())),
         };
         var startIndex = Math.Max(0, Array.FindIndex(phases, item => item.Phase == job.Phase));
@@ -870,7 +998,7 @@ public sealed partial class HanhuaPanel : UserControl
         _job = _job with { OutputPath = Directory.Exists(output) ? output : work };
     }
 
-    private async Task RunImageCatchUpAsync(LocalChatSettings settings, HanhuaJob job, CancellationToken cancellationToken)
+    private async Task RunImageCatchUpAsync(LocalChatSettings settings, HanhuaJob job, string glossary, CancellationToken cancellationToken)
     {
         var work = job.WorkPath ?? HanhuaCommand.ImageWorkPath(settings.HanhuaPackRoot, job.Id);
         Directory.CreateDirectory(work);
@@ -881,7 +1009,7 @@ public sealed partial class HanhuaPanel : UserControl
             var launch = phase switch
             {
                 HanhuaPhase.Ocr => HanhuaCommand.AttachLocalPort(HanhuaCommand.ImageOcrCatchUp(settings, job.SourcePath, work), FillPort()),
-                HanhuaPhase.Fill => HanhuaCommand.ImageFillCatchUp(settings, job.Engine, work, FillModel(settings), FillPort()),
+                HanhuaPhase.Fill => HanhuaCommand.ImageFillCatchUp(settings, job.Engine, work, FillModel(settings), FillPort(), glossary),
                 HanhuaPhase.Typeset => HanhuaCommand.AttachLocalPort(HanhuaCommand.ImageTypesetCatchUp(settings, work), FillPort()),
                 _ => throw new InvalidOperationException(phase.ToString()),
             };
@@ -1006,9 +1134,13 @@ public sealed partial class HanhuaPanel : UserControl
         // Keep a single text provider so UI Automation does not traverse changing list item containers.
         JobLogText.Text = string.Join('\n', _log);
         var isEmpty = _log.Count == 0;
-        HanhuaEmptyState.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaIntroduction.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLandingTail();
+        UpdateEmptyPathDetails();
+        JobLogWrapToggle.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
         JobLogTitle.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
-        JobLogEmptyLabel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+        JobLogTitleAccent.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
+        JobLogEmptyLabel.Visibility = Visibility.Collapsed;
         FollowJobLog();
     }
 
@@ -1144,28 +1276,32 @@ public sealed partial class HanhuaPanel : UserControl
     private void UpdateButtons()
     {
         var busy = ViewingRunning;
-        var compact = NeedsCompactPrimaryAction;
-        CancelHanhuaButton.Visibility = busy && !compact ? Visibility.Visible : Visibility.Collapsed;
+        CancelHanhuaButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         var primaryAction = busy ? "取消" : "开始汉化";
         ComposerStartButton.Content = primaryAction;
-        CompactComposerStartButton.Content = primaryAction;
-        UpdateCompactPrimaryAction();
+        ComposerStartButton.IsEnabled = busy || (!IsBusy && !string.IsNullOrWhiteSpace(SourcePath));
+        AutomationProperties.SetName(ComposerStartButton, busy ? "取消汉化" : "开始汉化");
         KindBox.IsEnabled = !busy;
         EngineBox.IsEnabled = !busy;
-        PickFolderButton.IsEnabled = !busy;
+        HanhuaPickFolderSurface.IsEnabled = !IsBusy;
         var displayed = DisplayedJob();
         var play = CanPlayUnity(displayed);
+        var canOpenOutput = !busy && displayed?.OutputPath is { Length: > 0 } outputPath
+            && !_launchedUnityGames.Contains(outputPath);
         if (OpenHanhuaOutputButton is not null)
         {
             OpenHanhuaOutputButton.Content = play ? "启动汉化版" : "打开结果";
             AutomationProperties.SetName(OpenHanhuaOutputButton, play ? "启动汉化版" : "打开汉化结果");
-            OpenHanhuaOutputButton.IsEnabled = !busy && displayed?.OutputPath is { Length: > 0 } path
-                && !_launchedUnityGames.Contains(path);
+            OpenHanhuaOutputButton.IsEnabled = canOpenOutput;
         }
         if (CatchUpHanhuaButton is not null)
             CatchUpHanhuaButton.Visibility = !busy && !play && CatchUpTarget() is not null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+        HanhuaMoreGlossaryItem.IsEnabled = !busy;
+        HanhuaMoreOptionsItem.IsEnabled = !busy;
+        HanhuaMoreResultItem.IsEnabled = canOpenOutput;
+        HanhuaMoreLogItem.IsEnabled = _log.Count > 0;
     }
 
     private async Task ShowPreviewAsync(string? output)
@@ -1201,6 +1337,9 @@ public sealed partial class HanhuaPanel : UserControl
         box.SelectedIndex = 0;
     }
 
-    private static string OneLine(string text)
-        => string.IsNullOrWhiteSpace(text) ? "等待开始" : text.Replace('\n', ' ').Replace('\r', ' ').Trim();
+    private string OneLine(string text)
+        => string.IsNullOrWhiteSpace(text) ? _idleStatus : text.Replace('\n', ' ').Replace('\r', ' ').Trim();
+
+    private static string NormalizeIdleStatus(string? text)
+        => text?.Replace('\n', ' ').Replace('\r', ' ').Trim() ?? "";
 }

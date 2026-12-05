@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "default_id": "qwen-local",
+  "profiles": [
+    {
+      "id": "qwen-local",
+      "display_name": "Qwen3.8 27B Uncensored",
+      "adapter": "llama.cpp-openai",
+      "service": {
+        "schema_version": 1,
+        "bind_host": "127.0.0.1",
+        "port": 18135,
+        "server_executable": "__FIXTURE__/llama-server.exe",
+        "model_path": "__FIXTURE__/Ternary-Bonsai-2-27B-Abliterated-PTQ1_0.gguf",
+        "model_alias": "qwen3.8:27b-uncensored-bonsai",
+        "context_size": 8192,
+        "gpu_layers": 99,
+        "parallel_slots": 1,
+        "reasoning_enabled": true,
+        "use_jinja": true,
+        "startup_timeout_seconds": 180,
+        "auto_start_on_demand": true
+      }
+    },
+    {
+      "id": "sakura-galtransl-7b-v3-7",
+      "display_name": "Sakura-Galtransl-7B-v3.7",
+      "adapter": "llama.cpp-openai",
+      "service": {
+        "schema_version": 1,
+        "bind_host": "127.0.0.1",
+        "port": 18136,
+        "server_executable": "__FIXTURE__/llama-server.exe",
+        "model_path": "__FIXTURE__/Sakura-Galtransl-7B-v3.7.gguf",
+        "model_alias": "sakura-galtransl-7b-v3-7",
+        "context_size": 8192,
+        "gpu_layers": 99,
+        "parallel_slots": 1,
+        "reasoning_enabled": false,
+        "use_jinja": true,
+        "startup_timeout_seconds": 180,
+        "auto_start_on_demand": true
+      }
+    }
+  ]
+}

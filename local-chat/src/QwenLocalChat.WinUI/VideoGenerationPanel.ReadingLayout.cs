@@ -11,9 +11,10 @@ public sealed partial class VideoGenerationPanel
     private const double NarrowAutomaticPromptMaximumHeight = 64;
     private ReadingLayoutPreferences _readingLayout = ReadingLayoutPreferences.SafeDefaults;
     private bool _previewActualSize;
+    private double? _sharedComposerHeight;
 
-    /// <summary>Raised for immediate parent-side persistence; null restores adaptive video input height.</summary>
-    public event Action<double?>? InputRatioChanged;
+    /// <summary>Raised with the requested shared card height; null restores automatic height.</summary>
+    public event Action<double?>? ComposerHeightChanged;
 
     /// <summary>Raised when the preview temporarily switches between fit and native-pixel size.</summary>
     public event Action<bool>? PreviewActualSizeChanged;
@@ -22,10 +23,8 @@ public sealed partial class VideoGenerationPanel
     {
         _readingLayout = preferences.Normalize();
         _previewActualSize = _readingLayout.VideoPreviewActualSize;
-        VideoComposerSurface.Padding = _readingLayout.CompactDensity
-            ? new Thickness(8, 6, 8, 6)
-            : new Thickness(12, 8, 12, 8);
-        VideoComposerGrid.RowSpacing = _readingLayout.CompactDensity ? 4 : 8;
+        VideoSendKeyHint.Text = VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(_readingLayout.Workspaces.VideoCtrlEnter, "生成");
+        VideoComposerSurface.Padding = WorkspaceLayoutMetrics.ComposerPadding(_readingLayout.CompactDensity);
         UpdatePreviewSizeAction();
         UpdatePromptLayout();
         ApplyVideoInputRatio();
@@ -34,48 +33,38 @@ public sealed partial class VideoGenerationPanel
 
     private void VideoInputResizeBar_ResizeBy(double delta)
     {
-        var budget = InputHeightBudget();
-        var current = _readingLayout.VideoInputRatio ?? VideoPromptInput.ActualHeight / budget;
-        var ratio = Math.Clamp(current + delta / budget,
-            ReadingLayoutPreferences.MinimumManualInputRatio,
-            ReadingLayoutPreferences.MaximumManualInputRatio);
-        _readingLayout = _readingLayout with { VideoInputRatio = ratio };
-        ApplyVideoInputRatio();
-        InputRatioChanged?.Invoke(ratio);
+        if (delta == 0) return;
+        var current = _sharedComposerHeight ?? VideoComposerSurface.ActualHeight;
+        ComposerHeightChanged?.Invoke(current + delta);
     }
 
     private void VideoInputResizeBar_RestoreAutomatic()
     {
-        _readingLayout = _readingLayout with { VideoInputRatio = null };
+        ComposerHeightChanged?.Invoke(null);
+    }
+
+    public void SetSharedComposerHeight(double? height)
+    {
+        _sharedComposerHeight = height;
         ApplyVideoInputRatio();
-        InputRatioChanged?.Invoke(null);
     }
 
     private void ApplyVideoInputRatio()
     {
-        if (_readingLayout.VideoInputRatio is not { } ratio || ActualHeight <= 0)
+        if (_sharedComposerHeight is not { } composerHeight)
         {
+            VideoComposerSurface.ClearValue(FrameworkElement.HeightProperty);
             VideoPromptInput.ClearValue(FrameworkElement.HeightProperty);
             VideoPromptInput.MaxHeight = 188;
             UpdatePromptLayout();
             return;
         }
 
-        var budget = InputHeightBudget();
+        VideoComposerSurface.Height = composerHeight;
         var minimum = Math.Max(VideoPromptInput.MinHeight, Math.Ceiling(_readingLayout.InputFontSize * 1.6) + 18);
         VideoPromptInput.MaxHeight = double.PositiveInfinity;
-        var maximum = Math.Min(budget * .72, MaximumPromptHeightForPreview());
-        VideoPromptInput.Height = Math.Clamp(budget * ratio, minimum, Math.Max(minimum, maximum));
-    }
-
-    private double InputHeightBudget()
-    {
-        var shell = Math.Max(1, ActualHeight - VideoCommandSurface.ActualHeight - VideoInputResizeBar.ActualHeight);
-        // The prompt box shares the automatic composer row with its title, hints,
-        // media controls, and optional per-job parameters. Only its remaining
-        // height can be assigned to a persisted ratio.
-        var composerChrome = Math.Max(0, VideoComposerSurface.ActualHeight - VideoPromptInput.ActualHeight);
-        return Math.Max(1, shell - composerChrome);
+        var chrome = Math.Max(0, VideoComposerSurface.ActualHeight - VideoPromptInput.ActualHeight);
+        VideoPromptInput.Height = Math.Max(minimum, composerHeight - chrome);
     }
 
     private bool UseNarrowVideoComposer()
@@ -88,7 +77,7 @@ public sealed partial class VideoGenerationPanel
     private double MaximumPromptHeightForPreview()
     {
         if (!UseNarrowVideoComposer()) return VideoPromptInput.MaxHeight;
-        var commandHeight = Math.Max(64, VideoCommandSurface.ActualHeight);
+        var commandHeight = Math.Max(WorkspaceLayoutMetrics.CommandAreaHeight, VideoCommandSurface.ActualHeight);
         var resizeHeight = Math.Max(18, VideoInputResizeBar.ActualHeight);
         var statusHeight = Math.Max(48, VideoTaskStatusSurface.ActualHeight);
         var composerChrome = Math.Max(60, VideoComposerSurface.ActualHeight - VideoPromptInput.ActualHeight);

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "activeId": "video-empty",
+  "sessions": [
+    { "id": "video-empty", "title": "新会话", "createdAt": "2026-12-05T10:00:00+08:00", "updatedAt": "2026-12-05T10:00:00+08:00", "draftPrompt": "", "conditioningMode": "text" },
+    { "id": "video-history", "title": "视频验收：雨后木船", "createdAt": "2026-12-05T09:00:00+08:00", "updatedAt": "2026-12-05T11:30:00+08:00", "draftPrompt": "雨后河面上一艘木船缓慢经过，远景，安静环境声。", "lastPrompt": "雨后河面上一艘木船缓慢经过，远景，安静环境声。", "lastStatus": "等待开始", "conditioningMode": "text" }
+    ,{ "id": "video-same-title", "title": "视频验收：雨后木船", "createdAt": "2026-12-05T08:00:00+08:00", "updatedAt": "2026-12-05T10:30:00+08:00", "draftPrompt": "晨雾里的旧码头，固定镜头，只有水声。", "lastPrompt": "晨雾里的旧码头，固定镜头，只有水声。", "lastStatus": "等待开始", "conditioningMode": "text" }
+  ]
+}

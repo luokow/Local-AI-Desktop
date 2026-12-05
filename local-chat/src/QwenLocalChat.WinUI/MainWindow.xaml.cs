@@ -17,8 +17,21 @@ namespace QwenLocalChat_WinUI;
 /// </summary>
 public sealed partial class MainWindow : Window
 {
+    private const int ImageIcon = 1;
+    private const uint LrLoadFromFile = 0x0010;
+    private const int SmCxIcon = 11;
+    private const int SmCyIcon = 12;
+    private const int SmCxSmallIcon = 49;
+    private const int SmCySmallIcon = 50;
+    private const uint WmSetIcon = 0x0080;
+    private const int IconSmall = 0;
+    private const int IconBig = 1;
+
     private readonly AppCloseCoordinator _closeCoordinator = new();
     private readonly AppWindow _appWindow;
+    private nint _smallIcon;
+    private nint _largeIcon;
+    private uint _iconDpi;
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hWnd);
@@ -26,6 +39,19 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(nint hIcon);
 
     public MainWindow()
     {
@@ -40,16 +66,81 @@ public sealed partial class MainWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
-        _appWindow.SetIcon("Assets/AppIcon.ico");
+        _appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
+        ApplyDpiIcons(hwnd);
         _appWindow.Closing += AppWindow_Closing;
         var scale = GetDpiForWindow(hwnd) / 96.0;
         _appWindow.Resize(new SizeInt32((int)(960 * scale), (int)(740 * scale)));
 
         RootFrame.LayoutUpdated += InitializeTitleBarAfterLayout;
+        RootFrame.Loaded += RootFrame_Loaded;
         RootFrame.Navigate(typeof(MainPage));
     }
 
     public WindowId AppWindowId => _appWindow.Id;
+
+    private void RootFrame_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (RootFrame.XamlRoot is null) return;
+        RootFrame.XamlRoot.Changed += RootFrameXamlRoot_Changed;
+        _iconDpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+    }
+
+    private void RootFrameXamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var dpi = GetDpiForWindow(hwnd);
+        if (dpi == 0 || dpi == _iconDpi) return;
+        ApplyDpiIcons(hwnd);
+    }
+
+    private void ApplyDpiIcons(nint hwnd)
+    {
+        var dpi = GetDpiForWindow(hwnd);
+        if (dpi == 0) dpi = 96;
+        _iconDpi = dpi;
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        ReplaceWindowIcon(hwnd, IconSmall, GetSystemMetricsForDpi(SmCxSmallIcon, dpi), GetSystemMetricsForDpi(SmCySmallIcon, dpi), ref _smallIcon, iconPath);
+        ReplaceWindowIcon(hwnd, IconBig, GetSystemMetricsForDpi(SmCxIcon, dpi), GetSystemMetricsForDpi(SmCyIcon, dpi), ref _largeIcon, iconPath);
+    }
+
+    private static void ReplaceWindowIcon(nint hwnd, int iconKind, int width, int height, ref nint ownedIcon, string iconPath)
+    {
+        var replacement = LoadImageW(nint.Zero, iconPath, ImageIcon, width, height, LrLoadFromFile);
+        if (replacement == nint.Zero) return;
+        var previous = SendMessageW(hwnd, WmSetIcon, (nint)iconKind, replacement);
+        var priorOwnedIcon = ownedIcon;
+        ownedIcon = replacement;
+        if (previous == priorOwnedIcon && priorOwnedIcon != nint.Zero)
+            DestroyIcon(priorOwnedIcon);
+    }
+
+    private void ReleaseOwnedIcons(nint hwnd)
+    {
+        ReleaseOwnedIcon(hwnd, IconSmall, ref _smallIcon);
+        ReleaseOwnedIcon(hwnd, IconBig, ref _largeIcon);
+    }
+
+    private static void ReleaseOwnedIcon(nint hwnd, int iconKind, ref nint ownedIcon)
+    {
+        if (ownedIcon == nint.Zero) return;
+        var previous = SendMessageW(hwnd, WmSetIcon, (nint)iconKind, nint.Zero);
+        if (previous == ownedIcon) DestroyIcon(ownedIcon);
+        ownedIcon = nint.Zero;
+    }
+
+    internal void ApplyAppearanceTheme(ElementTheme theme, Windows.UI.Color foreground, Windows.UI.Color background, Windows.UI.Color accent)
+    {
+        if (Content is FrameworkElement root && root.RequestedTheme != theme)
+            root.RequestedTheme = theme;
+        var titleBar = _appWindow.TitleBar;
+        titleBar.BackgroundColor = background;
+        titleBar.ForegroundColor = foreground;
+        titleBar.ButtonBackgroundColor = background;
+        titleBar.ButtonForegroundColor = foreground;
+        titleBar.ButtonHoverBackgroundColor = accent;
+        titleBar.ButtonHoverForegroundColor = AppearanceTheme.Color("PrimaryActionTextBrush");
+    }
 
     private void InitializeTitleBarAfterLayout(object? sender, object e)
     {
@@ -108,6 +199,9 @@ public sealed partial class MainWindow : Window
     {
         _closeCoordinator.ApproveClose();
         _appWindow.Closing -= AppWindow_Closing;
+        RootFrame.Loaded -= RootFrame_Loaded;
+        if (RootFrame.XamlRoot is not null) RootFrame.XamlRoot.Changed -= RootFrameXamlRoot_Changed;
+        ReleaseOwnedIcons(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Close();
     }
 }

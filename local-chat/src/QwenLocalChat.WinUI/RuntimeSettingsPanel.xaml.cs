@@ -20,12 +20,23 @@ public sealed class SettingsSaveRequestedEventArgs(
     public TextModelProfile? EditedHanhuaFillProfile { get; } = editedHanhuaFillProfile;
 }
 
+public sealed class MemoryAndLogSettingsChangedEventArgs(bool useMemos, bool saveChatLogs) : EventArgs
+{
+    public bool UseMemos { get; } = useMemos;
+    public bool SaveChatLogs { get; } = saveChatLogs;
+}
+
 public sealed partial class RuntimeSettingsPanel : UserControl
 {
     private const double TemperatureStep = 0.1;
     private const double PenaltyStep = 0.05;
     private const double RepeatPenaltyStep = 0.01;
     private LocalChatSettings _original = LocalChatSettings.SafeDefaults;
+    // The controls may normalize stored values while loading (notably per-profile cards).
+    // Compare edits with this populated snapshot instead of the pre-population settings record.
+    private LocalChatSettings _openedDraft = LocalChatSettings.SafeDefaults;
+    private VideoModelProfile? _openedVideoProfile;
+    private TextModelProfile? _openedHanhuaFillProfile;
     private ModelProfileCatalog? _textProfiles;
     private VideoModelProfileCatalog? _videoProfiles;
     private Dictionary<string, TextModelSettingsCard> _textCards = new(StringComparer.Ordinal);
@@ -76,6 +87,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     public event EventHandler? VideoImportRequested;
     public event EventHandler? ReleaseTextModelRequested;
     public event EventHandler? ReleaseVideoModelRequested;
+    public event EventHandler? OpenLogsRequested;
+    public event EventHandler<MemoryAndLogSettingsChangedEventArgs>? MemoryAndLogSettingsChanged;
     public event EventHandler<string>? HanhuaPathPickRequested;
     public event Action<ReadingLayoutPreferences>? ReadingLayoutChanged;
     /// <summary>Raised after the panel is fully closed (animation finished or instant hide).</summary>
@@ -120,12 +133,17 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HideDiscardConfirm();
         StartupSettingsExpander.IsExpanded = false;
         Populate(settings);
+        _openedDraft = BuildDraft();
+        _openedVideoProfile = BuildEditedVideoProfile();
+        _openedHanhuaFillProfile = BuildEditedHanhuaFillProfile();
         var kind = SettingsSectionKind.Normalize(section);
         SettingsSectionSelector.SelectedItem = kind switch
         {
             SettingsSectionKind.Video => VideoSettingsSectionItem,
             SettingsSectionKind.Hanhua => HanhuaSettingsSectionItem,
             SettingsSectionKind.Reading => ReadingSettingsSectionItem,
+            SettingsSectionKind.Appearance => AppearanceSettingsSectionItem,
+            SettingsSectionKind.Starter => StarterSettingsSectionItem,
             _ => TextSettingsSectionItem,
         };
         ApplySectionVisibility(kind);
@@ -208,26 +226,42 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         TemperatureBox.LargeChange = TemperatureStep;
     }
 
+    private void SectionWidthChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 500;
+        TextSettingsSectionItem.Text = compact ? "文本" : "文本模型";
+        VideoSettingsSectionItem.Text = compact ? "视频" : "视频模型";
+        ReadingSettingsSectionItem.Text = compact ? "阅读" : "阅读与布局";
+        StarterSettingsSectionItem.Text = compact ? "快捷" : "快捷模块";
+    }
+
     private void SettingsSectionSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
         => ApplySectionVisibility(CurrentSection);
 
     private string CurrentSection
-        => SettingsSectionSelector.SelectedItem == ReadingSettingsSectionItem ? SettingsSectionKind.Reading
+        => SettingsSectionSelector.SelectedItem == StarterSettingsSectionItem ? SettingsSectionKind.Starter
+            : SettingsSectionSelector.SelectedItem == AppearanceSettingsSectionItem ? SettingsSectionKind.Appearance
+            : SettingsSectionSelector.SelectedItem == ReadingSettingsSectionItem ? SettingsSectionKind.Reading
             : SettingsSectionSelector.SelectedItem == HanhuaSettingsSectionItem ? SettingsSectionKind.Hanhua
             : SettingsSectionSelector.SelectedItem == VideoSettingsSectionItem ? SettingsSectionKind.Video
             : SettingsSectionKind.Text;
 
     private void ApplySectionVisibility(string section)
     {
-        if (TextSettingsSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null)
+        if (TextSettingsSection is null || TextSettingsAdvancedSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null || AppearanceSettingsSection is null || StarterSettingsSection is null)
             return;
         var kind = SettingsSectionKind.Normalize(section);
         TextSettingsSection.Visibility = kind == SettingsSectionKind.Text ? Visibility.Visible : Visibility.Collapsed;
+        TextSettingsAdvancedSection.Visibility = kind == SettingsSectionKind.Text ? Visibility.Visible : Visibility.Collapsed;
         VideoSettingsSection.Visibility = kind == SettingsSectionKind.Video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSettingsSection.Visibility = kind == SettingsSectionKind.Hanhua ? Visibility.Visible : Visibility.Collapsed;
         ReadingSettingsSection.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Visible : Visibility.Collapsed;
-        if (FooterActionsBar is not null) FooterActionsBar.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Collapsed : Visibility.Visible;
-        if (StartupSettingsExpander is not null) StartupSettingsExpander.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Collapsed : Visibility.Visible;
+        AppearanceSettingsSection.Visibility = kind == SettingsSectionKind.Appearance ? Visibility.Visible : Visibility.Collapsed;
+        StarterSettingsSection.Visibility = kind == SettingsSectionKind.Starter ? Visibility.Visible : Visibility.Collapsed;
+        if (kind == SettingsSectionKind.Appearance) AppearanceSettingsSection.Refresh();
+        if (kind == SettingsSectionKind.Starter) StarterSettingsSection.Refresh();
+        if (FooterActionsBar is not null) FooterActionsBar.Visibility = kind is SettingsSectionKind.Reading or SettingsSectionKind.Appearance or SettingsSectionKind.Starter ? Visibility.Collapsed : Visibility.Visible;
+        if (StartupSettingsExpander is not null) StartupSettingsExpander.Visibility = kind is SettingsSectionKind.Reading or SettingsSectionKind.Appearance or SettingsSectionKind.Starter ? Visibility.Collapsed : Visibility.Visible;
         if (VideoProfileParametersExpander is not null)
             VideoProfileParametersExpander.IsExpanded = kind == SettingsSectionKind.Video;
         ResetSettingsScroll();
@@ -273,7 +307,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         {
             MaxOutputTokensBox, RequestTimeoutBox, RepeatLastNBox, ContextSizeBox,
             MaxHistoryRoundsBox, MemosTopKBox, GpuLayersBox, ParallelSlotsBox,
-            StartupTimeoutBox, PortBox, ChatAttachMaxFilesBox, ChatAttachMaxKbBox,
+            StartupTimeoutBox, PortBox, ChatAttachMaxFilesBox, ChatAttachMaxKbBox, ChatAttachMaxCharsBox,
             VideoProfileFpsBox, VideoProfileAlignmentMultipleBox, VideoProfileAlignmentOffsetBox,
             VideoProfileDimensionStepBox, VideoProfileMinimumDimensionBox, VideoProfileMaximumDimensionBox,
             VideoProfileMaximumPixelsBox, VideoProfileMinimumDurationBox, VideoProfileMaximumDurationBox,
@@ -315,11 +349,41 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ApplyReadingLayout(_readingLayout with
         {
             CompactDensity = CompactDensityToggle.IsOn,
-            ShowStatusBadges = ShowStatusBadgesToggle.IsOn,
             WrapCode = WrapCodeToggle.IsOn,
             WideSettings = WideSettingsToggle.IsOn,
         }, raiseChanged: true);
     }
+
+    private void MemoryAndLogToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_populatingProfiles) return;
+        MemoryAndLogFeedback.Text = "";
+        var updated = _original with { UseMemos = UseMemosToggle.IsOn, SaveChatLogs = SaveLogsToggle.IsOn };
+        _original = updated;
+        _openedDraft = _openedDraft with { UseMemos = updated.UseMemos, SaveChatLogs = updated.SaveChatLogs };
+        MemoryAndLogSettingsChanged?.Invoke(this, new MemoryAndLogSettingsChangedEventArgs(
+            updated.UseMemos, updated.SaveChatLogs));
+    }
+
+    public void RestoreMemoryAndLogSettings(bool useMemos, bool saveChatLogs, string feedback)
+    {
+        _populatingProfiles = true;
+        try
+        {
+            UseMemosToggle.IsOn = useMemos;
+            SaveLogsToggle.IsOn = saveChatLogs;
+            _original = _original with { UseMemos = useMemos, SaveChatLogs = saveChatLogs };
+            _openedDraft = _openedDraft with { UseMemos = useMemos, SaveChatLogs = saveChatLogs };
+        }
+        finally
+        {
+            _populatingProfiles = false;
+        }
+
+        MemoryAndLogFeedback.Text = feedback;
+    }
+
+    public void ShowMemoryAndLogFeedback(string feedback) => MemoryAndLogFeedback.Text = feedback;
 
     private void ChatReadingWidthBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -342,8 +406,35 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void RestoreAutomaticInputHeightButton_Click(object sender, RoutedEventArgs e)
         => ApplyReadingLayout(_readingLayout with { ManualInputRatio = null }, raiseChanged: true);
 
+    private void WorkspacePreference_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_populatingReadingLayout) return;
+        ApplyReadingLayout(_readingLayout with { Workspaces = _readingLayout.Workspaces with {
+            ChatVisible = ShowChatWorkspace.IsChecked == true,
+            VideoVisible = ShowVideoWorkspace.IsChecked == true,
+            HanhuaVisible = ShowHanhuaWorkspace.IsChecked == true
+        } }, raiseChanged: true);
+    }
+
+    private void WorkspaceSendKey_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_populatingReadingLayout) return;
+        ApplyReadingLayout(_readingLayout with { Workspaces = _readingLayout.Workspaces with {
+            ChatCtrlEnter = ChatCtrlEnterSetting.IsOn,
+            VideoCtrlEnter = VideoCtrlEnterSetting.IsOn
+        } }, raiseChanged: true);
+    }
+
+    private void WorkspaceRecentCount_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_populatingReadingLayout || !double.IsFinite(args.NewValue)) return;
+        ApplyReadingLayout(_readingLayout with { Workspaces = _readingLayout.Workspaces with {
+            RecentCount = (int)Math.Round(args.NewValue)
+        } }, raiseChanged: true);
+    }
+
     private void ResetReadingLayoutButton_Click(object sender, RoutedEventArgs e)
-        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults, raiseChanged: true);
+        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
 
     private void ApplyReadingLayout(ReadingLayoutPreferences preferences, bool raiseChanged)
     {
@@ -356,20 +447,29 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             ReadingInputFontSizeBox.Value = normalized.InputFontSize;
             ReadingUiFontSizeBox.Value = normalized.UiFontSize;
             ReadingLineSpacingBox.Value = normalized.LineSpacingPercent;
+            var workspaces = normalized.Workspaces;
+            ShowChatWorkspace.IsChecked = workspaces.ChatVisible;
+            ShowVideoWorkspace.IsChecked = workspaces.VideoVisible;
+            ShowHanhuaWorkspace.IsChecked = workspaces.HanhuaVisible;
+            WorkspaceRecentCount.Value = workspaces.RecentCount;
+            ChatCtrlEnterSetting.IsOn = workspaces.ChatCtrlEnter;
+            VideoCtrlEnterSetting.IsOn = workspaces.VideoCtrlEnter;
+            CloseSettingsButton.IsEnabled = workspaces.Resolve(null) is not null;
             CompactDensityToggle.IsOn = normalized.CompactDensity;
-            ShowStatusBadgesToggle.IsOn = normalized.ShowStatusBadges;
             WrapCodeToggle.IsOn = normalized.WrapCode;
             WideSettingsToggle.IsOn = normalized.WideSettings;
             SelectTagged(ChatReadingWidthBox, normalized.ChatReadingWidth.ToString());
             SelectLayoutWorkspace(_layoutWorkspace);
             ApplySettingsColumnWidth(normalized.WideSettings);
-            SettingsCardStack.Spacing = normalized.CompactDensity ? 2 : 4;
-            SettingsPageColumn.RowSpacing = normalized.CompactDensity ? 6 : 10;
+            SettingsCardStack.Spacing = normalized.CompactDensity ? 8 : 16;
+            SettingsPageColumn.RowSpacing = normalized.CompactDensity ? 10 : 14;
+            // The 32-DIP caption safety row is structural in XAML. Compact density
+            // only affects content rhythm below it, never title-bar clearance.
             SettingsPageColumn.Padding = normalized.CompactDensity ? new Thickness(24, 16, 24, 12) : new Thickness(36, 24, 36, 16);
             ApplySettingsUiFontSize(normalized.UiFontSize);
             ReadingLayoutStatusText.Text = normalized.ManualInputRatio is null
-                ? "输入高度：自动"
-                : $"输入高度：手动 {normalized.ManualInputRatio.Value:P0}";
+                ? "卡片高度自动调整"
+                : $"三页共用手动高度 {normalized.ManualInputRatio.Value:P0}";
         }
         finally
         {
@@ -432,18 +532,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private static void ConfigureDecimalBox(NumberBox box, double step, int fractionDigits)
     {
-        var rounder = new IncrementNumberRounder
-        {
-            Increment = step,
-            RoundingAlgorithm = RoundingAlgorithm.RoundHalfUp,
-        };
-        box.NumberFormatter = new DecimalFormatter
-        {
-            IntegerDigits = 1,
-            FractionDigits = fractionDigits,
-            IsGrouped = false,
-            NumberRounder = rounder,
-        };
+        box.NumberFormatter = NumberBoxEditDisplay.DecimalFormat(step, fractionDigits);
         box.SmallChange = step;
         box.LargeChange = step;
     }
@@ -494,6 +583,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HanhuaPackRootBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaPackRoot);
         HanhuaPythonExeBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaPythonExe);
         HanhuaMitRootBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaMitRoot);
+        SelectTaggedItem(HanhuaDefaultEngineBox, HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(settings.HanhuaEngine)));
         PopulateHanhuaFillProfile(settings.HanhuaFillProfileId);
         if (HanhuaCloudConfigBox is not null)
             HanhuaCloudConfigBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaCloudConfig);
@@ -505,10 +595,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ChatAttachVideoToggle.IsOn = attachments.AllowVideo;
         ChatAttachMaxFilesBox.Value = attachments.MaxFiles;
         ChatAttachMaxKbBox.Value = Math.Max(4, attachments.MaxBytesPerFile / 1024);
+        ChatAttachMaxCharsBox.Value = attachments.MaxCharsPerFile;
         ChatAttachExtraExtensionsBox.Text = attachments.ExtraExtensions ?? "";
         WritePhraseEditors(settings.VideoPromptPhrases);
-        MemosStatusReadonlyText.Text = settings.UseMemos ? "MemOS 长期记忆：开启" : "MemOS 长期记忆：关闭";
-        LogStatusReadonlyText.Text = settings.SaveChatLogs ? "聊天日志：开启" : "聊天日志：关闭";
+        UseMemosToggle.IsOn = settings.UseMemos;
+        SaveLogsToggle.IsOn = settings.SaveChatLogs;
         ValidationInfo.IsOpen = false;
         HideDiscardConfirm();
         _textCardId = SelectedTextProfile?.Id;
@@ -775,6 +866,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ChatAttachVideoToggle.IsOn = attachments.AllowVideo;
         ChatAttachMaxFilesBox.Value = attachments.MaxFiles;
         ChatAttachMaxKbBox.Value = Math.Max(4, attachments.MaxBytesPerFile / 1024);
+        ChatAttachMaxCharsBox.Value = attachments.MaxCharsPerFile;
         ChatAttachExtraExtensionsBox.Text = attachments.ExtraExtensions ?? "";
         SetSettingsRowVisible(ReasoningToggle, support.Reasoning);
         SetSettingsRowVisible(ChatAttachImageToggle, support.ImageAttachments);
@@ -835,6 +927,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             AllowVideo = normalized.VideoAttachments && ChatAttachVideoToggle.IsOn,
             MaxFiles = Whole(ChatAttachMaxFilesBox),
             MaxBytesPerFile = Whole(ChatAttachMaxKbBox) * 1024,
+            MaxCharsPerFile = Whole(ChatAttachMaxCharsBox),
             ExtraExtensions = ChatAttachExtraExtensionsBox.Text ?? "",
         };
         return new TextModelSettingsCard
@@ -884,7 +977,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     private VideoGenerationSettings ReadVideoCard()
-        => new VideoGenerationSettings
+    {
+        var existing = _videoCardId is not null && _videoCards.TryGetValue(_videoCardId, out var card)
+            ? card
+            : _original.VideoGeneration ?? VideoGenerationSettings.SafeDefaults;
+        return (existing with
         {
             Width = Whole(VideoWidthBox),
             Height = Whole(VideoHeightBox),
@@ -894,10 +991,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             RandomSeed = VideoRandomSeedToggle.IsOn,
             OutputFormat = ReadTaggedItem(VideoOutputFormatBox, "mp4"),
             VideoCodec = ReadTaggedItem(VideoCodecBox, "auto"),
-        }.Normalized();
+        }).Normalized();
+    }
 
     private void UpdateVideoProfileDetails()
     {
+        VideoOutputDirectoryPath.Text = SelectedVideoProfile?.Service.OutputDirectory ?? "";
+        VideoOutputDirectoryFeedback.Visibility = Visibility.Collapsed;
+        OpenVideoOutputDirectoryButton.IsEnabled = SelectedVideoProfile is not null;
         if (SelectedVideoProfile is not { } profile) return;
         ApplyVideoCapabilities();
         var capabilities = profile.Capabilities;
@@ -1019,6 +1120,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             ContextSize = Whole(ContextSizeBox),
             MaxHistoryRounds = Whole(MaxHistoryRoundsBox),
             MemosTopK = Whole(MemosTopKBox),
+            UseMemos = UseMemosToggle.IsOn,
+            SaveChatLogs = SaveLogsToggle.IsOn,
             GpuLayers = Whole(GpuLayersBox),
             ParallelSlots = Whole(ParallelSlotsBox),
             StartupTimeoutSeconds = Whole(StartupTimeoutBox),
@@ -1033,7 +1136,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             HanhuaMitRoot = LocalChatSettings.CoalesceHanhuaPath(HanhuaMitRootBox.Text),
             HanhuaFillProfileId = (HanhuaFillProfileBox.SelectedItem as TextModelProfile)?.Id ?? "",
             HanhuaCloudConfig = LocalChatSettings.CoalesceHanhuaPath(HanhuaCloudConfigBox.Text),
-            HanhuaEngine = HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(_original.HanhuaEngine)),
+            HanhuaEngine = HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(ReadTaggedItem(HanhuaDefaultEngineBox, "local"))),
             SelectedTextProfileId = SelectedTextProfile?.Id,
             SelectedVideoProfileId = SelectedVideoProfile?.Id,
             SessionSortMode = ReadSessionSortMode(),
@@ -1045,9 +1148,10 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                 AllowVideo = ChatAttachVideoToggle.IsOn,
                 MaxFiles = Whole(ChatAttachMaxFilesBox),
                 MaxBytesPerFile = Whole(ChatAttachMaxKbBox) * 1024,
+                MaxCharsPerFile = Whole(ChatAttachMaxCharsBox),
                 ExtraExtensions = ChatAttachExtraExtensionsBox.Text ?? "",
             },
-            VideoGeneration = new VideoGenerationSettings
+            VideoGeneration = (_original.VideoGeneration ?? VideoGenerationSettings.SafeDefaults) with
             {
                 Width = Whole(VideoWidthBox),
                 Height = Whole(VideoHeightBox),
@@ -1107,6 +1211,12 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         };
     }
 
+    private static bool IsSemanticallySameVideoProfile(VideoModelProfile left, VideoModelProfile right)
+        // Older catalogs may omit Media/Workflow. The editor materializes their
+        // effective defaults, which must not turn an unrelated save into a reset.
+        => (left with { Media = left.EffectiveMedia, Workflow = left.EffectiveWorkflow })
+            == (right with { Media = right.EffectiveMedia, Workflow = right.EffectiveWorkflow });
+
     private TextModelProfile? BuildEditedHanhuaFillProfile()
     {
         if (HanhuaFillProfileBox.SelectedItem is not TextModelProfile selected) return null;
@@ -1117,9 +1227,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     internal bool IsDirty()
-        => !BuildDraft().IsSameAs(_original)
-           || BuildEditedVideoProfile() != SelectedVideoProfile
-           || BuildEditedHanhuaFillProfile() != (HanhuaFillProfileBox.SelectedItem as TextModelProfile);
+        => !BuildDraft().IsSameAs(_openedDraft)
+           || BuildEditedVideoProfile() != _openedVideoProfile
+           || BuildEditedHanhuaFillProfile() != _openedHanhuaFillProfile;
 
     private void EnsurePhraseEditors()
     {
@@ -1202,7 +1312,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         }
         if (CurrentSection == SettingsSectionKind.Reading)
         {
-            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults, raiseChanged: true);
+            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
             return;
         }
         var preservedVideo = BuildDraft();
@@ -1295,6 +1405,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HideDiscardConfirm();
         var candidate = BuildDraft();
         var editedVideoProfile = BuildEditedVideoProfile();
+        if (SelectedVideoProfile is { } selected
+            && IsSemanticallySameVideoProfile(selected, editedVideoProfile))
+            editedVideoProfile = selected;
         var errors = candidate.Validate().ToList();
         if (string.IsNullOrWhiteSpace(editedVideoProfile.DisplayName)) errors.Add("视频档案显示名称不能为空");
         errors.AddRange(editedVideoProfile.Capabilities.ValidateDefinition());
@@ -1308,6 +1421,32 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             return;
         }
         SaveRequested?.Invoke(this, new SettingsSaveRequestedEventArgs(candidate, editedVideoProfile, BuildEditedHanhuaFillProfile()));
+    }
+
+    private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
+        => OpenLogsRequested?.Invoke(this, EventArgs.Empty);
+
+    private async void OpenVideoOutputDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedVideoProfile is not { } profile) return;
+        string message;
+        try
+        {
+            var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(profile.Service.OutputDirectory);
+            message = await Windows.System.Launcher.LaunchFolderAsync(folder)
+                ? "已打开视频输出目录。" : "Windows 未能打开此目录。";
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            message = "此档案的输出目录尚不存在。";
+        }
+        catch (Exception error)
+        {
+            message = $"无法打开视频输出目录：{error.Message}";
+        }
+        if (SelectedVideoProfile != profile) return;
+        VideoOutputDirectoryFeedback.Text = message;
+        VideoOutputDirectoryFeedback.Visibility = Visibility.Visible;
     }
 
     private static int Whole(NumberBox box) => SettingsNumberInput.Whole(box.Text, box.Value);

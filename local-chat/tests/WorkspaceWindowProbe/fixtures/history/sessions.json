@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "activeId": "chat-draft",
+  "sessions": [
+    { "id": "chat-draft", "title": "新对话", "draftInput": "保留的对话草稿", "history": [], "transcript": [] },
+    {
+      "id": "chat-history", "title": "对话验收：江边书店",
+      "createdAt": "2026-12-05T09:00:00+08:00", "updatedAt": "2026-12-05T11:00:00+08:00",
+      "history": [{ "role": "user", "content": "安排江边书店的下午。" }, { "role": "assistant", "content": "先读四十分钟，再沿江散步。" }],
+      "transcript": [{ "label": "你", "text": "安排江边书店的下午。" }, { "label": "Qwen", "text": "先读四十分钟，再沿江散步。" }]
+    },
+    {
+      "id": "chat-same-title", "title": "对话验收：江边书店",
+      "createdAt": "2026-12-05T08:00:00+08:00", "updatedAt": "2026-12-05T10:00:00+08:00",
+      "history": [{ "role": "user", "content": "找江边书店附近的咖啡。" }, { "role": "assistant", "content": "先去河堤旁的白色咖啡店。" }],
+      "transcript": [{ "label": "你", "text": "找江边书店附近的咖啡。" }, { "label": "Qwen", "text": "先去河堤旁的白色咖啡店。" }]
+    }
+  ]
+}

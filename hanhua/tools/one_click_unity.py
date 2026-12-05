@@ -143,18 +143,22 @@ def selected_engine() -> str:
     return engine
 
 
+def task_glossary(base: str = "") -> str:
+    return local_qwen.merge_glossaries(base, str(os.environ.get("HANHUA_GLOSSARY") or ""))
+
+
 def make_translate(root: Path, *, automatic: bool = False):
     folder = unity_xuat.text_dir(root)
     engine = selected_engine()
     automatic = automatic or os.environ.get("HANHUA_UNITY_AUTO_FILL") == "1"
 
     def translate_raw_lines(batch: list[str]) -> list[str]:
-        glossary = unity_xuat.fill_glossary_text(folder, srcs=batch)
+        glossary = task_glossary(unity_xuat.fill_glossary_text(folder, srcs=batch))
         if engine == "aliyun":
             import translate_direct
 
             url, key, model = translate_direct.load_upstream()
-            return translate_direct.call(url, key, model, batch, engine="mt")
+            return translate_direct.call(url, key, model, batch, engine="mt", glossary=glossary)
         model = os.environ.get("HANHUA_LOCAL_MODEL") or local_qwen.HANHUA_FILL_MODEL
         try:
             return _translate_once(batch, model, local_qwen.GALTRANSL_SYSTEM, glossary, timeout=45 if automatic else local_qwen.TIMEOUT)
@@ -171,7 +175,7 @@ def make_translate(root: Path, *, automatic: bool = False):
                         [src],
                         model,
                         local_qwen.GALTRANSL_SYSTEM,
-                        unity_xuat.fill_glossary_text(folder, srcs=[src]),
+                        task_glossary(unity_xuat.fill_glossary_text(folder, srcs=[src])),
                     )
                     out.append(got[0] if got else "")
                 except Exception as inner:  # noqa: BLE001
@@ -235,11 +239,11 @@ def fill_english_sources(root: Path, sources: list[str], dictionary_name: str, *
             import translate_direct
 
             url, key, cloud_model = translate_direct.load_upstream()
-            return translate_direct.call(url, key, cloud_model, batch, engine="mt")
+            return translate_direct.call(url, key, cloud_model, batch, engine="mt", glossary=task_glossary())
         try:
             return _translate_once(
                 batch, model, NANINOVEL_EN_SYSTEM,
-                unity_xuat.fill_glossary_text(folder, srcs=batch),
+                task_glossary(unity_xuat.fill_glossary_text(folder, srcs=batch)),
             )
         except Exception as exc:  # noqa: BLE001
             # An English prose answer can make the local backend depart from its
@@ -254,7 +258,7 @@ def fill_english_sources(root: Path, sources: list[str], dictionary_name: str, *
                 try:
                     answer = _translate_once(
                         [source], model, NANINOVEL_EN_SYSTEM,
-                        unity_xuat.fill_glossary_text(folder, srcs=[source]),
+                        task_glossary(unity_xuat.fill_glossary_text(folder, srcs=[source])),
                     )
                     values.append(answer[0] if answer else "")
                 except Exception as inner:  # noqa: BLE001

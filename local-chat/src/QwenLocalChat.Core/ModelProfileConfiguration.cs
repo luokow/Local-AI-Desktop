@@ -133,6 +133,10 @@ public sealed record VideoModelProfile(
 
     [System.Text.Json.Serialization.JsonIgnore]
     public VideoWorkflowParameters EffectiveWorkflow => Workflow ?? VideoWorkflowParameters.Empty;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SupportsH3Lora => InputMapping.ShiftVideo is not null
+        && RequiredNodeClasses.Any(node => node is "MiniMaxH3ImageToVideo" or "MiniMaxH3ReferenceToVideo");
 }
 
 public sealed record ModelProfileCatalog(int SchemaVersion, string DefaultId, IReadOnlyList<TextModelProfile> Profiles)

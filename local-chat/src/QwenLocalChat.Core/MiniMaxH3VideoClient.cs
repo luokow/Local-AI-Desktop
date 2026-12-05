@@ -282,6 +282,14 @@ public static class ComfyUiJobResponseParser
 
 public sealed class ComfyUiWorkflowVideoClient : IDisposable
 {
+    internal const string MiniMaxH3LoraNodeId = "local_ai_h3_lora";
+    internal const string MiniMaxH3LoraFileName = "HMNSFW-Extreme-Realism.safetensors";
+    // ComfyUI emits execution_success immediately before its queue worker publishes
+    // the prompt record to /history. A few short probes bridge that publication gap
+    // without delaying workflows whose published terminal record has no media output.
+    private const int CompletedHistoryProbeAttempts = 21;
+    private static readonly TimeSpan CompletedHistoryProbeDelay = TimeSpan.FromMilliseconds(250);
+
     private readonly string _workflowPath;
     private readonly VideoModelProfile _profile;
     private readonly HttpClient _http;
@@ -418,6 +426,9 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         if (string.IsNullOrWhiteSpace(request.Prompt))
             throw new ArgumentException("视频提示词不能为空。", nameof(request));
         var settings = request.EffectiveSettings;
+        var settingsErrors = settings.Validate();
+        if (settingsErrors.Count > 0)
+            throw new ArgumentException(string.Join("；", settingsErrors), nameof(request));
         var errors = _profile.Capabilities.Validate(settings);
         if (errors.Count > 0)
             throw new ArgumentException(string.Join("；", errors), nameof(request));
@@ -450,6 +461,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         Set(graph, mapping.Codec, settings.VideoCodec);
         ApplyWorkflowParameters(graph, mapping, _profile.EffectiveWorkflow);
         ApplyMediaConditioning(graph, media, uploadedImages);
+        ApplyMiniMaxH3Lora(graph, mapping, _profile.SupportsH3Lora, settings);
         mutate?.Invoke(graph);
         // Stash resolved seed for callers that need checkpoint metadata.
         graph["__resolved_seed"] = seed;
@@ -552,6 +564,42 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
                 break;
             }
         }
+    }
+
+    internal static void ApplyMiniMaxH3Lora(
+        JsonObject graph,
+        VideoNodeInputMapping mapping,
+        bool supportsH3Lora,
+        VideoGenerationSettings settings)
+    {
+        if (!settings.LoraEnabled) return;
+        if (!supportsH3Lora)
+            throw new InvalidOperationException("当前视频模型档案不支持 MiniMax H3 LoRA。");
+
+        if (graph.ContainsKey(MiniMaxH3LoraNodeId))
+            throw new InvalidOperationException("MiniMax H3 LoRA 节点 ID 与当前工作流冲突。");
+
+        var shiftBinding = mapping.ShiftVideo
+            ?? throw new InvalidOperationException("MiniMax H3 LoRA 缺少 shift 模型映射。");
+        if (!graph.TryGetPropertyValue(shiftBinding.NodeId, out var shiftNode)
+            || shiftNode is not JsonObject shift
+            || shift["inputs"] is not JsonObject shiftInputs
+            || shiftInputs["model"] is not JsonNode model)
+        {
+            throw new InvalidOperationException("MiniMax H3 LoRA 缺少模型输入。");
+        }
+
+        graph[MiniMaxH3LoraNodeId] = new JsonObject
+        {
+            ["class_type"] = "LoraLoaderModelOnly",
+            ["inputs"] = new JsonObject
+            {
+                ["model"] = model.DeepClone(),
+                ["lora_name"] = MiniMaxH3LoraFileName,
+                ["strength_model"] = settings.LoraStrength,
+            },
+        };
+        shiftInputs["model"] = new JsonArray(MiniMaxH3LoraNodeId, 0);
     }
 
     /// <summary>
@@ -967,7 +1015,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
             VideoJob job;
             if (effect.Status == "completed")
             {
-                var history = await ReadHistoryJobAsync(promptId, cancellationToken).ConfigureAwait(false);
+                var history = await ReadPublishedHistoryJobAsync(promptId, cancellationToken).ConfigureAwait(false);
                 job = history ?? new VideoJob(promptId, "completed", effect.Progress);
             }
             else
@@ -985,6 +1033,22 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         var historyJson = await TryGetStringAsync($"history/{Uri.EscapeDataString(promptId)}", cancellationToken).ConfigureAwait(false);
         if (historyJson is null) return null;
         return ComfyUiJobResponseParser.TryParseHistory(historyJson, promptId, ResolveOutput);
+    }
+
+    private async Task<VideoJob?> ReadPublishedHistoryJobAsync(string promptId, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < CompletedHistoryProbeAttempts; attempt++)
+        {
+            var history = await ReadHistoryJobAsync(promptId, cancellationToken).ConfigureAwait(false);
+            // A terminal history record is authoritative even when the workflow has no saved media.
+            if (history is { IsTerminal: true })
+                return history;
+
+            if (attempt + 1 < CompletedHistoryProbeAttempts)
+                await Task.Delay(CompletedHistoryProbeDelay, cancellationToken).ConfigureAwait(false);
+        }
+
+        return null;
     }
 
     public void ResetLiveness()

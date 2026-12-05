@@ -5,7 +5,10 @@ namespace QwenLocalChat.Core;
 
 public sealed record HanhuaSessionState(
     HanhuaSessionWorkspace Workspace,
-    IReadOnlyList<HanhuaQueuedStart> Queue);
+    IReadOnlyList<HanhuaQueuedStart> Queue)
+{
+    public bool HasSavedSessions { get; init; }
+}
 
 public sealed class HanhuaSessionStore
 {
@@ -34,10 +37,13 @@ public sealed class HanhuaSessionStore
         File.Move(temp, _path, overwrite: true);
     }
 
-    public HanhuaSessionState Load(IReadOnlyList<HanhuaJob> jobs)
+    public HanhuaSessionState Load(
+        IReadOnlyList<HanhuaJob> jobs,
+        HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
     {
         var workspace = new HanhuaSessionWorkspace();
         var queue = new List<HanhuaQueuedStart>();
+        var hasSavedSessions = false;
         if (File.Exists(_path))
         {
             try
@@ -46,31 +52,34 @@ public sealed class HanhuaSessionStore
                 if (document?.Sessions is { Length: > 0 })
                 {
                     workspace.ReplaceAll(document.Sessions, document.ActiveId ?? "");
+                    hasSavedSessions = true;
                     queue.AddRange((document.Queue ?? []).Where(item =>
                         workspace.Sessions.Any(session => session.Id == item.SessionId)));
                 }
             }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
             {
-                workspace = HanhuaSessionWorkspace.FromJobs(jobs);
+                workspace = HanhuaSessionWorkspace.FromJobs(jobs, defaultEngine);
             }
         }
 
         if (workspace.Sessions.Count == 0)
-            workspace = HanhuaSessionWorkspace.FromJobs(jobs);
+            workspace = HanhuaSessionWorkspace.FromJobs(jobs, defaultEngine);
 
         foreach (var job in jobs)
             workspace.Append(HanhuaSessionWorkspace.FromJob(job));
 
         foreach (var job in jobs.Where(job => job.Status == HanhuaJobStatus.Queued))
         {
-            if (queue.Any(item => item.SessionId == job.Id)) continue;
             var session = workspace.Sessions.FirstOrDefault(item => item.JobId == job.Id || item.Id == job.Id);
-            if (session is null) continue;
+            if (session is null || queue.Any(item => item.SessionId == session.Id)) continue;
             queue.Add(new HanhuaQueuedStart(session.Id, job.SourcePath, job.Kind, job.Engine, false));
         }
 
-        return new HanhuaSessionState(workspace, queue);
+        return new HanhuaSessionState(workspace, queue)
+        {
+            HasSavedSessions = hasSavedSessions,
+        };
     }
 
     private sealed record Document(

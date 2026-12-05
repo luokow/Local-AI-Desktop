@@ -12,6 +12,7 @@ import {
   ensureModelService,
   loadModelServiceConfig,
   retireRecoveryGuard,
+  validateModelServiceConfig,
 } from "./model-service.mjs";
 
 const fixture = {
@@ -74,6 +75,45 @@ test("launch arguments come entirely from shared config", () => {
     "--fit-target", "512",
     "--spec-type", "ngram-mod",
   ]);
+});
+
+test("configured Qwen4 runtime flags replace the legacy default flags", () => {
+  const runtimeFlags = [
+    "--flash-attn", "on",
+    "--cache-type-k", "q8_0",
+    "--cache-type-v", "q8_0",
+    "--load-mode", "mmap",
+    "--lazy-mode", "on",
+    "--no-warmup",
+    "-b", "128",
+    "-ub", "64",
+    "-t", "6",
+    "-tb", "8",
+    "--n-cpu-moe", "28",
+    "--cache-ram", "512",
+    "--ctx-checkpoints", "4",
+  ];
+  const args = buildLaunchArguments({ ...fixture, parallel_slots: 1, runtime_flags: runtimeFlags }, "C:\\root");
+  assert.deepEqual(args.slice(-runtimeFlags.length), runtimeFlags);
+  assert.equal(args.at(args.indexOf("--cache-ram") + 1), "512");
+  assert.equal(args.includes("--fit-target"), false);
+  assert.equal(args.includes("--spec-type"), false);
+});
+
+test("runtime flags accept independent Qwen4 tuning options and reject unknown or duplicate options", async () => {
+  await validateModelServiceConfig({ ...fixture, runtime_flags: ["--n-cpu-moe", "22", "--no-warmup", "--lazy-mode", "auto"] }, "C:\\root", { checkFiles: false });
+  await assert.rejects(
+    validateModelServiceConfig({ ...fixture, runtime_flags: ["--host", "0.0.0.0"] }, "C:\\root", { checkFiles: false }),
+    /unsupported option/i,
+  );
+  await assert.rejects(
+    validateModelServiceConfig({ ...fixture, runtime_flags: ["--lazy-mode", "on", "--lazy-mode", "off"] }, "C:\\root", { checkFiles: false }),
+    /must not repeat/i,
+  );
+  await assert.rejects(
+    validateModelServiceConfig({ ...fixture, runtime_flags: ["-t", "0"] }, "C:\\root", { checkFiles: false }),
+    /invalid integer value/i,
+  );
 });
 
 test("atomic lock recovers a dead owner but preserves a live owner", async () => {

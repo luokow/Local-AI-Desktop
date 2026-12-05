@@ -1,0 +1,409 @@
+// Only loaded by the isolated acceptance runner. No reference from the shipped app.
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+using Windows.Storage.Streams;
+using Windows.Graphics.Imaging;
+
+public static class StartupHook
+{
+    public static void Initialize()
+    {
+        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "QwenLocalChat.WinUI") return;
+        if (Environment.GetEnvironmentVariable("LOCAL_AI_FRAME_TEST") is not { } dir) return;
+        var fixtureRoot = Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT");
+        var installedRelease = Environment.GetEnvironmentVariable("LOCAL_AI_RELEASE_TEST") == "1";
+        // Fixture runs override the workspace root. Installed-release runs deliberately
+        // leave it unset so AppPaths exercises its per-user installed-app layout.
+        if (fixtureRoot != Path.Combine(dir, "local-chat") && !installedRelease) return;
+        StartupDiagnostics.Begin(dir);
+        _ = Task.Run(async () => {
+            try { await Watch(dir); }
+            catch (Exception e) { File.WriteAllText(Path.Combine(dir,"error.txt"), e.ToString()); }
+        });
+    }
+
+    private static async Task Watch(string dir)
+    {
+        var req = Path.Combine(dir, "request.json");
+        while (true)
+        {
+            await Task.Delay(35);
+            if (!File.Exists(req)) continue;
+            var app = Assembly.GetEntryAssembly()?.GetType("QwenLocalChat_WinUI.App");
+            if (app?.GetProperty("DispatcherQueue")?.GetValue(null) is not DispatcherQueue dispatcher)
+                continue;
+            // Python publishes a complete request via rename. Windows can expose
+            // the new path before releasing the handle used for that rename.
+            // Retry *claiming* the request, never replay an executed UI action.
+            string message;
+            try {
+                using (var input = new FileStream(req, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(input))
+                    message = reader.ReadToEnd();
+                File.Delete(req);
+            }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33) {
+                continue; // The runner has a bounded per-request deadline.
+            }
+            using var doc = JsonDocument.Parse(message);
+            var action = doc.RootElement.GetProperty("action").GetString()!;
+            var target = doc.RootElement.GetProperty("id").GetString()!;
+            var value = doc.RootElement.TryGetProperty("value", out var supplied) ? supplied.GetString() : null;
+            var reply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!dispatcher.TryEnqueue(async () => {
+                IReadOnlyList<FrameworkElement> visible = [];
+                try {
+                    var window = app.GetProperty("Window")?.GetValue(null) as Window;
+                    if (action == "workspace-ready")
+                    {
+                        var loaded = window?.Content is FrameworkElement { XamlRoot: not null } content
+                            && Enumerate(content).Any(e => Id(e) == "SettingsButton" && e.IsLoaded);
+                        reply.SetResult(new { loaded });
+                        return;
+                    }
+                    var root = (FrameworkElement)window!.Content;
+                    visible = Enumerate(root).ToList();
+                    if (action == "click") {
+                        var item = InteractiveElements(visible, root).First(e => Id(e) == target);
+                        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
+                        if (item is Microsoft.UI.Xaml.Controls.SelectorBarItem selectorBarItem)
+                        {
+                            var owner = Enumerate(root).OfType<Microsoft.UI.Xaml.Controls.SelectorBar>()
+                                .FirstOrDefault(bar => bar.Items.Contains(selectorBarItem));
+                            if (owner is null) throw new InvalidOperationException($"No SelectorBar owns {target}");
+                            owner.SelectedItem = selectorBarItem;
+                        }
+                        else if (item is Microsoft.UI.Xaml.Controls.Primitives.SelectorItem selectable) selectable.IsSelected = true;
+                        else if (peer is IInvokeProvider button) button.Invoke();
+                        else if (peer?.GetPattern(PatternInterface.Invoke) is IInvokeProvider invoke) invoke.Invoke();
+                        else if (peer?.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider sel) sel.Select();
+                        else throw new InvalidOperationException($"No activation pattern for {target}");
+                        reply.SetResult(true);
+                    }
+                    else if (action == "resize") {
+                        var item = visible.First(e => Id(e) == target);
+                        var bar = FindResizeBar(item);
+                        var delta = value is null
+                            ? throw new ArgumentException("resize requires a delta")
+                            : double.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                        var drag = bar.GetType().GetMethod("Handle_DragDelta", BindingFlags.Instance | BindingFlags.NonPublic)
+                            ?? throw new MissingMethodException(bar.GetType().FullName, "Handle_DragDelta");
+                        if (item is not Microsoft.UI.Xaml.Controls.Primitives.Thumb grip)
+                            throw new InvalidOperationException($"{target} is not the resize thumb");
+                        // The production handler converts a negative vertical drag into
+                        // a positive height delta. Invoke that exact Thumb handler when
+                        // a private desktop declines physical pointer injection.
+                        drag.Invoke(bar, new object?[] {
+                            grip, new Microsoft.UI.Xaml.Controls.Primitives.DragDeltaEventArgs(0, -delta) });
+                        // Private desktops do not consistently deliver synthetic pointer
+                        // messages. This is an explicit test-hook fallback that invokes the
+                        // same subscribed route as the Thumb DragDelta handler.
+                        reply.SetResult(new { route = "test-hook-resize-event", delta });
+                    }
+                    else if (action == "toggle") {
+                        var item = visible.First(e => Id(e) == target);
+                        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
+                        if (peer?.GetPattern(PatternInterface.Toggle) is not IToggleProvider toggle)
+                            throw new InvalidOperationException($"No toggle pattern for {target}");
+                        toggle.Toggle();
+                        reply.SetResult(new { activation = "peer-toggle", isOn = toggle.ToggleState == ToggleState.On });
+                    }
+                    else if (action == "toggle-state") {
+                        var item = visible.First(e => Id(e) == target);
+                        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
+                        if (peer?.GetPattern(PatternInterface.Toggle) is not IToggleProvider toggle)
+                            throw new InvalidOperationException($"No toggle pattern for {target}");
+                        reply.SetResult(new { isOn = toggle.ToggleState == ToggleState.On });
+                    }
+                    else if (action == "dialog-choice") {
+                        var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                            .Where(popup => popup.Child is not null).SelectMany(popup => Enumerate(popup.Child))
+                            .Concat(visible).OfType<Microsoft.UI.Xaml.Controls.ContentDialog>();
+                        var dialog = dialogs.FirstOrDefault(d => !string.IsNullOrEmpty(d.PrimaryButtonText))
+                            ?? throw new InvalidOperationException("Expected a visible confirmation dialog.");
+                        var label = target switch {
+                            "primary" => dialog.PrimaryButtonText,
+                            "cancel" => dialog.CloseButtonText,
+                            _ => throw new ArgumentException(target)
+                        };
+                        var button = Enumerate(dialog).OfType<Microsoft.UI.Xaml.Controls.Button>()
+                            .First(b => b.Content?.ToString() == label);
+                        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button);
+                        if (peer?.GetPattern(PatternInterface.Invoke) is not IInvokeProvider invoke)
+                            throw new InvalidOperationException($"No native dialog button for {label}");
+                        invoke.Invoke();
+                        reply.SetResult(new { title = dialog.Title?.ToString(), label });
+                    }
+                    else if (action == "scroll-into-view") {
+                        var item = visible.First(e => Id(e) == target);
+                        item.StartBringIntoView(new BringIntoViewOptions {
+                            AnimationDesired = false, VerticalAlignmentRatio = value == "center" ? .5 : 0 });
+                        reply.SetResult(true);
+                    }
+                    else if (action == "artwork-state") {
+                        var images = visible.OfType<Microsoft.UI.Xaml.Controls.Image>();
+                        var backdrop = images.FirstOrDefault(image => Id(image) == "WorkspaceBackdrop");
+                        var header = images.FirstOrDefault(image => Id(image) == "ChapterImage");
+                        static string? Asset(Microsoft.UI.Xaml.Controls.Image? image)
+                            => (image?.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapImage)?.UriSource?.ToString();
+                        reply.SetResult(new { backdrop = Asset(backdrop), opacity = backdrop?.Opacity ?? 0, header = Asset(header) });
+                    }
+                    else if (action == "rects") {
+                        var bounds = new Dictionary<string, object>();
+                        foreach (var e in visible) {
+                            string name = Id(e);
+                            if (name.Length == 0 || e.ActualWidth <= 0 || e.ActualHeight <= 0) continue;
+                            var p = e.TransformToVisual(root).TransformPoint(new Point(0,0));
+                            bounds.TryAdd(name, new { x = p.X, y = p.Y, w = e.ActualWidth, h = e.ActualHeight });
+                        }
+                        reply.SetResult(new { scale = root.XamlRoot.RasterizationScale, width = root.ActualWidth,
+                            height = root.ActualHeight, bounds });
+                    }
+                    else if (action == "value") {
+                        var item = InteractiveElements(visible, root).First(e => Id(e) == target);
+                        var value = item switch
+                        {
+                            Microsoft.UI.Xaml.Controls.TextBox textBox => textBox.Text,
+                            Microsoft.UI.Xaml.Controls.TextBlock textBlock => textBlock.Text,
+                            Microsoft.UI.Xaml.Controls.NumberBox number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            Microsoft.UI.Xaml.Controls.Slider slider => slider.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            _ => throw new InvalidOperationException($"No readable value for {target}")
+                        };
+                        reply.SetResult(new { value });
+                    }
+                    else if (action == "info") {
+                        var item = InteractiveElements(visible, root).First(e => Id(e) == target);
+                        var accessibleName = AutomationProperties.GetName(item);
+                        object details = item switch
+                        {
+                            Microsoft.UI.Xaml.Controls.TextBox textBox => new {
+                                control = "TextBox", readOnly = textBox.IsReadOnly,
+                                acceptsReturn = textBox.AcceptsReturn, enabled = textBox.IsEnabled,
+                                accessibleName
+                            },
+                            Microsoft.UI.Xaml.Controls.Button button => new {
+                                control = "Button", enabled = button.IsEnabled, accessibleName, label = button.Content?.ToString()
+                            },
+                            Microsoft.UI.Xaml.Controls.ComboBox combo => new {
+                                control = "ComboBox", enabled = combo.IsEnabled, expanded = combo.IsDropDownOpen, accessibleName
+                            },
+                            Microsoft.UI.Xaml.Controls.MenuFlyoutItem menuItem => new {
+                                control = "MenuFlyoutItem", enabled = menuItem.IsEnabled, accessibleName, label = menuItem.Text
+                            },
+                            Microsoft.UI.Xaml.Controls.TextBlock textBlock => new {
+                                control = "TextBlock", accessibleName
+                            },
+                            Microsoft.UI.Xaml.Controls.Control control => new {
+                                control = control.GetType().Name, enabled = control.IsEnabled, accessibleName
+                            },
+                            _ => new { control = item.GetType().Name, accessibleName }
+                        };
+                        reply.SetResult(details);
+                    }
+                    else if (action == "set") {
+                        var item = InteractiveElements(visible, root).First(e => Id(e) == target);
+                        switch (item)
+                        {
+                            case Microsoft.UI.Xaml.Controls.TextBox box: box.Text = value ?? ""; break;
+                            case Microsoft.UI.Xaml.Controls.NumberBox number:
+                                number.Value = double.Parse(value!, System.Globalization.CultureInfo.InvariantCulture); break;
+                            case Microsoft.UI.Xaml.Controls.Slider slider:
+                                slider.Value = double.Parse(value!, System.Globalization.CultureInfo.InvariantCulture); break;
+                            default: throw new InvalidOperationException($"{target} does not accept a value.");
+                        }
+                        reply.SetResult(true);
+                    }
+                    else if (action == "select") {
+                        var selector = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
+                            .First(e => Id(e) == target);
+                        var selected = selector.Items.Cast<object>().FirstOrDefault(candidate =>
+                            string.Equals(SelectionKey(candidate), value, StringComparison.Ordinal));
+                        if (selected is null) throw new InvalidOperationException($"No item {value} in {target}");
+                        selector.SelectedItem = selected;
+                        reply.SetResult(true);
+                    }
+                    else if (action is "expand" or "collapse") {
+                        var item = visible.First(e => Id(e) == target);
+                        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
+                        if (peer?.GetPattern(PatternInterface.ExpandCollapse) is not IExpandCollapseProvider provider)
+                            throw new InvalidOperationException($"No expand/collapse pattern for {target}");
+                        if (action == "expand") provider.Expand();
+                        else provider.Collapse();
+                        reply.SetResult(true);
+                    }
+                    else if (action == "contains") {
+                        reply.SetResult(new {
+                            contains = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                                .Any(text => text.Text?.Contains(target, StringComparison.Ordinal) == true)
+                                || InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.RichTextBlock>()
+                                    .SelectMany(rich => rich.Blocks.OfType<Paragraph>())
+                                    .Any(para => ReadInlines(para.Inlines).Contains(target, StringComparison.Ordinal))
+                        });
+                    }
+                    else if (action == "selected") {
+                        var item = visible.OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
+                            .First(e => Id(e) == target);
+                        var selected = item.SelectedItem;
+                        var title = selected?.GetType().GetProperty("Title")?.GetValue(selected)?.ToString()
+                            ?? selected?.ToString();
+                        var id = selected is null ? null : SelectionKey(selected);
+                        reply.SetResult(new { selected = title, id });
+                    }
+                    else if (action == "playback") {
+                        var preview = visible.OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>()
+                            .First(e => Id(e) == target);
+                        var player = preview.MediaPlayer
+                            ?? throw new InvalidOperationException($"{target} has no media player");
+                        var session = player.PlaybackSession;
+                        var before = session.Position;
+                        // This routes through the actual MediaPlayer used by the UI. It
+                        // deliberately avoids trying to copy DComp video into the XAML
+                        // screenshot, which RenderTargetBitmap cannot observe.
+                        player.Play();
+                        await Task.Delay(650);
+                        var after = session.Position;
+                        player.Pause();
+                        session.Position = before;
+                        await Task.Delay(50);
+                        reply.SetResult(new {
+                            naturalVideoWidth = session.NaturalVideoWidth,
+                            naturalVideoHeight = session.NaturalVideoHeight,
+                            positionBeforeMilliseconds = before.TotalMilliseconds,
+                            positionAfterMilliseconds = after.TotalMilliseconds,
+                            positionRestoredMilliseconds = session.Position.TotalMilliseconds,
+                            advanced = after > before
+                        });
+                    }
+                    else if (action == "capture") {
+                        var frame = new RenderTargetBitmap();
+                        await frame.RenderAsync(root);
+                        var buffer = await frame.GetPixelsAsync();
+                        var data = new byte[buffer.Length];
+                        using var reader = DataReader.FromBuffer(buffer);
+                        reader.ReadBytes(data);
+                        using var f = File.Create(Path.Combine(dir,"frame.png"));
+                        using var stream = f.AsRandomAccessStream();
+                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+                        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+                            (uint)frame.PixelWidth,(uint)frame.PixelHeight,96,96,data);
+                        await encoder.FlushAsync();
+                        reply.SetResult(true);
+                    } else throw new ArgumentException(action);
+                }
+                catch (Exception e)
+                {
+                    reply.SetResult(new {
+                        error = e.ToString(), target,
+                        observed = visible.Select(element => new { id = Id(element), type = element.GetType().Name })
+                            .Where(item => item.id.Length > 0).Take(120).ToArray(),
+                        initializationExceptions = StartupDiagnostics.ReadTail()
+                    });
+                }
+            })) throw new InvalidOperationException("Window dispatcher is closed.");
+            object result = await reply.Task;
+            File.WriteAllText(Path.Combine(dir,"reply.tmp"),JsonSerializer.Serialize(result));
+            File.Move(Path.Combine(dir,"reply.tmp"),Path.Combine(dir,"reply.json"),true);
+        }
+    }
+
+    private static string ReadInlines(InlineCollection elements) =>
+        string.Concat(elements.Select(el => el switch {
+            Run r => r.Text, Microsoft.UI.Xaml.Documents.Span s => ReadInlines(s.Inlines), _ => " "
+        }));
+
+    private static FrameworkElement FindResizeBar(FrameworkElement item)
+    {
+        for (DependencyObject? current = item; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current.GetType().Name == "WorkspaceResizeBar" && current is FrameworkElement bar)
+                return bar;
+        }
+        throw new InvalidOperationException($"{Id(item)} is not inside a workspace resize bar");
+    }
+
+
+    private static string? SelectionKey(object item) => item switch
+    {
+        FrameworkElement { Tag: string tag } => tag,
+        string key => key,
+        _ => item.GetType().GetProperty("Id")?.GetValue(item)?.ToString()
+    };
+
+    private static string Id(FrameworkElement e)
+    {
+        var id = AutomationProperties.GetAutomationId(e);
+        return string.IsNullOrEmpty(id) ? e.Name : id;
+    }
+
+    private static IEnumerable<FrameworkElement> InteractiveElements(
+        IReadOnlyList<FrameworkElement> visible,
+        FrameworkElement root)
+        => visible.Concat(VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+            .Where(popup => popup.Child is not null)
+            .SelectMany(popup => Enumerate(popup.Child!)));
+
+    private static IEnumerable<FrameworkElement> Enumerate(DependencyObject obj)
+    {
+        if (obj is UIElement { Visibility: Visibility.Collapsed } or UIElement { Opacity: 0 }) yield break;
+        if (obj is FrameworkElement fe) yield return fe;
+        for (int i=0;i<VisualTreeHelper.GetChildrenCount(obj);i++)
+            foreach (var child in Enumerate(VisualTreeHelper.GetChild(obj,i))) yield return child;
+    }
+}
+
+/// <summary>
+/// Captures only relevant first-chance exceptions for the isolated probe. This is
+/// intentionally outside the product assembly and writes only under the private
+/// LOCAL_AI_FRAME_TEST root, so it cannot affect user state or release behavior.
+/// </summary>
+internal static class StartupDiagnostics
+{
+    private const int Limit = 20;
+    private static readonly object Gate = new();
+    private static readonly HashSet<string> Seen = new(StringComparer.Ordinal);
+    private static string? _path;
+
+    public static void Begin(string root)
+    {
+        _path = Path.Combine(root, "initialization-exceptions.jsonl");
+        AppDomain.CurrentDomain.FirstChanceException -= OnFirstChanceException;
+        AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
+    }
+
+    public static IReadOnlyList<string> ReadTail()
+    {
+        if (_path is not { } path || !File.Exists(path)) return [];
+        try { return File.ReadLines(path).TakeLast(Limit).ToArray(); }
+        catch (IOException) { return []; }
+    }
+
+    private static void OnFirstChanceException(object? sender, FirstChanceExceptionEventArgs args)
+    {
+        var error = args.Exception;
+        var text = error.ToString();
+        if (!text.Contains("QwenLocalChat", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("Microsoft.UI.Xaml", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("WinUI", StringComparison.OrdinalIgnoreCase)) return;
+        var compact = JsonSerializer.Serialize(new {
+            type = error.GetType().FullName,
+            message = error.Message,
+            stack = error.StackTrace
+        });
+        lock (Gate)
+        {
+            if (_path is not { } path || Seen.Count >= Limit || !Seen.Add(compact)) return;
+            try { File.AppendAllText(path, compact + Environment.NewLine); }
+            catch (IOException) { }
+        }
+    }
+}

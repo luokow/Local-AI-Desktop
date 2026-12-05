@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Windows.Globalization.NumberFormatting;
 
 namespace QwenLocalChat_WinUI;
 
@@ -21,6 +22,18 @@ internal static class NumberBoxEditDisplay
     }
 
     private static readonly ConditionalWeakTable<NumberBox, ApplyState> ApplyStates = new();
+
+    public static DecimalFormatter DecimalFormat(double increment, int fractionDigits) => new()
+    {
+        IntegerDigits = 1,
+        FractionDigits = fractionDigits,
+        IsGrouped = false,
+        NumberRounder = new IncrementNumberRounder
+        {
+            Increment = increment,
+            RoundingAlgorithm = RoundingAlgorithm.RoundHalfUp,
+        },
+    };
 
     public static void AttachTree(DependencyObject root)
     {

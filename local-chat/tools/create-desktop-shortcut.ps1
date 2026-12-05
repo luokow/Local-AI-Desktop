@@ -7,7 +7,9 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$iconPath = Join-Path $root 'src\QwenLocalChat.WinUI\Assets\AppIcon.ico'
+$pkg = Get-AppxPackage -Name (($Aumid -split '_')[0]) | Where-Object { $_.PackageFamilyName -eq ($Aumid -split '!')[0] }
+if (-not $pkg) { throw "Package not registered: $Aumid" }
+$iconPath = Join-Path $pkg.InstallLocation 'Assets\AppIcon.ico'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $shortcutPath = Join-Path $desktop ($ShortcutName + '.lnk')
 $explorerPath = Join-Path $env:SystemRoot 'explorer.exe'
@@ -26,15 +28,27 @@ if ($startApp.Count -ne 1) {
 
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
+if ((Test-Path -LiteralPath $shortcutPath) -and $shortcut.Arguments -ne "shell:AppsFolder\$Aumid") {
+    throw "Shortcut points to a different app: $shortcutPath"
+}
+# Changing only image bytes at a fixed path leaves Explorer's icon cache stale.
+# Keep the image used by this shortcut independent of transient build output.
+$hash = (Get-FileHash -LiteralPath $iconPath).Hash
+$folder = Join-Path $root 'data\shortcut'
+[IO.Directory]::CreateDirectory($folder) | Out-Null
+$desktopIcon = Join-Path $folder ('LocalAI-' + $hash.Substring(0,16) + '.ico')
+if (!(Test-Path -LiteralPath $desktopIcon) -or (Get-FileHash -LiteralPath $desktopIcon).Hash -ne $hash) {
+    Copy-Item -LiteralPath $iconPath -Destination $desktopIcon -Force
+}
 $shortcut.TargetPath = $explorerPath
 $shortcut.Arguments = "shell:AppsFolder\$Aumid"
 $shortcut.WorkingDirectory = $root
-$shortcut.IconLocation = "$iconPath,0"
-$shortcut.Description = 'Open the local chat and video AI client'
+$shortcut.IconLocation = "$desktopIcon,0"
+$shortcut.Description = 'Local AI'
 $shortcut.Save()
 
 $check = $shell.CreateShortcut($shortcutPath)
-if ($check.TargetPath -ne $explorerPath -or $check.Arguments -ne "shell:AppsFolder\$Aumid") {
+if ($check.TargetPath -ne $explorerPath -or $check.Arguments -ne "shell:AppsFolder\$Aumid" -or $check.IconLocation -ne "$desktopIcon,0") {
     throw "Desktop shortcut verification failed: $shortcutPath"
 }
 

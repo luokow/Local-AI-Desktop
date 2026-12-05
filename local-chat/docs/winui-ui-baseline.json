@@ -23,13 +23,14 @@
       "showStatusBadges": { "default": true },
       "chatReadingWidth": { "allowed": [720, 1040, 0], "default": 1040 },
       "wrapCode": { "default": true },
-      "wideSettings": { "default": false, "maxWidths": [1064, 1440] },
+      "wideSettings": { "default": false, "maxWidths": [880, 1440] },
       "manualInputRatio": { "default": null, "minimum": 0.15, "maximum": 0.75, "invalid": "automatic" },
-      "rule": "Reading and composer layout preferences persist independently from model settings and notify the page immediately. Each workspace can reset only its own layout. Restoring automatic input height clears the manual ratio."
+      "rule": "Reading and composer layout preferences persist independently from model settings and notify the page immediately. ManualInputRatio is the one shared composer-height value. Restoring automatic height from any workspace clears it for all three. Old page-specific ratios migrate in chat, video, then hanhua order because their write order is unknown."
     },
     "statusTextStyle": "StatusTextStyle",
     "statusFontFamily": "Microsoft YaHei UI",
     "uiFontFamily": "Microsoft YaHei UI",
+    "titleFontFamily": "Noto Serif SC, SimSun",
     "monoFontFamily": "Cascadia Mono",
     "rule": "UI and chat body use Microsoft YaHei UI. Cascadia Mono is reserved for machine-readable values (endpoint, code). Role labels use YaHei SemiBold, not mono. Assistant label displays as Qwen not QWEN. The default sizes remain the shared baseline until independently persisted reading preferences are applied."
   },
@@ -43,52 +44,55 @@
   "interaction": {
     "composerAppearance": {
       "fill": "ComposerSurfaceBrush",
-      "fillColor": "#1B1D20",
-      "edge": "ComposerEdgeBrush",
+      "fillColor": "#FFFEFA",
+      "edge": null,
       "focusPart": "ComposerFocusEdge",
       "accent": "AccentBrush",
-      "accentColor": "#878E95",
-      "rule": "The three composers share a neutral deep-graphite fill, a brighter top rim, a short contact shadow and an AccentBrush focus-within edge. Text selection, typing, button focus, and the outer layout retain their existing behavior."
+      "accentColor": "#24624F",
+      "rule": "The three composers use the active AppearanceColors paper surface and AccentBrush focus-within edge. The listed colors are the default 松山 combination, not fixed constants. They have no glow rim or contact shadow. Text selection, typing, button focus, and the outer layout retain their existing behavior."
     },
     "primaryActionAppearance": {
       "fill": "PrimaryActionFillBrush",
-      "fillColor": "#454B52",
+      "fillColor": "#24624F",
       "border": "PrimaryActionBorderBrush",
-      "borderColor": "#6A727A",
-      "foreground": "TextPrimaryBrush",
-      "rule": "Primary composer actions use the neutral shared action fill and border; they must not regain a pale-purple fill."
+      "borderColor": "#24624F",
+      "foreground": "PrimaryActionTextBrush",
+      "foregroundColor": "#FFFFFF",
+      "rule": "Primary actions use the active appearance accent fill and border with white text; the listed colors are the default 松山 combination."
     },
     "taskHierarchy": {
-      "chat": "Only a user turn has the quiet AccentBrush vertical rule at 0.6 opacity and an inset. Assistant and system entries retain the reading-column origin.",
-      "toolbar": "Read-only memory and log indicators have lower visual weight than the model start action. The idle action reads 启动模型.",
+      "chat": "Only a user turn has the quiet sage MessageSurfaceBrush background, rounded local padding, and its editable action. Assistant and system entries retain the reading-column origin; the assistant uses the small geometric mountain mark that echoes the rail instead of the old app image.",
+      "toolbar": "The current local model's toolbar action starts an idle service and can close an available one. Memory and log preferences and the log folder live in text settings. Chat reading width is managed in reading settings.",
       "video": "The empty preview shows corners at the effective width-to-height ratio of the current job. Bound media uses its own native aspect ratio.",
       "hanhua": "While running, the current phase and known percentage appear together. An unknown total never produces a fabricated percentage."
     },
     "busyComposer": "Input remains enabled and editable; only sending is disabled.",
     "replyAnchor": "The submitted question is aligned to the leading edge when sent and remains the viewport anchor after its reply completes.",
     "scrollOwnership": "Transcript content uses the ListView native scroll owner; fixed decoration remains outside scrolling content.",
-    "modeLayout": "Chat, video, and hanhua share the sequence task status, primary content, raised input card, and compact bottom action area. A single WorkspaceLayoutHost owns their toolbar, workspaces, composers, and command surfaces: 24-DIP horizontal margins, Stretch alignment, and a 1440-DIP maximum. Windows standard maximize and restore must preserve that shared leading and trailing edge; immersive F11 fullscreen is not a product contract. Each page owns both task status and session-action feedback; Chat NoticeText cannot render video or hanhua messages. At narrow widths, the session control group moves below the selector and model summary without changing page ownership.",
-    "taskStatusLayout": "Each page owns its own status. Chat uses ChatTaskStatusSurface, video uses VideoTaskStatusSurface above the preview, and hanhua uses HanhuaTaskProgressSurface above the log. All three status messages use the selectable display WorkspaceStatusTextStyle: Microsoft YaHei UI 13 DIP, 20-DIP line height, wrapping, two lines with character ellipsis, vertically centered, and secondary foreground by default; chat retains its per-notice color override. Video and hanhua progress percentages reuse that typography but are non-selectable, single-line labels. Video and hanhua share WorkspaceStatusActionsStyle for progress, percent, and failure details, so hiding progress leaves no reserved action column. Status surfaces can wrap long summaries and keep failure details adjacent to the summary.",
-    "composerMetadata": "Model identity stays in the top mode toolbar. Video and hanhua retain their 32-DIP minimum headers, 78-DIP three-line bodies, and their page-specific metadata/parameter placement. Chat deliberately uses a compact two-row composer without a fixed title or hint row: tools and a contextual information Flyout occupy the lower left while primary actions stay at the lower right. The chat information Flyout owns context/output limits and keyboard shortcuts. Header actions wrap below their title at narrow widths; the video title occupies the first row by itself.",
-    "workspaceDivider": "Keep pointer drag and arrow keys on the centered grip; place one direct reset icon at the right edge with localized hover help. Restore only the current workspace.",
-    "composerSizing": "All three composer outer frames inherit the 1440-DIP WorkspaceLayoutHost maximum and do not add page-specific MaxWidth. Chat readable line length alone is owned by the named ChatTranscriptReadingColumn and ChatInputReadingColumn ColumnDefinitions, each initially capped at 1040 DIP; wide reading changes only those two columns. Chat starts at a compact 34-DIP input minimum and grows internally to its 188-DIP cap. Video and hanhua retain their default 78-DIP three-line editors, which grow with wrapped content and viewport height to four, six, or eight lines, then scroll internally. Conditional attachments, media, and duplicate confirmation can extend only their owning workspace. Expanded video parameters cap the prompt at four lines and remain inside the preview content row with internal scrolling.",
+    "starterModules": "Settings lists built-in and custom chat shortcuts. Users can add, rename, edit the multiline prompt, confirm deletion and selectively restore any built-in module. Saved overrides live in data/starter-modules.json. The empty chat composer offers the current shortcuts and an overflow menu when needed. Selecting a module fills an editable draft. Sending requires a separate action.",
+    "appearance": "The active appearance applies across all three workspaces. Discover built-in styles and their paired artwork and marks from AppearanceCatalog. Users can create, edit or remove a named style, restore built-in defaults, select or upload a separate artwork and icon, or use no artwork. Applying a saved style restores its colors, artwork, placement and icon. The desktop identity, reading settings, models and workspace histories are independent.",
+    "modeLayout": "Chat, video, and hanhua share task status, primary content, input card, and a 64-DIP command area. WorkspaceRail owns brand, NewSessionButton, ModeSelector, per-workspace recent history and SettingsButton; WorkspaceLayoutHost owns page content with 24-DIP horizontal margins and a 1440-DIP maximum. The rail continues beneath the 32-DIP transparent, text-free draggable title bar so its deep-pine surface reaches the window top. Windows maximize and restore preserve content edges. The rail is 186–200 DIP in wide layouts and contracts to icon navigation in narrow layouts. ModeSelector is a native ListView whose ChatModeItem, VideoModeItem and HanhuaModeItem retain their automation IDs. SettingsButton is the single persistent settings entry, at the rail bottom, and opens the current mode's setting section. Video and hanhua do not duplicate a settings command. Wide-rail history exposes the substantive entries for the active workspace; narrow layouts use a continuation strip only when that workspace has actual prior work.",
+    "taskStatusLayout": "Each page owns its own status. Chat uses ChatTaskStatusSurface above the transcript with a 20-DIP idle baseline; video uses VideoTaskStatusSurface above the preview, and hanhua uses HanhuaTaskProgressSurface above the log. All three status messages use the selectable display WorkspaceStatusTextStyle: Microsoft YaHei UI 13 DIP, 20-DIP line height, wrapping, two lines with character ellipsis, vertically centered, and secondary foreground by default; chat retains its per-notice color override. Video and hanhua progress percentages reuse that typography but are non-selectable, single-line labels. Video and hanhua share WorkspaceStatusActionsStyle for progress, percent, and failure details, so hiding progress leaves no reserved action column. Status surfaces can wrap long summaries and keep failure details adjacent to the summary.",
+    "composerMetadata": "Keep model identity in the top toolbar. Each card puts content above tools and the primary action. Use the same default body height, padding, tools spacing and primary action width. Chat and video offer text editors and an expand action. Video keeps mode and parameter controls with compact summaries as space allows. Translation uses one whole-row directory button, with kind and engine on the tool row. Contextual hints live in information flyouts.",
+    "workspaceDivider": "Keep pointer drag and arrow keys on the centered grip; place one direct reset icon at the right edge with localized hover help. A drag updates the shared composer height and reset restores automatic height for all three workspaces.",
+    "composerSizing": "All three composer cards inherit ComposerSurfaceStyle padding and share their outside edges. Empty workspaces constrain the whole working column to 720 DIP and use a 0.65-star landing tail to align each real input card with the chat landing position; a result, log, or shared manual composer-height choice clears that tail and restores the normal full-width content area. Chat readable line length alone is owned by the named ChatTranscriptReadingColumn and ChatInputReadingColumn ColumnDefinitions, each initially capped at 1040 DIP; wide reading changes only those two columns. The three default cards share a 40-DIP minimum body above a tools and primary action row. Chat and video keep editable text that grows and scrolls within the editor. The translation card offers one directory action with a folder icon and a path summary. A previous selection remains intact when the picker is cancelled. Conditional attachments, media, and duplicate confirmation can extend only their owning workspace. Expanded video parameters cap the prompt at four lines and remain inside the preview content row with internal scrolling.",
     "chatComposerLayout": {
-      "hostPadding": "12,8",
-      "inputMinHeight": 34,
+      "hostPadding": "ComposerSurfaceStyle",
+      "inputMinHeight": 40,
       "inputMaxHeight": 188,
       "toolsName": "ChatComposerTools",
       "submitActionsName": "ChatSubmitActions",
       "infoButtonName": "ChatInputInfoButton",
       "rule": "ChatComposerHost keeps ComposerSurfaceStyle but uses one named reading input row and one compact command row. It has no fixed chat title or hint row; its metadata and shortcut guidance live in the information button Flyout."
     },
-    "emptyState": "Chat, video, and hanhua empty content use one shared container, icon, title, and description hierarchy. A new chat session uses that empty state rather than a synthetic SYSTEM line; real system errors and messages remain transcript entries.",
+    "emptyState": "Each empty workspace uses the same 720-DIP left-aligned landing composition: a small English kicker and rule, a serif title, a short instruction, and a right-side theme mark or artwork; the real composer remains the sole entry point. A new chat session keeps the named title 今天想聊些什么？ and contains no duplicate write-message or attach-file call to action. Video preserves the current-job aspect guide without a duplicate preview parameter entry. Hanhua keeps directory selection in the composer rather than duplicating it in the log. A substantive transcript, completed clip, or translation log restores its normal full-width task surface and preserves selectable output. Per-workspace history never appears as a chat-only continuation on another page. Real system errors and messages remain transcript entries.",
     "videoJobOverrides": "Each new job starts from persistent video defaults. Composer overrides apply to one request in memory and never write back to persistent settings.",
     "expandedEditor": "Chat and video share one centered application-owned overlay. It has no fixed width: a 720-DIP maximum width, 28-DIP margin, and Stretch alignment let it contract inside narrow windows. It never uses an edge-constrained Flyout or a horizontal scrollbar; only the text surface scrolls vertically.",
     "videoPreview": "Preview uses a rounded surface, fits the media aspect ratio when the window changes, and shows transport controls only while hovered or keyboard focused. Its temporary parameter inspector uses the same control instance in a wide side pane or a narrow, preview-bounded drawer and never covers the composer header or bottom action area.",
     "commandSurface": "Chat, video, and hanhua use the shared transparent CommandSurfaceStyle with an upper divider. Page-specific recovery and output actions occupy the left side. Settings is always rightmost and More, when present, sits immediately to its left.",
     "videoOutputReveal": {
       "actionLabel": "文件位置",
-      "rule": "The video action opens File Explorer and selects the exact output file; it does not launch the default media player."
+      "rule": "The footer selects the current session's existing output file in Explorer. Its button is disabled when that file is unavailable. The selected profile's shared output folder opens from video settings."
     },
     "modelResidency": "Text-video model exclusivity defaults on. Turning it off keeps both services resident when switching features but does not allow a second generation while one is already active.",
     "startupModel": "The client defaults to starting the selected text profile. Settings may choose the selected text profile, selected video profile, or no automatic startup. Each mode exposes its own start action on the main surface.",

@@ -3,7 +3,16 @@
     x:Class="QwenLocalChat_WinUI.HanhuaPanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:QwenLocalChat_WinUI">
+    xmlns:local="using:QwenLocalChat_WinUI"
+    HorizontalAlignment="Stretch">
+    <UserControl.Resources>
+        <Style x:Key="HanhuaEditorialTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        </Style>
+    </UserControl.Resources>
     <Grid x:Name="HanhuaLayoutRoot" SizeChanged="HanhuaLayoutRoot_SizeChanged">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
@@ -17,11 +26,16 @@
                         <AdaptiveTrigger MinWindowWidth="0" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="HanhuaTaskOptions.(Grid.Row)" Value="1" />
-                        <Setter Target="HanhuaTaskOptions.(Grid.Column)" Value="0" />
-                        <Setter Target="HanhuaTaskOptions.(Grid.ColumnSpan)" Value="2" />
-                        <Setter Target="HanhuaTaskOptions.HorizontalAlignment" Value="Left" />
-                        <Setter Target="HanhuaTaskOptions.Margin" Value="0,6,0,0" />
+                        <Setter Target="HanhuaTaskOptions.Spacing" Value="4" />
+                        <Setter Target="HanhuaComposerTools.Spacing" Value="4" />
+                        <Setter Target="HanhuaComposerInfoButton.Visibility" Value="Collapsed" />
+                        <Setter Target="HanhuaComposerMoreButton.Visibility" Value="Visible" />
+                        <Setter Target="KindBox.MinWidth" Value="88" />
+                        <Setter Target="KindBox.Width" Value="96" />
+                        <Setter Target="KindBox.Padding" Value="6,0,0,0" />
+                        <Setter Target="EngineBox.MinWidth" Value="64" />
+                        <Setter Target="EngineBox.Width" Value="68" />
+                        <Setter Target="EngineBox.Padding" Value="6,0,0,0" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -30,7 +44,9 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition x:Name="HanhuaComposerRow" Height="Auto" />
-            <RowDefinition Height="64" />
+            <!-- Empty jobs follow chat's centered working rhythm; log output reclaims it. -->
+            <RowDefinition x:Name="HanhuaLandingTailRow" Height="0.65*" />
+            <RowDefinition Height="{StaticResource WorkspaceCommandAreaHeight}" />
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
@@ -39,16 +55,16 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <local:WorkspaceSurface x:Name="HanhuaTaskProgressSurface" AutomationProperties.AutomationId="HanhuaTaskStatusSurface" AutomationProperties.Name="汉化状态区域" Style="{StaticResource WorkspaceStatusSurfaceStyle}">
-                <Grid ColumnSpacing="10" RowSpacing="4">
+                <Grid ColumnSpacing="10">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="HanhuaStatusBox" AutomationProperties.AutomationId="HanhuaJobStatus" AutomationProperties.Name="汉化任务状态" Text="等待开始" Style="{StaticResource WorkspaceStatusTextStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="HanhuaStatusBox" AutomationProperties.AutomationId="HanhuaJobStatus" AutomationProperties.Name="汉化任务状态" Text="就绪" Style="{StaticResource WorkspaceStatusTextStyle}" TextWrapping="Wrap" />
                     <StackPanel x:Name="HanhuaProgressSummary" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Visibility="Collapsed">
                         <TextBlock x:Name="HanhuaPhaseTitle" AutomationProperties.AutomationId="HanhuaJobPhase" AutomationProperties.Name="汉化当前阶段" Text="正在准备" Style="{StaticResource WorkspaceStatusTextStyle}" TextWrapping="NoWrap" />
                         <Grid x:Name="HanhuaProgressLine" ColumnSpacing="8" Visibility="Collapsed" VerticalAlignment="Center">
@@ -60,11 +76,11 @@
                             <ProgressBar x:Name="HanhuaJobProgress" Grid.Column="1" AutomationProperties.AutomationId="HanhuaJobProgress" IsIndeterminate="False" Style="{StaticResource CommandProgressBarStyle}" Foreground="{StaticResource AccentBrush}" Visibility="Collapsed" />
                         </Grid>
                     </StackPanel>
-                    <TextBlock x:Name="HanhuaStatusDetails" Grid.Row="1" Text="" Style="{StaticResource WorkspaceStatusTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <TextBlock x:Name="HanhuaStatusDetails" Grid.Row="1" Margin="0,4,0,0" Text="" Style="{StaticResource WorkspaceStatusTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                     <Button x:Name="HanhuaErrorDetailsButton" Grid.Column="1" Grid.RowSpan="2" AutomationProperties.AutomationId="HanhuaErrorDetailsButton" AutomationProperties.Name="复制完整汉化错误" Content="复制详情" Click="ErrorDetailsButton_Click" Visibility="Collapsed" VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" />
                 </Grid>
             </local:WorkspaceSurface>
-            <local:WorkspaceSurface AutomationProperties.AutomationId="HanhuaPrimarySurface" AutomationProperties.Name="汉化主内容区域" Grid.Row="1" Style="{StaticResource WorkspaceReadingSurfaceStyle}">
+            <local:WorkspaceSurface AutomationProperties.AutomationId="HanhuaPrimarySurface" AutomationProperties.Name="汉化主内容区域" Grid.Row="1" Padding="0" Style="{StaticResource WorkspaceSurfaceBaseStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -72,58 +88,52 @@
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="1">
                         <ScrollViewer x:Name="JobLogScrollViewer" AutomationProperties.AutomationId="HanhuaJobLog" AutomationProperties.Name="汉化任务日志"
-                                      IsTabStop="True" Padding="8" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" ViewChanged="JobLogScrollViewer_ViewChanged">
+                                      IsTabStop="True" Padding="12,8" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" ViewChanged="JobLogScrollViewer_ViewChanged">
                             <TextBlock x:Name="JobLogText" TextWrapping="Wrap" FontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" LineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" SizeChanged="JobLogText_SizeChanged" />
                         </ScrollViewer>
                         <Image x:Name="ResultPreview" AutomationProperties.AutomationId="HanhuaResultPreview" Stretch="Uniform" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom" MaxWidth="220" MaxHeight="160" Margin="12" />
                     </Grid>
-                    <StackPanel x:Name="HanhuaEmptyState" Grid.RowSpan="2" Style="{StaticResource WorkspaceEmptyStateStyle}">
-                        <FontIcon Glyph="&#xE774;" Style="{StaticResource WorkspaceEmptyIconStyle}" />
-                        <TextBlock Text="开始一个汉化任务" Style="{StaticResource WorkspaceEmptyTitleStyle}" AutomationProperties.HeadingLevel="Level2" />
-                        <TextBlock
-                            x:Name="HanhuaEmptyStateHint"
-                            Text="选择 RPG Maker 或 Unity 游戏目录，开始后自动处理。"
-                            Style="{StaticResource WorkspaceEmptyDescriptionStyle}" />
-                    </StackPanel>
-                    <Grid x:Name="JobLogHeader" Margin="4,0,4,8">
+                    <local:WorkspaceIntroduction x:Name="HanhuaIntroduction" Grid.Row="1" Section="TRANSLATION"
+                        Heading="从原文到译文" Description="选择游戏或图片目录，开始汉化。" />
+                    <Grid x:Name="JobLogHeader" Margin="4,0,4,10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="JobLogTitle" Text="任务日志" Style="{StaticResource ComposerTitleTextStyle}" AutomationProperties.HeadingLevel="Level2" Visibility="Collapsed" />
-                        <!-- Remains legible when a short log viewport cannot accommodate the full empty-state illustration. -->
-                        <TextBlock x:Name="JobLogEmptyLabel" Text="等待任务 · 尚无日志" Style="{StaticResource WorkspaceStatusTextStyle}" VerticalAlignment="Center" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Border x:Name="JobLogTitleAccent" Width="3" Height="18" Background="{StaticResource TextSecondaryBrush}" CornerRadius="2" VerticalAlignment="Center" Visibility="Collapsed" />
+                            <TextBlock x:Name="JobLogTitle" Text="译文日志" Style="{StaticResource HanhuaEditorialTitleStyle}" AutomationProperties.HeadingLevel="Level2" Visibility="Collapsed" />
+                        </StackPanel>
+                        <TextBlock x:Name="JobLogEmptyLabel" Text="译文日志" Style="{StaticResource HanhuaEditorialTitleStyle}" AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" Visibility="Collapsed" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
                             <ToggleButton x:Name="JobLogWrapToggle" AutomationProperties.AutomationId="HanhuaLogWrap" AutomationProperties.Name="日志自动换行" Content="自动换行" Checked="JobLogWrapToggle_Changed" Unchecked="JobLogWrapToggle_Changed" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Foreground="{StaticResource TextPrimaryBrush}" MinHeight="32" Padding="10,4">
-                                <!-- Keep the native ToggleButton semantics, but do not let its checked state reintroduce the system accent. -->
-                                <ToggleButton.Resources>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#343940" />
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#424850" />
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#2C3036" />
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedDisabled" Color="#25282C" />
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#69717B" />
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#818B96" />
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPressed" Color="#59616B" />
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedDisabled" Color="#41474E" />
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#F3F5F7" />
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFF" />
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#E4E8EC" />
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedDisabled" Color="#8C949D" />
-                                </ToggleButton.Resources>
                             </ToggleButton>
                             <Button x:Name="GoToLatestLogButton" AutomationProperties.AutomationId="HanhuaLogLatest" AutomationProperties.Name="回到最新日志" Content="回到最新" Click="GoToLatestLogButton_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
                         </StackPanel>
                     </Grid>
                 </Grid>
             </local:WorkspaceSurface>
+                <Border x:Name="HanhuaGlossaryEditor" Grid.Row="0" Grid.RowSpan="2" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" MaxWidth="540" Visibility="Collapsed" Margin="4" Padding="10"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="7">
+                        <TextBlock Text="本任务术语表" Style="{StaticResource ComposerTitleTextStyle}" />
+                        <TextBlock Text="每行写“原文 = 固定译名”。只随当前汉化任务保存，并会传给本机或云端翻译。" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
+                        <TextBox x:Name="HanhuaGlossaryBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="104" MaxHeight="230"
+                                 PlaceholderText="例：アリス = 爱丽丝" TextChanged="HanhuaGlossaryBox_TextChanged"
+                                 AutomationProperties.AutomationId="HanhuaGlossaryText" AutomationProperties.Name="本任务术语表内容" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="导入文本" Click="ImportHanhuaGlossaryButton_Click" Style="{StaticResource ToolbarButtonStyle}"
+                                    AutomationProperties.AutomationId="ImportHanhuaGlossaryButton" AutomationProperties.Name="导入术语表文本" />
+                            <Button Content="收起" Click="HanhuaGlossaryButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                    </ScrollViewer>
+                </Border>
         </Grid>
 
         <local:WorkspaceResizeBar x:Name="HanhuaInputResizeBar" Grid.Row="1" AutomationProperties.AutomationId="HanhuaInputResizeBar" AutomationProperties.Name="调整汉化输入区高度" />
 
-        <local:WorkspaceSurface x:Name="HanhuaComposerHost" AutomationProperties.AutomationId="HanhuaComposerSurface" AutomationProperties.Name="汉化输入区域" Grid.Row="2" Style="{StaticResource ComposerSurfaceStyle}">
-            <ScrollViewer x:Name="HanhuaComposerScrollViewer" AutomationProperties.Name="汉化任务输入内容"
-                          IsTabStop="False" Padding="0" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
-                <Grid Style="{StaticResource WorkspaceComposerGridStyle}">
+        <local:WorkspaceSurface x:Name="HanhuaComposerHost" AutomationProperties.AutomationId="HanhuaComposerSurface" AutomationProperties.Name="汉化任务设置" Grid.Row="2" Style="{StaticResource ComposerSurfaceStyle}">
+                <Grid x:Name="HanhuaComposerGrid" Style="{StaticResource WorkspaceComposerGridStyle}">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -132,52 +142,28 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Grid x:Name="HanhuaComposerHeader" Grid.ColumnSpan="2" Style="{StaticResource WorkspaceComposerHeaderStyle}">
+                <Grid Grid.Row="0" Grid.ColumnSpan="2" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" RowSpacing="0">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" MinHeight="32" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="汉化任务" Style="{StaticResource ComposerTitleTextStyle}" VerticalAlignment="Center" />
-                    <StackPanel x:Name="HanhuaTaskOptions" Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <ComboBox
-                            x:Name="KindBox"
-                            AutomationProperties.AutomationId="HanhuaKind"
-                            AutomationProperties.Name="汉化种类"
-                            MinWidth="112"
-                            SelectionChanged="KindBox_SelectionChanged">
-                            <ComboBoxItem Content="游戏文本" Tag="game" />
-                            <ComboBoxItem Content="漫画图片" Tag="image" />
-                        </ComboBox>
-                        <ComboBox
-                            x:Name="EngineBox"
-                            AutomationProperties.AutomationId="HanhuaEngine"
-                            AutomationProperties.Name="汉化引擎"
-                            MinWidth="112"
-                            SelectionChanged="EngineBox_SelectionChanged"
-                            ToolTipService.ToolTip="本机走设置里的填字模型。云端走设置里的配置文件，密钥不进 Local AI。">
-                            <ComboBoxItem Content="本机" Tag="local" />
-                            <ComboBoxItem Content="云端" Tag="aliyun" />
-                        </ComboBox>
-                        <Button x:Name="PickFolderButton" AutomationProperties.AutomationId="HanhuaPickFolderButton" AutomationProperties.Name="选择目录" Content="选择目录" Click="PickFolderButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                    </StackPanel>
-                </Grid>
-
-                <Grid Grid.Row="1" Grid.ColumnSpan="2" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" ColumnSpacing="12" RowSpacing="0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="SourcePathBox" Grid.Column="0" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" AutomationProperties.AutomationId="HanhuaSourcePath" AutomationProperties.Name="汉化源目录" IsReadOnly="True" PlaceholderText="选择游戏或图片目录" Style="{StaticResource ComposerInputTextBoxStyle}" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" MaxHeight="188" TextWrapping="Wrap" VerticalAlignment="Center" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                    <Button x:Name="ComposerStartButton" Grid.Column="1" AutomationProperties.AutomationId="HanhuaComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                    <Border x:Name="DuplicateConfirmBar" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,6,0,0" Padding="10,8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
+                <Button x:Name="HanhuaPickFolderSurface" Grid.Row="0" AutomationProperties.AutomationId="HanhuaPickFolderSurface" AutomationProperties.Name="选择汉化源目录" Click="PickFolderButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" Padding="8,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="24" Height="24" Background="{StaticResource RaisedBrush}" CornerRadius="6" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="14" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock x:Name="HanhuaPickFolderLabel" Grid.Column="1" Text="选择游戏目录" FontFamily="Microsoft YaHei UI" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SourcePathText" Grid.Column="2" AutomationProperties.AutomationId="HanhuaSourcePath" AutomationProperties.Name="汉化源目录" Style="{StaticResource ComposerMetaTextStyle}" Visibility="Collapsed" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        <FontIcon Grid.Column="3" Glyph="&#xE76C;" FontSize="14" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                </Button>
+                <Border x:Name="DuplicateConfirmBar" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,6,0,0" Padding="10,8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -190,16 +176,46 @@
                                 <Button x:Name="DuplicateCancelButton" AutomationProperties.AutomationId="HanhuaDuplicateCancelButton" AutomationProperties.Name="取消重复汉化" Content="取消" Click="DuplicateCancelButton_Click" Style="{StaticResource ToolbarButtonStyle}" MinWidth="72" />
                             </StackPanel>
                         </Grid>
-                    </Border>
+                </Border>
                 </Grid>
-                <Grid Grid.Row="2" Grid.ColumnSpan="2" MinHeight="22" Margin="4,0,0,0">
-                    <TextBlock x:Name="HanhuaComposerHint" Text="Unity 会提前翻译可读取的文字，启动汉化版后自动补译新句。" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" />
+                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="12" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel x:Name="HanhuaComposerTools" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <StackPanel x:Name="HanhuaTaskOptions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <ComboBox x:Name="KindBox" AutomationProperties.AutomationId="HanhuaKind" AutomationProperties.Name="汉化种类" MinWidth="112" SelectionChanged="KindBox_SelectionChanged">
+                                <ComboBoxItem Content="游戏文本" Tag="game" />
+                                <ComboBoxItem Content="漫画图片" Tag="image" />
+                            </ComboBox>
+                            <ComboBox x:Name="EngineBox" AutomationProperties.AutomationId="HanhuaEngine" AutomationProperties.Name="汉化引擎" MinWidth="112" SelectionChanged="EngineBox_SelectionChanged" ToolTipService.ToolTip="本机走设置里的填字模型。云端走设置里的配置文件，密钥不进 Local AI。">
+                                <ComboBoxItem Content="本机" Tag="local" />
+                                <ComboBoxItem Content="云端" Tag="aliyun" />
+                            </ComboBox>
+                        </StackPanel>
+                        <Button x:Name="HanhuaComposerInfoButton" AutomationProperties.AutomationId="HanhuaComposerInfoButton" AutomationProperties.Name="汉化目录说明" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
+                            <FontIcon Glyph="&#xE946;" FontSize="14" />
+                            <Button.Flyout>
+                                <Flyout Placement="Top"><TextBlock x:Name="HanhuaComposerHint" TextWrapping="Wrap" Text="Unity 会提前翻译可读取的文字，启动汉化版后自动补译新句。" Style="{StaticResource ComposerHintTextStyle}" MaxWidth="320" /></Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button x:Name="HanhuaComposerMoreButton" AutomationProperties.AutomationId="HanhuaComposerMoreButton" AutomationProperties.Name="汉化更多工具" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0" ToolTipService.ToolTip="更多汉化工具">
+                            <FontIcon Glyph="&#xE712;" FontSize="14" />
+                            <Button.Flyout>
+                                <MenuFlyout Placement="Top">
+                                    <MenuFlyoutItem Text="本任务术语表" Click="HanhuaGlossaryButton_Click" AutomationProperties.AutomationId="HanhuaComposerGlossaryMenuItem" />
+                                    <MenuFlyoutItem Text="汉化目录说明" Click="ShowHanhuaComposerInfoFromMore_Click" AutomationProperties.AutomationId="HanhuaComposerInfoMenuItem" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <Button x:Name="ComposerStartButton" Grid.Column="1" AutomationProperties.AutomationId="HanhuaComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource PrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </Grid>
                 </Grid>
-            </ScrollViewer>
         </local:WorkspaceSurface>
 
-        <local:WorkspaceSurface x:Name="HanhuaCommandSurface" AutomationProperties.AutomationId="HanhuaCommandSurface" AutomationProperties.Name="汉化命令区域" Grid.Row="3" Style="{StaticResource CommandSurfaceStyle}"
+        <local:WorkspaceSurface x:Name="HanhuaCommandSurface" AutomationProperties.AutomationId="HanhuaCommandSurface" AutomationProperties.Name="汉化命令区域" Grid.Row="4" Style="{StaticResource CommandSurfaceStyle}"
                 Background="Transparent" BorderThickness="0,1,0,0" CornerRadius="0" Padding="4,8">
             <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
@@ -211,10 +227,19 @@
                     <Button x:Name="CatchUpHanhuaButton" AutomationProperties.AutomationId="HanhuaCatchUpButton" AutomationProperties.Name="补翻译" Content="补翻译" Click="CatchUpButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="为图片补未译对白和缺页，或为旧版 Unity 汉化补填已有记录。" />
                     <Button x:Name="CancelHanhuaButton" AutomationProperties.AutomationId="CancelHanhuaButton" AutomationProperties.Name="取消汉化" Content="取消" Click="StartOrCancel_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                 </StackPanel>
-                <StackPanel x:Name="HanhuaCommandActions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <!-- At a narrow, short viewport the editable card can be manually reduced; retain an always-reachable primary action here. -->
-                    <Button x:Name="CompactComposerStartButton" AutomationProperties.AutomationId="HanhuaCompactComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource PrimaryButtonStyle}" Visibility="Collapsed" />
-                    <Button x:Name="HanhuaSettingsButton" Grid.Column="1" AutomationProperties.AutomationId="HanhuaSettingsButton" AutomationProperties.Name="模型设置" Content="设置" Click="SettingsButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="HanhuaMoreButton" AutomationProperties.AutomationId="HanhuaMoreButton" AutomationProperties.Name="更多汉化操作" Content="更多" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="术语表、任务选项和结果操作">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="Top">
+                                <MenuFlyoutItem x:Name="HanhuaMoreGlossaryItem" AutomationProperties.AutomationId="HanhuaMoreGlossaryItem" Text="编辑本任务术语表" Click="HanhuaGlossaryButton_Click" />
+                                <MenuFlyoutItem x:Name="HanhuaMoreOptionsItem" AutomationProperties.AutomationId="HanhuaMoreOptionsItem" Text="设置本任务选项" Click="FocusHanhuaTaskOptions_Click" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="HanhuaMoreResultItem" AutomationProperties.AutomationId="HanhuaMoreResultItem" Text="打开已有结果" Click="OpenOutputButton_Click" />
+                                <MenuFlyoutItem x:Name="HanhuaMoreLogItem" AutomationProperties.AutomationId="HanhuaMoreLogItem" Text="查看任务日志" Click="FocusHanhuaJobLog_Click" />
+                                <MenuFlyoutItem AutomationProperties.AutomationId="HanhuaMoreInfoItem" Text="汉化目录说明" Click="ShowHanhuaComposerInfoFromMore_Click" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
         </local:WorkspaceSurface>

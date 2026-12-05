@@ -81,4 +81,7 @@ public sealed record ChatQueuedTurn(
     string MemosSessionId,
     IReadOnlyList<ChatMessage> RequestHistory,
     int RequestedMaxOutputTokens,
-    bool RestoreInputOnCancel);
+    bool RestoreInputOnCancel,
+    string SystemInstruction = "",
+    IReadOnlyList<ChatAttachment>? AttachmentSnapshot = null,
+    string? UserPrompt = null);

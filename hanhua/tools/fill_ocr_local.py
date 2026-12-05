@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -70,7 +71,7 @@ def _translate_batch(
             system = system + "译名表：" + glossary
         return local_qwen.translate_texts(batch, system=system, model=model)
     url, key, model = translate_direct.load_upstream()
-    return translate_direct.call(url, key, model, batch, engine="mt")
+    return translate_direct.call(url, key, model, batch, engine="mt", glossary=glossary)
 
 
 def pending_keys(
@@ -236,11 +237,12 @@ def translate_mapping(
 
     using_default = translate_fn is None
     model_name = local_qwen.LOCAL_MODEL
-    glossary = local_qwen.name_glossary(data)
+    custom_glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
+    glossary = local_qwen.merge_glossaries(local_qwen.name_glossary(data), custom_glossary)
     if using_default and engine == "local":
         model_name = local_qwen.fill_local_model()
         if local_qwen.is_galtransl_model(model_name):
-            glossary = local_qwen.galtransl_glossary(data)
+            glossary = local_qwen.merge_glossaries(local_qwen.galtransl_glossary(data), custom_glossary)
     kind = "rewrite" if rewrite else "empty OCR strings"
     if translate_fn is None:
         if engine == "local":

@@ -1,0 +1,105 @@
+using QwenLocalChat.Core;
+
+internal static class ChatCustomizationRegressionTests
+{
+    public static void Run()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "local-ai-chat-customization-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var starters = new StarterModuleStore(root);
+            var custom = starters.Save(null, "拜访复盘", "只按原文整理。");
+            starters.SetPinned(custom.Id, true);
+            var reloaded = new StarterModuleStore(root).Load(out _);
+            Require(reloaded[0].Id == custom.Id && reloaded[0].Pinned, "pinned starter must remain first after reload");
+            starters.SetPinned(custom.Id, false);
+            Require(!new StarterModuleStore(root).Load(out _).Single(item => item.Id == custom.Id).Pinned, "unpin must persist");
+
+            starters.SetPinned("organize", true);
+            starters.SetPinned(custom.Id, true);
+            var beforeReorder = starters.Load(out _).Select(item => item.Id).ToList();
+            var reordered = new[] { custom.Id, "organize" }
+                .Concat(beforeReorder.Where(id => id is not "organize" && id != custom.Id))
+                .ToArray();
+            starters.Reorder(reordered);
+            var reorderedAfterRestart = new StarterModuleStore(root).Load(out _).ToArray();
+            Require(reorderedAfterRestart.Select(item => item.Id).SequenceEqual(reordered),
+                "dragged full shortcut order must survive restart");
+            Require(reorderedAfterRestart.Take(2).All(item => item.Pinned)
+                && reorderedAfterRestart.Skip(2).All(item => !item.Pinned),
+                "reorder must keep pinned starters ahead of the unpinned group");
+
+            var legacyRoot = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(legacyRoot);
+            File.WriteAllText(Path.Combine(legacyRoot, "starter-modules.json"),
+                "{\"Version\":1,\"BuiltIns\":{},\"Custom\":[]}");
+            var legacyItems = new StarterModuleStore(legacyRoot).Load(out _).Select(item => item.Id).ToArray();
+            Require(legacyItems.SequenceEqual(StarterCatalog.Defaults.Select(item => item.Id)),
+                "older starter data without an explicit order must retain the built-in default order");
+
+            var presets = new ChatInstructionPresetStore(root);
+            var saved = presets.Save("按原文", "只按原文列出待办。");
+            Require(new ChatInstructionPresetStore(root).Load(out _).Single().Id == saved.Id, "instruction preset must survive reload");
+            presets.Remove(saved.Id);
+            Require(new ChatInstructionPresetStore(root).Load(out _).Count == 0, "preset removal must persist");
+
+            var source = Path.Combine(root, "long.txt");
+            File.WriteAllText(source, new string('前', 15_001) + "末尾标记", System.Text.Encoding.UTF8);
+            var policy = ChatAttachmentPolicy.SafeDefaults with { MaxCharsPerFile = 20_000 };
+            var loaded = ChatAttachmentComposer.Load([source], policy);
+            var fittedAttachments = ChatAttachmentContextFitter.FitAttachmentsAsync([], "总结", loaded.Attachments, 20_000, new LiteralCounter())
+                .GetAwaiter().GetResult();
+            var message = fittedAttachments.Message;
+            Require(message.Contains("末尾标记", StringComparison.Ordinal), "long attachment tail must reach model when budget allows");
+            var session = ConversationSession.Create();
+            session.SystemInstruction = "只回答要点。";
+            var workspace = new ConversationSessionWorkspace();
+            workspace.EnsureBootstrap();
+            workspace.Active.SystemInstruction = session.SystemInstruction;
+            var sessions = new ConversationSessionStore(Path.Combine(root, "sessions.json"));
+            sessions.Save(workspace);
+            var reopened = new ConversationSessionWorkspace();
+            Require(sessions.LoadInto(reopened).Restored && reopened.Active.SystemInstruction == session.SystemInstruction,
+                "The session store must serialize and restore a conversation's own instruction");
+            var fitted = ConversationContext.BuildAsync([], "当前问题", new LiteralCounter(), systemInstruction: session.SystemInstruction).GetAwaiter().GetResult();
+            Require(fitted.Messages[0] == new ChatMessage("system", session.SystemInstruction), "session instruction must be sent as system message");
+
+            var prefix = new[] { new ChatMessage("system", new string('规', 900)) };
+            var tokenFitted = ChatAttachmentContextFitter.FitAttachmentsAsync(prefix, "问题\n", loaded.Attachments, 1_200, new LiteralCounter())
+                .GetAwaiter().GetResult();
+            Require(tokenFitted.Message.StartsWith($"问题{Environment.NewLine}{Environment.NewLine}<attached_file", StringComparison.Ordinal)
+                && tokenFitted.Message.Contains("</attached_file>", StringComparison.Ordinal)
+                && tokenFitted.OmittedAttachmentCharacters > 0 && tokenFitted.PromptTokens <= 1_200
+                && tokenFitted.Message.Contains("[truncated]", StringComparison.Ordinal),
+                "exact tokenizer fitting must preserve prompt and attachment boundaries while system instruction consumes context");
+
+            var prefill = AssistantContinuation.BuildPrefillAsync(
+                [new("user", "写一段"), new("assistant", "未完成")], new LiteralCounter(),
+                systemInstruction: "保持正式语气。").GetAwaiter().GetResult();
+            Require(prefill.Messages[0] == new ChatMessage("system", "保持正式语气。")
+                && prefill.Messages[^1].Role == "assistant", "continuation prefill must retain the session instruction");
+
+            var plan = LongFormPlanner.TryBeginSegmentedPlan("参考附件，写3000字故事");
+            Require(plan is not null, "long-form request must create a segment plan");
+            var segment = LongFormPlanner.BuildSegmentUserMessage(plan!, 0);
+            var segmentFitted = ChatAttachmentContextFitter.FitAttachmentsAsync([], segment, loaded.Attachments, 1_200, new LiteralCounter())
+                .GetAwaiter().GetResult();
+            Require(segmentFitted.Message.Contains("【分段写作 第1/", StringComparison.Ordinal)
+                && segmentFitted.Message.Contains("<attached_file", StringComparison.Ordinal),
+                "first long-form segment must retain the segment instruction and attachment context");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class LiteralCounter : IPromptTokenCounter
+    {
+        public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+            => Task.FromResult(messages.Sum(message => message.Content.Length));
+    }
+}

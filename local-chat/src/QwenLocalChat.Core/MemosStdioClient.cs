@@ -5,7 +5,11 @@ using System.Text.Json;
 
 namespace QwenLocalChat.Core;
 
-public sealed class MemosStdioClient(string nodeExecutable, string serverScript, string workingDirectory) : IAsyncDisposable
+public sealed class MemosStdioClient(
+    string nodeExecutable,
+    string serverScript,
+    string workingDirectory,
+    string? configFile = null) : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly SemaphoreSlim _startGate = new(1, 1);
@@ -44,6 +48,12 @@ public sealed class MemosStdioClient(string nodeExecutable, string serverScript,
             };
             start.ArgumentList.Add(serverScript);
             start.Environment["NO_PROXY"] = "127.0.0.1,localhost";
+            start.Environment["LOCAL_AI_APPLICATION_ROOT"] = workingDirectory;
+            if (!string.IsNullOrWhiteSpace(configFile))
+            {
+                start.Environment["MEMOS_CONFIG_FILE"] = configFile;
+                start.Environment["MEMOS_HOME"] = Path.GetDirectoryName(configFile)!;
+            }
             foreach (var key in new[] { "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MEMOS_API_KEY" })
                 start.Environment.Remove(key);
             _process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 MemOS MCP 子进程");

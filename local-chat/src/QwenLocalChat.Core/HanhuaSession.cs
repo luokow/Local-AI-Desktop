@@ -6,7 +6,9 @@ public sealed record HanhuaSession(
     string SourcePath,
     HanhuaKind Kind,
     HanhuaEngine Engine,
-    string? JobId)
+    string? JobId,
+    DateTimeOffset UpdatedAt = default,
+    string Glossary = "")
 {
     public const string DraftTitle = "新任务";
 
@@ -23,7 +25,8 @@ public sealed record HanhuaQueuedStart(
     string SourcePath,
     HanhuaKind Kind,
     HanhuaEngine Engine,
-    bool CatchUp);
+    bool CatchUp,
+    string? Glossary = null);
 
 /// <summary>
 /// How many hanhua jobs may run at once. The default matches this machine.
@@ -47,13 +50,15 @@ public sealed class HanhuaSessionWorkspace
     public HanhuaSession Active
         => _sessions.First(session => session.Id == _activeId);
 
-    public static HanhuaSessionWorkspace FromJobs(IReadOnlyList<HanhuaJob> jobs)
+    public static HanhuaSessionWorkspace FromJobs(
+        IReadOnlyList<HanhuaJob> jobs,
+        HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
     {
         var workspace = new HanhuaSessionWorkspace();
         foreach (var job in jobs)
             workspace._sessions.Add(FromJob(job));
         if (workspace._sessions.Count == 0)
-            workspace._sessions.Add(Draft());
+            workspace._sessions.Add(Draft(defaultEngine));
         var preferred = jobs.FirstOrDefault(job => job.IsActive)
             ?? jobs.FirstOrDefault(job => job.CanResume)
             ?? jobs.FirstOrDefault();
@@ -63,9 +68,9 @@ public sealed class HanhuaSessionWorkspace
         return workspace;
     }
 
-    public HanhuaSession NewSession()
+    public HanhuaSession NewSession(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
     {
-        var session = Draft();
+        var session = Draft(defaultEngine);
         _sessions.Insert(0, session);
         _activeId = session.Id;
         return session;
@@ -84,14 +89,17 @@ public sealed class HanhuaSessionWorkspace
 
     public void Select(string id)
     {
-        if (_sessions.Any(session => session.Id == id))
-            _activeId = id;
+        var selected = _sessions.FirstOrDefault(session => session.Id == id);
+        if (selected is null) return;
+        _activeId = id;
+        Remember(selected);
     }
 
     public void Remember(HanhuaSession session)
     {
         var index = _sessions.FindIndex(existing => existing.Id == session.Id);
-        if (index >= 0) _sessions[index] = session;
+        if (index >= 0)
+            _sessions[index] = session with { UpdatedAt = DateTimeOffset.UtcNow };
     }
 
     public void ReplaceAll(IReadOnlyList<HanhuaSession> sessions, string activeId)
@@ -112,8 +120,8 @@ public sealed class HanhuaSessionWorkspace
     }
 
     public static HanhuaSession FromJob(HanhuaJob job)
-        => new(job.Id, HanhuaSession.TitleFor(job.SourcePath), job.SourcePath, job.Kind, job.Engine, job.Id);
+        => new(job.Id, HanhuaSession.TitleFor(job.SourcePath), job.SourcePath, job.Kind, job.Engine, job.Id, job.UpdatedUtc);
 
-    private static HanhuaSession Draft()
-        => new(Guid.NewGuid().ToString("N")[..12], HanhuaSession.DraftTitle, "", HanhuaKind.Game, HanhuaEngine.LocalQwen, null);
+    private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
+        => new(Guid.NewGuid().ToString("N")[..12], HanhuaSession.DraftTitle, "", HanhuaKind.Game, defaultEngine, null, DateTimeOffset.UtcNow);
 }

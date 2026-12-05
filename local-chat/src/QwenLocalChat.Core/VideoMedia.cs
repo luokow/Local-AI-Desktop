@@ -283,7 +283,7 @@ public sealed record VideoMediaCapabilities
             or VideoConditioningMode.ReferenceVideo
             or VideoConditioningMode.ReferenceAudio =>
             "描述画面；用 <Picture N> / <Video N> / <Audio N> 引用已上传的参考素材",
-        _ => "描述画面、动作、镜头和环境声音",
+        _ => "描述画面、镜头与声音",
     };
 }
 

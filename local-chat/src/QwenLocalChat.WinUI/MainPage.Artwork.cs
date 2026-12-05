@@ -1,0 +1,76 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using QwenLocalChat.Core;
+
+namespace QwenLocalChat_WinUI;
+
+public sealed partial class MainPage
+{
+    private string? _displayedBrandIcon;
+    private string _displayedChatIdle = "就绪";
+    private Dictionary<(string Id, int Width), ImageSource> _artworkImages = [];
+
+    private void ApplyArtwork()
+    {
+        var prefs = AppearanceController.Current;
+        var nextImages = new Dictionary<(string Id, int Width), ImageSource>();
+        ImageSource? Image(string id, int width)
+        {
+            var key = (id, width);
+            if (nextImages.TryGetValue(key, out var image)) return image;
+            if (!_artworkImages.TryGetValue(key, out image)) image = AppearanceController.ArtworkBitmap(id, width);
+            if (image is not null) nextImages[key] = image;
+            return image;
+        }
+
+        var selectedArtwork = prefs.ArtworkFor(CurrentWorkspaceKey ?? "chat");
+        var backdrop = selectedArtwork.Placement == "background";
+        WorkspaceBackdrop.Source = backdrop ? Image(selectedArtwork.ArtworkId, 1920) : null;
+        WorkspaceBackdrop.Opacity = selectedArtwork.Opacity;
+
+        if (!string.Equals(_displayedBrandIcon, prefs.IconId, StringComparison.Ordinal))
+        {
+            var icon = AppearanceController.IconBitmap(prefs.IconId, 96);
+            BrandIconImage.Source = icon;
+            foreach (var entry in TranscriptItems)
+                entry.SetBrandIcon(icon);
+            _displayedBrandIcon = prefs.IconId;
+        }
+
+        void ApplyIntroduction(WorkspaceIntroduction introduction, string workspace)
+        {
+            var copy = prefs.PageTextFor(workspace);
+            introduction.Section = copy.Section;
+            introduction.Heading = copy.Heading;
+            introduction.Description = copy.Description;
+            var art = prefs.ArtworkFor(workspace);
+            introduction.SetArtwork(art.Placement == "header" ? Image(art.ArtworkId, 640) : null);
+        }
+        ApplyIntroduction(ChatIntroduction, "chat");
+        ApplyIntroduction(VideoPanel.Introduction, "video");
+        ApplyIntroduction(HanhuaPanel.Introduction, "hanhua");
+        ApplyWorkspaceIdleStatus(prefs);
+        _artworkImages = nextImages;
+        UpdateChatLandingLayout();
+    }
+
+    private void ApplyWorkspaceIdleStatus(AppearancePreferences prefs)
+    {
+        var chatIdle = prefs.PageTextFor("chat").Idle;
+        var previousStartupNotice = StartupModelPlan.ChatNoticeForTextServiceAvailability(false);
+        if (_generations.Count == 0
+            && (string.IsNullOrWhiteSpace(NoticeText.Text)
+                || string.Equals(NoticeText.Text, previousStartupNotice, StringComparison.Ordinal)
+                || string.Equals(NoticeText.Text, _displayedChatIdle, StringComparison.Ordinal)
+                || string.Equals(NoticeText.Text, "等待开始", StringComparison.Ordinal)))
+        {
+            NoticeText.Text = chatIdle;
+            NoticeText.Visibility = string.IsNullOrWhiteSpace(chatIdle) ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+            NoticeText.Foreground = MutedText;
+        }
+        _displayedChatIdle = chatIdle;
+
+        VideoPanel.SetIdleStatusText(prefs.PageTextFor("video").Idle);
+        HanhuaPanel.SetIdleStatusText(prefs.PageTextFor("hanhua").Idle);
+    }
+}

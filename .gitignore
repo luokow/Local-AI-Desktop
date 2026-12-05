@@ -24,3 +24,5 @@ local-chat/QwenLocalChat.lnk
 **/obj/
 **/AppPackages/
 **/TestResults/
+local-chat/.winapp/
+local-chat/tests/**/__pycache__/

@@ -1040,11 +1040,34 @@ def completions_url(base: str) -> str:
     return u + "/chat/completions"
 
 
-def mt_payload(model: str, texts: list[str]) -> dict[str, Any]:
+def merge_glossaries(*values: str) -> str:
+    """Join project and task terms without dropping either source."""
+    return "\n".join(str(value or "").strip() for value in values if str(value or "").strip())
+
+
+def glossary_terms(glossary: str) -> list[dict[str, str]]:
+    """Convert the editor's `source = target` lines to Qwen-MT terms."""
+    terms: list[dict[str, str]] = []
+    for line in str(glossary or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        source, separator, target = line.partition("->")
+        if not separator:
+            source, separator, target = line.partition("=")
+        if not separator:
+            continue
+        source, target = source.strip(), target.strip()
+        if source and target:
+            terms.append({"source": source, "target": target})
+    return terms
+
+
+def mt_payload(model: str, texts: list[str], *, terms: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    options: dict[str, Any] = {"source_lang": "Japanese", "target_lang": "Chinese"}
+    if terms:
+        options["terms"] = terms
     return {
         "model": model,
         "messages": [{"role": "user", "content": json.dumps(texts, ensure_ascii=False)}],
-        "translation_options": {"source_lang": "Japanese", "target_lang": "Chinese"},
+        "translation_options": options,
     }
 
 
@@ -1099,7 +1122,7 @@ def chat_payload(
     return {
         "model": model,
         "messages": [
-            {"role": "system", "content": system},
+            {"role": "system", "content": merge_glossaries(system, "术语表：\n" + glossary if glossary else "")},
             {"role": "user", "content": chat_user_content(texts, system=system)},
         ],
         "temperature": temperature,

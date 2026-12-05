@@ -10,7 +10,7 @@ namespace QwenLocalChat_WinUI;
 public sealed class ReadingTypography : DependencyObject, IValueConverter
 {
     public static readonly DependencyProperty BodyFontSizeProperty = RegisterSize(nameof(BodyFontSize), 14);
-    public static readonly DependencyProperty BodyLineHeightProperty = RegisterSize(nameof(BodyLineHeight), 22);
+    public static readonly DependencyProperty BodyLineHeightProperty = RegisterSize(nameof(BodyLineHeight), 24);
     public static readonly DependencyProperty InputFontSizeProperty = RegisterSize(nameof(InputFontSize), 15);
     public static readonly DependencyProperty UiFontSizeProperty = RegisterSize(nameof(UiFontSize), 14);
     public static readonly DependencyProperty LineSpacingPercentProperty = RegisterSize(nameof(LineSpacingPercent), 100);
@@ -32,7 +32,7 @@ public sealed class ReadingTypography : DependencyObject, IValueConverter
     {
         SetValue(BodyFontSizeProperty, (double)preferences.BodyFontSize);
         SetValue(LineSpacingPercentProperty, preferences.LineSpacingPercent);
-        SetValue(BodyLineHeightProperty, preferences.BodyFontSize * 22.0 / 14 * preferences.LineSpacingPercent / 100d);
+        SetValue(BodyLineHeightProperty, preferences.BodyFontSize * 24.0 / 14 * preferences.LineSpacingPercent / 100d);
         SetValue(InputFontSizeProperty, (double)preferences.InputFontSize);
         SetValue(UiFontSizeProperty, (double)preferences.UiFontSize);
         SetValue(WrapCodeProperty, preferences.WrapCode);

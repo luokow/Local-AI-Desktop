@@ -1,0 +1,137 @@
+"""Private-desktop checks for chat customisation controls.
+
+The caller launches the probe with an isolated QWEN_LOCAL_CHAT_ROOT, then calls
+verify(client, root).  This module deliberately never starts a desktop itself.
+"""
+
+from pathlib import Path
+import time
+
+import run
+from operations import wait_for_workspace
+
+
+def _wait(predicate, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(.08)
+    raise AssertionError("chat customisation control did not settle")
+
+
+def _open_instruction(client):
+    if "ChatInstructionButton" in client.req("rects")["bounds"]:
+        client.click("ChatInstructionButton")
+    else:
+        client.click("ChatComposerMoreButton")
+        client.click("ChatComposerInstructionMenuItem")
+
+
+def verify(client, root):
+    """Exercise the visible entry points and prove their private-data effects."""
+    root = Path(root)
+    client.click("ChatModeItem")
+    for identifier in ("ChatInstructionButton", "AttachChatFileButton"):
+        assert client.info(identifier)["enabled"], f"{identifier} must be available in chat"
+
+    original_session_id = client.req("selected", "SessionPicker")["id"]
+    first_instruction = "只按原文列出待办"
+    second_instruction = "先给结论，再给依据"
+    _open_instruction(client)
+    _wait(lambda: client.info("ChatInstructionSetting")["enabled"])
+    client.set_value("ChatInstructionSetting", first_instruction)
+    sessions_path = root / "local-chat" / "data" / "sessions.json"
+    _wait(lambda: any(item.get("systemInstruction") == first_instruction
+                      for item in run.get(sessions_path)["sessions"]))
+    client.set_value("ChatInstructionPresetName", "原文待办")
+    client.click("SaveChatInstructionPresetButton")
+    presets_path = root / "local-chat" / "data" / "chat-instruction-presets.json"
+    _wait(lambda: any(item["Name"] == "原文待办" for item in run.get(presets_path)))
+
+    # Opening Settings dismisses the flyout, so each session reads its own saved
+    # instruction through the same normal entry point.
+    client.click("SettingsButton")
+    client.click("CloseSettingsButton")
+    client.select("SessionPicker", "chat-history")
+    _open_instruction(client)
+    _wait(lambda: client.info("ChatInstructionSetting")["enabled"])
+    client.set_value("ChatInstructionSetting", second_instruction)
+    client.click("SettingsButton")
+    client.click("CloseSettingsButton")
+    client.select("SessionPicker", original_session_id)
+    _open_instruction(client)
+    try:
+        _wait(lambda: client.req("value", "ChatInstructionSetting")["value"] == first_instruction)
+    except AssertionError as error:
+        stored = {item["id"]: item.get("systemInstruction", "") for item in run.get(sessions_path)["sessions"]}
+        actual = client.req("value", "ChatInstructionSetting")["value"]
+        selected = client.req("selected", "SessionPicker")["id"]
+        raise AssertionError(
+            f"session instruction mismatch. selected={selected!r}, original={original_session_id!r}, "
+            f"history='chat-history', displayed={actual!r}, stored={stored!r}") from error
+    preset_id = next(item["Id"] for item in run.get(presets_path) if item["Name"] == "原文待办")
+    client.select("ChatInstructionPresetPicker", preset_id)
+    client.click("DeleteChatInstructionPresetButton")
+    _wait(lambda: all(item["Name"] != "原文待办" for item in run.get(presets_path)))
+    assert client.req("value", "ChatInstructionSetting")["value"] == first_instruction, \
+        "deleting a reusable preset changed the selected session snapshot"
+
+    client.click("SettingsButton")
+    client.click("StarterSettingsSectionItem")
+    client.click("NewStarterModuleButton")
+    client.set_value("StarterModuleNameSetting", "验收置顶模块")
+    client.set_value("StarterModulePromptSetting", "把这段内容整理成三点。")
+    client.click("SaveStarterModuleButton")
+    starters_path = root / "local-chat" / "data" / "starter-modules.json"
+    _wait(lambda: any(item["Name"] == "验收置顶模块" for item in run.get(starters_path)["Custom"]))
+    custom_id = next(item["Id"] for item in run.get(starters_path)["Custom"] if item["Name"] == "验收置顶模块")
+    assert not client.toggle_state("StarterPinnedSetting")["isOn"]
+    client.toggle("StarterPinnedSetting")
+    _wait(lambda: next(item["Pinned"] for item in run.get(starters_path)["Custom"] if item["Id"] == custom_id))
+
+    client.click("TextSettingsSectionItem")
+    client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
+    client.set_value("ChatAttachMaxCharsSetting", "15001")
+    assert client.req("value", "ChatAttachMaxCharsSetting")["value"] in ("15001", 15001), "attachment text limit must be editable"
+    client.click("SaveSettingsButton")
+    _wait(lambda: run.get(root / "local-chat" / "data" / "settings.json")["chat_attachments"]["max_chars_per_file"] == 15001)
+
+    client.resize(570, 740)
+    client.click("ChatModeItem")
+    # The history fixture restores a draft; starter buttons appear on an empty composer.
+    client.set_value("MessageInput", "")
+    bounds = client.req("rects")["bounds"]
+    custom_button = "StarterModule_" + custom_id
+    assert custom_button in bounds, "the pinned custom starter was not retained inline on a narrow chat page"
+    starter_x = [rect["x"] for key, rect in bounds.items() if key.startswith("StarterModule_")]
+    assert bounds[custom_button]["x"] == min(starter_x), "the pinned custom starter is not first on the narrow chat page"
+
+    client.stop()
+    client.history = False
+    client.preserve_reading = True
+    client.start(preserve_settings=True)
+    wait_for_workspace(client)
+    client.resize(570, 740)
+    client.click("ChatModeItem")
+    # The history fixture restores a draft; starter buttons appear on an empty composer.
+    client.set_value("MessageInput", "")
+    bounds = client.req("rects")["bounds"]
+    assert custom_button in bounds and bounds[custom_button]["x"] == min(
+        rect["x"] for key, rect in bounds.items() if key.startswith("StarterModule_")), \
+        "pinned starter order did not survive restart"
+    _open_instruction(client)
+    _wait(lambda: client.req("value", "ChatInstructionSetting")["value"] == first_instruction)
+    assert run.get(root / "local-chat" / "data" / "settings.json")["chat_attachments"]["max_chars_per_file"] == 15001
+    return {
+        "instructions": {
+            "isolated": True,
+            "presetDeletionKeptSnapshot": True,
+            "firstSessionId": original_session_id,
+            "secondSessionId": "chat-history",
+            "stored": {item["id"]: item.get("systemInstruction", "") for item in run.get(sessions_path)["sessions"]},
+            "displayed": client.req("value", "ChatInstructionSetting")["value"],
+        },
+        "starterOrdering": {"customId": custom_id, "pinnedFirstNarrow": True, "restart": True},
+        "attachmentLength": {"value": 15001, "restart": True},
+    }

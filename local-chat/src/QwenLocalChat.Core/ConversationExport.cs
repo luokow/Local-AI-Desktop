@@ -22,7 +22,8 @@ public static class AssistantContinuation
         IReadOnlyList<ChatMessage> committedHistory,
         IPromptTokenCounter tokens,
         ContextWindowPolicy? policy = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? systemInstruction = null)
     {
         if (committedHistory.Count == 0 || committedHistory[^1].Role is not "assistant")
             throw new InvalidOperationException("没有可继续的助手回复");
@@ -33,11 +34,17 @@ public static class AssistantContinuation
         var start = Math.Max(0, committedHistory.Count - (policy.MaxHistoryRounds * 2));
         if (start % 2 != 0) start++;
         var result = committedHistory.Skip(start).ToList();
+        var protectedPrefix = 0;
+        if (!string.IsNullOrWhiteSpace(systemInstruction))
+        {
+            result.Insert(0, new ChatMessage("system", systemInstruction.Trim()));
+            protectedPrefix = 1;
+        }
         var promptTokens = await tokens.CountAsync(result, cancellationToken);
-        while (result.Count >= 3
+        while (result.Count - protectedPrefix >= 3
                && promptTokens > ContextBudget.InputTokenBudget(policy))
         {
-            result.RemoveRange(0, 2);
+            result.RemoveRange(protectedPrefix, 2);
             promptTokens = await tokens.CountAsync(result, cancellationToken);
         }
 

@@ -4,35 +4,66 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:QwenLocalChat_WinUI"
-    RequestedTheme="Dark">
+    RequestedTheme="Light">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
             <local:ReadingTypography x:Key="ReadingTypeScale" />
-            <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#0B0C0F" />
-            <SolidColorBrush x:Key="SurfaceBrush" Color="#111318" />
-            <SolidColorBrush x:Key="RaisedBrush" Color="#161920" />
-            <SolidColorBrush x:Key="BorderBrush" Color="#2A2F38" />
-            <SolidColorBrush x:Key="StrongBorderBrush" Color="#3A424E" />
-            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F6F8" />
-            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A6AFBC" />
-            <SolidColorBrush x:Key="TextMutedBrush" Color="#8792A2" />
-            <SolidColorBrush x:Key="AccentBrush" Color="#878E95" />
-            <SolidColorBrush x:Key="PrimaryActionFillBrush" Color="#454B52" />
-            <SolidColorBrush x:Key="PrimaryActionBorderBrush" Color="#6A727A" />
-            <SolidColorBrush x:Key="ReadingEdgeBrush" Color="#252933" />
-            <SolidColorBrush x:Key="ComposerSurfaceBrush" Color="#1B1D20" />
-            <LinearGradientBrush x:Key="ComposerEdgeBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Offset="0" Color="#41474D" />
-                <GradientStop Offset="0.22" Color="#31363B" />
-                <GradientStop Offset="1" Color="#2A2E33" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="VideoCanvasBrush" Color="#0D0E12" />
-            <SolidColorBrush x:Key="DangerBrush" Color="#FF6B6B" />
+            <SolidColorBrush x:Key="ChapterRuleBrush" Color="#BA693F" />
+            <SolidColorBrush x:Key="ChapterKickerBrush" Color="#926044" />
+            <SolidColorBrush x:Key="ChapterInkBrush" Color="#203C32" />
+            <SolidColorBrush x:Key="NotesFillBrush" Color="#E4EDDC" />
+            <SolidColorBrush x:Key="NotesInkBrush" Color="#355944" />
+            <SolidColorBrush x:Key="EditFillBrush" Color="#F4E5D8" />
+            <SolidColorBrush x:Key="EditInkBrush" Color="#815334" />
+            <SolidColorBrush x:Key="CompareFillBrush" Color="#E5E9F1" />
+            <SolidColorBrush x:Key="CompareInkBrush" Color="#465B76" />
+            <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F8F6EF" />
+            <SolidColorBrush x:Key="RailBrush" Color="#183C35" />
+            <SolidColorBrush x:Key="RailTextBrush" Color="#FCF7E8" />
+            <SolidColorBrush x:Key="RailSecondaryTextBrush" Color="#BCD2C3" />
+            <SolidColorBrush x:Key="RailKeyTextBrush" Color="#AEC8B9" />
+            <SolidColorBrush x:Key="RailSelectedBrush" Color="#345D52" />
+            <SolidColorBrush x:Key="RailDividerBrush" Color="#3A584D" />
+            <SolidColorBrush x:Key="RailActionBrush" Color="#DBE9CF" />
+            <SolidColorBrush x:Key="RailActionTextBrush" Color="#203F34" />
+            <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFEFA" />
+            <SolidColorBrush x:Key="RaisedBrush" Color="#FDFBF5" />
+            <SolidColorBrush x:Key="BorderBrush" Color="#D9DED2" />
+            <SolidColorBrush x:Key="StrongBorderBrush" Color="#B8C5B8" />
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#243A32" />
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#53665C" />
+            <SolidColorBrush x:Key="TextMutedBrush" Color="#617267" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#24624F" />
+            <SolidColorBrush x:Key="PrimaryActionTextBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="PrimaryActionFillBrush" Color="#24624F" />
+            <SolidColorBrush x:Key="PrimaryActionBorderBrush" Color="#24624F" />
+            <SolidColorBrush x:Key="ReadingEdgeBrush" Color="#D9DED2" />
+            <SolidColorBrush x:Key="ComposerSurfaceBrush" Color="#FFFEFA" />
+            <SolidColorBrush x:Key="ComposerEdgeBrush" Color="#D9DED2" />
+            <SolidColorBrush x:Key="VideoCanvasBrush" Color="#173D32" />
+            <SolidColorBrush x:Key="VideoGuideBrush" Color="#C8D5C4" />
+            <SolidColorBrush x:Key="VideoCanvasTextBrush" Color="#F8F6EF" />
+            <SolidColorBrush x:Key="HanhuaDeskBrush" Color="#F2EBDD" />
+            <SolidColorBrush x:Key="HanhuaMarkBrush" Color="#B69C72" />
+            <SolidColorBrush x:Key="UserMessageBrush" Color="#E7EFE7" />
+            <SolidColorBrush x:Key="WarningBrush" Color="#8B5318" />
+            <SolidColorBrush x:Key="DangerBrush" Color="#B94A48" />
+            <SolidColorBrush x:Key="SystemAccentColorBrush" Color="#24624F" />
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#24624F" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#DDE9DF" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#C7DBCC" />
             <x:Double x:Key="WorkspaceColumnWidth">1440</x:Double>
-            <x:Double x:Key="WorkspaceComposerBodyMinHeight">78</x:Double>
+            <!-- One source for the shell dimensions that must remain aligned across pages. -->
+            <x:Double x:Key="WindowCaptionHeight">32</x:Double>
+            <x:Double x:Key="WorkspaceLandingColumnWidth">720</x:Double>
+            <GridLength x:Key="WorkspaceCommandAreaHeight">64</GridLength>
+            <x:Double x:Key="WorkspaceComposerBodyMinHeight">40</x:Double>
+            <x:Double x:Key="WorkspaceComposerPrimaryActionMinWidth">96</x:Double>
+            <Thickness x:Key="WorkspaceComposerPadding">16,12,16,12</Thickness>
+            <Thickness x:Key="WorkspaceCompactComposerPadding">12,8,12,8</Thickness>
 
             <!-- Keep text controls on their assigned surface in every interaction state. -->
             <SolidColorBrush x:Key="TransparentBrush" Color="#00000000" />
@@ -71,7 +102,11 @@
                                     <Setter Target="InteractionTint.Opacity" Value="0.14" />
                                 </VisualState.Setters>
                             </VisualState>
-                            <VisualState x:Name="Disabled" />
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="ContentPresenter.Opacity" Value="0.48" />
+                                </VisualState.Setters>
+                            </VisualState>
                         </VisualStateGroup>
                     </VisualStateManager.VisualStateGroups>
                     <ContentPresenter
@@ -99,9 +134,9 @@
             -->
             <Style x:Key="TitleTextStyle" TargetType="TextBlock">
                 <!-- Product wordmark: Segoe Variable keeps the Latin product name compact and legible. -->
-                <Setter Property="FontFamily" Value="Segoe UI Variable Display" />
+                <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
                 <Setter Property="local:ReadingTypography.InterfaceSize" Value="18" />
-                <Setter Property="FontWeight" Value="Bold" />
+                <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             </Style>
             <Style x:Key="MetaTextStyle" TargetType="TextBlock">
@@ -115,7 +150,7 @@
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="ModelNameTextStyle" TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}">
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
@@ -191,9 +226,9 @@
                 <Setter Property="VerticalAlignment" Value="Top" />
             </Style>
             <Style x:Key="SettingsSectionTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="17" />
+                <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="Margin" Value="0" />
             </Style>
@@ -206,17 +241,18 @@
                 <Setter Property="LineHeight" Value="16" />
             </Style>
             <Style x:Key="SettingsPageTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="local:ReadingTypography.InterfaceSize" Value="22" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="28" />
+                <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             </Style>
             <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
                 <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="MinWidth" Value="112" />
                 <Setter Property="Padding" Value="16,0" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
@@ -242,15 +278,16 @@
                 <Setter Property="Padding" Value="14,0" />
             </Style>
             <Style x:Key="PrimaryButtonStyle" TargetType="Button">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
                 <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="MinWidth" Value="88" />
                 <Setter Property="Padding" Value="16,0" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="Background" Value="{StaticResource PrimaryActionFillBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource PrimaryActionBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource PrimaryActionTextBrush}" />
                 <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
             </Style>
@@ -302,18 +339,30 @@
                 <Setter Property="HorizontalAlignment" Value="Center" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
-            <Style x:Key="WorkspaceEmptyIconStyle" TargetType="FontIcon">
-                <Setter Property="FontSize" Value="24" />
-                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
-                <Setter Property="Margin" Value="0,0,0,4" />
-            </Style>
             <Style x:Key="WorkspaceEmptyTitleStyle" TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="local:ReadingTypography.InterfaceSize" Value="18" />
+                <!-- The three idle workspaces share a quiet editorial heading; page-specific
+                     marks may sit beside it, but not replace the common hierarchy. -->
+                <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="26" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="TextAlignment" Value="Center" />
                 <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="WorkspaceLandingKickerStyle" TargetType="StackPanel">
+                <Setter Property="Orientation" Value="Horizontal" />
+                <Setter Property="Spacing" Value="10" />
+            </Style>
+            <Style x:Key="WorkspaceLandingKickerTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Segoe UI" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="FontSize" Value="10" />
+                <Setter Property="CharacterSpacing" Value="180" />
+                <Setter Property="Foreground" Value="{StaticResource ChapterKickerBrush}" />
+            </Style>
+            <Style x:Key="WorkspaceLandingTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceEmptyTitleStyle}">
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="34" />
+                <Setter Property="TextAlignment" Value="Left" />
             </Style>
             <Style x:Key="WorkspaceEmptyDescriptionStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
@@ -324,31 +373,26 @@
                 <Setter Property="TextAlignment" Value="Center" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <Style x:Key="WorkspaceLandingDescriptionStyle" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceEmptyDescriptionStyle}">
+                <Setter Property="TextAlignment" Value="Left" />
+                <Setter Property="MinHeight" Value="0" />
+            </Style>
             <Style x:Key="ComposerSurfaceStyle" TargetType="local:WorkspaceSurface" BasedOn="{StaticResource WorkspaceSurfaceBaseStyle}">
                 <Setter Property="Background" Value="{StaticResource ComposerSurfaceBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource ComposerEdgeBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="18" />
-                <Setter Property="Padding" Value="14,12,12,10" />
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="Padding" Value="{StaticResource WorkspaceComposerPadding}" />
                 <Setter Property="Margin" Value="0,10,0,10" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="local:WorkspaceSurface">
                             <Grid>
-                                <Border Height="36" VerticalAlignment="Bottom" Margin="1,0" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False">
-                                    <Border.RenderTransform><TranslateTransform Y="5" /></Border.RenderTransform>
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Offset="0.84" Color="#54000000" />
-                                            <GradientStop Offset="1" Color="#00000000" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
                                 <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
                                     <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
                                 </Border>
                                 <Border x:Name="ComposerFocusEdge" Opacity="0" IsHitTestVisible="False"
-                                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" CornerRadius="{TemplateBinding CornerRadius}" />
+                                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="{TemplateBinding CornerRadius}" />
                             </Grid>
                         </ControlTemplate>
                     </Setter.Value>
@@ -408,6 +452,7 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="CopyMessageButtonStyle" TargetType="Button">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
                 <Setter Property="Width" Value="24" />
                 <Setter Property="Height" Value="24" />
                 <Setter Property="Padding" Value="0" />

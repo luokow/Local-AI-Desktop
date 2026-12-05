@@ -15,6 +15,7 @@ public sealed record ChatAttachmentPolicy
     public const int DefaultMaxBytesPerFile = 256 * 1024;
     public const int MaximumMaxBytesPerFile = 16 * 1024 * 1024;
     public const int DefaultMaxCharsPerFile = 12_000;
+    public const int MaximumMaxCharsPerFile = 120_000;
 
     [System.Text.Json.Serialization.JsonPropertyName("allow_text")]
     public bool AllowText { get; init; } = true;
@@ -38,6 +39,9 @@ public sealed record ChatAttachmentPolicy
     [System.Text.Json.Serialization.JsonPropertyName("extra_extensions")]
     public string ExtraExtensions { get; init; } = "";
 
+    [System.Text.Json.Serialization.JsonPropertyName("max_chars_per_file")]
+    public int MaxCharsPerFile { get; init; } = DefaultMaxCharsPerFile;
+
     public static ChatAttachmentPolicy SafeDefaults { get; } = new();
 
     public ChatAttachmentPolicy Normalized()
@@ -45,6 +49,7 @@ public sealed record ChatAttachmentPolicy
         {
             MaxFiles = Math.Clamp(MaxFiles, 1, NodeMaxFiles),
             MaxBytesPerFile = Math.Clamp(MaxBytesPerFile, 4 * 1024, MaximumMaxBytesPerFile),
+            MaxCharsPerFile = Math.Clamp(MaxCharsPerFile, 1_000, MaximumMaxCharsPerFile),
             ExtraExtensions = NormalizeExtra(ExtraExtensions),
         };
 
@@ -55,6 +60,8 @@ public sealed record ChatAttachmentPolicy
             errors.Add($"聊天附件数量必须在 1 到 {NodeMaxFiles} 之间");
         if (MaxBytesPerFile is < 4 * 1024 or > MaximumMaxBytesPerFile)
             errors.Add("聊天附件单文件大小必须在 4 KB 到 16 MB 之间");
+        if (MaxCharsPerFile is < 1_000 or > MaximumMaxCharsPerFile)
+            errors.Add("聊天附件读取长度必须在 1,000 到 120,000 字之间");
         if (!AllowText && !AllowImage && !AllowAudio && !AllowVideo)
             errors.Add("至少开启一种聊天附件类型");
         return errors;
@@ -150,8 +157,27 @@ public sealed record ChatAttachmentLoadResult(
     public IReadOnlyList<ChatAttachment> Readable => Attachments.Where(item => item.HasTextForModel).ToArray();
 }
 
+public sealed record ChatAttachmentBudget(int ReadableCharacters, int IncludedCharacters, int OmittedCharacters, int TruncatedFiles);
+
 public static class ChatAttachmentComposer
 {
+    public static ChatAttachmentBudget FitToContext(IReadOnlyList<ChatAttachment> attachments, int availableCharacters)
+    {
+        var readable = (attachments ?? []).Where(item => item.HasTextForModel).ToArray();
+        var total = readable.Sum(item => item.TextContent?.Length ?? 0);
+        var remaining = Math.Max(0, availableCharacters);
+        var included = 0;
+        var truncated = 0;
+        foreach (var item in readable)
+        {
+            var length = item.TextContent?.Length ?? 0;
+            var take = Math.Min(length, remaining);
+            included += take;
+            remaining -= take;
+            if (take < length || item.Truncated) truncated++;
+        }
+        return new(total, included, total - included, truncated);
+    }
     public static ChatAttachmentLoadResult Load(IEnumerable<string> paths, ChatAttachmentPolicy policy)
     {
         var normalized = (policy ?? ChatAttachmentPolicy.SafeDefaults).Normalized();
@@ -254,7 +280,7 @@ public static class ChatAttachmentComposer
         }
 
         if (PdfAttachmentText.IsPdf(fullPath))
-            return ReadPdf(fullPath, name, kind, errors);
+            return ReadPdf(fullPath, name, kind, policy, errors);
 
         string text;
         try
@@ -276,19 +302,19 @@ public static class ChatAttachmentComposer
         }
 
         var truncated = false;
-        if (text.Length > ChatAttachmentPolicy.DefaultMaxCharsPerFile)
+        if (text.Length > policy.MaxCharsPerFile)
         {
-            text = text[..ChatAttachmentPolicy.DefaultMaxCharsPerFile];
+            text = text[..policy.MaxCharsPerFile];
             truncated = true;
         }
         return new(fullPath, name, kind, text, truncated);
     }
 
-    private static ChatAttachment ReadPdf(string fullPath, string name, ChatAttachmentKind kind, List<string> errors)
+    private static ChatAttachment ReadPdf(string fullPath, string name, ChatAttachmentKind kind, ChatAttachmentPolicy policy, List<string> errors)
     {
         try
         {
-            var text = PdfAttachmentText.Extract(fullPath, ChatAttachmentPolicy.DefaultMaxCharsPerFile, out var truncated);
+            var text = PdfAttachmentText.Extract(fullPath, policy.MaxCharsPerFile, out var truncated);
             if (string.IsNullOrWhiteSpace(text))
             {
                 var message = $"未能从 {name} 抽出文字（可能是扫描件或加密文档）。";

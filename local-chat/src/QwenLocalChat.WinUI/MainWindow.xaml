@@ -12,18 +12,13 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid>
+    <Grid Background="{StaticResource WindowBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" Title="Local AI">
-            <TitleBar.IconSource>
-                <BitmapIconSource UriSource="ms-appx:///Assets/AppIconMark.png" ShowAsMonochrome="False" />
-            </TitleBar.IconSource>
-        </TitleBar>
-
-        <Frame x:Name="RootFrame" Grid.Row="1" />
+        <Frame x:Name="RootFrame" Grid.RowSpan="2" />
+        <TitleBar x:Name="AppTitleBar" Grid.RowSpan="2" VerticalAlignment="Top" Height="{StaticResource WindowCaptionHeight}" Title="" Background="Transparent" />
     </Grid>
 </Window>

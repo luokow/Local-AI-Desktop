@@ -79,6 +79,12 @@ public sealed record VideoGenerationSettings
     [JsonPropertyName("video_codec")]
     public string VideoCodec { get; init; } = "auto";
 
+    [JsonPropertyName("lora_enabled")]
+    public bool LoraEnabled { get; init; }
+
+    [JsonPropertyName("lora_strength")]
+    public double LoraStrength { get; init; } = 0.8;
+
     public static VideoGenerationSettings SafeDefaults { get; } = new();
 
     public VideoGenerationSettings Normalized()
@@ -91,6 +97,7 @@ public sealed record VideoGenerationSettings
             Seed = Math.Clamp(Seed, 0, int.MaxValue),
             OutputFormat = string.IsNullOrWhiteSpace(OutputFormat) ? "mp4" : OutputFormat.Trim().ToLowerInvariant(),
             VideoCodec = string.IsNullOrWhiteSpace(VideoCodec) ? "auto" : VideoCodec.Trim().ToLowerInvariant(),
+            LoraStrength = double.IsFinite(LoraStrength) ? Math.Clamp(LoraStrength, 0, 1.0) : 0.8,
         };
 
     public IReadOnlyList<string> Validate()
@@ -103,6 +110,8 @@ public sealed record VideoGenerationSettings
         if (Seed is < 0 or > int.MaxValue) errors.Add("固定种子必须在 0 到 2147483647 之间");
         if (OutputFormat is not ("auto" or "mp4")) errors.Add("视频输出格式必须是自动或 MP4");
         if (VideoCodec is not ("auto" or "h264")) errors.Add("视频编码必须是自动或 H.264");
+        if (!double.IsFinite(LoraStrength) || LoraStrength is < 0 or > 1.0)
+            errors.Add("LoRA 强度必须在 0 到 1 之间");
         return errors;
     }
 }
@@ -119,6 +128,8 @@ public sealed record VideoGenerationOverrides
     public int? Steps { get; init; }
     public long? Seed { get; init; }
     public bool? RandomSeed { get; init; }
+    public bool? LoraEnabled { get; init; }
+    public double? LoraStrength { get; init; }
 
     public VideoGenerationSettings ApplyTo(VideoGenerationSettings defaults)
     {
@@ -131,6 +142,8 @@ public sealed record VideoGenerationOverrides
             Steps = Steps ?? defaults.Steps,
             Seed = Seed ?? defaults.Seed,
             RandomSeed = RandomSeed ?? defaults.RandomSeed,
+            LoraEnabled = LoraEnabled ?? defaults.LoraEnabled,
+            LoraStrength = LoraStrength ?? defaults.LoraStrength,
         };
     }
 }
@@ -173,12 +186,14 @@ public static class SettingsSectionKind
     public const string Video = "video";
     public const string Hanhua = "hanhua";
     public const string Reading = "reading";
+    public const string Appearance = "appearance";
+    public const string Starter = "starter";
 
     public static string ForWorkspace(bool videoSelected, bool hanhuaSelected)
         => hanhuaSelected ? Hanhua : videoSelected ? Video : Text;
 
     public static string Normalize(string? value)
-        => value is Video or Hanhua or Reading ? value : Text;
+        => value is Video or Hanhua or Reading or Appearance or Starter ? value : Text;
 }
 
 public static class HanhuaSettingsPathKind

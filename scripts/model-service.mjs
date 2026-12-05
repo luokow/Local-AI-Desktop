@@ -10,7 +10,7 @@ const execFileAsync = promisify(execFile);
 const fields = new Set([
   "schema_version", "bind_host", "port", "server_executable", "model_path", "model_alias",
   "context_size", "gpu_layers", "parallel_slots", "reasoning_enabled", "use_jinja",
-  "startup_timeout_seconds", "auto_start_on_demand",
+  "startup_timeout_seconds", "auto_start_on_demand", "runtime_flags",
 ]);
 
 function sorted(value) {
@@ -37,6 +37,37 @@ function integerInRange(value, minimum, maximum) {
   return Number.isInteger(value) && value >= minimum && value <= maximum;
 }
 
+function validateRuntimeFlags(value) {
+  if (!Array.isArray(value)) throw new Error("model-service runtime_flags must be an array");
+  const enumOptions = new Map([
+    ["--flash-attn", new Set(["on", "off", "auto"])],
+    ["--cache-type-k", new Set(["f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "q5_0", "q5_1", "iq4_nl", "q2_K", "q3_K", "q4_K", "q5_K", "q6_K", "iq3_S", "iq2_S", "iq2_XS", "iq2_XXS"])],
+    ["--cache-type-v", new Set(["f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "q5_0", "q5_1", "iq4_nl", "q2_K", "q3_K", "q4_K", "q5_K", "q6_K", "iq3_S", "iq2_S", "iq2_XS", "iq2_XXS"])],
+    ["--load-mode", new Set(["auto", "none", "mmap", "mlock", "mmap+mlock", "dio"])],
+    ["--lazy-mode", new Set(["on", "off", "auto"])],
+  ]);
+  const integerOptions = new Map([
+    ["-b", 1], ["-ub", 1], ["-t", 1], ["-tb", 1],
+    ["--n-cpu-moe", 0], ["--cache-ram", 0], ["--ctx-checkpoints", 0],
+  ]);
+  const seen = new Set();
+  for (let index = 0; index < value.length; index += 1) {
+    const option = value[index];
+    if (typeof option !== "string" || seen.has(option)) throw new Error("model-service runtime_flags must not repeat options");
+    seen.add(option);
+    if (option === "--no-warmup") continue;
+    const argument = value[++index];
+    if (typeof argument !== "string") throw new Error(`model-service runtime_flags ${option} requires a value`);
+    if (enumOptions.has(option)) {
+      if (!enumOptions.get(option).has(argument)) throw new Error(`model-service runtime_flags ${option} has an invalid value`);
+      continue;
+    }
+    if (integerOptions.has(option) && /^(0|[1-9]\d*)$/.test(argument) && Number(argument) >= integerOptions.get(option) && Number(argument) <= 32768) continue;
+    if (integerOptions.has(option)) throw new Error(`model-service runtime_flags ${option} has an invalid integer value`);
+    throw new Error(`model-service runtime_flags has unsupported option: ${option}`);
+  }
+}
+
 export async function validateModelServiceConfig(config, root, { checkFiles = true } = {}) {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("model-service config must be a JSON object");
   const unknown = Object.keys(config).filter((key) => !fields.has(key));
@@ -54,6 +85,7 @@ export async function validateModelServiceConfig(config, root, { checkFiles = tr
   if (typeof config.use_jinja !== "boolean") throw new Error("model-service use_jinja must be boolean");
   if (!integerInRange(config.startup_timeout_seconds, 30, 600)) throw new Error("model-service startup_timeout_seconds must be between 30 and 600");
   if (typeof config.auto_start_on_demand !== "boolean") throw new Error("model-service auto_start_on_demand must be boolean");
+  if (config.runtime_flags !== undefined) validateRuntimeFlags(config.runtime_flags);
   if (checkFiles) {
     const server = resolveConfiguredPath(root, config.server_executable);
     const model = resolveConfiguredPath(root, config.model_path);
@@ -97,7 +129,7 @@ export function buildLaunchArguments(config, root) {
   if (config.use_jinja) args.push("--jinja");
   args.push("--parallel", String(config.parallel_slots));
   if (config.parallel_slots > 1) args.push("--kv-unified");
-  args.push(...EIGHT_GB_RUNTIME_FLAGS);
+  args.push(...(config.runtime_flags ?? EIGHT_GB_RUNTIME_FLAGS));
   return args;
 }
 

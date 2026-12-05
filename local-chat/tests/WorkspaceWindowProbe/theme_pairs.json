@@ -1,0 +1,82 @@
+{
+  "pine": {
+    "artwork": {
+      "path": "Assets/ConversationLandscape.png",
+      "sha256": "a964ceab9d6a351ab3b4557214d0534acfa444ee2b21720f6f360e2adab93771"
+    },
+    "brand": {
+      "path": "Assets/BrandPine.png",
+      "sha256": "9841ef79665ae1f4b5993f3dee336572c6f7ffd55e2a3d4b9183cd57cd0bc5d1"
+    }
+  },
+  "coast": {
+    "artwork": {
+      "path": "Assets/ConversationCoast.png",
+      "sha256": "fb2b40e462b667e9eaee5980b7fca22d9a3540f7b54309b4703f6f302ca1ad79"
+    },
+    "brand": {
+      "path": "Assets/BrandCoast.png",
+      "sha256": "f0830e64c5e86a853cdd748088fc8fdfd9bc32787e7a2faf5a2f6845beb9baf4"
+    }
+  },
+  "apricot": {
+    "artwork": {
+      "path": "Assets/ConversationApricot.png",
+      "sha256": "72e5967c90b6066dca6188a85e58a813da5e2d08900ce61ed9974058563b5cf4"
+    },
+    "brand": {
+      "path": "Assets/BrandApricot.png",
+      "sha256": "8d83e281ccb11dfdfb4b4f08a91530382012f32d40dfd34dbf6172f7f1fa4335"
+    }
+  },
+  "orbit": {
+    "artwork": {
+      "path": "Assets/ConversationOrbit.png",
+      "sha256": "5e9e4cbe2ffcf25a79d309c76f2a9087700b865941132e1121bd51c8797b5e59"
+    },
+    "brand": {
+      "path": "Assets/BrandOrbit.png",
+      "sha256": "889e1192b9312fbe026e213d83d1ec2be985f3088f769381259df869ed5af915"
+    }
+  },
+  "folio": {
+    "artwork": {
+      "path": "Assets/ConversationFolio.png",
+      "sha256": "76e87ec2b05e8d8ec73c165c553b30dd640250d18ed0e24580d82c96d86389eb"
+    },
+    "brand": {
+      "path": "Assets/BrandFolio.png",
+      "sha256": "db3e297ca88c5d5f65888591a7b9544b48138479f61b258fc1c69fb98d36d835"
+    }
+  },
+  "cinema": {
+    "artwork": {
+      "path": "Assets/ConversationCinema.png",
+      "sha256": "da401e52c875c41c3d5d19f49190b72712d1e34966988e3cf4c70d6f1fd0c946"
+    },
+    "brand": {
+      "path": "Assets/BrandCinema.png",
+      "sha256": "283a3f6ae35ed704cea83baddba5e9c0d52e07c3d51f0540e8832b7fdf273253"
+    }
+  },
+  "tempo": {
+    "artwork": {
+      "path": "Assets/ConversationTempo.png",
+      "sha256": "fe85eb5e1b3a8a41e714460bb5b4308055b1c013a457b2e5c075c56a78ff0d26"
+    },
+    "brand": {
+      "path": "Assets/BrandTempo.png",
+      "sha256": "cb7ef113def625b836caa4338db61d9a36282c71db90975e82e2239e57e1f70c"
+    }
+  },
+  "monotype": {
+    "artwork": {
+      "path": "Assets/ConversationMonotype.png",
+      "sha256": "8eaba46bebfa3b73d2981b998ff05b0f7a0bd0834c5cf8c5d0648cb1b1fd6a95"
+    },
+    "brand": {
+      "path": "Assets/BrandMonotype.png",
+      "sha256": "8c2f5d155174f69adbb2a0a82da7731d48546f738bf6736d318ce0789ab336bd"
+    }
+  }
+}

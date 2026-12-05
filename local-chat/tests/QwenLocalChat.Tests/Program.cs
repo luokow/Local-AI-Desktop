@@ -51,6 +51,31 @@ if (args.Length >= 1 && args[0] == "--hanhua-progress-helper")
     return 0;
 }
 
+if (args.Length == 3 && args[0] == "--alias-health-helper")
+{
+    var port = int.Parse(args[1]);
+    var alias = args[2];
+    using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+    listener.Start();
+    Console.WriteLine("READY");
+    Console.Out.Flush();
+    while (true)
+    {
+        using var client = await listener.AcceptTcpClientAsync();
+        using var stream = client.GetStream();
+        var buffer = new byte[2048];
+        var read = await stream.ReadAsync(buffer);
+        var request = System.Text.Encoding.ASCII.GetString(buffer, 0, read);
+        var models = request.StartsWith("GET /v1/models", StringComparison.Ordinal);
+        var body = models
+            ? $"{{\"data\":[{{\"id\":\"{alias}\"}}]}}"
+            : "{\"status\":\"ok\"}";
+        var header = System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {System.Text.Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n");
+        await stream.WriteAsync(header);
+        await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(body));
+    }
+}
+
 if (args.Length == 3 && args[0] == "--live-comfy-lifecycle")
 {
     var projectRoot = Path.GetFullPath(args[1]);
@@ -79,6 +104,18 @@ var selected = args.Length == 0 ? null : args[0];
 var tests = new (string Name, Action Body)[]
 {
     ("settings-roundtrip", SettingsRoundTrip),
+    ("workspace-visibility-history-and-submit-keys", WorkspacePreferenceTests.Run),
+    ("chat-customization-regressions", ChatCustomizationRegressionTests.Run),
+    ("starter-module-store-preserves-edits-and-custom-items", StarterModuleStorePreservesEditsAndCustomItems),
+    ("appearance-store-roundtrip-persists-combination-and-gallery", AppearanceStoreRoundTripPersistsCombinationAndGallery),
+    ("appearance-icons-preserve-theme-migration-and-saved-combinations", AppearanceIconsPreserveThemeMigrationAndSavedCombinations),
+    ("legacy-named-theme-matches-original-palette", LegacyNamedThemeMatchesOriginalPalette),
+    ("appearance-maintenance-rejects-invalid-or-in-use-artwork", AppearanceMaintenanceRejectsInvalidOrInUseArtwork),
+    ("appearance-styles-edit-delete-restore-and-reload", AppearanceStylesEditDeleteRestoreAndReload),
+    ("appearance-style-names-and-independent-assets-keep-selection", AppearanceStyleNamesAndIndependentAssetsKeepSelection),
+    ("appearance-store-removes-missing-imported-artwork-on-load", AppearanceStoreRemovesMissingImportedArtworkOnLoad),
+    ("appearance-workspace-artwork-overrides-roundtrip-and-fallback", AppearanceWorkspaceArtworkOverridesRoundTripAndFallback),
+    ("workspace-history-policy-keeps-meaningful-work-and-stable-order", WorkspaceHistoryPolicyKeepsMeaningfulWorkAndStableOrder),
     ("reading-layout-is-independent-and-normalized", ReadingLayoutIsIndependentAndNormalized),
     ("hanhua-composer-bounds-preserve-task-controls", HanhuaComposerBoundsPreserveTaskControls),
     ("chat-attachments-default-text-only-and-compose", ChatAttachmentsDefaultTextOnlyAndCompose),
@@ -98,6 +135,7 @@ var tests = new (string Name, Action Body)[]
     ("startup-none-notice-reflects-existing-service", StartupNoneNoticeReflectsExistingService),
     ("video-generation-settings-persist-and-validate", VideoGenerationSettingsPersistAndValidate),
     ("video-generation-overrides-apply-without-changing-defaults", VideoGenerationOverridesApplyWithoutChangingDefaults),
+    ("video-generation-preset-store-is-profile-scoped-and-keeps-old-data-on-load-error", VideoGenerationPresetStoreIsProfileScopedAndKeepsOldDataOnLoadError),
     ("composer-height-is-bounded-and-adaptive", ComposerHeightIsBoundedAndAdaptive),
     ("video-preview-layout-fits-media-aspect", VideoPreviewLayoutFitsMediaAspect),
     ("video-preview-restores-latest-output", VideoPreviewRestoresLatestOutput),
@@ -112,6 +150,7 @@ var tests = new (string Name, Action Body)[]
     ("model-start-lock-retires-stale-recovery-guard", ModelStartLockRetiresStaleRecoveryGuard),
     ("model-lifecycle-log-redacts-paths-and-content", ModelLifecycleLogRedactsPathsAndContent),
     ("owned-model-stop-records-lifecycle", OwnedModelStopRecordsLifecycle),
+    ("reused-model-stop-rejects-different-alias", ReusedModelStopRejectsDifferentAlias),
     ("stop-skips-health-requests-to-inactive-services", StopSkipsHealthRequestsToInactiveServices),
     ("model-restart-transaction-restores-previous-runtime", ModelRestartTransactionRestoresPreviousRuntime),
     ("settings-number-input-prefers-visible-uncommitted-text", SettingsNumberInputPrefersVisibleUncommittedText),
@@ -158,6 +197,7 @@ var tests = new (string Name, Action Body)[]
     ("slogan-chain-detector-flags-idiom-salad", SloganChainDetectorFlagsIdiomSalad),
     ("memory-writes-remain-ordered", MemoryWritesRemainOrdered),
     ("app-paths-handle-trailing-directory-separator", AppPathsHandleTrailingDirectorySeparator),
+    ("app-paths-keep-installed-program-files-and-user-workspace-separate", AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate),
     ("occupied-unhealthy-port-blocks-model-launch", OccupiedUnhealthyPortBlocksModelLaunch),
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
@@ -178,9 +218,12 @@ var tests = new (string Name, Action Body)[]
     ("comfyui-health-requires-h3-node", ComfyUiHealthRequiresH3Node),
     ("comfyui-reuses-verified-h3-service", ComfyUiReusesVerifiedH3Service),
     ("comfyui-process-identity-rejects-unexpected-executable", ComfyUiProcessIdentityRejectsUnexpectedExecutable),
+    ("comfyui-close-queue-guard-requires-both-empty-arrays", ComfyUiCloseQueueGuardRequiresBothEmptyArrays),
     ("comfyui-venv-identity-includes-base-python", ComfyUiVenvIdentityIncludesBasePython),
     ("minimax-h3-submits-configured-graph", MiniMaxH3SubmitsConfiguredGraph),
+    ("minimax-h3-lora-is-optional-and-wired-before-shift", MiniMaxH3LoraIsOptionalAndWiredBeforeShift),
     ("comfyui-socket-progress-and-interrupt", ComfyUiSocketProgressAndInterrupt),
+    ("comfyui-completed-socket-retries-unpublished-history", ComfyUiCompletedSocketRetriesUnpublishedHistory),
     ("comfyui-cancel-targets-one-prompt-without-global-fallback", ComfyUiCancelTargetsOnePromptWithoutGlobalFallback),
     ("minimax-h3-rejects-invalid-direct-settings", MiniMaxH3RejectsInvalidDirectSettings),
     ("minimax-h3-parses-job-status-error-and-contained-output", MiniMaxH3ParsesJobStatusAndOutput),
@@ -652,7 +695,11 @@ static void VideoSessionStoreRoundTrip()
             FirstFramePath: "D:\\refs\\first.png",
             LastFramePath: null,
             ReferenceImagePath: null,
-            JobOverrides: new VideoGenerationOverrides { Width = 640, Height = 640, Steps = 21, Seed = 7, RandomSeed = false },
+            JobOverrides: new VideoGenerationOverrides
+            {
+                Width = 640, Height = 640, Steps = 21, Seed = 7, RandomSeed = false,
+                LoraEnabled = true, LoraStrength = 0.8,
+            },
             LastOutputPath: "D:\\out\\clip.mp4",
             LastStatus: "生成完成  00:12:03  clip.mp4",
             LastError: null,
@@ -684,12 +731,30 @@ static void VideoSessionStoreRoundTrip()
         Equal("D:\\out\\clip.mp4", restoredFirst.LastOutputPath, "bound clip path must persist");
         Equal(640, restoredFirst.JobOverrides?.Width, "job width override must persist");
         Equal(21, restoredFirst.JobOverrides?.Steps, "job steps override must persist");
+        Equal(true, restoredFirst.JobOverrides?.LoraEnabled, "job LoRA enablement must persist");
+        Equal(0.8, restoredFirst.JobOverrides?.LoraStrength, "job LoRA strength must persist");
         Equal("长相 + 姿势", restoredFirst.DraftTemplateTitle, "applied template title must persist");
         Equal(true, restoredFirst.DraftTemplate?.Contains("subject_definitions:", StringComparison.Ordinal) == true,
             "applied template body must persist separately from extras");
         Equal("缓慢拉远", restoredFirst.ExtraAction, "slot extras must persist");
         Equal(true, restoredFirst.AssembledOverride?.Contains("Handheld", StringComparison.Ordinal) == true,
             "an edited full body must persist");
+
+        var legacyPath = Path.Combine(directory, "video-sessions-legacy.json");
+        File.WriteAllText(legacyPath, """
+            {"version":1,"activeId":"legacy","sessions":[{"id":"legacy","title":"旧会话","createdAt":"2026-11-22T00:00:00+00:00","updatedAt":"2026-11-22T00:00:00+00:00","width":640}]}
+            """);
+        var legacyWorkspace = new VideoSessionWorkspace();
+        Equal(true, new VideoSessionStore(legacyPath).LoadInto(legacyWorkspace).Restored,
+            "a session file without LoRA fields must remain readable");
+        Equal(null, legacyWorkspace.Active.JobOverrides?.LoraEnabled,
+            "old session data must not imply a LoRA override");
+        Equal(0.8, (legacyWorkspace.Active.JobOverrides ?? new VideoGenerationOverrides())
+            .ApplyTo(VideoGenerationSettings.SafeDefaults).LoraStrength,
+            "old session data must resolve to the safe LoRA strength default");
+        Equal(false, (legacyWorkspace.Active.JobOverrides ?? new VideoGenerationOverrides())
+            .ApplyTo(VideoGenerationSettings.SafeDefaults).LoraEnabled,
+            "old session data must resolve with LoRA disabled");
     }
     finally
     {
@@ -1427,6 +1492,69 @@ static void AppPathsHandleTrailingDirectorySeparator()
     }
 }
 
+static void AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-installed-paths-{Guid.NewGuid():N}");
+    var appRoot = Path.Combine(root, "app");
+    var userRoot = Path.Combine(root, "user");
+    var previousWorkRoot = Environment.GetEnvironmentVariable(HanhuaCommand.WorkRootEnv);
+    try
+    {
+        var templates = Path.Combine(appRoot, "Resources", "runtime");
+        Directory.CreateDirectory(templates);
+        File.WriteAllText(Path.Combine(templates, "model-service.example.json"), """
+            {"schema_version":1,"bind_host":"127.0.0.1","port":18135,"server_executable":"Resources/llama/llama-server.exe","model_path":"models/default.gguf","model_alias":"default","context_size":4096,"gpu_layers":0,"parallel_slots":1,"reasoning_enabled":false,"use_jinja":true,"startup_timeout_seconds":30,"auto_start_on_demand":true}
+            """);
+        File.WriteAllText(Path.Combine(templates, "model-profiles.example.json"), """
+            {"schema_version":1,"default_id":"default","profiles":[{"id":"default","display_name":"Default","adapter":"llama.cpp-openai","service":{"schema_version":1,"bind_host":"127.0.0.1","port":18135,"server_executable":"Resources/llama/llama-server.exe","model_path":"models/default.gguf","model_alias":"default","context_size":4096,"gpu_layers":0,"parallel_slots":1,"reasoning_enabled":false,"use_jinja":true,"startup_timeout_seconds":30,"auto_start_on_demand":true}}]}
+            """);
+        File.WriteAllText(Path.Combine(templates, "video-model-profiles.example.json"), "{}");
+
+        var paths = AppPaths.DiscoverInstalled(appRoot, userRoot);
+        Equal(Path.Combine(userRoot, "local-chat", "data", "settings.json"), paths.SettingsFile, "installed settings must be user-owned");
+        Equal(appRoot, paths.ProjectRoot, "relative executable paths must resolve from the installation root");
+        Equal(Path.Combine(userRoot, "runtime"), paths.RuntimeRoot, "runtime state must be user-owned");
+        Equal(Path.Combine(appRoot, "Resources", "scripts", "mcp-server.mjs"), paths.McpServerScript, "installed MCP script must remain in program files");
+        using var settingsDocument = System.Text.Json.JsonDocument.Parse(File.ReadAllText(paths.SettingsFile));
+        RequireEqual("none", settingsDocument.RootElement.GetProperty("startup_model").GetString(), "a fresh install must open without starting a missing model");
+        Equal(Path.Combine(appRoot, "Resources", "hanhua"), settingsDocument.RootElement.GetProperty("hanhua_pack_root").GetString(), "a fresh install must point at the bundled hanhua tools");
+        Equal(Path.Combine(userRoot, "hanhua-work", "_local_ai", "task"), HanhuaCommand.ImageWorkPath(Path.Combine(appRoot, "Resources", "hanhua"), "task"), "installed image work must stay in user storage");
+        var expectedModel = Path.Combine(userRoot, "models", "default.gguf");
+        using var serviceDocument = System.Text.Json.JsonDocument.Parse(File.ReadAllText(paths.ModelServiceConfigFile));
+        var copiedServiceModel = serviceDocument.RootElement.GetProperty("model_path").GetString();
+        if (!string.Equals(Path.GetFullPath(copiedServiceModel!), Path.GetFullPath(expectedModel), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("template service model path must become the user model directory");
+        using var profileDocument = System.Text.Json.JsonDocument.Parse(File.ReadAllText(paths.ModelProfilesFile));
+        var copiedProfileModel = profileDocument.RootElement.GetProperty("profiles")[0].GetProperty("service").GetProperty("model_path").GetString();
+        if (!string.Equals(Path.GetFullPath(copiedProfileModel!), Path.GetFullPath(expectedModel), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("template profile model path must become the user model directory");
+
+        File.WriteAllText(paths.ModelServiceConfigFile, "user-edit");
+        _ = AppPaths.DiscoverInstalled(appRoot, userRoot);
+        Equal("user-edit", File.ReadAllText(paths.ModelServiceConfigFile), "an upgrade must not overwrite a user runtime config");
+
+        var legacyProject = Path.Combine(root, "legacy-project");
+        var legacyWorkspace = Path.Combine(legacyProject, "local-chat");
+        Directory.CreateDirectory(Path.Combine(legacyProject, "runtime"));
+        Directory.CreateDirectory(legacyWorkspace);
+        File.WriteAllText(Path.Combine(userRoot, "workspace.txt"), legacyWorkspace + Environment.NewLine);
+        var legacy = AppPaths.DiscoverInstalled(appRoot, userRoot);
+        Equal(legacyWorkspace, legacy.LocalChatRoot, "workspace pointer must retain existing session data");
+        Equal(legacyProject, legacy.ProjectRoot, "workspace pointer must retain existing relative model paths");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, previousWorkRoot);
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static void RequireEqual<T>(T expected, T actual, string message)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new InvalidOperationException($"{message}. Expected: {expected}; Actual: {actual}");
+}
+
 static void SettingsRoundTrip()
 {
     var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"qwen-local-chat-test-{Guid.NewGuid():N}");
@@ -1477,6 +1605,353 @@ static void SettingsRoundTrip()
     }
 }
 
+static void StarterModuleStorePreservesEditsAndCustomItems()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-starter-module-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new StarterModuleStore(directory);
+        var defaults = store.Load(out var initialWarning);
+        Equal(null, initialWarning, "a new shortcut-module store must not warn");
+        Equal(3, defaults.Count, "a new shortcut-module store must expose the three built-ins");
+
+        var custom = store.Save(null, "会议提纲", "只列出原文明确的议题。\n不要补充结论。");
+        Equal("会议提纲", custom.Name, "saving a custom shortcut must preserve its name");
+        Equal(true, custom.Id.StartsWith("custom-", StringComparison.Ordinal), "custom shortcut IDs must be opaque managed IDs");
+
+        var revisedBuiltin = store.Save("organize", "会议纪要", "仅保留原文明确的行动项。");
+        Equal("organize", revisedBuiltin.Id, "editing a built-in must retain its stable ID");
+        Equal("会议纪要", revisedBuiltin.Name, "built-in names must be editable");
+        store.Remove("compare");
+
+        var reloaded = new StarterModuleStore(directory).Load(out var reloadWarning);
+        Equal(null, reloadWarning, "valid persisted shortcut modules must reload without warning");
+        Equal(3, reloaded.Count, "one deleted built-in plus one custom item must retain three items");
+        Equal("会议纪要", reloaded.Single(item => item.Id == "organize").Name, "built-in prompt edits must persist independently");
+        Equal(false, reloaded.Any(item => item.Id == "compare"), "deleting a built-in must remove it from the home shortcuts");
+        Equal(custom.Prompt, reloaded.Single(item => item.Id == custom.Id).Prompt, "custom multi-line prompts must survive reload");
+
+        new StarterModuleStore(directory).Restore("compare");
+        Equal(StarterCatalog.Find("compare"), new StarterModuleStore(directory).Load(out _).Single(item => item.Id == "compare"),
+            "restore must put back the catalog default unchanged");
+        Throws<ArgumentException>(() => store.Save(null, " ", "正文"), "shortcut names must be nonblank");
+        Throws<ArgumentException>(() => store.Save(null, "名称", " "), "shortcut prompts must be nonblank");
+        Throws<ArgumentException>(() => store.Remove("unknown"), "unknown IDs must not be silently ignored");
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void AppearanceStoreRoundTripPersistsCombinationAndGallery()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-appearance-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new AppearanceStore(directory);
+        var image = store.StoreImage("sunset.png", [137, 80, 78, 71, 13, 10, 26, 10]);
+        var custom = new AppearancePreferences()
+            .WithColors(new AppearanceColors("#183c35", "#f8f6ef", "#24624f"))
+            .AddImage(image)
+            .WithImage(image.Id, "background");
+        var saved = custom.SaveCombination("夜读");
+
+        store.Save(saved);
+        var restored = new AppearanceStore(directory).Load(out var warning);
+
+        Equal(null, warning, "a complete appearance store must reload without a warning");
+        Equal("夜读", restored.PaletteName, "the selected named combination must survive reload");
+        Equal("#183C35", restored.Colors.Rail, "custom colors must persist in normalized hexadecimal form");
+        Equal(image.Id, restored.ArtworkId, "the selected imported artwork must survive reload");
+        Equal("background", restored.Placement, "the saved artwork placement must survive reload");
+        Equal(1, restored.Library.Count, "the imported artwork gallery must survive reload");
+        Equal(true, File.Exists(store.ImagePath(image)), "the imported artwork file must remain in the managed gallery");
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void AppearanceWorkspaceArtworkOverridesRoundTripAndFallback()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-workspace-artwork-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new AppearanceStore(directory);
+        var saved = new AppearancePreferences()
+            .WithImage("pine", "header")
+            .SetWorkspaceArtwork("video", "cinema", "background", .32)
+            .SetWorkspaceArtwork("chat", "folio", "header", .16);
+        store.Save(saved);
+        var reloaded = new AppearanceStore(directory).Load(out _);
+        Equal("cinema", reloaded.ArtworkFor("video").ArtworkId, "video must keep its own artwork");
+        Equal(.32, reloaded.ArtworkFor("video").Opacity, "video opacity must survive reload");
+        Equal("folio", reloaded.ArtworkFor("chat").ArtworkId, "chat must not inherit the video artwork");
+        Equal("pine", reloaded.ClearWorkspaceArtwork("chat").ArtworkFor("chat").ArtworkId, "clearing an override must restore the global artwork");
+        Throws<ArgumentException>(() => saved.SetWorkspaceArtwork("unknown", "pine", "header", .2), "unknown workspace must be rejected");
+    }
+    finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+}
+
+static void VideoGenerationPresetStoreIsProfileScopedAndKeepsOldDataOnLoadError()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-video-presets-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new VideoGenerationPresetStore(directory);
+        var portrait = new VideoGenerationPreset("portrait", "h3", "竖屏", new VideoGenerationOverrides { Width = 480, Height = 864 });
+        var other = new VideoGenerationPreset("other", "other-model", "横屏", new VideoGenerationOverrides { Width = 864, Height = 480 });
+        store.Save([portrait, other]);
+        var reloaded = store.Load();
+        Equal(2, reloaded.Count, "preset store must retain every model's presets");
+        Equal(480, reloaded.Single(item => item.ProfileId == "h3").Overrides.Width, "preset fields must survive reload");
+        File.WriteAllText(Path.Combine(directory, "video-generation-presets.json"), "{");
+        Equal(0, store.Load().Count, "invalid preset files must load as an empty recoverable list");
+    }
+    finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+}
+
+static void AppearanceIconsPreserveThemeMigrationAndSavedCombinations()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-appearance-icons-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        Equal("pine", new AppearanceStore(directory).Load(out _).IconId, "fresh install must have a visible icon");
+        // This is intentionally pre-icon JSON: no IconId must still mean orbit,
+        // based on PaletteId rather than whichever background was mixed in.
+        File.WriteAllText(Path.Combine(directory, "appearance.json"), """
+            {"PaletteId":"orbit","ArtworkId":"pine","Placement":"header","Library":[],"Saved":[]}
+            """);
+        var migrated = new AppearanceStore(directory).Load(out var migrationWarning);
+        Equal("orbit", migrated.IconId, "legacy palette selection must derive its matching theme icon");
+        Equal(null, migrationWarning, "a complete legacy preference must migrate without an asset warning");
+
+        var store = new AppearanceStore(directory);
+        var icon = store.StoreIcon("badge.png", [137, 80, 78, 71, 13, 10, 26, 10]);
+        var configured = migrated
+            .WithImage("coast", "background")
+            .AddIcon(icon)
+            .SaveCombination("带标识的搭配");
+        store.Save(configured);
+        var restored = new AppearanceStore(directory).Load(out var warning);
+
+        Equal(null, warning, "a complete icon gallery must reload without a warning");
+        Equal(icon.Id, restored.IconId, "the uploaded icon must persist independently of the background");
+        Equal("coast", restored.ArtworkId, "changing an icon must not replace the chosen background");
+        Equal(1, restored.IconLibrary.Count, "the uploaded icon must remain in its own managed gallery");
+        Equal(true, File.Exists(store.IconPath(icon)), "the imported icon file must remain in the managed gallery");
+        Equal(icon.Id, restored.SelectPreset(restored.PaletteId).IconId, "saved combinations must restore their captured icon");
+        Equal("pine", restored.SelectPreset("pine").IconId, "switching to a theme must restore that theme's matching icon");
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void WorkspaceHistoryPolicyKeepsMeaningfulWorkAndStableOrder()
+{
+    var emptyChat = new ConversationSession { Id = "empty" };
+    var systemOnly = new ConversationSession
+    {
+        Id = "system",
+        Transcript = [new ConversationTurn("SYSTEM", "启动提示")]
+    };
+    var chat = new ConversationSession
+    {
+        Id = "chat",
+        History = [new ChatMessage("user", "真实问题")]
+    };
+    Equal(false, WorkspaceHistoryPolicy.HasConversationContent(emptyChat), "blank chat must not appear in recent work");
+    Equal(false, WorkspaceHistoryPolicy.HasConversationContent(systemOnly), "startup-only transcript must not appear in recent work");
+    Equal(true, WorkspaceHistoryPolicy.HasConversationContent(chat), "a user turn must be recoverable");
+
+    var emptyVideo = VideoSession.Create();
+    emptyVideo.LastStatus = "等待开始";
+    var mediaVideo = VideoSession.Create();
+    mediaVideo.ReferenceImagePath = "D:\\fixture\\reference.png";
+    var promptVideo = VideoSession.Create();
+    promptVideo.DraftPrompt = "晨雾里的码头";
+    Equal(false, WorkspaceHistoryPolicy.HasVideoWork(emptyVideo), "status notices are not retrievable video work");
+    Equal(true, WorkspaceHistoryPolicy.HasVideoWork(mediaVideo), "attached media must be recoverable video work");
+    Equal("晨雾里的码头", WorkspaceHistoryPolicy.VideoTitle(promptVideo), "untitled prompt must become a useful recovery title");
+
+    var emptyHanhua = new HanhuaSession("empty", HanhuaSession.DraftTitle, "", HanhuaKind.Game, HanhuaEngine.LocalQwen, null);
+    var taskHanhua = new HanhuaSession("task", "任务", "", HanhuaKind.Game, HanhuaEngine.LocalQwen, "job");
+    Equal(false, WorkspaceHistoryPolicy.HasHanhuaWork(emptyHanhua), "empty Hanhua draft must not appear in recent work");
+    Equal(true, WorkspaceHistoryPolicy.HasHanhuaWork(taskHanhua), "a queued Hanhua task must be recoverable");
+
+    var old = DateTimeOffset.Parse("2026-12-05T08:00:00+08:00");
+    var newer = old.AddHours(1);
+    var ordered = WorkspaceHistoryPolicy.MostRecent(
+        new[] { ("first", old), ("second", old), ("newest", newer) }, _ => true, item => item.Item2);
+    Equal("newest,first,second", string.Join(',', ordered.Select(item => item.Item1)),
+        "recent work sorts by actual update time while equal legacy timestamps keep saved order");
+}
+
+static void LegacyNamedThemeMatchesOriginalPalette()
+{
+    // A named copy of the night palette from before icons were configurable.
+    // The independent artwork choice is intentionally a different theme.
+    var dir = Directory.CreateTempSubdirectory("localai-legacy-theme-");
+    try
+    {
+        File.WriteAllText(Path.Combine(dir.FullName, "appearance.json"), """
+            {"PaletteId":"saved-reading","ArtworkId":"coast","Placement":"header",
+             "Saved":[{"Id":"saved-reading","Name":"夜读","ArtworkId":"coast","Placement":"header",
+                       "Colors":{"Rail":"#16192b","Canvas":"#1d2136","Accent":"#bdaceb"}}]}
+            """);
+        var current = new AppearanceStore(dir.FullName).Load(out _);
+        Equal("orbit", current.IconId, "opening a legacy night palette must not silently display the mountain");
+        var reapplied = current.SelectPreset("pine").SelectPreset("saved-reading");
+        Equal("orbit", reapplied.IconId, "reapplying the legacy palette must preserve the matching icon");
+        Equal("coast", reapplied.ArtworkId, "migrating icons must keep the independent image");
+    }
+    finally { dir.Delete(recursive: true); }
+}
+
+static void AppearanceMaintenanceRejectsInvalidOrInUseArtwork()
+{
+    var image = new ImportedArtwork("image-" + new string('A', 64), "本地图", "image-" + new string('A', 64) + ".png");
+    var customized = new AppearancePreferences()
+        .WithColors(new AppearanceColors("#112233", "#F0E0D0", "#445566"))
+        .AddImage(image);
+    var saved = customized.SaveCombination("我的搭配");
+
+    Equal(1, saved.Library.Count, "adding the same imported artwork must keep one gallery entry");
+    Throws<InvalidOperationException>(() => saved.RemoveImage(image.Id), "artwork referenced by a saved combination must not be silently deleted");
+    Throws<ArgumentException>(() => saved.WithImage("missing-image", "header"), "unknown artwork IDs must be rejected");
+    Throws<ArgumentException>(() => saved.WithImage(image.Id, "floating"), "unsupported artwork placements must be rejected");
+    Throws<ArgumentException>(() => new AppearanceColors("#12345", "#FFFFFF", "#000000").Normalize(), "short hexadecimal colors must be rejected");
+    Throws<ArgumentException>(() => saved.SaveCombination("我的搭配"), "duplicate combination names must be rejected");
+
+    var removed = saved.RemoveCombination(saved.PaletteId).RemoveImage(image.Id);
+    Equal(0, removed.Library.Count, "artwork can be deleted after its saved combination is removed");
+    Equal("none", removed.ArtworkId, "deleting the active imported artwork must leave the safe no-artwork choice");
+}
+
+static void AppearanceStylesEditDeleteRestoreAndReload()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-appearance-styles-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new AppearanceStore(directory);
+        var icon = store.StoreIcon("style-badge.png", [137, 80, 78, 71, 13, 10, 26, 10]);
+        var updated = new AppearancePreferences().AddIcon(icon).UpsertCombination("pine", "纸上松山",
+            new AppearanceColors("#102030", "#FAF7EE", "#AA5533"), "coast", "background", icon.Id);
+
+        var overrideOption = updated.ManageableAppearances.Single(item => item.Id == "pine");
+        Equal("纸上松山", overrideOption.Name, "editing a built-in style must retain its stable ID");
+        Equal(true, overrideOption.IsBuiltIn, "an edited catalog style remains a built-in entry");
+        Equal(true, overrideOption.IsOverridden, "editing a built-in style must expose its override state");
+        Equal("#102030", updated.Colors.Rail, "an edited style must apply its normalized colors immediately");
+        Throws<ArgumentException>(() => updated.UpsertCombination(null, "纸上松山", new AppearanceColors("#111111", "#FFFFFF", "#222222"), "pine", "header", "pine"),
+            "style names must be unique across built-ins and user styles");
+
+        var hidden = updated.RemoveCombination("pine");
+        Equal(false, hidden.ManageableAppearances.Any(item => item.Id == "pine"), "deleting a built-in style must hide it");
+        Equal(true, hidden.BuiltInAppearances.Single(item => item.Id == "pine").IsHidden, "a deleted built-in must remain recoverable");
+        Equal("custom", hidden.PaletteId, "deleting the active style must leave a usable custom fallback");
+
+        var restored = hidden.RestoreBuiltIn("pine");
+        var restoredOption = restored.ManageableAppearances.Single(item => item.Id == "pine");
+        Equal("松山", restoredOption.Name, "restoring a built-in style must remove its user override");
+        Equal(false, restoredOption.IsOverridden, "restoring a built-in style must restore its catalog definition");
+
+        var custom = restored.UpsertCombination(null, "我的工作台", new AppearanceColors("#121212", "#F5F5F0", "#D0683A"), "orbit", "background", "orbit");
+        Equal(true, custom.PaletteId.StartsWith("saved-", StringComparison.Ordinal), "new styles must receive managed IDs");
+        store.Save(custom);
+        var reloaded = new AppearanceStore(directory).Load(out var warning);
+        Equal(null, warning, "saved style edits must reload without an asset warning");
+        Equal("我的工作台", reloaded.PaletteName, "the selected new style must survive reload");
+        Equal("background", reloaded.Placement, "a style's artwork placement must survive reload");
+        Equal("orbit", reloaded.IconId, "a style's icon choice must survive reload");
+
+        var empty = reloaded;
+        foreach (var option in empty.ManageableAppearances.ToArray()) empty = empty.RemoveCombination(option.Id);
+        Equal(0, empty.ManageableAppearances.Count, "all visible styles can be deleted without corrupting preferences");
+        store.Save(empty);
+        var reloadedEmpty = new AppearanceStore(directory).Load(out var emptyWarning);
+        Equal(null, emptyWarning, "an all-hidden style library must still reload cleanly");
+        Equal(0, reloadedEmpty.ManageableAppearances.Count, "hidden built-ins must remain hidden after reload");
+        var recovered = reloadedEmpty.UpsertCombination(null, "重新开始", new AppearanceColors("#123456", "#FDFBF5", "#24624F"), "none", "header", "pine");
+        Equal("重新开始", recovered.PaletteName, "a new style can be created after every prior style was deleted");
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void AppearanceStyleNamesAndIndependentAssetsKeepSelection()
+{
+    var legacyName = new AppearancePreferences
+    {
+        Saved = [new SavedAppearance("saved-before-folio", "纸墨", new AppearanceColors("#123456", "#FDFBF5", "#24624F"), "pine", "header", "pine")]
+    };
+    var legacyCustom = legacyName.ManageableAppearances.Single(item => item.Id == "saved-before-folio");
+    var folio = legacyName.ManageableAppearances.Single(item => item.Id == "folio");
+    Equal("纸墨", legacyCustom.Name, "an old custom style that shares a later catalog name must retain its name");
+    Equal("纸墨（内置）", folio.Name, "a later built-in must be visibly disambiguated from an old custom style");
+    Equal("纸墨", folio.EditableName, "the disambiguated label must not leak into the built-in editor");
+    Throws<ArgumentException>(() => legacyName.UpsertCombination(null, "纸墨", new AppearanceColors("#111111", "#FFFFFF", "#222222"), "pine", "header", "pine"),
+        "new styles must reserve every catalog name even when that catalog style is hidden or added later");
+    var ownCatalogName = legacyName.UpsertCombination("folio", "纸墨", new AppearanceColors("#36312E", "#F6F0E4", "#C96B45"), "folio", "header", "folio");
+    Throws<ArgumentException>(() => ownCatalogName.UpsertCombination("pine", "纸墨", new AppearanceColors("#183C35", "#F8F6EF", "#24624F"), "pine", "header", "pine"),
+        "a built-in cannot take another built-in's reserved name after that style is edited");
+
+    var saved = new AppearancePreferences().SaveCombination("可调素材");
+    var changedAssets = saved.WithImage("coast", "background").WithIcon("orbit");
+    Equal(saved.PaletteId, changedAssets.PaletteId, "changing an applied saved style's artwork or icon must retain its selected style ID");
+    Equal("pine", changedAssets.DefaultIconId, "follow-theme must use the saved style's icon instead of the independently changed icon");
+    var reapplied = changedAssets.SelectPreset(saved.PaletteId);
+    Equal("pine", reapplied.ArtworkId, "reselecting a saved style must restore its captured artwork");
+    Equal("pine", reapplied.IconId, "reselecting a saved style must restore its captured icon");
+
+    var overridden = new AppearancePreferences().UpsertCombination("pine", "自定义松山",
+        new AppearanceColors("#102030", "#FDFBF5", "#D0683A"), "orbit", "header", "cinema");
+    var changedOverrideAssets = overridden.WithImage("coast", "background").WithIcon("tempo");
+    Equal("pine", changedOverrideAssets.PaletteId, "changing an applied built-in override's independent assets must retain its built-in ID");
+    Equal("cinema", changedOverrideAssets.DefaultIconId, "the override's saved icon must remain the follow-theme target");
+    var reappliedOverride = changedOverrideAssets.SelectPreset("pine");
+    Equal("orbit", reappliedOverride.ArtworkId, "reselecting a built-in override must restore its captured artwork");
+    Equal("cinema", reappliedOverride.IconId, "reselecting a built-in override must restore its captured icon");
+}
+
+static void AppearanceStoreRemovesMissingImportedArtworkOnLoad()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-appearance-missing-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new AppearanceStore(directory);
+        var image = store.StoreImage("missing.png", [137, 80, 78, 71, 13, 10, 26, 10]);
+        var preferences = new AppearancePreferences()
+            .WithColors(new AppearanceColors("#123456", "#FDFBF5", "#24624F"))
+            .AddImage(image);
+        store.Save(preferences);
+        store.DeleteImage(image);
+
+        var restored = store.Load(out var warning);
+
+        Equal(0, restored.Library.Count, "missing gallery files must be removed from the restored library");
+        Equal("none", restored.ArtworkId, "missing active artwork must fall back to no artwork");
+        Equal(true, warning?.Contains("图片无法读取", StringComparison.Ordinal) == true, "missing artwork must provide a recoverable warning");
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
+
 static void ReadingLayoutIsIndependentAndNormalized()
 {
     var directory = Path.Combine(Path.GetTempPath(), $"reading-layout-{Guid.NewGuid():N}");
@@ -1504,23 +1979,43 @@ static void ReadingLayoutIsIndependentAndNormalized()
         File.WriteAllText(path, """{"BodyFontSize":17,"ManualInputRatio":0.32}""");
         var previous = store.Load().Preferences;
         Equal(17, previous.BodyFontSize, "retain existing global font");
-        Equal(.32, previous.ManualInputRatio, "retain old chat ratio");
-        Equal(null, previous.VideoInputRatio, "video starts in adaptive layout");
+        Equal(.32, previous.ManualInputRatio, "retain existing shared ratio");
+        Equal(null, previous.VideoInputRatio, "legacy video ratio must not remain independently active");
+        Equal(null, previous.HanhuaInputRatio, "legacy translation ratio must not remain independently active");
         Equal(true, previous.LogFollow && previous.LogWrap && previous.ShowStatusBadges, "new controls default on with old files");
-        normalized = normalized with
+
+        File.WriteAllText(path, """{"VideoInputRatio":0.24,"HanhuaInputRatio":0.55}""");
+        var migratedVideo = store.Load().Preferences;
+        Equal(.24, migratedVideo.ManualInputRatio, "legacy video height must migrate when chat has no saved height");
+        Equal(null, migratedVideo.VideoInputRatio, "migration must consume the video-specific field");
+        Equal(null, migratedVideo.HanhuaInputRatio, "migration must clear every page-specific field");
+
+        File.WriteAllText(path, """{"HanhuaInputRatio":0.55}""");
+        var migratedHanhua = store.Load().Preferences;
+        Equal(.55, migratedHanhua.ManualInputRatio, "legacy translation height must migrate when it is the only saved height");
+
+        File.WriteAllText(path, """{"ManualInputRatio":0.21,"VideoInputRatio":0.24,"HanhuaInputRatio":0.55}""");
+        var conflictingLegacy = store.Load().Preferences;
+        Equal(.21, conflictingLegacy.ManualInputRatio, "legacy migration must prefer the existing chat value without guessing recency");
+        normalized = (normalized with
         {
-            VideoInputRatio = .24, HanhuaInputRatio = .55, CompactDensity = true, WideSettings = true,
+            ManualInputRatio = .24, VideoInputRatio = .55, HanhuaInputRatio = .65, CompactDensity = true, WideSettings = true,
             VideoPreviewActualSize = true, WrapCode = false, LogFollow = false, LineSpacingPercent = 120,
-        };
-        Equal(normalized with { VideoInputRatio = null, VideoPreviewActualSize = false }, normalized.ResetWorkspace("video"), "reset only video");
-        Equal(normalized with { HanhuaInputRatio = null, LogFollow = true }, normalized.ResetWorkspace("hanhua"), "reset only translation");
+        }).Normalize();
+        Equal(.24, normalized.ManualInputRatio, "new saves must keep one shared composer height");
+        Equal(null, normalized.VideoInputRatio, "new saves must discard legacy video height");
+        Equal(null, normalized.HanhuaInputRatio, "new saves must discard legacy translation height");
+        Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, VideoPreviewActualSize = false }, normalized.ResetWorkspace("video"), "restoring video automatic height must restore every workspace");
+        Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, LogFollow = true }, normalized.ResetWorkspace("hanhua"), "restoring translation automatic height must restore every workspace");
         Equal(normalized with { WideSettings = false }, normalized.ResetWorkspace("settings"), "reset only settings");
-        Equal(normalized with { ManualInputRatio = null, WrapCode = true }, normalized.ResetWorkspace("chat"), "reset only chat");
+        Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, WrapCode = true }, normalized.ResetWorkspace("chat"), "restoring chat automatic height must restore every workspace");
         Equal(135, (normalized with { LineSpacingPercent = 180 }).Normalize().LineSpacingPercent, "bound line spacing");
-        Equal(.75, (normalized with { HanhuaInputRatio = 15 }).Normalize().HanhuaInputRatio, "bound translated layout");
+        Equal(.75, (normalized with { ManualInputRatio = 15 }).Normalize().ManualInputRatio, "bound shared layout");
         store.Save(normalized);
         Equal(normalized, new ReadingLayoutStore(path).Load().Preferences, "independent reading layout must round-trip");
         var json = File.ReadAllText(path);
+        Equal(false, json.Contains("VideoInputRatio", StringComparison.Ordinal), "new saves must omit legacy video ratio");
+        Equal(false, json.Contains("HanhuaInputRatio", StringComparison.Ordinal), "new saves must omit legacy translation ratio");
         Equal(false, json.Contains("model_path", StringComparison.Ordinal), "reading layout must not write model configuration");
         Equal(false, json.Contains("video_generation", StringComparison.Ordinal), "reading layout must not write generation settings");
         Equal(0, Directory.GetFiles(directory, "*.tmp").Length, "atomic reading layout save must not leave a temporary file");
@@ -2597,10 +3092,17 @@ static void VideoGenerationOverridesApplyWithoutChangingDefaults()
     Equal(24, resolved.Steps, "this-job steps must replace the persistent default");
     Equal(42L, resolved.Seed, "this-job seed must replace the persistent default");
     Equal(false, resolved.RandomSeed, "this-job random-seed mode must replace the persistent default");
+    Equal(false, resolved.LoraEnabled, "an omitted this-job LoRA switch must inherit the persistent default");
+    Equal(0.8, resolved.LoraStrength, "an omitted this-job LoRA strength must inherit the persistent default");
     Equal("mp4", resolved.OutputFormat, "output format must remain a global default when not exposed per job");
     Equal("auto", resolved.VideoCodec, "video codec must remain a global default when not exposed per job");
     Equal(864, defaults.Width, "resolving a job override must not mutate persistent defaults");
     Equal(10, defaults.DurationSeconds, "resolving a job override must not write back persistent duration");
+
+    var loraResolved = new VideoGenerationOverrides { LoraEnabled = true, LoraStrength = 0.35 }.ApplyTo(defaults);
+    Equal(true, loraResolved.LoraEnabled, "this-job LoRA switch must replace the persistent default");
+    Equal(0.35, loraResolved.LoraStrength, "this-job LoRA strength must replace the persistent default");
+    Equal(0.8, defaults.LoraStrength, "resolving a job LoRA override must not mutate persistent strength");
 }
 
 static void ExitPromptIsPresentedWithoutAModel()
@@ -2956,6 +3458,9 @@ static void EmptySessionPlaceholderPreservesRealMessages()
     const string empty = "新会话已开始。可在顶栏切换或新建会话；切换不会中断其它会话的生成。";
     Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", empty), "old empty-session filler is replaced by the empty view");
     Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("system", "当前会话为空。"), "empty restored session uses the same view");
+    const string legacyWelcome = "欢迎使用 Local AI：聊天和视频模型仅监听本机回环地址，不调用云端 API。";
+    Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", legacyWelcome), "restored first-run greeting leaves the editor visible");
+    Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("你", legacyWelcome), "a user quoting the greeting is conversation content");
     Equal(true, SystemNoticePolicy.IsEmptySessionPlaceholder("SYSTEM", "已清空当前会话内容。其它会话与 MemOS/日志文件未被删除。"), "clear confirmation belongs to status, not transcript");
     Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("你", empty), "identical user text is real content");
     Equal(false, SystemNoticePolicy.IsEmptySessionPlaceholder("Qwen", empty), "identical assistant text is real content");
@@ -3347,6 +3852,55 @@ static void OwnedModelStopRecordsLifecycle()
     }
 }
 
+static void ComfyUiCloseQueueGuardRequiresBothEmptyArrays()
+{
+    var config = VideoFixtureConfig();
+    using var empty = new AsyncComfyUiAdapter(new ComfyUiServiceManager(
+        config, new HttpClient(new VideoHttpHandler("{\"queue_running\":[],\"queue_pending\":[]}"))));
+    Equal(false, empty.Value.HasRunningOrQueuedWorkAsync().GetAwaiter().GetResult(),
+        "only explicit empty running and pending arrays may permit an owned video service close");
+
+    using var unknown = new AsyncComfyUiAdapter(new ComfyUiServiceManager(
+        config, new HttpClient(new VideoHttpHandler("{}"))));
+    Equal(true, unknown.Value.HasRunningOrQueuedWorkAsync().GetAwaiter().GetResult(),
+        "a missing queue field must keep a video service close blocked");
+}
+
+static void ReusedModelStopRejectsDifferentAlias()
+{
+    var port = FindUnusedPort();
+    var executable = Environment.ProcessPath ?? throw new InvalidOperationException("test exe path missing");
+    using var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, $"--alias-health-helper {port} other-profile")
+    {
+        UseShellExecute = false,
+        RedirectStandardOutput = true,
+        CreateNoWindow = true,
+    }) ?? throw new InvalidOperationException("alias health helper did not start");
+    try
+    {
+        Equal("READY", helper.StandardOutput.ReadLine(), "private alias health helper must accept requests before the stop check");
+        var options = new LocalModelOptions(
+            new Uri($"http://127.0.0.1:{port}/health"),
+            new Uri($"http://127.0.0.1:{port}/v1/chat/completions"),
+            executable, "unused-model.gguf", "unused.log", port, "expected-profile", 4096, 0, false, false, 1, 30);
+        using var manager = new AsyncDisposableAdapter(new QwenServiceManager(options, new CountingLauncher()));
+
+        Throws<InvalidOperationException>(
+            () => manager.Value.StopServiceAsync().GetAwaiter().GetResult(),
+            "a reused listener with a different model alias must refuse the destructive stop");
+        Equal(false, helper.HasExited, "the different-profile listener must remain alive after the refused stop");
+        Equal(true, manager.Value.IsHealthyAsync().GetAwaiter().GetResult(), "the manager must not report a refused stop as a released service");
+    }
+    finally
+    {
+        if (!helper.HasExited)
+        {
+            helper.Kill(entireProcessTree: true);
+            helper.WaitForExit();
+        }
+    }
+}
+
 
 static void Equal<T>(T expected, T actual, string message)
 {
@@ -3397,6 +3951,41 @@ static void MiniMaxH3SubmitsConfiguredGraph()
         Equal(true, graph.TryGetProperty(node, out _), $"accepted H3 graph must retain node {node}");
 }
 
+static void MiniMaxH3LoraIsOptionalAndWiredBeforeShift()
+{
+    using var client = new MiniMaxH3VideoClient(VideoFixtureConfig(), new HttpClient(new VideoHttpHandler("{}")));
+    var enabled = VideoGenerationSettings.SafeDefaults with
+    {
+        LoraEnabled = true,
+        LoraStrength = 0.8,
+        RandomSeed = false,
+        Seed = 42,
+    };
+    var enabledGraph = (System.Text.Json.Nodes.JsonObject)client.BuildGraph(new VideoGenerationRequest("水面上的纸船", enabled));
+    var lora = enabledGraph.Single(pair => pair.Value is System.Text.Json.Nodes.JsonObject node
+        && node["class_type"]?.GetValue<string>() == "LoraLoaderModelOnly").Value!.AsObject();
+    Equal("LoraLoaderModelOnly", lora["class_type"]!.GetValue<string>(), "enabled H3 LoRA must use the model-only loader");
+    var loraInputs = lora["inputs"]!.AsObject();
+    Equal("HMNSFW-Extreme-Realism.safetensors", loraInputs["lora_name"]!.GetValue<string>(),
+        "enabled H3 LoRA must use the installed file name");
+    Equal(0.8, loraInputs["strength_model"]!.GetValue<double>(), "enabled H3 LoRA must preserve its strength");
+    Equal("1", loraInputs["model"]!.AsArray()[0]!.GetValue<string>(), "LoRA must receive the original H3 model");
+    Equal(0, loraInputs["model"]!.AsArray()[1]!.GetValue<int>(), "LoRA must receive the original model output");
+    var shiftedModel = enabledGraph["6"]!["inputs"]!["model"]!.AsArray();
+    Equal("local_ai_h3_lora", shiftedModel[0]!.GetValue<string>(),
+        "H3 sigma shift must receive the LoRA-patched model");
+    Equal(0, shiftedModel[1]!.GetValue<int>(), "sigma shift must use the LoRA model output");
+
+    var disabled = enabled with { LoraEnabled = false };
+    var disabledGraph = (System.Text.Json.Nodes.JsonObject)client.BuildGraph(new VideoGenerationRequest("水面上的纸船", disabled));
+    Equal(false, disabledGraph.Any(pair => pair.Value is System.Text.Json.Nodes.JsonObject node
+        && node["class_type"]?.GetValue<string>() == "LoraLoaderModelOnly"),
+        "disabled LoRA must not add a loader or require its file");
+    var originalModel = disabledGraph["6"]!["inputs"]!["model"]!.AsArray();
+    Equal("1", originalModel[0]!.GetValue<string>(), "disabled LoRA must retain the original model link");
+    Equal(0, originalModel[1]!.GetValue<int>(), "disabled LoRA must retain the original model output");
+}
+
 static void ComfyUiSocketProgressAndInterrupt()
 {
     var progress = """{"type":"progress","data":{"value":3,"max":12,"prompt_id":"job-a"}}""";
@@ -3424,6 +4013,56 @@ static void ComfyUiSocketProgressAndInterrupt()
     client.CancelAsync("job-a").GetAwaiter().GetResult();
     Equal("POST", handler.Method, "cancel uses POST");
     Equal("/api/jobs/job-a/cancel", handler.Path, "cancel uses the server's atomic per-prompt cancellation endpoint");
+}
+
+static void ComfyUiCompletedSocketRetriesUnpublishedHistory()
+{
+    const string promptId = "completion-publication-race";
+    const string historyWithVideo = """
+        {
+          "completion-publication-race":{"outputs":{"13":{"images":[{"filename":"published.mp4","subfolder":"local-ai","type":"output"}]}},"status":{"status_str":"success","completed":true}}
+        }
+        """;
+    var root = AppPaths.Discover().ProjectRoot;
+    var profile = new VideoModelProfileCatalogStore(root, Path.Combine(root, "runtime", "video-model-profiles.json"))
+        .Load().Resolve("minimax-h3") with { Service = VideoFixtureConfig() };
+
+    var lateHistory = new SequencedHistoryHandler("{}", historyWithVideo);
+    using (var client = new ComfyUiWorkflowVideoClient(root, profile, new HttpClient(lateHistory)))
+    {
+        var job = InvokePublishedHistoryRead(client, promptId);
+        Equal("completed", job!.Status, "a published history completion must keep completed status");
+        Equal(Path.Combine("D:\\ComfyUI\\output", "local-ai", "published.mp4"), job.OutputPath,
+            "a history record published after execution_success must resolve its video");
+        Equal(2, lateHistory.HistoryRequests,
+            "an absent history record must be retried for the same completed prompt");
+    }
+
+    const string historyWithoutOutput = """
+        {
+          "completion-publication-race":{"outputs":{},"status":{"status_str":"success","completed":true}}
+        }
+        """;
+    var noOutput = new SequencedHistoryHandler(historyWithoutOutput, historyWithVideo);
+    using (var client = new ComfyUiWorkflowVideoClient(root, profile, new HttpClient(noOutput)))
+    {
+        var job = InvokePublishedHistoryRead(client, promptId);
+        Equal("completed", job!.Status, "a no-output terminal history record remains completed");
+        Equal(null, job.OutputPath, "a no-output workflow must not invent a media path");
+        Equal(1, noOutput.HistoryRequests,
+            "a published no-output terminal record must not wait for an unnecessary retry");
+    }
+}
+
+static VideoJob? InvokePublishedHistoryRead(ComfyUiWorkflowVideoClient client, string promptId)
+{
+    var method = typeof(ComfyUiWorkflowVideoClient).GetMethod(
+        "ReadPublishedHistoryJobAsync",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("Completed-history publication probe was not found.");
+    var task = method.Invoke(client, [promptId, CancellationToken.None]) as Task<VideoJob?>
+        ?? throw new InvalidOperationException("Completed-history publication probe did not return VideoJob.");
+    return task.GetAwaiter().GetResult();
 }
 
 static void ComfyUiCancelTargetsOnePromptWithoutGlobalFallback()
@@ -4217,6 +4856,13 @@ static void H3CheckpointWorkflowPreservesSamplerAndResumeIdentity()
     Equal(true, checkpoint.CanResumeH3(binding), "matching session, media and workflow identity must resume");
     Equal(false, checkpoint.CanResumeH3(binding with { SessionId = "video-session-b" }), "a checkpoint from another video session must never resume");
     Equal(false, checkpoint.CanResumeH3(binding with { MediaSha256 = new string('d', 64) }), "same seed with changed reference media must never resume");
+    var loraBinding = binding with { LoraEnabled = true, LoraStrength = 0.8 };
+    var loraCheckpoint = VideoGenerationCheckpoint.CreateH3(loraBinding, completedSteps: 10, segmentSize: 5, status: "ready_to_resume");
+    Equal(true, loraCheckpoint.CanResumeH3(loraBinding), "matching LoRA settings must resume the checkpoint");
+    Equal(false, loraCheckpoint.CanResumeH3(loraBinding with { LoraEnabled = false }),
+        "an unfinished LoRA latent must not resume after disabling LoRA");
+    Equal(false, loraCheckpoint.CanResumeH3(loraBinding with { LoraStrength = 0.75 }),
+        "an unfinished LoRA latent must not resume at a different strength");
     Equal(false, (binding with { WorkflowSha256 = new string('A', 64) }).IsValid,
         "H3 backend receives lowercase SHA-256 only");
     Equal("0123456789abcdef0123456789abcdef_step10.h3latent", H3CheckpointWorkflowBuilder.FileName(binding.RunId, 10), "checkpoint names must not confuse step 5 with step 50");
@@ -5393,6 +6039,8 @@ static void HanhuaSessionsQueueWhenTheRunningSlotIsFull()
     Equal(2, workspace.Sessions.Count, "each saved job is a session");
     Equal("RunningBook", workspace.Active.Title, "the running job is the session that opens");
     Equal("run", workspace.Active.JobId, "the open session points at the running job");
+    Equal(HanhuaEngine.Aliyun, workspace.Sessions.Single(session => session.JobId == "done").Engine,
+        "job-only legacy data keeps the engine recorded by that job, not the current default");
 
     var draft = workspace.NewSession();
     Equal(HanhuaSession.DraftTitle, draft.Title, "a new session starts without a folder");
@@ -5403,6 +6051,13 @@ static void HanhuaSessionsQueueWhenTheRunningSlotIsFull()
     Equal(true, workspace.Delete(workspace.Active.Id), "one saved job can be removed while another remains");
     Equal(false, workspace.Delete(workspace.Active.Id), "the last session stays");
     Equal(1, workspace.Sessions.Count, "delete stops at one session");
+
+    var freshWorkspace = HanhuaSessionWorkspace.FromJobs([], HanhuaEngine.Aliyun);
+    Equal(HanhuaEngine.Aliyun, freshWorkspace.Active.Engine, "a new empty library uses the configured hanhua default engine");
+    freshWorkspace.Remember(freshWorkspace.Active with { Engine = HanhuaEngine.LocalQwen });
+    var cloudDraft = freshWorkspace.NewSession(HanhuaEngine.Aliyun);
+    Equal(HanhuaEngine.Aliyun, cloudDraft.Engine, "a new task uses the configured hanhua default engine");
+    Equal(HanhuaEngine.LocalQwen, freshWorkspace.Sessions.Single(session => session.Id != cloudDraft.Id).Engine, "changing the default does not overwrite an existing task engine");
 
     var queue = new SessionJobQueue<HanhuaQueuedStart>(item => item.SessionId);
     var first = new HanhuaQueuedStart("s1", @"D:\games\One", HanhuaKind.Game, HanhuaEngine.LocalQwen, false);
@@ -5433,10 +6088,29 @@ static void HanhuaSessionStoreRoundtrip()
 
         var loaded = store.Load([]);
         Equal(2, loaded.Workspace.Sessions.Count, "both hanhua sessions reload");
+        Equal(true, loaded.HasSavedSessions, "a saved session document keeps its own active task");
         Equal(second.Id, loaded.Workspace.Active.Id, "the active hanhua session reloads");
         Equal("One", loaded.Workspace.Sessions.First(session => session.Id == draft.Id).Title, "an edited title reloads");
         Equal(second.Id, loaded.Queue[0].SessionId, "the waiting task reloads behind the running slot");
         Equal(false, loaded.Queue[0].CatchUp, "a fresh queued task is not catch-up");
+
+        var now = DateTimeOffset.UtcNow;
+        var queuedJob = new HanhuaJob("queued-job", HanhuaKind.Image, HanhuaEngine.Aliyun,
+            HanhuaPhase.Fill, HanhuaJobStatus.Queued, "image-project", null, null, 0, 1, null, null, now, now);
+        workspace.Remember(second with { JobId = queuedJob.Id, Glossary = "draft changed after enqueue" });
+        store.Save(workspace, [queue[0] with { Glossary = "saved at enqueue" }]);
+        var resumed = store.Load([queuedJob]);
+        Equal(1, resumed.Queue.Count, "a queued job with a separate session ID must resume exactly once");
+        Equal("saved at enqueue", resumed.Queue.Single().Glossary, "recovery must keep the original task's glossary snapshot");
+
+        var freshStore = new HanhuaSessionStore(Path.Combine(root, "fresh-hanhua-sessions.json"));
+        var fresh = freshStore.Load([], HanhuaEngine.Aliyun);
+        Equal(false, fresh.HasSavedSessions, "an empty library has no saved active task to preserve");
+        Equal(HanhuaEngine.Aliyun, fresh.Workspace.Active.Engine, "an empty hanhua library uses the configured default engine");
+        fresh.Workspace.Remember(fresh.Workspace.Active with { Engine = HanhuaEngine.LocalQwen });
+        freshStore.Save(fresh.Workspace, []);
+        var restarted = freshStore.Load([], HanhuaEngine.Aliyun);
+        Equal(HanhuaEngine.LocalQwen, restarted.Workspace.Active.Engine, "a saved task engine survives restart even when the default differs");
 
         var extra = new HanhuaJob(
             "extra", HanhuaKind.Game, HanhuaEngine.LocalQwen, HanhuaPhase.Translate, HanhuaJobStatus.Interrupted,
@@ -5771,6 +6445,25 @@ sealed class VideoRoutedHttpHandler : HttpMessageHandler
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
         {
             Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        });
+    }
+}
+
+sealed class SequencedHistoryHandler(params string[] historyResponses) : HttpMessageHandler
+{
+    private readonly Queue<string> _historyResponses = new(historyResponses);
+
+    public int HistoryRequests { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(request.RequestUri?.AbsolutePath, "/history/completion-publication-race", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");
+        HistoryRequests++;
+        var body = _historyResponses.Count > 1 ? _historyResponses.Dequeue() : _historyResponses.Peek();
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
         });
     }
 }

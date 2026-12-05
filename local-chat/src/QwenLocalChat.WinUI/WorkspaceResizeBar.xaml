@@ -7,7 +7,7 @@
         <local:ChatInputSplitter>
             <Thumb x:Name="GripHandle" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                    IsTabStop="True" UseSystemFocusVisuals="True"
-                   ToolTipService.ToolTip="拖动调整高度，也可按 ↑ 或 ↓；Home 恢复自动布局"
+                   ToolTipService.ToolTip="拖动或按 ↑ ↓ 调整三页卡片高度。按 Home 恢复自动布局"
                    DragDelta="Handle_DragDelta" KeyDown="Handle_KeyDown">
                 <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
@@ -29,8 +29,8 @@
                 HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
                 Width="28" Height="24" MinWidth="0" MinHeight="0" Padding="0"
                 Background="Transparent" BorderThickness="0"
-                AutomationProperties.Name="恢复自动布局"
-                ToolTipService.ToolTip="恢复自动布局，让当前页按内容调整高度">
+                AutomationProperties.Name="三页恢复自动布局"
+                ToolTipService.ToolTip="三页一起恢复自动布局，按各页内容调整高度">
             <FontIcon Glyph="&#xE72C;" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" />
         </Button>
     </Grid>

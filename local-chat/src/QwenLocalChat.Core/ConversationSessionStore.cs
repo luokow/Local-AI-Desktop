@@ -111,6 +111,7 @@ public sealed class ConversationSessionStore(string path)
         UpdatedAt = session.UpdatedAt,
         MemosSessionId = session.MemosSessionId,
         LastFinishReason = session.LastFinishReason,
+        SystemInstruction = session.SystemInstruction,
         DraftInput = session.DraftInput,
         DraftAttachmentPaths = session.DraftAttachmentPaths,
         History = session.History
@@ -148,6 +149,7 @@ public sealed class ConversationSessionStore(string path)
             UpdatedAt = updated,
             MemosSessionId = memos,
             LastFinishReason = dto.LastFinishReason,
+            SystemInstruction = dto.SystemInstruction ?? string.Empty,
             DraftInput = dto.DraftInput ?? string.Empty,
             DraftAttachmentPaths = (dto.DraftAttachmentPaths ?? [])
                 .Where(path => !string.IsNullOrWhiteSpace(path))
@@ -211,6 +213,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("lastFinishReason")]
         public string? LastFinishReason { get; set; }
+
+        [JsonPropertyName("systemInstruction")]
+        public string? SystemInstruction { get; set; }
 
         [JsonPropertyName("draftInput")]
         public string? DraftInput { get; set; }

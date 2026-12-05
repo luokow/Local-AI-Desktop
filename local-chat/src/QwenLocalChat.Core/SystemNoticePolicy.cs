@@ -10,6 +10,9 @@ public static class SystemNoticePolicy
         => string.Equals(label, "SYSTEM", StringComparison.OrdinalIgnoreCase)
            && text is "新会话已开始。可在顶栏切换或新建会话；切换不会中断其它会话的生成。"
                or "当前会话为空。"
+               or "正在检查本地模型服务；长期记忆和磁盘日志默认关闭。"
+               or "欢迎使用 Local AI：聊天和视频模型仅监听本机回环地址，不调用云端 API。"
+               or "快速上手：顶栏可切换/新建会话；底部开关控制 MemOS 与日志；「设置」调参数；停止或达上限后可用「继续生成」；「更多」里可导出对话。"
                or "已清空当前会话内容。其它会话与 MemOS/日志文件未被删除。";
 
     public static bool IsModelLifecycleNotice(string? text)

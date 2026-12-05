@@ -2,7 +2,9 @@
 
 Windows 本机客户端：用 [llama.cpp](https://github.com/ggml-org/llama.cpp) 在回环地址跑 GGUF，WinUI 里聊天；可选游戏汉化填字、MemOS 记忆和 MiniMax H3 视频。不需要 OpenAI / MemOS 云 Key。源码 MIT；**权重和 `llama-server` 二进制不入库**。
 
-别人克隆之后要能用，请按这份走完：
+**Windows 11 24H2 及以上的 x64 电脑**可以从 [GitHub Releases](https://github.com/luokow/memos-local-codex/releases) 下载 Local AI 安装程序，双击安装，再从开始菜单打开 **Local AI**。安装包包含桌面客户端和 llama.cpp CPU 推理引擎；第一次对话前需在设置中选择已下载的 GGUF。见[安装、升级与旧数据](local-chat/docs/windows-installer.md)。
+
+从源码部署时，请按下面的步骤操作。
 
 **[docs/deploy-local-ai.md](docs/deploy-local-ai.md)** — 硬件、目录、llama.cpp、要下哪些模型（含 SHA-256）、生成配置、编译 WinUI、第一次聊天。
 

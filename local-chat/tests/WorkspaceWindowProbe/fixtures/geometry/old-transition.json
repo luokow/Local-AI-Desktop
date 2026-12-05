@@ -1,0 +1,15 @@
+{
+  "directory": {
+    "source": {"control": "TextBox"},
+    "picker": {"control": "Button", "enabled": true},
+    "start": {"enabled": false},
+    "nativePicker": {"initialCancel": "cancelled", "before": "", "afterInitialCancel": "", "select": "selected", "cancelAfterSelect": "cancelled", "selectedPath": "D:/fixture/game", "afterCancel": "D:/fixture/game", "restoredAfterWorkspaceSwitch": "", "startAfterSelect": {"enabled": true}}
+  },
+  "height": {
+    "initial": {"heights": {"chat": 113, "video": 113, "hanhua": 113}, "geometry": {"chat": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "video": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "hanhua": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}}},
+    "chat-manual": {"heights": {"chat": 161, "video": 113, "hanhua": 113}, "geometry": {"chat": {"card": {"x": 0, "y": 337, "w": 400, "h": 161}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "video": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "hanhua": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}}, "savedLayout": {"ManualInputRatio": 0.29}},
+    "restart-manual": {"heights": {"chat": 161, "video": 113, "hanhua": 113}, "geometry": {"chat": {"card": {"x": 0, "y": 337, "w": 400, "h": 161}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "video": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "hanhua": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}}, "savedLayout": {"ManualInputRatio": 0.29}},
+    "restored-automatic": {"heights": {"chat": 113, "video": 113, "hanhua": 161}, "geometry": {"chat": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "video": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "hanhua": {"card": {"x": 0, "y": 337, "w": 400, "h": 161}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}}, "savedLayout": {}},
+    "restart-automatic": {"heights": {"chat": 113, "video": 113, "hanhua": 161}, "geometry": {"chat": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "video": {"card": {"x": 0, "y": 385, "w": 400, "h": 113}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}, "hanhua": {"card": {"x": 0, "y": 337, "w": 400, "h": 161}, "action": {"x": 300, "y": 445, "w": 96, "h": 40}}}, "savedLayout": {"ManualInputRatio": 0.29}}
+  }
+}
