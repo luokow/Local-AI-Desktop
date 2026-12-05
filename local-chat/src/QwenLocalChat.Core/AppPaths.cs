@@ -23,6 +23,12 @@ public sealed record AppPaths(
     string MemosConfigFile)
 {
     public static AppPaths Discover()
+        => Discover(AppContext.BaseDirectory);
+
+    /// <summary>
+    /// Discovers paths for an application launched from <paramref name="applicationBaseDirectory"/>.
+    /// </summary>
+    public static AppPaths Discover(string applicationBaseDirectory)
     {
         var overrideRoot = Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT");
         if (!string.IsNullOrWhiteSpace(overrideRoot))
@@ -33,22 +39,36 @@ public sealed record AppPaths(
             return Create(localChatRoot, projectRoot, System.IO.Path.Combine(projectRoot, "runtime"));
         }
 
-        try
+        string? applicationRoot = null;
+        for (var current = new DirectoryInfo(applicationBaseDirectory); current is not null; current = current.Parent)
         {
-            var localChatRoot = FindLocalChatRoot(AppContext.BaseDirectory);
-            var projectRoot = new DirectoryInfo(localChatRoot).Parent?.FullName
-                ?? throw new InvalidOperationException($"无法确定项目根目录：{localChatRoot}");
-            return Create(localChatRoot, projectRoot, System.IO.Path.Combine(projectRoot, "runtime"));
+            if (Directory.Exists(System.IO.Path.Combine(current.FullName, "Resources", "runtime")))
+            {
+                applicationRoot ??= current.FullName;
+                if (File.Exists(System.IO.Path.Combine(current.FullName, "release-manifest.json"))
+                    && File.Exists(System.IO.Path.Combine(current.FullName, "QwenLocalChat.WinUI.exe")))
+                {
+                    applicationRoot = current.FullName;
+                    break;
+                }
+            }
+
+            if (current.Name.Equals("local-chat", StringComparison.OrdinalIgnoreCase)
+                && current.Parent is not null
+                && Directory.Exists(System.IO.Path.Combine(current.Parent.FullName, "llama")))
+            {
+                var projectRoot = current.Parent.FullName;
+                return Create(current.FullName, projectRoot, System.IO.Path.Combine(projectRoot, "runtime"));
+            }
         }
-        catch (InvalidOperationException)
-        {
-            var applicationRoot = FindInstalledApplicationRoot(AppContext.BaseDirectory);
-            var userRootOverride = Environment.GetEnvironmentVariable("LOCAL_AI_USER_ROOT");
-            var userRoot = string.IsNullOrWhiteSpace(userRootOverride)
-                ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Local AI")
-                : System.IO.Path.GetFullPath(userRootOverride);
-            return DiscoverInstalled(applicationRoot, userRoot);
-        }
+
+        if (applicationRoot is null)
+            throw new InvalidOperationException("找不到 Local AI 开发工作区或安装目录的 Resources\\runtime 模板。");
+        var userRootOverride = Environment.GetEnvironmentVariable("LOCAL_AI_USER_ROOT");
+        var userRoot = string.IsNullOrWhiteSpace(userRootOverride)
+            ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Local AI")
+            : System.IO.Path.GetFullPath(userRootOverride);
+        return DiscoverInstalled(applicationRoot, userRoot);
     }
 
     /// <summary>
@@ -197,25 +217,6 @@ public sealed record AppPaths(
         => !System.IO.Path.IsPathRooted(configured)
             && (configured.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
                 || configured.StartsWith("models\\", StringComparison.OrdinalIgnoreCase));
-
-    private static string FindLocalChatRoot(string start)
-    {
-        for (var current = new DirectoryInfo(start); current is not null; current = current.Parent)
-        {
-            if (current.Name.Equals("local-chat", StringComparison.OrdinalIgnoreCase)
-                && current.Parent is not null
-                && Directory.Exists(System.IO.Path.Combine(current.Parent.FullName, "llama")))
-                return current.FullName;
-        }
-        throw new InvalidOperationException("找不到 local-chat 项目根目录；请保证 llama 目录与 local-chat 同级后再从已注册的客户端启动");
-    }
-
-    private static string FindInstalledApplicationRoot(string start)
-    {
-        for (var current = new DirectoryInfo(start); current is not null; current = current.Parent)
-            if (Directory.Exists(System.IO.Path.Combine(current.FullName, "Resources", "runtime"))) return current.FullName;
-        throw new InvalidOperationException("找不到安装目录的 Resources\\runtime 模板。");
-    }
 
     private static bool TryReadLegacyWorkspace(string pointerPath, out string localChatRoot)
     {

@@ -55,3 +55,6 @@ Require ($runOutput.Contains('[LocalAiDirectRunGuard] Direct dotnet run was stop
 Require ($before -eq (Get-DevelopmentPackageSnapshot)) 'Direct dotnet run changed the development AppX registration before it was blocked.'
 
 Write-Output "PASS direct-run-registration-guard targetExit=$targetExit runExit=$runExit"
+# The two rejected native commands are the expected outcome of this test.
+# Return its own result to callers that forward the last native exit code.
+exit 0

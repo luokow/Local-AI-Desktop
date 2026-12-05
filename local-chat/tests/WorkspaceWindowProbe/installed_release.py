@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import time
 import traceback
@@ -21,6 +22,53 @@ from operations import wait_for_workspace
 
 def put(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def find_legacy_workspace_ancestor(executable):
+    """Return the source workspace an older client would prefer, if any.
+
+    Older builds look only for a ``local-chat`` ancestor beside ``llama``.
+    A staged release below this repository therefore used to reach the real
+    developer workspace despite LOCAL_AI_USER_ROOT.  Mirror that predicate
+    here so the probe can move only that ambiguous input into a disposable
+    lookalike before it is ever started.
+    """
+    for current in (executable.parent, *executable.parents):
+        if current.name.lower() == "local-chat" and (current.parent / "llama").is_dir():
+            return current
+    return None
+
+
+def prepare_launch_executable(executable, temporary_root):
+    """Choose a launch path which cannot make an old build touch the source tree."""
+    legacy_workspace = find_legacy_workspace_ancestor(executable)
+    if legacy_workspace is None:
+        return executable, {
+            "mode": "installed-path",
+            "sourceExecutable": str(executable),
+            "launchExecutable": str(executable),
+        }
+
+    fake_project = temporary_root / "fake-project"
+    fake_workspace = fake_project / "local-chat"
+    staged_application = fake_workspace / "published"
+    # Copy the complete release, rather than only its executable: the current
+    # app must still prove its real packaged Resources payload works.  The
+    # empty siblings intentionally satisfy the legacy discovery heuristic in
+    # this temporary tree only.
+    shutil.copytree(executable.parent, staged_application)
+    (fake_project / "llama").mkdir()
+    (fake_workspace / "data").mkdir()
+    launch_executable = staged_application / executable.name
+    if not launch_executable.is_file():
+        raise FileNotFoundError(f"Copied release is missing its executable: {launch_executable}")
+    return launch_executable, {
+        "mode": "temporary-legacy-workspace-copy",
+        "sourceExecutable": str(executable),
+        "launchExecutable": str(launch_executable),
+        "sourceLegacyWorkspace": str(legacy_workspace),
+        "temporaryProject": str(fake_project),
+    }
 
 
 class InstalledClient:
@@ -147,11 +195,13 @@ def main(executable, output, icon_script=None):
     receipt["checks"]["installedPayload"] = [str(path.relative_to(application_root)) for path in required]
     with tempfile.TemporaryDirectory(prefix="localai-installed-release-") as temporary:
         root = Path(temporary); control_root = root / "control"; user_root = root / "Local AI"; control_root.mkdir()
+        launch_executable, launch_path = prepare_launch_executable(executable, root)
+        receipt["checks"]["launchPath"] = launch_path
         name = "LocalAIRelease" + uuid.uuid4().hex[:8]; desktop = svc.CreateDesktop(name, 0, con.MAXIMUM_ALLOWED, None)
-        client = InstalledClient(executable, control_root, user_root, (name, desktop))
+        client = InstalledClient(launch_executable, control_root, user_root, (name, desktop))
         try:
             client.start(); wait_for_workspace(client)
-            receipt["checks"]["windowIcon"] = verify_window_icon(icon_script, executable, client)
+            receipt["checks"]["windowIcon"] = verify_window_icon(icon_script, launch_executable, client)
             client.click("SettingsButton")
             if not client.request("info", "CloseSettingsButton")["enabled"]: raise AssertionError("Fresh installed user could not open settings")
             expected = (user_root / "local-chat" / "data" / "settings.json", user_root / "runtime" / "model-service.json", user_root / "runtime" / "model-profiles.json", user_root / "runtime" / "video-model-profiles.json")

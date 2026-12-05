@@ -53,6 +53,9 @@ jobs:
           ./local-chat/tests/verify-managed-desktop-shortcut.ps1
           ./local-chat/tests/verify-installer-upgrade.ps1 -Installer $env:LOCAL_AI_SETUP
           ./local-chat/tests/verify-direct-run-registration-guard.ps1 -Dotnet (Get-Command dotnet.exe).Source
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
       - name: Verify the installed window, settings, Start entry and taskbar icon
         shell: powershell
         run: |

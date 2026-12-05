@@ -198,6 +198,7 @@ var tests = new (string Name, Action Body)[]
     ("memory-writes-remain-ordered", MemoryWritesRemainOrdered),
     ("app-paths-handle-trailing-directory-separator", AppPathsHandleTrailingDirectorySeparator),
     ("app-paths-keep-installed-program-files-and-user-workspace-separate", AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate),
+    ("app-paths-prefer-nested-installed-payload-over-source-ancestor", AppPathsPreferNestedInstalledPayloadOverSourceAncestor),
     ("occupied-unhealthy-port-blocks-model-launch", OccupiedUnhealthyPortBlocksModelLaunch),
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
@@ -1544,6 +1545,56 @@ static void AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate()
     }
     finally
     {
+        Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, previousWorkRoot);
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static void AppPathsPreferNestedInstalledPayloadOverSourceAncestor()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-nested-installed-paths-{Guid.NewGuid():N}");
+    var sourceProject = Path.Combine(root, "source-project");
+    var sourceWorkspace = Path.Combine(sourceProject, "local-chat");
+    var releaseRoot = Path.Combine(sourceWorkspace, "artifacts", "release", "LocalAI-1.0.1-win-x64");
+    var userRoot = Path.Combine(root, "user");
+    var previousRoot = Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT");
+    var previousUserRoot = Environment.GetEnvironmentVariable("LOCAL_AI_USER_ROOT");
+    var previousWorkRoot = Environment.GetEnvironmentVariable(HanhuaCommand.WorkRootEnv);
+    try
+    {
+        Directory.CreateDirectory(Path.Combine(sourceProject, "llama"));
+        Directory.CreateDirectory(Path.Combine(releaseRoot, "Resources", "runtime"));
+        File.WriteAllText(Path.Combine(releaseRoot, "QwenLocalChat.WinUI.exe"), "fixture");
+        File.WriteAllText(Path.Combine(releaseRoot, "release-manifest.json"), "{\"Executable\":\"QwenLocalChat.WinUI.exe\"}");
+        foreach (var template in new[]
+        {
+            "model-service.example.json", "model-profiles.example.json", "video-model-profiles.example.json",
+            "video-service.example.json", "config.example.yaml",
+        })
+        {
+            File.WriteAllText(Path.Combine(releaseRoot, "Resources", "runtime", template), "{}");
+        }
+
+        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", null);
+        Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", userRoot);
+
+        var installed = AppPaths.Discover(releaseRoot);
+        Equal(releaseRoot, installed.ProjectRoot, "a nested self-contained release payload must not inherit the source repository workspace");
+        Equal(Path.Combine(userRoot, "local-chat"), installed.LocalChatRoot, "installed sessions must use the isolated user workspace");
+        if (!File.Exists(installed.ModelServiceConfigFile))
+            throw new InvalidOperationException("installed runtime templates must seed the user root instead of source data");
+
+        var development = AppPaths.Discover(Path.Combine(sourceWorkspace, "bin", "Debug"));
+        Equal(sourceWorkspace, development.LocalChatRoot, "an ordinary development build still uses its source workspace");
+
+        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", sourceWorkspace);
+        var overridden = AppPaths.Discover(releaseRoot);
+        Equal(sourceProject, overridden.ProjectRoot, "the explicit development root must take priority over an installed payload signature");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", previousRoot);
+        Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", previousUserRoot);
         Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, previousWorkRoot);
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
