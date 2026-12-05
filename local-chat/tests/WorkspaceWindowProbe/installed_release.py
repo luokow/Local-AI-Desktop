@@ -28,6 +28,7 @@ class InstalledClient:
         self.exe, self.dir, self.user_root = executable, control_root, user_root
         self.dname, self.desk = desktop
         self.process = self.thread = None
+        self.hwnd = None
 
     def start(self):
         environment = dict(os.environ, LOCAL_AI_FRAME_TEST=str(self.dir),
@@ -45,6 +46,7 @@ class InstalledClient:
             except pywintypes.error: windows = []
             for window in windows:
                 if proc.GetWindowThreadProcessId(window)[1] == pid and gui.GetClassName(window) == "WinUIDesktopWin32WindowClass":
+                    self.hwnd = int(window)
                     time.sleep(.8)
                     return
             time.sleep(.1)
@@ -89,7 +91,54 @@ class InstalledClient:
         self.thread.Close(); self.process.Close(); self.thread = self.process = None
 
 
-def main(executable, output):
+def powershell_literal(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def verify_window_icon(icon_script, executable, client):
+    if icon_script is None:
+        return None
+    result_path = client.dir / "window-icon.json"
+    error_path = client.dir / "window-icon-error.txt"
+    wrapper = client.dir / "verify-window-icon.ps1"
+    wrapper.write_text(
+        "$ErrorActionPreference = 'Stop'\n"
+        "try {\n"
+        f"  & {powershell_literal(icon_script)} -Target {powershell_literal(executable)} -WindowHandle {client.hwnd} | "
+        f"Set-Content -LiteralPath {powershell_literal(result_path)} -Encoding UTF8\n"
+        "} catch {\n"
+        f"  $_ | Out-String | Set-Content -LiteralPath {powershell_literal(error_path)} -Encoding UTF8\n"
+        "  exit 1\n"
+        "}\n",
+        encoding="utf-8")
+    startup = proc.STARTUPINFO()
+    startup.lpDesktop = client.dname
+    powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    if not powershell.is_file():
+        raise FileNotFoundError(f"Windows PowerShell is unavailable: {powershell}")
+    command = f'"{powershell}" -NoProfile -ExecutionPolicy Bypass -File "{wrapper}"'
+    process, thread, _, _ = proc.CreateProcess(
+        str(powershell), command, None, None, False, con.CREATE_UNICODE_ENVIRONMENT,
+        dict(os.environ), str(executable.parent), startup)
+    try:
+        if event.WaitForSingleObject(process, 30_000) == con.WAIT_TIMEOUT:
+            proc.TerminateProcess(process, 1)
+            raise TimeoutError("Installed window icon verification timed out")
+        exit_code = proc.GetExitCodeProcess(process)
+    finally:
+        thread.Close()
+        process.Close()
+    if exit_code:
+        message = error_path.read_text(encoding="utf-8") if error_path.exists() else f"exit code {exit_code}"
+        raise RuntimeError(f"Installed window icon verification failed: {message.strip()}")
+    result = json.loads(result_path.read_text(encoding="utf-8-sig"))
+    window = result.get("Window") or {}
+    if not window.get("Small") or not window.get("Large"):
+        raise AssertionError("Installed window did not expose small and large icons")
+    return window
+
+
+def main(executable, output, icon_script=None):
     receipt = {"status": "RUNNING", "executable": str(executable), "checks": {}}
     put(output / "receipt.json", receipt)
     application_root = executable.parent
@@ -101,7 +150,9 @@ def main(executable, output):
         name = "LocalAIRelease" + uuid.uuid4().hex[:8]; desktop = svc.CreateDesktop(name, 0, con.MAXIMUM_ALLOWED, None)
         client = InstalledClient(executable, control_root, user_root, (name, desktop))
         try:
-            client.start(); wait_for_workspace(client); client.click("SettingsButton")
+            client.start(); wait_for_workspace(client)
+            receipt["checks"]["windowIcon"] = verify_window_icon(icon_script, executable, client)
+            client.click("SettingsButton")
             if not client.request("info", "CloseSettingsButton")["enabled"]: raise AssertionError("Fresh installed user could not open settings")
             expected = (user_root / "local-chat" / "data" / "settings.json", user_root / "runtime" / "model-service.json", user_root / "runtime" / "model-profiles.json", user_root / "runtime" / "video-model-profiles.json")
             missing = [str(path.relative_to(user_root)) for path in expected if not path.exists()]
@@ -117,5 +168,6 @@ def main(executable, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path); parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--icon-script", type=Path)
     arguments = parser.parse_args(); arguments.out.mkdir(parents=True, exist_ok=True)
-    main(arguments.exe, arguments.out)
+    main(arguments.exe, arguments.out, arguments.icon_script)

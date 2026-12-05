@@ -1,6 +1,6 @@
 # Local AI Windows 安装版
 
-在 [GitHub Releases](https://github.com/luokow/memos-local-codex/releases) 下载 `LocalAI-Setup-1.0.0.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
+在 [GitHub Releases](https://github.com/luokow/memos-local-codex/releases/latest) 下载最新版的 `LocalAI-Setup-*.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。安装程序按当前 Windows 用户安装，不会请求管理员权限。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
 
 ## 第一次使用
 
@@ -13,6 +13,8 @@
 
 新安装默认将会话、外观、模型档案及日志存于 `%LOCALAPPDATA%\Local AI`。覆盖安装同一版本或更新安装会复用这个目录。在 Windows 的“设置 → 应用 → 安装的应用”卸载 Local AI 时，用户数据会保留。
 
+从 1.0.1 起，安装程序会识别当前用户以前登记的 Local AI 开发版。在正式版程序和开始菜单快捷方式就绪后，安装程序再处理旧入口。旧版仍在运行时，先保存工作并关闭旧窗口，再运行安装程序。已选定的工作区和正式版已有数据优先保留。首次迁移会沿用能识别的旧项目会话目录。
+
 沿用源码版的现有模型和会话时，关闭两个客户端，在 `%LOCALAPPDATA%\Local AI\workspace.txt` 中写入旧项目的 `local-chat` 目录绝对路径，重新打开安装版即可。移走该文件后，下次启动会使用安装版自己的用户数据目录。
 
 ## 从源码生成安装包
@@ -20,7 +22,7 @@
 构建机需要项目固定的 .NET 10 SDK、Windows SDK 10.0.26100、Inno Setup 6。运行以下命令，输出位于仓库的 `artifacts\releases`。
 
 ```powershell
-.\local-chat\tools\build-release-installer.ps1 -Version 1.0.0 -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+.\local-chat\tools\build-release-installer.ps1 -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
 打包脚本从固定版本的[官方 llama.cpp 发布页](https://github.com/ggml-org/llama.cpp/releases/tag/b13004)下载 CPU 后端并校验 SHA-256。可用 `-BackendDirectory` 指向已有官方 ZIP 和许可证缓存，以便离线重复构建。安装目录内保留本项目、llama.cpp 和 LLVM OpenMP 的许可证，另在 `ThirdPartyNotices` 下列出 .NET 和 NuGet 依赖的许可信息。

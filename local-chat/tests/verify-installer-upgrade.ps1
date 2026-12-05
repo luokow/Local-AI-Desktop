@@ -1,0 +1,81 @@
+<# Exercise the original two Start entries in a disposable Windows profile. #>
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Installer)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') {
+    throw 'Run this registration and installation replay on the disposable GitHub Windows runner.'
+}
+$root = Split-Path -Parent $PSScriptRoot
+$fixture = Join-Path $env:RUNNER_TEMP 'LocalAI-upgrade'
+$legacy = Join-Path $fixture 'local-chat'
+$layout = Join-Path $legacy 'src\QwenLocalChat.WinUI\bin\Verified\A'
+$identity = '7D1F07DC-0090-4570-868B-B0D5D40CFB40'
+$oldId = $identity + '_1z32rh13vfry6!App'
+$userRoot = Join-Path $env:LOCALAPPDATA 'Local AI'
+$installed = Join-Path $env:LOCALAPPDATA 'Programs\Local AI\QwenLocalChat.WinUI.exe'
+if ((Get-AppxPackage -Name $identity) -or (Test-Path $fixture) -or (Test-Path $userRoot) -or (Test-Path $installed)) {
+    throw 'The upgrade replay requires an unused Local AI profile.'
+}
+function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TASKS=desktopicon') {
+    $log = Join-Path $env:RUNNER_TEMP $LogName
+    $p = Start-Process -FilePath $Path -ArgumentList @('/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',$Tasks,('/LOG="' + $log + '"')) -WindowStyle Hidden -Wait -PassThru
+    if ($p.ExitCode -ne 0) {
+        Get-Content -LiteralPath $log -Tail 30
+        throw "Installer returned $($p.ExitCode)."
+    }
+}
+$prior = Join-Path $env:RUNNER_TEMP 'LocalAI-Setup-1.0.0.exe'
+Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/luokow/memos-local-codex/releases/download/v1.0.0/LocalAI-Setup-1.0.0.exe' -OutFile $prior
+if ((Get-FileHash $prior).Hash -ne '365c57c98f0c94e9cfc7e78e442ca83b060c536404f495bc082c3d2b5bcba7be') {
+    throw 'The regression input differs from the published 1.0.0 installer.'
+}
+Install-LocalAI $prior 'LocalAI-old-install.log'
+New-Item -ItemType Directory -Path $layout,(Join-Path $legacy 'data'),(Join-Path $fixture 'llama'),(Join-Path $fixture 'runtime') -Force | Out-Null
+$source = Join-Path $root 'src\QwenLocalChat.WinUI'
+$manifest = (Get-Content -LiteralPath (Join-Path $source 'Package.appxmanifest') -Raw).Replace('$targetnametoken$.exe','QwenLocalChat.WinUI.exe').Replace('$targetentrypoint$','Windows.FullTrustApplication').Replace('Language="x-generate"','Language="en-us"')
+$manifestPath = Join-Path $layout 'AppxManifest.xml'
+[IO.File]::WriteAllText($manifestPath, $manifest)
+Copy-Item -LiteralPath $installed -Destination $layout
+$assets = New-Item -ItemType Directory -Path (Join-Path $layout 'Assets')
+foreach ($asset in @('Square150x150Logo','Square44x44Logo','Wide310x150Logo','SplashScreen')) {
+    Copy-Item -LiteralPath (Join-Path $source "Assets\$asset.scale-200.png") -Destination (Join-Path $assets.FullName "$asset.png")
+}
+Copy-Item -LiteralPath (Join-Path $source 'Assets\StoreLogo.png') -Destination $assets.FullName
+$sessionFile = Join-Path $legacy 'data\sessions.json'
+[IO.File]::WriteAllText($sessionFile, '{"activeId":"old","sessions":[{"id":"old","title":"Upgrade replay","messages":[]}]}')
+$sessionHash = (Get-FileHash $sessionFile).Hash
+Add-AppxPackage -Register $manifestPath -ErrorAction Stop
+$old = Get-AppxPackage -Name $identity
+if (($old.PackageFamilyName + '!App') -ne $oldId -or !$old.IsDevelopmentMode) { throw 'The old developer registration was not established.' }
+Install-LocalAI $prior 'LocalAI-replay-1.0.0.log'
+$deadline = [DateTime]::UtcNow.AddSeconds(30)
+do {
+    $ids = @(Get-StartApps -Name 'Local AI' | Where-Object Name -eq 'Local AI' | ForEach-Object AppID)
+    if (($ids -contains $oldId) -and ($ids -contains $installed)) { break }
+    Start-Sleep -Milliseconds 400
+} while ([DateTime]::UtcNow -lt $deadline)
+if ($ids -notcontains $oldId -or $ids -notcontains $installed) { throw "Expected the original two Start entries; found $($ids -join ', ')." }
+
+$deskLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local AI.lnk'
+$wsh = New-Object -ComObject WScript.Shell
+$link = $wsh.CreateShortcut($deskLink)
+$link.TargetPath = Join-Path $env:WINDIR 'explorer.exe'
+$link.Arguments = "shell:AppsFolder\$oldId"
+$link.Description = 'Existing Local AI shortcut'
+$link.Save()
+Install-LocalAI $Installer 'LocalAI-upgrade.log' '/MERGETASKS=!desktopicon'
+if (Get-AppxPackage -Name $identity) { throw 'The old developer package is still registered.' }
+if (!(Test-Path -LiteralPath $deskLink) -or $wsh.CreateShortcut($deskLink).TargetPath -ne $installed) {
+    throw 'The migrated desktop shortcut still opens the retired package.'
+}
+$pointer = Join-Path $userRoot 'workspace.txt'
+if (!(Test-Path $pointer) -or [IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
+    throw 'The upgrade did not retain the existing session and select its workspace.'
+}
+Install-LocalAI $Installer 'LocalAI-repeat-install.log'
+if ([IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
+    throw 'Repeating setup changed the selected workspace or the prior session.'
+}
+Write-Output 'PASS reproduced the two 1.0.0 Start entries, retired the registered development copy and kept the old workspace on both upgrades.'

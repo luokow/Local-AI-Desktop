@@ -7,7 +7,16 @@ Local AI data or the installed application directory for mutable state.
 param(
     [Parameter(Mandatory)] [string]$ReleaseDirectory,
     [string]$OutputDirectory,
-    [string]$Python
+    [string]$Python,
+    # Formal installed-release validation checks Shell registration by default.
+    # Use this only for a staged directory before an installer has been run.
+    [switch]$SkipShellRegistration,
+    # CI uses the installer default and therefore requires this entry. For an
+    # existing user install, omit it to preserve a deliberately removed shortcut.
+    [switch]$RequireDesktopShortcut,
+    # Reusable negative-test entry. It checks only StartApps and shortcuts and
+    # returns non-zero for duplicate or stale Local AI registrations.
+    [switch]$ShellOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,9 +25,66 @@ $probe = Join-Path $PSScriptRoot 'WorkspaceWindowProbe'
 $releaseRoot = [IO.Path]::GetFullPath($ReleaseDirectory)
 $exe = Join-Path $releaseRoot 'QwenLocalChat.WinUI.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Release executable is missing: $exe" }
-if (@(Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count -gt 0) {
-    throw 'Close Local AI before this private-desktop installation check.'
+if (!$OutputDirectory) { $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) 'LocalAI-installed-release' }
+$evidenceRoot = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) ('installed-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($evidenceRoot) | Out-Null
+
+$shellRegistration = $null
+if (!$SkipShellRegistration) {
+    $expectedExe = (Get-Item -LiteralPath $exe).FullName
+    # StartApps is fed by the shell cache. A newly finished installer can take
+    # a short bounded interval to appear here, especially on a clean runner.
+    $entries = @()
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        $entries = @(Get-StartApps | Where-Object { $_.Name -eq 'Local AI' })
+        if ($entries.Count -eq 1 -and $entries[0].AppID -ieq $expectedExe) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($entries.Count -ne 1) {
+        throw "Expected exactly one Start-menu Local AI entry, found $($entries.Count)."
+    }
+    if ($entries[0].AppID -ine $expectedExe) {
+        throw "Start-menu Local AI points to '$($entries[0].AppID)', expected '$expectedExe'."
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    $startShortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local AI.lnk'
+    if (!(Test-Path -LiteralPath $startShortcutPath -PathType Leaf)) {
+        throw "Installed Local AI Start-menu shortcut is missing: $startShortcutPath"
+    }
+    $startShortcut = $shell.CreateShortcut($startShortcutPath)
+    if ($startShortcut.TargetPath -ine $expectedExe -or -not [string]::IsNullOrEmpty($startShortcut.Arguments)) {
+        throw 'Installed Local AI Start-menu shortcut does not directly target the expected executable.'
+    }
+    $desktopShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local AI.lnk'
+    $desktopShortcut = $null
+    if ($RequireDesktopShortcut -and !(Test-Path -LiteralPath $desktopShortcutPath -PathType Leaf)) {
+        throw "Installed Local AI desktop shortcut is missing: $desktopShortcutPath"
+    }
+    if (Test-Path -LiteralPath $desktopShortcutPath -PathType Leaf) {
+        $desktopShortcut = $shell.CreateShortcut($desktopShortcutPath)
+        if ($desktopShortcut.TargetPath -ine $expectedExe -or -not [string]::IsNullOrEmpty($desktopShortcut.Arguments)) {
+            throw 'Local AI desktop shortcut does not directly target the expected executable.'
+        }
+    }
+    $shellRegistration = [ordered]@{
+        StartMenuEntry = $entries[0].AppID
+        StartMenuShortcut = $startShortcutPath
+        DesktopShortcut = if ($desktopShortcut) { $desktopShortcutPath } else { $null }
+    }
 }
+
+if ($ShellOnly) {
+    if ($SkipShellRegistration) { throw 'ShellOnly cannot skip Shell registration.' }
+    $report = [ordered]@{
+        Status = 'PASS'
+        Executable = $exe
+        ShellRegistration = $shellRegistration
+    }
+    $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidenceRoot 'receipt.json') -Encoding UTF8
+    Write-Output "PASS installed-release-shell $evidenceRoot\receipt.json"
+    return
+}
+
 if (!$Python) {
     $candidate = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($candidate) { $Python = & $candidate.Source -3 -c "import sys; print(sys.executable)" }
@@ -26,9 +92,10 @@ if (!$Python) {
 }
 & $Python -c 'import win32service, win32process, win32gui; from PIL import Image'
 if ($LASTEXITCODE -ne 0) { throw 'Use -Python with pywin32 and Pillow installed.' }
-if (!$OutputDirectory) { $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) 'LocalAI-installed-release' }
-$evidenceRoot = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) ('installed-' + [guid]::NewGuid().ToString('N'))
-[IO.Directory]::CreateDirectory($evidenceRoot) | Out-Null
+
+if (@(Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count -gt 0) {
+    throw 'Shell registration passed. Close Local AI before the private-desktop application check.'
+}
 
 # StartupHook is deliberately test-only. The release executable remains unchanged.
 dotnet build (Join-Path $probe 'WorkspaceWindowProbe.csproj') -c Release
@@ -40,7 +107,7 @@ try {
     $firstStart = Join-Path $evidenceRoot 'first-start'
     & $Python (Join-Path $probe 'customization.py') --exe $exe --out $customization
     if ($LASTEXITCODE -ne 0) { throw "Installed customization probe failed: $customization\receipt.json" }
-    & $Python (Join-Path $probe 'installed_release.py') --exe $exe --out $firstStart
+    & $Python (Join-Path $probe 'installed_release.py') --exe $exe --out $firstStart --icon-script (Join-Path $PSScriptRoot 'verify-winui-shell-icon.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Installed first-start probe failed: $firstStart\receipt.json" }
 }
 finally { Pop-Location }
@@ -56,6 +123,7 @@ $report = [ordered]@{
     ExecutableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     CustomizationReceipt = (Join-Path $evidenceRoot 'customization\receipt.json')
     FirstStartReceipt = (Join-Path $evidenceRoot 'first-start\receipt.json')
+    ShellRegistration = $shellRegistration
     Isolation = 'All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.'
 }
 $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidenceRoot 'receipt.json') -Encoding UTF8
