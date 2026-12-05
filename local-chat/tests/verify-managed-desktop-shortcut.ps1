@@ -33,10 +33,28 @@ try {
     $custom = & $sync -ShortcutPath $shortcut -PackageInstallLocation $package -ManagedIconDirectory $managed -Aumid $aumid
     if ($custom.Status -ne 'NotApplicable') { throw 'User icon must be skipped.' }
 
+    $installed = Join-Path $temp 'installed\QwenLocalChat.WinUI.exe'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $installed)) | Out-Null
+    [IO.File]::WriteAllBytes($installed, [byte[]](5,6,7,8))
+    $link = $shell.CreateShortcut($shortcut)
+    $link.TargetPath = $installed
+    $link.Arguments = ''
+    $link.IconLocation = (Join-Path $temp 'installed.ico') + ',0'
+    $link.Description = 'installed release'
+    $link.Save()
+    $installedRelease = & $sync -ShortcutPath $shortcut -PackageInstallLocation $package -ManagedIconDirectory $managed -Aumid $aumid
+    $installedAfter = $shell.CreateShortcut($shortcut)
+    if ($installedRelease.Status -ne 'NotApplicable' -or $installedAfter.TargetPath -ne $installed -or
+        $installedAfter.Arguments -ne '' -or $installedAfter.Description -ne 'installed release') {
+        throw 'Development icon sync must preserve an installed-release desktop shortcut.'
+    }
+
     [IO.Directory]::CreateDirectory($managed) | Out-Null
     $old = Join-Path $managed 'LocalAI-0000000000000000.ico'
     [IO.File]::WriteAllBytes($old, [byte[]](9,8,7,6))
     $link = $shell.CreateShortcut($shortcut)
+    $link.TargetPath = (Join-Path $env:SystemRoot 'explorer.exe')
+    $link.Arguments = "shell:AppsFolder\$aumid"
     $link.IconLocation = "$old,0"
     $link.Description = 'keep this text'
     $link.Save()

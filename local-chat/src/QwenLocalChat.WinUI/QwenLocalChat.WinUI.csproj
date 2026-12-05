@@ -74,6 +74,23 @@
   </ItemGroup>
 
   <!--
+    The WinApp NuGet target changes `dotnet run` into an AppX loose-layout
+    registration.  Do not let an ordinary source run recreate that identity
+    alongside an installed Inno release.  deploy-winui.ps1 passes the opt-in
+    property below only for the explicit development-registration workflow.
+  -->
+  <Target Name="LocalAiGuardDirectRunRegistration"
+          BeforeTargets="_WinAppBuildRunArgs"
+          Condition="'$(_WinAppRunSupportActive)' == 'true' And '$(LocalAiAllowDevelopmentAppxRegistration)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\assert-direct-run-safe.ps1&quot;"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_LocalAiDirectRunGuardExitCode" />
+    </Exec>
+    <Error Condition="'$(_LocalAiDirectRunGuardExitCode)' != '0'"
+           Text="[LocalAiDirectRunGuard] Direct dotnet run was stopped before WinApp registration because a normal Local AI installation is present. Use deploy-winui.ps1 -RegisterDevelopmentPackage only for an intentional development registration." />
+  </Target>
+
+  <!--
     Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
     Explorer "Package and Publish" context menu entry to be enabled for this project even if
     the Windows App SDK Nuget package has not yet been restored.

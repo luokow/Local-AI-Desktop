@@ -31,13 +31,19 @@ function Find-LegacyWorkspace([string] $InstallLocation) {
         $projectRoot = $current.Parent
         if ($current.Name -ieq 'local-chat' -and $null -ne $projectRoot -and
             (Test-Path -LiteralPath (Join-Path $projectRoot.FullName 'llama') -PathType Container) -and
-            ((Test-Path -LiteralPath (Join-Path $data 'settings.json') -PathType Leaf) -or
-             (Test-Path -LiteralPath (Join-Path $data 'sessions.json') -PathType Leaf))) {
+            (Test-PersistedWorkspaceData $data)) {
             return $current.FullName
         }
         $current = $current.Parent
     }
     return $null
+}
+
+function Test-PersistedWorkspaceData([string] $DataDirectory) {
+    # Data files are feature-owned and expand independently.  A top-level JSON file is
+    # persisted Local AI state; avoiding a closed list keeps video/hanhua-only users safe.
+    return $null -ne (Get-ChildItem -LiteralPath $DataDirectory -File -Filter '*.json' -ErrorAction SilentlyContinue |
+        Select-Object -First 1)
 }
 
 function Ensure-WorkspacePointer([string] $LegacyWorkspace) {
@@ -46,8 +52,7 @@ function Ensure-WorkspacePointer([string] $LegacyWorkspace) {
         return [ordered]@{ Action = 'Preserved'; Pointer = $pointer; Workspace = ([IO.File]::ReadAllText($pointer).Trim()) }
     }
     $installedData = Join-Path $UserDataRoot 'local-chat\data'
-    if ((Test-Path -LiteralPath (Join-Path $installedData 'settings.json') -PathType Leaf) -or
-        (Test-Path -LiteralPath (Join-Path $installedData 'sessions.json') -PathType Leaf)) {
+    if (Test-PersistedWorkspaceData $installedData) {
         return [ordered]@{ Action = 'SkippedExistingUserData'; Pointer = $pointer; Workspace = $null }
     }
 
@@ -156,7 +161,7 @@ try {
     exit 0
 }
 catch {
-    $message = "Local AI could not migrate the old development package. The installer stopped before copying the new version. $($_.Exception.Message)"
+    $message = "Local AI could not migrate the old development package after installation. The old entry was kept. $($_.Exception.Message)"
     Write-Result 'Blocked' $message
     [Console]::Error.WriteLine($message)
     exit 1

@@ -7,7 +7,8 @@ $migration = Join-Path $root 'installer\migrate-legacy-local-ai.ps1'
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('local-ai-legacy-migration-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($temp) | Out-Null
 
-function New-PackageFixture([string] $Case, [switch] $WrongFamily, [switch] $MissingExecutable, [switch] $NoWorkspace) {
+function New-PackageFixture([string] $Case, [switch] $WrongFamily, [switch] $MissingExecutable, [switch] $NoWorkspace,
+    [string[]] $WorkspaceFiles = @('settings.json', 'sessions.json')) {
     $install = Join-Path $Case 'source\local-chat\src\QwenLocalChat.WinUI\bin\Verified\A'
     [IO.Directory]::CreateDirectory($install) | Out-Null
     $manifestExecutable = if ($MissingExecutable) { 'other.exe' } else { 'QwenLocalChat.WinUI.exe' }
@@ -15,8 +16,9 @@ function New-PackageFixture([string] $Case, [switch] $WrongFamily, [switch] $Mis
     if (!$NoWorkspace) {
         $data = Join-Path $Case 'source\local-chat\data'
         [IO.Directory]::CreateDirectory($data) | Out-Null
-        [IO.File]::WriteAllText((Join-Path $data 'settings.json'), '{"theme":"pine"}', [Text.UTF8Encoding]::new($false))
-        [IO.File]::WriteAllText((Join-Path $data 'sessions.json'), '{"sessions":[{"id":"kept"}]}', [Text.UTF8Encoding]::new($false))
+        foreach ($file in $WorkspaceFiles) {
+            [IO.File]::WriteAllText((Join-Path $data $file), '{}', [Text.UTF8Encoding]::new($false))
+        }
     }
     [IO.Directory]::CreateDirectory((Join-Path $Case 'source\llama')) | Out-Null
     $package = [ordered]@{
@@ -58,6 +60,21 @@ try {
     if ((Get-Content -LiteralPath $pointer -Raw -Encoding utf8).Trim() -ne $expectedRoot) { throw 'Legacy workspace pointer was not created.' }
     if (!(Test-Path -LiteralPath (Join-Path $expectedRoot 'data\sessions.json'))) { throw 'Legacy sessions were changed.' }
 
+    $videoOnly = Invoke-Fixture 'video-only' { param($case) New-PackageFixture $case -WorkspaceFiles @('video-sessions.json') } 'WouldRemove'
+    if (!(Test-Path -LiteralPath (Join-Path $videoOnly.Case 'user\workspace.txt'))) {
+        throw 'Video-only legacy data did not create a workspace pointer.'
+    }
+    if ((Get-Content -LiteralPath (Join-Path $videoOnly.Case 'user\workspace.txt') -Raw -Encoding utf8).Trim() -ne (Join-Path $videoOnly.Case 'source\local-chat')) {
+        throw 'Video-only legacy data pointed at the wrong workspace.'
+    }
+    $hanhuaOnly = Invoke-Fixture 'hanhua-only' { param($case) New-PackageFixture $case -WorkspaceFiles @('hanhua-jobs.json', 'hanhua-sessions.json') } 'WouldRemove'
+    if (!(Test-Path -LiteralPath (Join-Path $hanhuaOnly.Case 'user\workspace.txt'))) {
+        throw 'Hanhua-only legacy data did not create a workspace pointer.'
+    }
+    if ((Get-Content -LiteralPath (Join-Path $hanhuaOnly.Case 'user\workspace.txt') -Raw -Encoding utf8).Trim() -ne (Join-Path $hanhuaOnly.Case 'source\local-chat')) {
+        throw 'Hanhua-only legacy data pointed at the wrong workspace.'
+    }
+
     $normalNew = Join-Path $normal.Case 'new\QwenLocalChat.WinUI.exe'
     $normalShortcut = Join-Path $normal.Case 'new\Local AI.lnk'
     & $migration -ResultPath (Join-Path $normal.Case 'repeat.json') -UserDataRoot (Join-Path $normal.Case 'user') -NewExecutablePath $normalNew -StartShortcutPath $normalShortcut -PackageJson (Join-Path $normal.Case 'package.json') -Simulate
@@ -78,7 +95,7 @@ try {
     $existingFixture = New-PackageFixture $existingCase
     $installedData = Join-Path $existingCase 'user\local-chat\data'
     [IO.Directory]::CreateDirectory($installedData) | Out-Null
-    [IO.File]::WriteAllText((Join-Path $installedData 'settings.json'), '{"theme":"custom"}', [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $installedData 'video-sessions.json'), '{}', [Text.UTF8Encoding]::new($false))
     $existingNew = Join-Path $existingCase 'new\QwenLocalChat.WinUI.exe'
     [IO.Directory]::CreateDirectory((Split-Path $existingNew)) | Out-Null
     [IO.File]::WriteAllBytes($existingNew, [byte[]](1))

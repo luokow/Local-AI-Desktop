@@ -5,6 +5,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'get-installed-release.ps1')
+$installedRelease = Get-LocalAiInstalledRelease
+if ($installedRelease) {
+    throw "A normal Local AI installation is present at '$($installedRelease.Executable)'. Its installer owns the desktop shortcut, so this development-AppX shortcut command is blocked."
+}
 
 $root = Split-Path -Parent $PSScriptRoot
 $pkg = Get-AppxPackage -Name (($Aumid -split '_')[0]) | Where-Object { $_.PackageFamilyName -eq ($Aumid -split '!')[0] }

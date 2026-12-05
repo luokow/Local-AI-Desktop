@@ -54,7 +54,7 @@ Source: "migrate-legacy-local-ai.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon; Check: DesktopShortcutMissing
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
@@ -62,6 +62,12 @@ Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait pos
 [Code]
 var
   MigrationExitCode: Integer;
+
+function DesktopShortcutMissing: Boolean;
+begin
+  { Preserve existing shortcuts so migration can inspect their target and custom icon. }
+  Result := not FileExists(ExpandConstant('{userdesktop}\{#AppName}.lnk'));
+end;
 
 procedure MigrateLegacyDevelopmentPackage;
 var

@@ -2,6 +2,10 @@
 
 [旧问题复盘](ui-regression-review.md) 记录了旧版为何通过检查，也说明这些验收例从哪里来。
 
+## 正式安装包
+
+正式发布使用同一提交的 **Windows installer** 工作流。它从真实的 1.0.0 安装包和旧开发身份重现双入口，检查升级、重复安装和会话保留，再运行 `tests/verify-installed-release.ps1`。该入口操作实际窗口，核对宽窄窗的三页状态文字、汉化菜单、中文置顶开关、逐页文案的保存与恢复，以及 Windows 取得的图标。发布时使用成功运行中的 `LocalAI-verified-installer` 产物，并核对附带的 SHA-256。下文中 `deploy-winui.ps1` 的注册、恢复及框架验收用于开发版。
+
 ## 共同结构
 
 聊天、视频、汉化共用左侧栏、模式工具栏、主内容区、输入区和 64 DIP 底栏。改动一页前，先写出另外两页的对应元素，再决定是否同步。工作区底部安全留白不少于 16 DIP。
@@ -24,7 +28,7 @@
 | --- | --- | --- |
 | 对话 | 更多菜单导出或清空当前会话。更多模块将提示词填入当前草稿 | 设置中管理快捷模块、阅读布局、长期记忆和日志 |
 | 视频 | 底栏定位本会话成片、继续、重试和取消，更多菜单清空当前会话。窄窗可从输入卡更多展开当前提示词 | 设置 → 视频模型显示该档案的共享输出目录和生成默认值 |
-| 汉化 | 底栏打开本任务的结果、补译和取消。任务卡选择本次使用的引擎 | 设置 → 汉化选择新任务默认引擎 |
+| 汉化 | 底栏「更多」可编辑本任务术语表、打开任务选项和查看当前任务的结果或日志。任务卡选择本次使用的引擎 | 设置 → 汉化选择新任务默认引擎 |
 
 使用 `tests/verify-workspace-frame.ps1 -FooterOnly` 复查。清空一条同名记录，另一条应保留；清空视频会话还应保留磁盘上的成片。即使共享目录里有其他成片，空会话的“文件位置”也应禁用。汉化页分别检查空任务和可补译的旧任务。将新任务默认引擎设为云端、把其中一个草稿改为本机，重启后应恢复这个草稿及其本机选择，再新建的任务仍用云端。
 
@@ -138,14 +142,16 @@ $python = (Get-Command python -ErrorAction Stop).Source
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\verify-workspace-frame.ps1 -IconsOnly -Python $python
 ```
 
-关闭 Local AI 后，可用下面的命令部署并复验。发布脚本默认强制运行两套私有桌面检查，`-VerifyLayout` 只为兼容旧调用保留。
+关闭 Local AI 后，可用下面的命令部署并复验。若已安装普通版，这项开发验收会注册同一应用标识的候选包，因此必须显式传入 `-RegisterDevelopmentPackage`。日常使用继续从开始菜单启动安装版。发布脚本默认强制运行两套私有桌面检查，`-VerifyLayout` 只为兼容旧调用保留。
 
 ```powershell
 $python = (Get-Command python -ErrorAction Stop).Source
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-winui.ps1 -Python $python
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-winui.ps1 -RegisterDevelopmentPackage -Python $python
 ```
 
 运行结束后，核对两份回执的状态均为 PASS，且记录的 DLL 和资源校验值一致。默认输出在项目诊断目录。用 `-LayoutOutputDirectory` 可以另选归档位置。会话样本只写入临时目录。
+
+仅使用源码版时，可直接运行 `dotnet run`。检测到正式版时，该命令会在注册 Debug AppX 前停止，并给出上面的显式开发命令。开发验收完成后，关闭开发窗口并重新运行 **1.0.1 或更高版本**安装包，安装器会在确认正式入口和旧工作区后恢复安装版。
 
 - 工作区回执覆盖九种窗口状态、三页空态对齐、设置关闭按钮的位置和系统命中结果。普通窗还会在设置内切换密度，关闭后重开并恢复标准。关闭方式见回执，系统命中检查和自动化调用分别记录。每页用两条同名记录核对恢复内容和唯一标识，收窄后实际切换选择器，再查新建和空项过滤。
 - 输入卡或目录入口改动时，`-ComposerOnly` 回执另行记录三页卡片内部的对齐、汉化目录按钮的 UIA 激活、取消后路径不变与选定目录后的恢复。它是局部检查，不能替代九种窗口状态的全量回执。

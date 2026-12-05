@@ -41,7 +41,7 @@ try {
     $env:CustomAfterMicrosoftCommonTargets=$targets
     $runner=Join-Path $root 'deploy-winui.ps1'
     $ErrorActionPreference='Continue'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $runner -Python $Python -LayoutOutputDirectory $case *> (Join-Path $case 'deployment.log')
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $runner -RegisterDevelopmentPackage -Python $Python -LayoutOutputDirectory $case *> (Join-Path $case 'deployment.log')
     $code = $LASTEXITCODE
     $ErrorActionPreference='Stop'
     $reportFile = Join-Path $root 'diagnostics\winui-deploy.json'

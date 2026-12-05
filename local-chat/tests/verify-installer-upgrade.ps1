@@ -57,6 +57,13 @@ do {
     Start-Sleep -Milliseconds 400
 } while ([DateTime]::UtcNow -lt $deadline)
 if ($ids -notcontains $oldId -or $ids -notcontains $installed) { throw "Expected the original two Start entries; found $($ids -join ', ')." }
+$registrationFailure = $null
+try {
+    & (Join-Path $PSScriptRoot 'verify-installed-release.ps1') -ReleaseDirectory (Split-Path $installed -Parent) -ShellOnly
+} catch { $registrationFailure = $_.Exception.Message }
+if ($registrationFailure -notmatch 'Expected exactly one Start-menu Local AI entry, found 2') {
+    throw "The installed-release check did not identify the duplicate: $registrationFailure"
+}
 
 $deskLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local AI.lnk'
 $wsh = New-Object -ComObject WScript.Shell
@@ -64,6 +71,8 @@ $link = $wsh.CreateShortcut($deskLink)
 $link.TargetPath = Join-Path $env:WINDIR 'explorer.exe'
 $link.Arguments = "shell:AppsFolder\$oldId"
 $link.Description = 'Existing Local AI shortcut'
+$customIcon = Join-Path $source 'Assets\AppIcon.ico'
+$link.IconLocation = "$customIcon,0"
 $link.Save()
 Install-LocalAI $Installer 'LocalAI-upgrade.log' '/MERGETASKS=!desktopicon'
 if (Get-AppxPackage -Name $identity) { throw 'The old developer package is still registered.' }
@@ -77,5 +86,9 @@ if (!(Test-Path $pointer) -or [IO.File]::ReadAllText($pointer).Trim() -ne $legac
 Install-LocalAI $Installer 'LocalAI-repeat-install.log'
 if ([IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
     throw 'Repeating setup changed the selected workspace or the prior session.'
+}
+$savedLink = $wsh.CreateShortcut($deskLink)
+if ($savedLink.TargetPath -ne $installed -or $savedLink.IconLocation -ne "$customIcon,0" -or $savedLink.Description -ne 'Existing Local AI shortcut') {
+    throw 'Repeating setup with the desktop option checked overwrote the migrated shortcut settings.'
 }
 Write-Output 'PASS reproduced the two 1.0.0 Start entries, retired the registered development copy and kept the old workspace on both upgrades.'

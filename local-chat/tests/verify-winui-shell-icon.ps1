@@ -6,12 +6,16 @@ param(
     [int]$MinimumOpaquePixels = 0,
     [int]$ProcessId,
     [long]$WindowHandle,
-    [string]$ShortcutPath
+    [string]$ShortcutPath,
+    [string]$CanonicalIconPath
 )
 
 $ErrorActionPreference = 'Stop'
 $Target = [IO.Path]::GetFullPath($Target)
 if (!(Test-Path -LiteralPath $Target -PathType Leaf)) { throw "Icon target is missing: $Target" }
+if (!$CanonicalIconPath) { $CanonicalIconPath = Join-Path (Split-Path -Parent $Target) 'Assets\AppIcon.ico' }
+$CanonicalIconPath = [IO.Path]::GetFullPath($CanonicalIconPath)
+if (!(Test-Path -LiteralPath $CanonicalIconPath -PathType Leaf)) { throw "Canonical Local AI icon is missing: $CanonicalIconPath" }
 
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
@@ -29,6 +33,8 @@ public static class LocalAiShellIcon {
     IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern int GetSystemMetricsForDpi(int index, uint dpi);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern IntPtr LoadImageW(
+    IntPtr instance, string name, uint type, int width, int height, uint flags);
   [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool DestroyIcon(IntPtr hIcon);
 }
 '@
@@ -38,6 +44,8 @@ $SHGFI_LARGEICON = 0x0
 $WM_GETICON = 0x7F
 $ICON_SMALL = 0
 $ICON_BIG = 1
+$IMAGE_ICON = 1
+$LR_LOADFROMFILE = 0x0010
 
 function Get-IconBounds([IntPtr]$Handle, [bool]$DestroyHandle) {
     if ($Handle -eq [IntPtr]::Zero) { throw 'Expected a non-empty HICON.' }
@@ -76,7 +84,29 @@ function Get-ShellIcon([string]$Path) {
     Get-IconBounds $info.hIcon $true
 }
 
-$result = [ordered]@{ Target = $Target; ShellExecutable = Get-ShellIcon $Target; MinimumOpaquePixels = $MinimumOpaquePixels }
+function Get-CanonicalIcon([int]$Width, [int]$Height) {
+    $handle = [LocalAiShellIcon]::LoadImageW([IntPtr]::Zero, $CanonicalIconPath, $IMAGE_ICON, $Width, $Height, $LR_LOADFROMFILE)
+    if ($handle -eq [IntPtr]::Zero) { throw "Windows could not load canonical icon at ${Width}x${Height}: $CanonicalIconPath" }
+    Get-IconBounds $handle $true
+}
+
+function Assert-SameIcon($Actual, $Canonical, [string]$Description) {
+    if ($Actual.NativeWidth -ne $Canonical.NativeWidth -or $Actual.NativeHeight -ne $Canonical.NativeHeight -or
+        $Actual.PixelArgbSha256 -ne $Canonical.PixelArgbSha256) {
+        throw "$Description does not match the canonical ICO pixels at its native size."
+    }
+}
+
+$shellExecutable = Get-ShellIcon $Target
+$shellCanonical = Get-ShellIcon $CanonicalIconPath
+Assert-SameIcon $shellExecutable $shellCanonical 'Shell executable icon'
+$result = [ordered]@{
+    Target = $Target
+    CanonicalIconPath = $CanonicalIconPath
+    ShellExecutable = $shellExecutable
+    ShellCanonical = $shellCanonical
+    MinimumOpaquePixels = $MinimumOpaquePixels
+}
 if ($ShortcutPath) {
     $ShortcutPath = [IO.Path]::GetFullPath($ShortcutPath)
     if (!(Test-Path -LiteralPath $ShortcutPath -PathType Leaf)) { throw "Shortcut is missing: $ShortcutPath" }
@@ -111,6 +141,10 @@ if ($ProcessId -or $WindowHandle) {
     if ($largeResult.NativeWidth -ne $expectedLarge -or $largeResult.NativeHeight -ne $expectedLarge) {
         throw "WM_GETICON BIG returned $($largeResult.NativeWidth)x$($largeResult.NativeHeight), expected ${expectedLarge}x${expectedLarge} for $dpi DPI."
     }
+    $canonicalSmall = Get-CanonicalIcon $expectedSmall $expectedSmall
+    $canonicalLarge = Get-CanonicalIcon $expectedLarge $expectedLarge
+    Assert-SameIcon $smallResult $canonicalSmall 'Window small icon'
+    Assert-SameIcon $largeResult $canonicalLarge 'Window large icon'
     $result.Window = [ordered]@{
         ProcessId = $ProcessId
         WindowHandle = $handle.ToInt64()
@@ -119,6 +153,8 @@ if ($ProcessId -or $WindowHandle) {
         ExpectedLargePixels = $expectedLarge
         Small = $smallResult
         Large = $largeResult
+        CanonicalSmall = $canonicalSmall
+        CanonicalLarge = $canonicalLarge
     }
 }
 [pscustomobject]$result | ConvertTo-Json -Depth 5

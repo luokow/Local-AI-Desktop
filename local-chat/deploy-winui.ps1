@@ -3,7 +3,14 @@ param(
     # Kept for existing callers. Desktop acceptance is now always required.
     [switch]$VerifyLayout,
     [string]$LayoutOutputDirectory,
-    [string]$Python
+    [string]$Python,
+
+    # The loose-layout debug package deliberately has the same identity as the
+    # installed product. Registering it changes the Start-menu AppX entry and
+    # can make an installed Local AI appear as a second, stale-looking version.
+    # Require an explicit acknowledgement when a normal per-user installation
+    # is present.
+    [switch]$RegisterDevelopmentPackage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,8 +25,16 @@ $candidateRegistrationMayHaveChanged = $false
 $previousInstallLocation = $null
 $previousManifest = $null
 $previousDllHash = $null
+. (Join-Path $PSScriptRoot 'tools\get-installed-release.ps1')
+$installedRelease = Get-LocalAiInstalledRelease
 $deploymentMutex = [Threading.Mutex]::new($false, 'LocalAI.WinUIDeployment')
 if (-not $deploymentMutex.WaitOne(0)) { throw 'Another Local AI deployment is already running.' }
+if ($installedRelease -and -not $RegisterDevelopmentPackage) {
+    $deploymentMutex.ReleaseMutex() | Out-Null
+    $deploymentMutex.Dispose()
+    [Console]::Error.WriteLine("A normal Local AI installation is present at '$($installedRelease.Executable)'. This deployment registers a development AppX with the same Start-menu identity. Use the installed release for normal use, or pass -RegisterDevelopmentPackage only for an intentional isolated development verification.")
+    exit 1
+}
 
 function Write-DeployReport([string]$Status, [hashtable]$Values = @{}) {
     [IO.Directory]::CreateDirectory($diagnostics) | Out-Null
@@ -152,7 +167,7 @@ if (Test-Path -LiteralPath $candidateLayout) {
 $candidateRegistrationMayHaveChanged = $true
 # Keep the final separator. WinApp's copy target concatenates this property with
 # child names before its CLI target trims the separator for registration.
-dotnet run --project $project -c Debug -p:Platform=x64 -p:WinAppRunNoLaunch=true -p:WinAppLooseLayoutPath="$candidateLayout\\"
+dotnet run --project $project -c Debug -p:Platform=x64 -p:LocalAiAllowDevelopmentAppxRegistration=true -p:WinAppRunNoLaunch=true -p:WinAppLooseLayoutPath="$candidateLayout\\"
 if ($LASTEXITCODE -ne 0) { throw "WinUI loose-package deployment failed with exit code $LASTEXITCODE" }
 
 $candidateDll = Join-Path $candidateLayout 'QwenLocalChat.WinUI.dll'
