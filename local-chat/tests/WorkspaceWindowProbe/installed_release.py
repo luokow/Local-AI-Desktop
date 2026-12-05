@@ -112,18 +112,10 @@ class InstalledClient:
         if value is not None: payload["value"] = value
         put(pending, payload)
         pending.replace(self.dir / "request.json")
-        for _ in range(400):
-            if reply.exists():
-                try:
-                    result = json.loads(reply.read_text(encoding="utf-8")); reply.unlink()
-                except PermissionError as error:
-                    if error.winerror not in (32, 33): raise
-                    time.sleep(.035); continue
-                if isinstance(result, dict) and "error" in result:
-                    raise RuntimeError(f"{action} {identifier}: {result['error']}")
-                return result
-            self.ensure_running(); time.sleep(.035)
-        raise TimeoutError(f"Timed out on {action} {identifier}")
+        result = run.await_reply(reply, self.ensure_running, context=f"{action} {identifier}")
+        if isinstance(result, dict) and "error" in result:
+            raise RuntimeError(f"{action} {identifier}: {result['error']}")
+        return result
 
     # Reuse the fixture helpers without giving the installed probe a workspace override.
     def req(self, action, identifier="", value=None):

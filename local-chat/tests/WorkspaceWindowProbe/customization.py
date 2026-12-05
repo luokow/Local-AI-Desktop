@@ -122,6 +122,8 @@ def main(exe, out):
     finally:
         desktop.CloseDesktop()
         run.put(out / "receipt.json", receipt)
+    if receipt["status"] != "PASS":
+        raise SystemExit(f"Installed customization failed. See {out / 'receipt.json'}")
 
 
 if __name__ == "__main__":

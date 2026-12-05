@@ -92,6 +92,8 @@ if (!$Python) {
 }
 & $Python -c 'import win32service, win32process, win32gui; from PIL import Image'
 if ($LASTEXITCODE -ne 0) { throw 'Use -Python with pywin32 and Pillow installed.' }
+& $Python -B (Join-Path $probe 'test_reply.py')
+if ($LASTEXITCODE -ne 0) { throw 'Window probe reply-file regression failed.' }
 
 if (@(Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count -gt 0) {
     throw 'Shell registration passed. Close Local AI before the private-desktop application check.'

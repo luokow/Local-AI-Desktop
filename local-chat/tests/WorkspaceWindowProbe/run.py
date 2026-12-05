@@ -1,6 +1,6 @@
 """Private desktop layout acceptance for the registered Local AI client."""
 from pathlib import Path
-import argparse, ctypes, json, os, time, traceback, tempfile, shutil, uuid, hashlib
+import argparse, ctypes, errno, json, os, time, traceback, tempfile, shutil, uuid, hashlib
 from ctypes import wintypes
 import win32service as svc, win32process as proc, win32event as event, win32con as con, win32gui as gui
 import pywintypes
@@ -31,6 +31,33 @@ COMPOSER_TOOL_ITEMS={
 def put(f,obj):
     f.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf-8')
 def get(f):return json.loads(f.read_text(encoding='utf-8'))
+
+
+def retryable_reply_lock(error):
+    """Recognize Windows sharing violations normalized by Python's CRT layer."""
+    return isinstance(error, PermissionError) and (
+        getattr(error, 'winerror', None) in (32, 33)
+        or (error.errno == errno.EACCES and getattr(error, 'winerror', None) is None)
+    )
+
+
+def await_reply(reply, ensure_running, *, context, timeout_seconds=14, interval_seconds=.035):
+    """Consume one already-published reply without replaying its UI request."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        if reply.exists():
+            try:
+                result = get(reply)
+                reply.unlink()
+                return result
+            except PermissionError as error:
+                if not retryable_reply_lock(error):
+                    raise
+        ensure_running()
+        time.sleep(interval_seconds)
+    raise TimeoutError(f'{context}: timed out waiting for an unlocked reply')
+
+
 def sha(exe):
     names=['QwenLocalChat.WinUI.dll','QwenLocalChat.Core.dll','resources.pri','Assets/AppIcon.ico']
     names.extend(path.relative_to(exe.parent).as_posix()
@@ -179,26 +206,16 @@ class Client:
         temp=self.dir/'req.tmp'
         put(temp,dict(action=action,id=id,value=value) if value is not None else dict(action=action,id=id))
         temp.replace(self.dir/'request.json')
-        for _ in range(400):
-            if f.exists():
-                try:
-                    result=get(f);f.unlink()
-                except PermissionError as error:
-                    if error.winerror not in (32,33):raise
-                    time.sleep(.035)
-                    continue
-                if isinstance(result,dict) and 'error' in result:
-                    observed=result.get('observed') or []
-                    init_errors=result.get('initializationExceptions') or []
-                    details=[]
-                    if observed:details.append('observed UI: '+json.dumps(observed,ensure_ascii=False))
-                    if init_errors:details.append('initialization exceptions: '+'\n'.join(init_errors))
-                    suffix='\n'+'\n'.join(details) if details else self.diagnostic_tail()
-                    raise RuntimeError(f'{action} {id}: {result["error"]}{suffix}')
-                return result
-            self.ensure_running()
-            time.sleep(.035)
-        raise TimeoutError(f'{action} {id}')
+        result=await_reply(f,self.ensure_running,context=f'{action} {id}')
+        if isinstance(result,dict) and 'error' in result:
+            observed=result.get('observed') or []
+            init_errors=result.get('initializationExceptions') or []
+            details=[]
+            if observed:details.append('observed UI: '+json.dumps(observed,ensure_ascii=False))
+            if init_errors:details.append('initialization exceptions: '+'\n'.join(init_errors))
+            suffix='\n'+'\n'.join(details) if details else self.diagnostic_tail()
+            raise RuntimeError(f'{action} {id}: {result["error"]}{suffix}')
+        return result
     def click(self,id):
         result=self.req('click',id);time.sleep(.28);return result
     def toggle(self,id):
