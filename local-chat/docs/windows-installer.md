@@ -26,3 +26,19 @@
 ```
 
 打包脚本从固定版本的[官方 llama.cpp 发布页](https://github.com/ggml-org/llama.cpp/releases/tag/b13004)下载 CPU 后端并校验 SHA-256。可用 `-BackendDirectory` 指向已有官方 ZIP 和许可证缓存，以便离线重复构建。安装目录内保留本项目、llama.cpp 和 LLVM OpenMP 的许可证，另在 `ThirdPartyNotices` 下列出 .NET 和 NuGet 依赖的许可信息。
+
+## 公开发布前核验候选包
+
+在创建或上传 GitHub Release 之前，候选目录必须来自成功的 **Windows installer** 工作流产物。以下命令只读取 GitHub 的运行和归档，并比较候选安装包与该归档中的安装包和 `SHA256SUMS.txt`。它不会创建 Release 或上传文件。
+
+```powershell
+.\local-chat\tools\verify-release-candidate.ps1 `
+  -Repository luokow/memos-local-codex `
+  -CommitSha <已确认的完整提交 SHA> `
+  -RunId <成功的 Windows installer 运行 ID> `
+  -CandidateDirectory .\artifacts\releases\<版本号>
+```
+
+只接受同仓库 `push` 或 `workflow_dispatch` 触发且成功完成的运行。候选安装包即使和本机的 `SHA256SUMS.txt` 相互匹配，只要与归档内容不一致，命令就会失败。
+
+已缓存该运行的原始 Actions 归档时，可增加 `-ArtifactArchive <归档 ZIP>`。脚本会先把 ZIP 的大小和 SHA-256 与 GitHub 该 artifact 的元数据对比，再读取其中的安装包和校验文件。

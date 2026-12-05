@@ -16,6 +16,9 @@ LANDING_COLUMN_PREFERRED_WIDTH = 720
 LANDING_COLUMN_MAXIMUM_WIDTH = 1040
 LANDING_WIDE_INSET = 96
 LAYOUT_TOLERANCE = 3
+HEADER_INTERFACE_ROLE_SIZE = 16
+DEFAULT_UI_FONT_SIZE = 14
+LARGE_UI_FONT_SIZE = 22
 
 
 def work_area(hwnd):
@@ -73,7 +76,7 @@ def lower_edge(bounds):
 def large_interface(root):
     path = root / "local-chat/data/reading-layout.json"
     prefs = run.get(path)
-    prefs["UiFontSize"] = 22
+    prefs["UiFontSize"] = LARGE_UI_FONT_SIZE
     run.put(path, prefs)
 
 
@@ -85,10 +88,24 @@ def measure(exe, out):
         if not condition:
             errors.append(message)
 
-    def check_header(label, header, dpi):
+    def check_header(label, header, dpi, ui_font_size):
         baselines = [header[k] for k in ("title", "separator", "selection")]
         difference = (max(baselines) - min(baselines)) * dpi / 96
         check(difference <= 1.01, f"{label} header baselines differ by {difference:.2f} pixels")
+        typography = header.get("typography")
+        check(typography is not None, f"{label} did not report rendered header typography")
+        if typography is None:
+            return
+        roles = [typography[role] for role in ("title", "separator", "selection")]
+        families = [role.get("family") for role in roles]
+        sizes = [role.get("size") for role in roles]
+        check(all(isinstance(family, str) and family.strip() for family in families),
+              f"{label} has no resolved header font family: {families}")
+        check(len({family.casefold() for family in families if isinstance(family, str)}) == 1,
+              f"{label} header font families differ: {families}")
+        expected_size = HEADER_INTERFACE_ROLE_SIZE * ui_font_size / DEFAULT_UI_FONT_SIZE
+        check(all(isinstance(size, (int, float)) and abs(size - expected_size) <= .01 for size in sizes),
+              f"{label} header font sizes {sizes} differ from the {ui_font_size}-point UI setting")
 
     def check_landing_width(label, sample):
         host = sample["workspace"]
@@ -148,7 +165,7 @@ def measure(exe, out):
                 for name, sample in checks[size].items():
                     label = f"{size}/{name}"
                     host = sample["workspace"]
-                    check_header(label, sample["header"], client.dpi)
+                    check_header(label, sample["header"], client.dpi, DEFAULT_UI_FONT_SIZE)
                     check_landing_width(label, sample)
                     if size == "transition":
                         check(912 < host["w"] < 1232,
@@ -183,7 +200,7 @@ def measure(exe, out):
                 client.click(selector)
                 header = client.req("header-baselines")
                 checks["largeFontHeaders"][page] = header
-                check_header(f"large font/{page}", header, client.dpi)
+                check_header(f"large font/{page}", header, client.dpi, LARGE_UI_FONT_SIZE)
             normal_close(client)
             client.start(preserve_settings=True)
             wait_for_workspace(client)

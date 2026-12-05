@@ -1,5 +1,6 @@
 """Test the three landing pages via controls in the installed window."""
 from footer_actions import open_settings
+from geometry import contains
 from operations import wait_for_workspace
 
 PAGES = {"chat": ("ChatModeItem", "ChatWorkspaceStatus"),
@@ -11,10 +12,32 @@ def read(client, control):
     return client.req("value", control)["value"]
 
 
+def _overlaps(left, right):
+    return (left["x"] < right["x"] + right["w"]
+            and right["x"] < left["x"] + left["w"]
+            and left["y"] < right["y"] + right["h"]
+            and right["y"] < left["y"] + left["h"])
+
+
+def check_pin_layout(layout, width, expected_on):
+    expected_text = "已置顶" if expected_on else "未置顶"
+    assert layout["isOn"] is expected_on, (width, expected_on, layout)
+    assert layout["stateText"] == expected_text, (width, expected_text, layout)
+    assert contains(layout["toggle"], layout["state"], tolerance=1), (width, "state clipped", layout)
+    assert not _overlaps(layout["state"], layout["track"]), (width, "state overlaps track", layout)
+    if layout["header"] is not None:
+        assert not _overlaps(layout["state"], layout["header"]), (width, "state overlaps header", layout)
+    for button in layout["orderingButtons"].values():
+        assert not _overlaps(layout["state"], button), (width, "state overlaps sort button", layout)
+        assert button["y"] >= layout["state"]["y"] + layout["state"]["h"], (width, "sort button precedes state", layout)
+    return layout
+
+
 def verify(client, root):
     client.resize(944, 732)
     open_settings(client, "StarterSettingsSectionItem", "StarterPinnedSetting")
     assert client.req("contains", "未置顶")["contains"], "the pin switch must have a Chinese off label"
+    pin_layouts = {}
     for width in (944, 540):
         client.resize(width, 732)
         client.req("scroll-into-view", "StarterPinnedSetting", "center")
@@ -22,9 +45,13 @@ def verify(client, root):
         toggle = bounds["StarterPinnedSetting"]
         for button in ("MoveStarterModuleUpButton", "MoveStarterModuleDownButton"):
             assert bounds[button]["y"] >= toggle["y"] + toggle["h"], (width, button, toggle, bounds[button])
-    client.toggle("StarterPinnedSetting")
-    assert client.req("contains", "已置顶")["contains"]
-    client.toggle("StarterPinnedSetting")
+        off = client.req("starter-pin-layout", "StarterPinnedSetting")
+        pin_layouts[str(width)] = {"off": check_pin_layout(off, width, False)}
+        client.toggle("StarterPinnedSetting")
+        assert client.req("contains", "已置顶")["contains"]
+        on = client.req("starter-pin-layout", "StarterPinnedSetting")
+        pin_layouts[str(width)]["on"] = check_pin_layout(on, width, True)
+        client.toggle("StarterPinnedSetting")
     client.resize(944, 732)
     client.click("CloseSettingsButton")
     open_settings(client, "AppearanceSettingsSectionItem", "PageTextWorkspace")
@@ -87,4 +114,5 @@ def verify(client, root):
     client.click("ChatModeItem")
     assert read(client, "ChapterTitle") == "首页 chat", "reset affected another workspace"
     return {"defaultHeadings": original, "wide": wide, "narrow": narrow, "restart": True,
-            "hideField": True, "resetOnlySelected": True, "pinLabel": "未置顶"}
+            "hideField": True, "resetOnlySelected": True, "pinLabel": "未置顶",
+            "pinLayouts": pin_layouts}

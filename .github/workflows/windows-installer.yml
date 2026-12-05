@@ -48,6 +48,7 @@ jobs:
       - name: Replay the two Local AI entries and upgrade twice
         shell: powershell
         run: |
+          ./local-chat/tests/verify-release-candidate.ps1
           ./local-chat/tests/verify-legacy-installer-migration.ps1
           ./local-chat/tests/verify-winui-deploy-contract.ps1
           ./local-chat/tests/verify-managed-desktop-shortcut.ps1
@@ -77,4 +78,5 @@ jobs:
           path: |
             ${{ runner.temp }}/LocalAI-*.log
             ${{ runner.temp }}/LocalAI-checks/**/receipt.json
+            ${{ runner.temp }}/LocalAI-checks/**/window-layout/maximized-chat.png
           if-no-files-found: ignore

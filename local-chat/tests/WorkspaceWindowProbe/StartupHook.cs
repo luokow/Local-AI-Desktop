@@ -125,6 +125,54 @@ public static class StartupHook
                             throw new InvalidOperationException($"No toggle pattern for {target}");
                         reply.SetResult(new { isOn = toggle.ToggleState == ToggleState.On });
                     }
+                    else if (action == "starter-pin-layout") {
+                        var toggle = visible.OfType<Microsoft.UI.Xaml.Controls.ToggleSwitch>()
+                            .FirstOrDefault(element => Id(element) == target)
+                            ?? throw new InvalidOperationException($"{target} is not a visible ToggleSwitch.");
+                        var isOn = toggle.IsOn;
+                        var expectedText = (isOn ? toggle.OnContent : toggle.OffContent)?.ToString()
+                            ?? throw new InvalidOperationException($"{target} has no visible state text.");
+                        var statePresenterName = isOn ? "OnContentPresenter" : "OffContentPresenter";
+                        var statePresenter = Enumerate(toggle)
+                            .FirstOrDefault(element => element.Name == statePresenterName
+                                && element.ActualWidth > 0 && element.ActualHeight > 0)
+                            ?? throw new InvalidOperationException($"{target} has no visible {statePresenterName}.");
+                        var stateText = Enumerate(statePresenter).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(text => text.ActualWidth > 0 && text.ActualHeight > 0
+                                && string.Equals(text.Text, expectedText, StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException(
+                                $"{target} has no visible text for {statePresenterName} ({expectedText}).");
+                        // WinUI fades the two full-width track rectangles between ToggleStates.
+                        // OuterBorder is the rendered off track, while SwitchKnobBounds is the
+                        // rendered on track. Neither is the moving thumb.
+                        var trackName = isOn ? "SwitchKnobBounds" : "OuterBorder";
+                        var track = Enumerate(toggle)
+                            .FirstOrDefault(element => element.Name == trackName
+                                && element.ActualWidth > 0 && element.ActualHeight > 0)
+                            ?? throw new InvalidOperationException($"{target} has no visible {trackName} track.");
+                        var header = Enumerate(toggle)
+                            .FirstOrDefault(element => element.Name == "HeaderContentPresenter"
+                                && element.ActualWidth > 0 && element.ActualHeight > 0);
+                        var up = visible.FirstOrDefault(element => Id(element) == "MoveStarterModuleUpButton")
+                            ?? throw new InvalidOperationException("MoveStarterModuleUpButton is not visible.");
+                        var down = visible.FirstOrDefault(element => Id(element) == "MoveStarterModuleDownButton")
+                            ?? throw new InvalidOperationException("MoveStarterModuleDownButton is not visible.");
+                        object Bounds(FrameworkElement element) {
+                            var origin = element.TransformToVisual(root).TransformPoint(new Point(0, 0));
+                            return new { x = origin.X, y = origin.Y, w = element.ActualWidth, h = element.ActualHeight };
+                        }
+                        reply.SetResult(new {
+                            isOn,
+                            stateText = stateText.Text,
+                            state = Bounds(stateText),
+                            statePresenter = Bounds(statePresenter),
+                            toggle = Bounds(toggle),
+                            trackName,
+                            track = Bounds(track),
+                            header = header is null ? null : Bounds(header),
+                            orderingButtons = new { up = Bounds(up), down = Bounds(down) }
+                        });
+                    }
                     else if (action == "dialog-choice") {
                         var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
                             .Where(popup => popup.Child is not null).SelectMany(popup => Enumerate(popup.Child))
@@ -181,10 +229,19 @@ public static class StartupHook
                             var origin = text.TransformToVisual(root).TransformPoint(new Point(0, 0));
                             return origin.Y + text.BaselineOffset;
                         }
+                        object Typography(Microsoft.UI.Xaml.Controls.TextBlock text) => new {
+                            family = text.FontFamily.Source,
+                            size = text.FontSize
+                        };
                         reply.SetResult(new {
                             title = Baseline(title),
                             separator = Baseline(separator),
-                            selection = Baseline(selection)
+                            selection = Baseline(selection),
+                            typography = new {
+                                title = Typography(title),
+                                separator = Typography(separator),
+                                selection = Typography(selection)
+                            }
                         });
                     }
                     else if (action == "rects") {

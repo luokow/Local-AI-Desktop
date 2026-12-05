@@ -506,6 +506,24 @@ Require-Equal 'Wrap' $workspaceStatusTextStyle.SelectSingleNode("xaml:Setter[@Pr
 Require-Equal '2' $workspaceStatusTextStyle.SelectSingleNode("xaml:Setter[@Property='MaxLines']", $appNs).Value 'Workspace status text must retain the shared two-line cap.'
 Require-Equal 'CharacterEllipsis' $workspaceStatusTextStyle.SelectSingleNode("xaml:Setter[@Property='TextTrimming']", $appNs).Value 'Workspace status text must trim beyond its two-line cap.'
 Require-Equal 'True' $workspaceStatusTextStyle.SelectSingleNode("xaml:Setter[@Property='IsTextSelectionEnabled']", $appNs).Value 'Workspace status text must remain selectable and copyable.'
+
+$productInterfaceFont = $appXaml.SelectSingleNode("//xaml:FontFamily[@x:Key='ProductInterfaceFontFamily']", $appNs)
+if ($null -eq $productInterfaceFont) { throw 'Shared product interface font resource is missing.' }
+Require-Equal 'Microsoft YaHei UI' $productInterfaceFont.InnerText 'Shared product interface font must be Microsoft YaHei UI.'
+Require-Equal '{StaticResource ProductInterfaceFontFamily}' $mainPage.DocumentElement.GetAttribute('FontFamily') 'Main page must use the shared product interface font.'
+$workspaceSessionPickerStyle = $mainPage.SelectSingleNode("//xaml:Style[@x:Key='WorkspaceSessionPickerStyle']", $pageNs)
+if ($null -eq $workspaceSessionPickerStyle) { throw 'Shared workspace session picker style is missing.' }
+Require-Equal 'ComboBox' $workspaceSessionPickerStyle.TargetType 'Shared workspace session picker style must preserve the native ComboBox.'
+Require-Equal '{StaticResource ProductInterfaceFontFamily}' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='FontFamily']", $pageNs).Value 'Workspace session picker style must use the shared product interface font.'
+Require-Equal '16' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='local:ReadingTypography.InterfaceSize']", $pageNs).Value 'Workspace session picker style must use the shared 16-DIP UI role.'
+Require-Equal 'Center' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='VerticalAlignment']", $pageNs).Value 'Workspace session picker style must vertically center its native control.'
+Require-Equal 'Center' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='VerticalContentAlignment']", $pageNs).Value 'Workspace session picker style must vertically center its selected text.'
+Require-Equal '12,6,0,6' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='Padding']", $pageNs).Value 'Workspace session picker style must use symmetric vertical padding.'
+foreach ($pickerName in @('SessionPicker', 'VideoSessionPicker', 'HanhuaSessionPicker')) {
+    $picker = $mainPage.SelectSingleNode("//xaml:ComboBox[@x:Name='$pickerName']", $pageNs)
+    if ($null -eq $picker) { throw "Workspace session picker is missing: $pickerName" }
+    Require-Equal '{StaticResource WorkspaceSessionPickerStyle}' $picker.Style "Workspace session picker '$pickerName' must use the shared layout style."
+}
 Require-Equal 'Center' $workspaceStatusTextStyle.SelectSingleNode("xaml:Setter[@Property='VerticalAlignment']", $appNs).Value 'Workspace status text must center on the shared status-band baseline.'
 Require-Equal '{StaticResource TextSecondaryBrush}' $workspaceStatusTextStyle.SelectSingleNode("xaml:Setter[@Property='Foreground']", $appNs).Value 'Workspace status text must retain the shared secondary foreground by default.'
 if ($null -eq $videoPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='VideoErrorDetailsButton']", $videoNs)) {
