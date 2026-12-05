@@ -178,12 +178,12 @@ if (!$SkipInstaller) {
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
 }
 
-$installer = Join-Path $artifactRoot ('LocalAI-Setup-' + $Version + '.exe')
-if (!$SkipInstaller -and !(Test-Path -LiteralPath $installer)) { throw "Installer is missing: $installer" }
+$installer = if (!$SkipInstaller) { Join-Path $artifactRoot ('LocalAI-Setup-' + $Version + '.exe') }
+if ($installer -and !(Test-Path -LiteralPath $installer)) { throw "Installer is missing: $installer" }
 
 [pscustomobject]@{
     Version = $Version
     PublishDirectory = $publishRoot
-    Installer = if (Test-Path -LiteralPath $installer) { $installer } else { $null }
-    InstallerSha256 = if (Test-Path -LiteralPath $installer) { (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
+    Installer = $installer
+    InstallerSha256 = if ($installer) { (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
 } | ConvertTo-Json -Depth 3
