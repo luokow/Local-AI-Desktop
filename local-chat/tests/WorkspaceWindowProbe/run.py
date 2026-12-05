@@ -217,11 +217,16 @@ class Client:
         self.req('expand',id);time.sleep(.15)
     def select(self,id,value):
         self.req('select',id,value);time.sleep(.28)
-    def resize(self,width,height):
+    def resize(self,width,height,*,allow_offscreen=False):
         if width=='maximize':gui.ShowWindow(self.hwnd,con.SW_MAXIMIZE)
         elif width=='restore':gui.ShowWindow(self.hwnd,con.SW_RESTORE)
         else:
-            gui.SetWindowPos(self.hwnd,0,20,20,round(width*self.dpi/96),round(height*self.dpi/96),con.SWP_NOACTIVATE|con.SWP_NOZORDER)
+            flags = con.SWP_NOACTIVATE | con.SWP_NOZORDER
+            if allow_offscreen:
+                # Exercise a real XAML viewport wider than a headless runner's
+                # desktop without changing its display mode or maximize behavior.
+                flags |= con.SWP_NOSENDCHANGING
+            gui.SetWindowPos(self.hwnd,0,20,20,round(width*self.dpi/96),round(height*self.dpi/96),flags)
         time.sleep(.46)
     def shot(self,path):
         self.req('capture')

@@ -133,14 +133,14 @@ def measure(exe, out):
             checks["normal"] = sample_pages(client)
             # This size reaches the 912--1232 DIP response segment after the rail
             # and outer chrome have consumed their actual width.
-            client.resize(1480, 860)
+            client.resize(1480, 860, allow_offscreen=True)
             checks["transition"] = sample_pages(client)
-            client.resize(1706, 970)
+            client.resize(1706, 970, allow_offscreen=True)
             checks["wide"] = sample_pages(client)
             # Deliberately stay wide while exercising a workspace below the old
             # 800-DIP shortcut.  Assertions use rendered bounds, not a guessed art
             # height or a particular monitor work area.
-            client.resize(1706, 740)
+            client.resize(1706, 740, allow_offscreen=True)
             checks["wideShort"] = sample_pages(client)
             client.resize("maximize", None)
             checks["maximized"] = sample_pages(client, out / "maximized-chat.png")
