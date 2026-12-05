@@ -158,6 +158,35 @@ public static class StartupHook
                             => (image?.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapImage)?.UriSource?.ToString();
                         reply.SetResult(new { backdrop = Asset(backdrop), opacity = backdrop?.Opacity ?? 0, header = Asset(header) });
                     }
+                    else if (action == "header-baselines") {
+                        var title = visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(text => Id(text) == "WorkspaceTitle")
+                            ?? throw new InvalidOperationException("WorkspaceTitle is not visible.");
+                        var separator = visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(text => Id(text) == "WorkspaceSeparator")
+                            ?? (VisualTreeHelper.GetParent(title) is DependencyObject crumb
+                                ? Enumerate(crumb).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                                    .FirstOrDefault(text => text.Text == "/")
+                                : null)
+                            ?? throw new InvalidOperationException("WorkspaceSeparator is not visible.");
+                        var picker = visible.OfType<Microsoft.UI.Xaml.Controls.ComboBox>()
+                            .FirstOrDefault(combo => Id(combo) is "SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker")
+                            ?? throw new InvalidOperationException("No visible workspace session picker.");
+                        var selectedTitle = picker.SelectedItem?.GetType().GetProperty("Title")?.GetValue(picker.SelectedItem)?.ToString();
+                        var selection = Enumerate(picker).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .Where(text => text.ActualHeight > 0 && !string.IsNullOrEmpty(text.Text))
+                            .FirstOrDefault(text => string.Equals(text.Text, selectedTitle, StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException("The visible picker selection text was not found.");
+                        double Baseline(Microsoft.UI.Xaml.Controls.TextBlock text) {
+                            var origin = text.TransformToVisual(root).TransformPoint(new Point(0, 0));
+                            return origin.Y + text.BaselineOffset;
+                        }
+                        reply.SetResult(new {
+                            title = Baseline(title),
+                            separator = Baseline(separator),
+                            selection = Baseline(selection)
+                        });
+                    }
                     else if (action == "rects") {
                         var bounds = new Dictionary<string, object>();
                         foreach (var e in visible) {

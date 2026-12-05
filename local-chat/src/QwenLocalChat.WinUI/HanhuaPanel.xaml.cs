@@ -210,7 +210,9 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (HanhuaComposerHost is null) return;
         bool landing = Introduction.Visibility == Visibility.Visible;
-        HanhuaComposerHost.MaxWidth = HanhuaInputResizeBar.MaxWidth = landing ? WorkspaceIntroduction.ColumnWidth : double.PositiveInfinity;
+        var columnWidth = WorkspaceLayoutMetrics.LandingColumnWidth(HanhuaLayoutRoot.ActualWidth);
+        Introduction.MaxWidth = landing ? columnWidth : double.PositiveInfinity;
+        HanhuaComposerHost.MaxWidth = HanhuaInputResizeBar.MaxWidth = landing ? columnWidth : double.PositiveInfinity;
         WorkspaceIntroduction.ArrangeTail(
             HanhuaLandingTailRow,
             landing,

@@ -199,6 +199,7 @@ var tests = new (string Name, Action Body)[]
     ("app-paths-handle-trailing-directory-separator", AppPathsHandleTrailingDirectorySeparator),
     ("app-paths-keep-installed-program-files-and-user-workspace-separate", AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate),
     ("app-paths-prefer-nested-installed-payload-over-source-ancestor", AppPathsPreferNestedInstalledPayloadOverSourceAncestor),
+    ("window-placement-restores-visible-normal-bounds-and-state", WindowPlacementRestoresVisibleNormalBoundsAndState),
     ("occupied-unhealthy-port-blocks-model-launch", OccupiedUnhealthyPortBlocksModelLaunch),
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
@@ -1596,6 +1597,73 @@ static void AppPathsPreferNestedInstalledPayloadOverSourceAncestor()
         Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", previousRoot);
         Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", previousUserRoot);
         Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, previousWorkRoot);
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static void WindowPlacementRestoresVisibleNormalBoundsAndState()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-window-placement-{Guid.NewGuid():N}");
+    var path = Path.Combine(root, "data", "window-placement.json");
+    try
+    {
+        var store = new WindowPlacementStore(path);
+        var saved = new WindowPlacementPreferences
+        {
+            X = 1440,
+            Y = 220,
+            Width = 1440,
+            Height = 960,
+            Dpi = 144,
+            IsMaximized = true,
+        };
+        store.Save(saved);
+        var loaded = store.Load();
+        Equal(saved, loaded, "a normal window's saved bounds and maximized state must round-trip");
+
+        var primary = new WindowWorkArea(0, 0, 1920, 1040);
+        var secondary = new WindowWorkArea(1920, 0, 2560, 1400);
+        var provisional = WindowPlacementPolicy.ResolveUnscaled(loaded, [primary, secondary], primary, 960, 740, 96);
+        var restored = WindowPlacementPolicy.ScaleAndFit(provisional, [primary, secondary], primary, 96);
+        Equal(960, restored.Width, "saved dimensions must scale from the old DPI to the current display DPI");
+        Equal(640, restored.Height, "saved height must scale from the old DPI to the current display DPI");
+        Equal(true, restored.IsMaximized, "a maximized restore must retain its presenter state after normal bounds are restored");
+
+        var unavailable = WindowPlacementPolicy.ResolveUnscaled(
+            saved with { X = 12_000, Y = 12_000, IsMaximized = false },
+            [primary], primary, 960, 740, 96);
+        Equal(480, unavailable.X, "a disconnected monitor must fall back to a centered visible window");
+        Equal(150, unavailable.Y, "a disconnected monitor must fall back to a centered visible window");
+        Equal(false, unavailable.IsMaximized, "a non-maximized off-screen window must not invent a maximized state");
+
+        var narrow = new WindowPlacementPreferences { X = 1970, Y = 64, Width = 540, Height = 480, Dpi = 96 };
+        var narrowRestored = WindowPlacementPolicy.ResolveUnscaled(narrow, [primary, secondary], primary, 960, 740, 96);
+        Equal(narrow, narrowRestored, "a usable compact window must not be discarded by a desktop-sized minimum");
+
+        var extreme = WindowPlacementPolicy.ResolveUnscaled(
+            saved with { X = int.MaxValue, Y = int.MinValue, IsMaximized = false },
+            [primary], primary, 960, 740, 96);
+        Equal(480, extreme.X, "extreme legacy coordinates must fall back without overflowing");
+        var hiddenCaption = WindowPlacementPolicy.ResolveUnscaled(
+            saved with { X = 200, Y = -170 }, [primary], primary, 960, 740, 96);
+        Equal(150, hiddenCaption.Y, "a visible bottom edge is insufficient to recover a window whose title is unreachable");
+        Equal(150, extreme.Y, "extreme legacy coordinates must fall back without overflowing");
+
+        var mixedDpi = WindowPlacementPolicy.ScaleAndFit(narrow, [primary, secondary], primary, 144);
+        Equal(810, mixedDpi.Width, "the selected display DPI must scale a compact window only once");
+        Equal(720, mixedDpi.Height, "the selected display DPI must scale the saved height only once");
+        Equal(144u, mixedDpi.Dpi, "the restored record must record its current display DPI");
+
+        var spanning = new WindowPlacementPreferences { X = 1600, Y = 100, Width = 900, Height = 600, Dpi = 96 };
+        var spanningRestored = WindowPlacementPolicy.ScaleAndFit(spanning, [primary, secondary], primary, 96);
+        Equal(1600, spanningRestored.X, "a reachable window deliberately spanning displays must retain its horizontal position");
+        Equal(900, spanningRestored.Width, "a reachable window deliberately spanning displays must retain its normal size");
+
+        File.WriteAllText(path, "not json");
+        Equal<WindowPlacementPreferences?>(null, store.Load(), "corrupt placement data must return to the safe centered default");
+    }
+    finally
+    {
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 }

@@ -105,16 +105,20 @@ Push-Location $probe
 try {
     $customization = Join-Path $evidenceRoot 'customization'
     $firstStart = Join-Path $evidenceRoot 'first-start'
+    $geometry = Join-Path $evidenceRoot 'window-layout'
     & $Python (Join-Path $probe 'customization.py') --exe $exe --out $customization
     if ($LASTEXITCODE -ne 0) { throw "Installed customization probe failed: $customization\receipt.json" }
     & $Python (Join-Path $probe 'installed_release.py') --exe $exe --out $firstStart --icon-script (Join-Path $PSScriptRoot 'verify-winui-shell-icon.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Installed first-start probe failed: $firstStart\receipt.json" }
+    & $Python (Join-Path $probe 'window_layout.py') --exe $exe --out $geometry
+    if ($LASTEXITCODE -ne 0) { throw "Installed window layout or reopen failed: $geometry\receipt.json" }
 }
 finally { Pop-Location }
 
 $customizationReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'customization\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $firstStartReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'first-start\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS') {
+$geometryReceipt = Get-Content -LiteralPath (Join-Path $geometry 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS' -or $geometryReceipt.status -ne 'PASS') {
     throw "Installed release receipt is not PASS: $evidenceRoot"
 }
 $report = [ordered]@{
@@ -123,6 +127,7 @@ $report = [ordered]@{
     ExecutableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     CustomizationReceipt = (Join-Path $evidenceRoot 'customization\receipt.json')
     FirstStartReceipt = (Join-Path $evidenceRoot 'first-start\receipt.json')
+    WindowLayoutReceipt = (Join-Path $geometry 'receipt.json')
     ShellRegistration = $shellRegistration
     Isolation = 'All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.'
 }

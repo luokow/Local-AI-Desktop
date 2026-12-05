@@ -118,12 +118,15 @@ public sealed partial class MainPage : Page
         // A draft and its attachments use the same editor before and after the first turn.
         bool landing = TranscriptItems.Count == 0 && SelectedWorkspace == ChatModeItem;
         double readingWidth = _reading.ChatReadingWidth == 0 ? double.PositiveInfinity : _reading.ChatReadingWidth;
-        double columnWidth = landing ? WorkspaceLayoutMetrics.LandingColumnWidth : readingWidth;
+        double columnWidth = landing
+            ? WorkspaceLayoutMetrics.LandingColumnWidth(WorkspaceLayoutHost.ActualWidth)
+            : readingWidth;
         ChatTranscriptHost.MaxWidth = columnWidth;
         ChatIntroduction.MaxWidth = columnWidth;
         ChatComposerHost.MaxWidth = columnWidth;
         RecentChatStrip.MaxWidth = columnWidth;
         ChatInputResizeHost.MaxWidth = columnWidth;
+        LandingTools.MaxWidth = columnWidth;
         ChatInputResizeHost.Visibility = SelectedWorkspace == ChatModeItem
             ? Visibility.Visible : Visibility.Collapsed;
         double availableHeight = WorkspaceLayoutHost.ActualHeight - ChatComposerHost.ActualHeight;

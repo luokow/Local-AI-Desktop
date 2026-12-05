@@ -52,7 +52,7 @@ public sealed partial class MainPage
         };
         AutomationProperties.SetAutomationId(_moreShortcuts, "MoreStarterModules");
         UpdateChatLandingLayout();
-        ArrangeStarters(Math.Min(WorkspaceLayoutMetrics.LandingColumnWidth, WorkspaceLayoutHost.ActualWidth));
+        ArrangeStarters(WorkspaceLayoutMetrics.LandingColumnWidth(WorkspaceLayoutHost.ActualWidth));
     }
 
     private static double MeasuredWidth(Button button)

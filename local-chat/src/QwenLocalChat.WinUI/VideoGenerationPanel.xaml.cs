@@ -2129,7 +2129,9 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         if (VideoComposerSurface is null) return;
         bool landing = Introduction.Visibility == Visibility.Visible;
-        VideoComposerSurface.MaxWidth = VideoInputResizeBar.MaxWidth = landing ? WorkspaceIntroduction.ColumnWidth : double.PositiveInfinity;
+        var columnWidth = WorkspaceLayoutMetrics.LandingColumnWidth(VideoLayoutRoot.ActualWidth);
+        Introduction.MaxWidth = landing ? columnWidth : double.PositiveInfinity;
+        VideoComposerSurface.MaxWidth = VideoInputResizeBar.MaxWidth = landing ? columnWidth : double.PositiveInfinity;
         WorkspaceIntroduction.ArrangeTail(
             VideoLandingTailRow,
             landing,

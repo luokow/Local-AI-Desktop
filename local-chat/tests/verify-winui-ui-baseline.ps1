@@ -24,6 +24,8 @@ $appearanceSettingsViewPath = Join-Path $root 'src\QwenLocalChat.WinUI\Appearanc
 $appearanceSettingsViewSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\AppearanceSettingsView.xaml.cs'
 $starterSettingsViewPath = Join-Path $root 'src\QwenLocalChat.WinUI\StarterSettingsView.xaml'
 $workspaceIntroductionPath = Join-Path $root 'src\QwenLocalChat.WinUI\WorkspaceIntroduction.xaml'
+$workspaceIntroductionSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\WorkspaceIntroduction.xaml.cs'
+$workspaceMetricsPath = Join-Path $root 'src\QwenLocalChat.WinUI\WorkspaceLayoutMetrics.cs'
 $starterSettingsViewSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\StarterSettingsView.xaml.cs'
 $settingsStorePath = Join-Path $root 'src\QwenLocalChat.Core\SettingsStore.cs'
 $readingLayoutPath = Join-Path $root 'src\QwenLocalChat.Core\ReadingLayoutPreferences.cs'
@@ -47,6 +49,8 @@ $changeLedger = Get-Content -Raw -Encoding UTF8 -LiteralPath $changeLedgerPath |
 [xml]$appearanceSettingsView = Get-Content -Raw -Encoding UTF8 -LiteralPath $appearanceSettingsViewPath
 [xml]$starterSettingsView = Get-Content -Raw -Encoding UTF8 -LiteralPath $starterSettingsViewPath
 [xml]$workspaceIntroduction = Get-Content -Raw -Encoding UTF8 -LiteralPath $workspaceIntroductionPath
+$workspaceIntroductionSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $workspaceIntroductionSourcePath
+$workspaceMetricsSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $workspaceMetricsPath
 [xml]$winuiProject = Get-Content -Raw -Encoding UTF8 -LiteralPath $winuiProjectPath
 $markdownPresenterSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $markdownPresenterPath
 $mainPageSource = (Get-Content -Raw -Encoding UTF8 -LiteralPath $mainPageSourcePath) + [Environment]::NewLine +
@@ -116,13 +120,17 @@ $appTitleBar = $mainWindowXaml.SelectSingleNode("//xaml:TitleBar[@x:Name='AppTit
 $rootFrame = $mainWindowXaml.SelectSingleNode("//xaml:Frame[@x:Name='RootFrame']", $windowNs)
 if ($null -eq $appTitleBar -or $null -eq $rootFrame) { throw 'Window chrome must expose its title bar and root frame.' }
 $captionMetric = $appXaml.SelectSingleNode("//x:Double[@x:Key='WindowCaptionHeight']", $appNs)
-$landingMetric = $appXaml.SelectSingleNode("//x:Double[@x:Key='WorkspaceLandingColumnWidth']", $appNs)
+$landingPreferredMetric = $appXaml.SelectSingleNode("//x:Double[@x:Key='WorkspaceLandingColumnPreferredWidth']", $appNs)
+$landingMaximumMetric = $appXaml.SelectSingleNode("//x:Double[@x:Key='WorkspaceLandingColumnMaximumWidth']", $appNs)
+$landingInsetMetric = $appXaml.SelectSingleNode("//x:Double[@x:Key='WorkspaceLandingWideInset']", $appNs)
 $commandMetric = $appXaml.SelectSingleNode("//*[local-name()='GridLength' and @x:Key='WorkspaceCommandAreaHeight']", $appNs)
-if ($null -eq $captionMetric -or $null -eq $landingMetric -or $null -eq $commandMetric) {
-    throw 'Shared window caption, landing-column, and command-area metrics are required.'
+if ($null -eq $captionMetric -or $null -eq $landingPreferredMetric -or $null -eq $landingMaximumMetric -or $null -eq $landingInsetMetric -or $null -eq $commandMetric) {
+    throw 'Shared window caption, responsive landing-column, and command-area metrics are required.'
 }
 Require-Equal '32' $captionMetric.InnerText 'Shared caption metric drifted.'
-Require-Equal '720' $landingMetric.InnerText 'Shared landing-column metric drifted.'
+Require-Equal '720' $landingPreferredMetric.InnerText 'Preferred landing-column metric drifted.'
+Require-Equal '1040' $landingMaximumMetric.InnerText 'Maximum landing-column metric drifted.'
+Require-Equal '96' $landingInsetMetric.InnerText 'Wide landing side inset metric drifted.'
 Require-Equal '64' $commandMetric.InnerText 'Shared command-area metric drifted.'
 Require-Equal '2' $appTitleBar.Attributes['Grid.RowSpan'].Value 'The transparent title bar must overlay both shell rows.'
 Require-Equal '{StaticResource WindowCaptionHeight}' $appTitleBar.Height 'The title bar must use the shared caption metric.'
@@ -519,7 +527,7 @@ if ($videoRows.Count -ne 5) { throw 'Video mode must reserve a dedicated resize 
 Require-Equal '*' $videoRows[0].Height 'Video preview must occupy the shared content row.'
 Require-Equal 'Auto' $videoRows[1].Height 'Video preview/input resize bar must size to the shared accessible resize control.'
 Require-Equal 'Auto' $videoRows[2].Height 'Video prompt card must remain compact when collapsed and grow only for this-job parameters.'
-Require-Equal '0.65*' $videoRows[3].Height 'Video landing tail must lift the empty workspace composer into the shared 720-DIP composition.'
+Require-Equal '0.65*' $videoRows[3].Height 'Video landing tail must lift the empty workspace composer into the shared responsive composition.'
 Require-Equal '{StaticResource WorkspaceCommandAreaHeight}' $videoRows[4].Height 'Video actions must use the shared command-area metric.'
 $videoRoot = $videoPanel.SelectSingleNode('/xaml:UserControl/xaml:Grid', $videoNs)
 if ($null -ne $videoRoot.Attributes['RowSpacing']) { throw 'Video mode must not add row spacing outside the shared shell budget.' }
@@ -672,9 +680,26 @@ $hanhuaIntroduction = $hanhuaPanel.SelectSingleNode("//local:WorkspaceIntroducti
 if ($null -eq $chatIntroduction -or $null -eq $videoIntroduction -or $null -eq $hanhuaIntroduction) {
     throw 'Chat, video, and hanhua must use the named shared WorkspaceIntroduction component.'
 }
-Require-Equal '{StaticResource WorkspaceLandingColumnWidth}' $workspaceIntroduction.DocumentElement.GetAttribute('MaxWidth') 'Shared landing introduction must use the shared landing-column metric.'
+if ($workspaceIntroduction.DocumentElement.HasAttribute('MaxWidth')) {
+    throw 'Shared landing introduction must receive its responsive width from the active workspace.'
+}
 $landingTools = $mainPage.SelectSingleNode("//xaml:StackPanel[@x:Name='LandingTools']", $pageNs)
-Require-Equal '{StaticResource WorkspaceLandingColumnWidth}' $landingTools.MaxWidth 'Chat landing tools must use the shared landing-column metric.'
+if ($landingTools.HasAttribute('MaxWidth')) {
+    throw 'Chat landing tools must receive their responsive width from the active workspace.'
+}
+foreach ($source in @($mainPageSource, $videoPanelSource, $hanhuaPanelSource)) {
+    if ($source -notmatch 'WorkspaceLayoutMetrics\.LandingColumnWidth\(') {
+        throw 'Each empty workspace must use the shared responsive landing-width calculation.'
+    }
+}
+if ($workspaceMetricsSource -notmatch 'LandingColumnPreferredWidth' -or
+    $workspaceMetricsSource -notmatch 'LandingColumnMaximumWidth' -or
+    $workspaceMetricsSource -notmatch 'WorkspaceLandingWideInset') {
+    throw 'Responsive landing width must be defined once by WorkspaceLayoutMetrics.'
+}
+if ($workspaceIntroductionSource -notmatch 'input\.ActualWidth >= WorkspaceLayoutMetrics\.LandingColumnPreferredWidth \+ 80') {
+    throw 'Wide landing composition must reclaim vertical space through the shared introduction.'
+}
 foreach ($element in @('ChapterTitle','ChapterArtwork','ChapterImage')) {
     if ($null -eq $workspaceIntroduction.SelectSingleNode("//*[@x:Name='$element']", $introductionNs)) { throw "WorkspaceIntroduction must own $element for every workspace." }
 }
@@ -988,7 +1013,7 @@ if ($hanhuaRows.Count -ne 5) { throw 'Hanhua page must reserve its shared resize
 Require-Equal '*' $hanhuaRows[0].Height 'Hanhua primary log surface must remain the flexible reading row.'
 Require-Equal 'Auto' $hanhuaRows[1].Height 'Hanhua resize bar must stay in its own automatic hit row.'
 Require-Equal 'Auto' $hanhuaRows[2].Height 'Hanhua composer must remain content-sized under the adjustable log region.'
-Require-Equal '0.65*' $hanhuaRows[3].Height 'Hanhua landing tail must lift the empty workspace composer into the shared 720-DIP composition.'
+Require-Equal '0.65*' $hanhuaRows[3].Height 'Hanhua landing tail must lift the empty workspace composer into the shared responsive composition.'
 Require-Equal '{StaticResource WorkspaceCommandAreaHeight}' $hanhuaRows[4].Height 'Hanhua command surface must use the shared command-area metric.'
 if ($null -eq $hanhuaPanel.SelectSingleNode("//local:WorkspaceResizeBar[@x:Name='HanhuaInputResizeBar']", $hanhuaNs)) {
     throw 'Hanhua must use the shared accessible resize bar between log and composer.'

@@ -3,7 +3,7 @@
     x:Class="QwenLocalChat_WinUI.WorkspaceIntroduction"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    MaxWidth="{StaticResource WorkspaceLandingColumnWidth}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
     <Grid x:Name="ChapterSpread" VerticalAlignment="Bottom">
         <Grid.ColumnDefinitions>

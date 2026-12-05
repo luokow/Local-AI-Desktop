@@ -26,12 +26,35 @@ public sealed partial class MainWindow : Window
     private const uint WmSetIcon = 0x0080;
     private const int IconSmall = 0;
     private const int IconBig = 1;
+    private const uint MonitorDefaultToPrimary = 1;
 
     private readonly AppCloseCoordinator _closeCoordinator = new();
     private readonly AppWindow _appWindow;
+    private readonly WindowPlacementStore? _windowPlacementStore;
+    private WindowPlacementPreferences? _lastNormalPlacement;
     private nint _smallIcon;
     private nint _largeIcon;
     private uint _iconDpi;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MonitorInfo
+    {
+        public uint Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    private delegate bool MonitorEnumProc(nint monitor, nint deviceContext, nint rectangle, nint data);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hWnd);
@@ -53,6 +76,17 @@ public sealed partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(nint hIcon);
 
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(nint deviceContext, nint clippingRectangle, MonitorEnumProc callback, nint data);
+
     public MainWindow()
     {
         InitializeComponent();
@@ -66,11 +100,22 @@ public sealed partial class MainWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
+        // MainPage retains the authoritative path-error surface. Window placement
+        // is optional and must not make an invalid legacy workspace prevent that UI.
+        try
+        {
+            var paths = AppPaths.Discover();
+            _windowPlacementStore = new WindowPlacementStore(Path.Combine(paths.LocalChatRoot, "data", "window-placement.json"));
+        }
+        catch (Exception)
+        {
+            _windowPlacementStore = null;
+        }
         _appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         ApplyDpiIcons(hwnd);
         _appWindow.Closing += AppWindow_Closing;
-        var scale = GetDpiForWindow(hwnd) / 96.0;
-        _appWindow.Resize(new SizeInt32((int)(960 * scale), (int)(740 * scale)));
+        _appWindow.Changed += AppWindow_Changed;
+        RestoreWindowPlacement(hwnd);
 
         RootFrame.LayoutUpdated += InitializeTitleBarAfterLayout;
         RootFrame.Loaded += RootFrame_Loaded;
@@ -78,6 +123,130 @@ public sealed partial class MainWindow : Window
     }
 
     public WindowId AppWindowId => _appWindow.Id;
+
+    private void RestoreWindowPlacement(nint hwnd)
+    {
+        var dpi = GetDpiForWindow(hwnd);
+        if (dpi == 0) dpi = 96;
+        WindowWorkArea primaryWorkArea;
+        IReadOnlyList<WindowWorkArea> workAreas;
+        try
+        {
+            primaryWorkArea = GetPrimaryWorkArea(hwnd);
+            workAreas = GetDisplayWorkAreas();
+        }
+        catch (Exception)
+        {
+            primaryWorkArea = new WindowWorkArea(0, 0, 1280, 800);
+            workAreas = [primaryWorkArea];
+        }
+        if (workAreas.Count == 0) workAreas = [primaryWorkArea];
+        WindowPlacementPreferences? saved = null;
+        try
+        {
+            saved = _windowPlacementStore?.Load();
+        }
+        catch (Exception)
+        {
+            // Invalid or read-only preference storage uses the centered default.
+        }
+        var placement = WindowPlacementPolicy.ResolveUnscaled(
+            saved,
+            workAreas,
+            primaryWorkArea,
+            (int)Math.Round(960 * dpi / 96.0),
+            (int)Math.Round(740 * dpi / 96.0),
+            dpi);
+        _appWindow.MoveAndResize(new RectInt32(placement.X, placement.Y, placement.Width, placement.Height));
+        // The window obtains its DPI from the display it was actually moved to.
+        // Applying the scale after this provisional move prevents a primary-display
+        // DPI from repeatedly shrinking or enlarging a window restored on a mixed-DPI monitor.
+        var targetDpi = GetDpiForWindow(hwnd);
+        if (targetDpi == 0) targetDpi = dpi;
+        placement = WindowPlacementPolicy.ScaleAndFit(placement, workAreas, primaryWorkArea, targetDpi);
+        _lastNormalPlacement = placement with { IsMaximized = false };
+        _appWindow.MoveAndResize(new RectInt32(placement.X, placement.Y, placement.Width, placement.Height));
+        if (placement.IsMaximized && _appWindow.Presenter is OverlappedPresenter presenter)
+            presenter.Maximize();
+    }
+
+    private static IReadOnlyList<WindowWorkArea> GetDisplayWorkAreas()
+    {
+        var workAreas = new List<WindowWorkArea>();
+        MonitorEnumProc callback = (monitor, _, _, _) =>
+        {
+            if (TryGetWorkArea(monitor, out var area)) workAreas.Add(area);
+            return true;
+        };
+        try
+        {
+            _ = EnumDisplayMonitors(nint.Zero, nint.Zero, callback, nint.Zero);
+        }
+        catch (Exception)
+        {
+            // Position persistence is optional. Startup falls back to the current monitor.
+        }
+        return workAreas;
+    }
+
+    private static WindowWorkArea GetPrimaryWorkArea(nint hwnd)
+    {
+        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToPrimary);
+        return TryGetWorkArea(monitor, out var area)
+            ? area
+            : new WindowWorkArea(0, 0, 1280, 800);
+    }
+
+    private static bool TryGetWorkArea(nint monitor, out WindowWorkArea area)
+    {
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == nint.Zero || !GetMonitorInfoW(monitor, ref info))
+        {
+            area = default;
+            return false;
+        }
+        area = new WindowWorkArea(
+            info.Work.Left,
+            info.Work.Top,
+            info.Work.Right - info.Work.Left,
+            info.Work.Bottom - info.Work.Top);
+        return area.Width > 0 && area.Height > 0;
+    }
+
+    private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (!args.DidPositionChange && !args.DidSizeChange && !args.DidPresenterChange) return;
+        CaptureNormalPlacement();
+    }
+
+    private void CaptureNormalPlacement()
+    {
+        if (_appWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored }) return;
+        var dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        _lastNormalPlacement = new WindowPlacementPreferences
+        {
+            X = _appWindow.Position.X,
+            Y = _appWindow.Position.Y,
+            Width = _appWindow.Size.Width,
+            Height = _appWindow.Size.Height,
+            Dpi = dpi == 0 ? 96u : dpi,
+        };
+    }
+
+    private void SaveWindowPlacement()
+    {
+        CaptureNormalPlacement();
+        if (_lastNormalPlacement is null || _windowPlacementStore is null) return;
+        var isMaximized = _appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        try
+        {
+            _windowPlacementStore.Save(_lastNormalPlacement with { IsMaximized = isMaximized });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A locked preference file must never prevent a user-confirmed exit.
+        }
+    }
 
     private void RootFrame_Loaded(object sender, RoutedEventArgs e)
     {
@@ -199,8 +368,10 @@ public sealed partial class MainWindow : Window
     {
         _closeCoordinator.ApproveClose();
         _appWindow.Closing -= AppWindow_Closing;
+        _appWindow.Changed -= AppWindow_Changed;
         RootFrame.Loaded -= RootFrame_Loaded;
         if (RootFrame.XamlRoot is not null) RootFrame.XamlRoot.Changed -= RootFrameXamlRoot_Changed;
+        SaveWindowPlacement();
         ReleaseOwnedIcons(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Close();
     }

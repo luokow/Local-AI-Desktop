@@ -7,8 +7,6 @@ namespace QwenLocalChat_WinUI;
 /// <summary>The shared introduction above each workspace's real input controls.</summary>
 public sealed partial class WorkspaceIntroduction : UserControl
 {
-    internal static double ColumnWidth => WorkspaceLayoutMetrics.LandingColumnWidth;
-
     public WorkspaceIntroduction()
     {
         InitializeComponent();
@@ -46,15 +44,17 @@ public sealed partial class WorkspaceIntroduction : UserControl
         var width = ActualWidth;
         var height = ActualHeight;
         var roomy = width >= 530 && height >= 112;
+        var wide = width >= 900 && height >= 132;
         var art = ChapterImage.Source != null && width >= 320 && height >= 70;
         ChapterArtwork.Visibility = art ? Visibility.Visible : Visibility.Collapsed;
-        ChapterSpread.ColumnSpacing = art ? (roomy ? 28 : 12) : 0;
+        ChapterSpread.ColumnSpacing = art ? (wide ? 40 : roomy ? 28 : 12) : 0;
         ChapterArtwork.Width = art
-            ? Math.Min(310, Math.Min(width * .44, width - ChapterSpread.ColumnSpacing - (roomy ? 294 : 220)))
+            ? Math.Min(wide ? 420 : 310,
+                Math.Min(width * .44, width - ChapterSpread.ColumnSpacing - (wide ? 350 : roomy ? 294 : 220)))
             : 0;
-        ChapterArtwork.Height = Math.Min(height, roomy ? 136 : 82);
-        ChapterSpread.Padding = new Thickness(0, 0, 0, height >= 154 ? 14 : 0);
-        Copy.Spacing = roomy ? 13 : 6;
+        ChapterArtwork.Height = Math.Min(height, wide ? 196 : roomy ? 136 : 82);
+        ChapterSpread.Padding = new Thickness(0, 0, 0, height >= 210 ? 22 : height >= 154 ? 14 : 0);
+        Copy.Spacing = wide ? 16 : roomy ? 13 : 6;
         ChapterTitle.FontSize = roomy ? 34 : height > 64 && width >= 217 ? 26 : 20;
         ChapterTitle.Visibility = string.IsNullOrEmpty(Heading) ? Visibility.Collapsed : Visibility.Visible;
         ChapterSubtitle.Visibility = height >= 87 && !string.IsNullOrEmpty(Description) ? Visibility.Visible : Visibility.Collapsed;
@@ -81,7 +81,11 @@ public sealed partial class WorkspaceIntroduction : UserControl
         var tail = chat ? GridLength.Auto : new GridLength(0);
         if (landing && budget > 0)
         {
-            double lead = Math.Min(.50 * budget, Math.Max(0, budget - 206));
+            // A wide column carries more of the empty-state composition, so leave
+            // less unused height above it on a maximized display.
+            double leadRatio = input.ActualWidth >= WorkspaceLayoutMetrics.LandingColumnPreferredWidth + 80
+                ? .44 : .50;
+            double lead = Math.Min(leadRatio * budget, Math.Max(0, budget - 206));
             double inputMargin = input.Margin.Top + input.Margin.Bottom;
             if (manualCardHeight is { } manualHeight && naturalCardHeight is { } naturalHeight)
             {

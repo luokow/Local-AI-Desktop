@@ -17,7 +17,20 @@ internal static class WorkspaceLayoutMetrics
     internal const double MinimumLandingTailHeight = 52;
 
     internal static double CaptionHeight => Double("WindowCaptionHeight");
-    internal static double LandingColumnWidth => Double("WorkspaceLandingColumnWidth");
+    internal static double LandingColumnPreferredWidth => Double("WorkspaceLandingColumnPreferredWidth");
+    internal static double LandingColumnMaximumWidth => Double("WorkspaceLandingColumnMaximumWidth");
+
+    internal static double LandingColumnWidth(double availableWidth)
+    {
+        if (availableWidth <= 0) return LandingColumnMaximumWidth;
+        if (availableWidth <= LandingColumnPreferredWidth) return availableWidth;
+
+        // Preserve the familiar compact column through ordinary window sizes.  Extra
+        // width is shared evenly with the surroundings before reaching the wide cap.
+        var expanded = Math.Max(LandingColumnPreferredWidth,
+            availableWidth - 2 * Double("WorkspaceLandingWideInset"));
+        return Math.Min(LandingColumnMaximumWidth, expanded);
+    }
     internal static Thickness ComposerPadding(bool compact) =>
         (Thickness)Application.Current.Resources[compact ? "WorkspaceCompactComposerPadding" : "WorkspaceComposerPadding"];
 

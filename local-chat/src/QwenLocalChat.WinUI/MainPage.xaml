@@ -211,17 +211,17 @@
                         <Grid x:Name="WorkspaceSessionsHost" Grid.Column="0" ColumnSpacing="6">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <StackPanel x:Name="WorkspaceCrumb" Orientation="Horizontal" Spacing="13" VerticalAlignment="Center">
-                                <TextBlock x:Name="WorkspaceTitle" Text="对话" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                                <TextBlock Text="/" FontSize="16" Foreground="{StaticResource TextMutedBrush}"/>
+                                <TextBlock local:ReadingTypography.InterfaceSize="16" x:Name="WorkspaceTitle" Text="对话" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                <TextBlock local:ReadingTypography.InterfaceSize="16" x:Name="WorkspaceSeparator" Text="/" FontSize="16" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
                             </StackPanel>
                             <StackPanel x:Name="ChatToolsHost" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <ComboBox local:ReadingTypography.InterfaceSize="14" x:Name="SessionPicker" AutomationProperties.AutomationId="SessionPicker" AutomationProperties.Name="会话列表" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="会话" SelectionChanged="SessionPicker_SelectionChanged" />
+                                <ComboBox local:ReadingTypography.InterfaceSize="16" x:Name="SessionPicker" AutomationProperties.AutomationId="SessionPicker" AutomationProperties.Name="会话列表" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="会话" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="SessionPicker_SelectionChanged" />
                                 <Button x:Name="DeleteSessionButton" AutomationProperties.AutomationId="DeleteSessionButton" AutomationProperties.Name="删除当前会话" Click="DeleteSessionButton_Click" Style="{StaticResource SessionIconButtonStyle}" ToolTipService.ToolTip="删除当前会话。至少保留一个会话，删除会先停止本会话的生成。">
                                     <FontIcon Glyph="&#xE74D;" FontSize="14" />
                                 </Button>
                             </StackPanel>
                             <StackPanel x:Name="VideoSessionToolsHost" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
-                                <ComboBox local:ReadingTypography.InterfaceSize="14" x:Name="VideoSessionPicker" AutomationProperties.AutomationId="VideoSessionPicker" AutomationProperties.Name="视频窗口列表" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="视频窗口" SelectionChanged="VideoSessionPicker_SelectionChanged" />
+                                <ComboBox local:ReadingTypography.InterfaceSize="16" x:Name="VideoSessionPicker" AutomationProperties.AutomationId="VideoSessionPicker" AutomationProperties.Name="视频窗口列表" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="视频窗口" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="VideoSessionPicker_SelectionChanged" />
                                 <Button x:Name="NewVideoSessionButton" AutomationProperties.AutomationId="NewVideoSessionButton" AutomationProperties.Name="新建视频窗口" Click="NewVideoSessionButton_Click" Style="{StaticResource SessionIconButtonStyle}" ToolTipService.ToolTip="新建视频窗口。正在生成的任务会留在原窗口。">
                                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                                 </Button>
@@ -230,7 +230,7 @@
                                 </Button>
                             </StackPanel>
                             <StackPanel x:Name="HanhuaSessionToolsHost" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
-                                <ComboBox local:ReadingTypography.InterfaceSize="14" x:Name="HanhuaSessionPicker" AutomationProperties.AutomationId="HanhuaSessionPicker" AutomationProperties.Name="汉化任务列表" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="汉化任务" SelectionChanged="HanhuaSessionPicker_SelectionChanged" />
+                                <ComboBox local:ReadingTypography.InterfaceSize="16" x:Name="HanhuaSessionPicker" AutomationProperties.AutomationId="HanhuaSessionPicker" AutomationProperties.Name="汉化任务列表" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="汉化任务" VerticalAlignment="Center" VerticalContentAlignment="Center" SelectionChanged="HanhuaSessionPicker_SelectionChanged" />
                                 <Button x:Name="NewHanhuaSessionButton" AutomationProperties.AutomationId="NewHanhuaSessionButton" AutomationProperties.Name="新建汉化任务" Click="NewHanhuaSessionButton_Click" Style="{StaticResource SessionIconButtonStyle}" ToolTipService.ToolTip="新建汉化任务。若已有任务运行，新任务会排队。">
                                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                                 </Button>
@@ -432,7 +432,7 @@
                 </Grid>
             </local:WorkspaceSurface>
 
-            <StackPanel Grid.Row="3" x:Name="LandingTools" MaxWidth="{StaticResource WorkspaceLandingColumnWidth}" VerticalAlignment="Top" Spacing="8">
+            <StackPanel Grid.Row="3" x:Name="LandingTools" VerticalAlignment="Top" Spacing="8">
             <StackPanel x:Name="StarterPrompts" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0" Visibility="Collapsed" SizeChanged="StarterPrompts_SizeChanged" />
             <Border x:Name="RecentChatStrip" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Top"
                     Margin="0,4,0,0">

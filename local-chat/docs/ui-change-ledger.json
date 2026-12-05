@@ -12,6 +12,12 @@
   },
   "affected_surfaces": [
     {
+      "id": "wide-landing-and-window-restore",
+      "intended_change": "三页首页随宽窗扩展，工具栏标题和选中记录共用文字基线。首次打开窗口居中，之后恢复用户正常退出时的位置、尺寸和最大化状态。",
+      "preserve": ["普通窗口与窄窗的输入操作和共享高度", "已有对话的阅读宽度和任务选择器", "关闭确认中的取消操作"],
+      "change_kinds": ["functional", "visual"]
+    },
+    {
       "id": "installer-workspace-copy-and-task-menu",
       "intended_change": "按截图修正置顶开关文字重叠、三页空闲提示与基线、汉化更多菜单；外观可分别保存和还原三页首页文字。",
       "preserve": ["工作中、错误和模型状态仍传达实际状态", "旧版外观默认值、各工作区历史与新建入口", "在安装后的窄窗和宽窗检查汉化选项与排版，重启核对自定义值"],

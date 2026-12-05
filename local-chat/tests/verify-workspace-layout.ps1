@@ -16,6 +16,9 @@ $UltraWideRailDip = 220
 $CompactRailThresholdDip = 760
 $UltraWideRailThresholdDip = 1120
 $RailWidthToleranceDip = 4
+$LandingPreferredWidthDip = 720
+$LandingMaximumWidthDip = 1040
+$LandingWideInsetDip = 96
 
 function Test-SharedMetricReference([string]$Reference, [string]$Expected) {
     return $Reference -eq $Expected
@@ -43,6 +46,13 @@ function Assert-RailWidthDip([double]$WidthDip, [double]$WindowWidthDip) {
     $expected = Get-ExpectedRailWidthDip -WindowWidthDip $WindowWidthDip
     Assert-NearlyEqual -Expected $expected -Actual $WidthDip -Tolerance $RailWidthToleranceDip -Description "WorkspaceRail width does not match the $([math]::Round($WindowWidthDip, 1))-DIP viewport band"
     return $expected
+}
+
+function Get-ExpectedLandingWidthDip([double]$WorkspaceWidthDip) {
+    if ($WorkspaceWidthDip -le 0) { throw 'Landing column requires a positive workspace width.' }
+    if ($WorkspaceWidthDip -le $LandingPreferredWidthDip) { return $WorkspaceWidthDip }
+    return [math]::Min($LandingMaximumWidthDip,
+        [math]::Max($LandingPreferredWidthDip, $WorkspaceWidthDip - 2 * $LandingWideInsetDip))
 }
 
 function Assert-RecentStripBounds($Strip, $Workspace) {
@@ -108,6 +118,9 @@ function Assert-WorkspaceSelfTest {
     Assert-RailWidthDip -WidthDip 60 -WindowWidthDip 720 | Out-Null
     Assert-RailWidthDip -WidthDip 188 -WindowWidthDip 940 | Out-Null
     Assert-RailWidthDip -WidthDip 220 -WindowWidthDip 1440 | Out-Null
+    Assert-NearlyEqual -Expected 720 -Actual (Get-ExpectedLandingWidthDip 800) -Tolerance 0.01 -Description 'Ordinary workspace must retain the compact landing column'
+    Assert-NearlyEqual -Expected 808 -Actual (Get-ExpectedLandingWidthDip 1000) -Tolerance 0.01 -Description 'Wide workspace must expand the landing column after its side insets'
+    Assert-NearlyEqual -Expected 1040 -Actual (Get-ExpectedLandingWidthDip 1440) -Tolerance 0.01 -Description 'Very wide workspace must stop at the readable landing cap'
     try {
         Assert-RailWidthDip -WidthDip 220 -WindowWidthDip 940 | Out-Null
         throw 'Standard-width rail accepted the ultra-wide 220-DIP value.'
@@ -356,7 +369,9 @@ function Assert-EmptyChatLanding([string]$Mode, [int]$Dpi) {
         throw 'Automatic empty-chat layout must hide the chat resize bar.'
     }
     $composerWidthDip = Convert-ToDip -Pixels ([double]$composer.width) -Dpi $Dpi
-    Assert-NearlyEqual -Expected 720 -Actual $composerWidthDip -Tolerance 8 -Description 'Empty-chat editor must use the centered 720-DIP landing column'
+    $workspaceWidthDip = Convert-ToDip -Pixels ([double]$workspace.width) -Dpi $Dpi
+    $expectedLandingWidth = Get-ExpectedLandingWidthDip $workspaceWidthDip
+    Assert-NearlyEqual -Expected $expectedLandingWidth -Actual $composerWidthDip -Tolerance 8 -Description 'Empty-chat editor must use the responsive shared landing column'
     $composerCenter = [double]$composer.x + [double]$composer.width / 2
     $workspaceCenter = [double]$workspace.x + [double]$workspace.width / 2
     $inputCenter = [double]$input.x + [double]$input.width / 2
@@ -385,12 +400,14 @@ function Assert-EmptyTaskLanding([string]$Mode, [string]$TitleId, [string]$Compo
     $input = Get-Element $InputId
     $workspace = Get-Element 'WorkspaceLayoutHost'
     $composerWidthDip = Convert-ToDip -Pixels ([double]$composer.width) -Dpi $Dpi
-    Assert-NearlyEqual -Expected 720 -Actual $composerWidthDip -Tolerance 8 -Description "$Mode empty-task editor must use the shared 720-DIP landing column"
+    $workspaceWidthDip = Convert-ToDip -Pixels ([double]$workspace.width) -Dpi $Dpi
+    $expectedLandingWidth = Get-ExpectedLandingWidthDip $workspaceWidthDip
+    Assert-NearlyEqual -Expected $expectedLandingWidth -Actual $composerWidthDip -Tolerance 8 -Description "$Mode empty-task editor must use the responsive shared landing column"
     $composerCenter = [double]$composer.x + [double]$composer.width / 2
     $workspaceCenter = [double]$workspace.x + [double]$workspace.width / 2
     Assert-NearlyEqual -Expected $workspaceCenter -Actual $composerCenter -Tolerance $EdgeTolerancePx -Description "$Mode empty-task editor must remain centered in the workspace"
     if ([double]$title.x -lt [double]$composer.x -or (Get-Right $title) -gt (Get-Right $composer)) {
-        throw "$Mode empty-task title must remain inside the shared 720-DIP landing column."
+        throw "$Mode empty-task title must remain inside the responsive shared landing column."
     }
     return [pscustomobject]@{
         Mode = $Mode; IsLanding = $true; LeadingPx = [int]$composer.x; TrailingPx = [int](Get-Right $composer)

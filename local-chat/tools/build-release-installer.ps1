@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '1.0.1',
+    [string]$Version = '1.0.2',
     [string]$BackendDirectory,
     [string]$Dotnet = 'dotnet',
     [string]$Iscc,
@@ -10,6 +10,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$expectedAssemblyVersion = [Version]$Version
+if ($expectedAssemblyVersion.Revision -lt 0) { $expectedAssemblyVersion = [Version]"$Version.0" }
 $root = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $root 'src\QwenLocalChat.WinUI\QwenLocalChat.WinUI.csproj'
 $projectDirectory = Split-Path -Parent $project
@@ -58,7 +60,7 @@ if (!$SkipPublish) {
     & $Dotnet publish $project -c Release -r win-x64 --self-contained true `
         -p:WindowsPackageType=None `
         -p:WindowsAppSDKSelfContained=true -p:PublishTrimmed=false -p:PublishReadyToRun=true `
-        -p:Version=$Version -p:AssemblyVersion=$Version.0 -p:FileVersion=$Version.0 -p:InformationalVersion=$Version -p:IncludeSourceRevisionInInformationalVersion=false `
+        -p:Version=$Version -p:AssemblyVersion=$expectedAssemblyVersion -p:FileVersion=$expectedAssemblyVersion -p:InformationalVersion=$Version -p:IncludeSourceRevisionInInformationalVersion=false `
         -o $publishRoot --nologo
     if ($LASTEXITCODE -ne 0) { throw "Self-contained publish failed with exit code $LASTEXITCODE" }
 
@@ -93,6 +95,13 @@ New-Item -ItemType Directory -Force -Path $artifactRoot | Out-Null
 
 $exe = Join-Path $publishRoot 'QwenLocalChat.WinUI.exe'
 if (!(Test-Path -LiteralPath $exe)) { throw "Release executable is missing: $exe" }
+foreach ($productAssembly in 'QwenLocalChat.WinUI.dll', 'QwenLocalChat.Core.dll') {
+    $assemblyPath = Join-Path $publishRoot $productAssembly
+    $actual = [Reflection.AssemblyName]::GetAssemblyName($assemblyPath).Version
+    if ($actual -ne $expectedAssemblyVersion) {
+        throw "$productAssembly has version $actual. Rebuild $expectedAssemblyVersion before packaging."
+    }
+}
 foreach ($xamlPayload in @('resources.pri', 'App.xbf', 'MainWindow.xbf')) {
     if (!(Test-Path -LiteralPath (Join-Path $publishRoot $xamlPayload))) {
         throw "Release payload is missing its own XAML resource: $xamlPayload"
