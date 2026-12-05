@@ -12,6 +12,12 @@ import run
 from operations import wait_for_workspace
 
 
+LANDING_COLUMN_PREFERRED_WIDTH = 720
+LANDING_COLUMN_MAXIMUM_WIDTH = 1040
+LANDING_WIDE_INSET = 96
+LAYOUT_TOLERANCE = 3
+
+
 def work_area(hwnd):
     monitor = win32api.MonitorFromWindow(hwnd, run.con.MONITOR_DEFAULTTONEAREST)
     return win32api.GetMonitorInfo(monitor)["Work"]
@@ -51,6 +57,19 @@ def sample_pages(client, capture=None):
     return samples
 
 
+def landing_column_width(available_width):
+    """Keep the probe's contract identical to WorkspaceLayoutMetrics."""
+    if available_width <= LANDING_COLUMN_PREFERRED_WIDTH:
+        return available_width
+    expanded = max(LANDING_COLUMN_PREFERRED_WIDTH,
+                   available_width - 2 * LANDING_WIDE_INSET)
+    return min(LANDING_COLUMN_MAXIMUM_WIDTH, expanded)
+
+
+def lower_edge(bounds):
+    return bounds["y"] + bounds["h"]
+
+
 def large_interface(root):
     path = root / "local-chat/data/reading-layout.json"
     prefs = run.get(path)
@@ -71,6 +90,33 @@ def measure(exe, out):
         difference = (max(baselines) - min(baselines)) * dpi / 96
         check(difference <= 1.01, f"{label} header baselines differ by {difference:.2f} pixels")
 
+    def check_landing_width(label, sample):
+        host = sample["workspace"]
+        composer = sample["composer"]
+        expected = landing_column_width(host["w"])
+        check(abs(composer["w"] - expected) <= LAYOUT_TOLERANCE,
+              f"{label} composer width {composer['w']:.1f} differs from landing width {expected:.1f}")
+        host_center = host["x"] + host["w"] / 2
+        composer_center = composer["x"] + composer["w"] / 2
+        check(abs(composer_center - host_center) <= LAYOUT_TOLERANCE,
+              f"{label} composer is not centered in its workspace")
+
+    def check_visible_landing_content(label, sample):
+        # This probe runs in a fresh profile whose default artwork is header artwork.
+        # Check the content that is actually rendered, without assuming the artwork
+        # must reserve a fixed vertical share of a short workspace.
+        composer = sample["composer"]
+        heading = sample["heading"]
+        art = sample["art"]
+        check(heading is not None, f"{label} is missing the landing heading")
+        check(art is not None, f"{label} is missing default header artwork")
+        if heading is not None:
+            check(lower_edge(heading) <= composer["y"] + LAYOUT_TOLERANCE,
+                  f"{label} landing heading overlaps the composer")
+        if art is not None:
+            check(lower_edge(art) <= composer["y"] + LAYOUT_TOLERANCE,
+                  f"{label} landing artwork overlaps the composer")
+
     with tempfile.TemporaryDirectory(prefix="localai-placement-") as temp:
         desktop_name = "LocalAIGeometry" + uuid.uuid4().hex[:8]
         desktop = run.svc.CreateDesktop(desktop_name, 0, run.con.MAXIMUM_ALLOWED, None)
@@ -85,24 +131,35 @@ def measure(exe, out):
                   "On first launch the window was not centered in its work area")
             client.resize(960, 740)
             checks["normal"] = sample_pages(client)
+            # This size reaches the 912--1232 DIP response segment after the rail
+            # and outer chrome have consumed their actual width.
+            client.resize(1480, 860)
+            checks["transition"] = sample_pages(client)
             client.resize(1706, 970)
             checks["wide"] = sample_pages(client)
+            # Deliberately stay wide while exercising a workspace below the old
+            # 800-DIP shortcut.  Assertions use rendered bounds, not a guessed art
+            # height or a particular monitor work area.
+            client.resize(1706, 740)
+            checks["wideShort"] = sample_pages(client)
             client.resize("maximize", None)
             checks["maximized"] = sample_pages(client, out / "maximized-chat.png")
-            for size in ("normal", "wide", "maximized"):
+            for size in ("normal", "transition", "wide", "wideShort", "maximized"):
                 for name, sample in checks[size].items():
-                    check_header(f"{size}/{name}", sample["header"], client.dpi)
-                    card = sample["composer"]
-                    width = sample["workspace"]["w"]
-                    if width >= 1150:
-                        check(card["w"] >= min(width * .70, 1080),
-                              f"{size}/{name} uses only {card['w']:.0f} of {width:.0f} DIP")
-                        host = sample["workspace"]
-                        if host["h"] >= 800:
-                            check(card["y"] <= host["y"] + host["h"] / 2,
-                                  f"{size}/{name} still pushes the input below the workspace midpoint")
-                            check(sample["art"] is not None and sample["art"]["h"] >= 155,
-                                  f"{size}/{name} still uses the small-window illustration")
+                    label = f"{size}/{name}"
+                    host = sample["workspace"]
+                    check_header(label, sample["header"], client.dpi)
+                    check_landing_width(label, sample)
+                    if size == "transition":
+                        check(912 < host["w"] < 1232,
+                              f"{label} did not exercise the expanding column at {host['w']:.1f} DIP")
+                    if size == "wideShort":
+                        check_visible_landing_content(label, sample)
+                    if host["w"] >= 1150 and host["h"] >= 800:
+                        check(sample["composer"]["y"] <= host["y"] + host["h"] / 2,
+                              f"{label} pushes the input below the workspace midpoint")
+                        check(sample["art"] is not None and sample["art"]["h"] >= 155,
+                              f"{label} uses the small-window illustration on the wide landing page")
             client.resize("restore", None)
             # Move and resize away from both the old default and the center.
             w = min(round(790 * client.dpi / 96), work[2] - work[0] - 40)
