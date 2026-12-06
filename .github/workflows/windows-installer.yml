@@ -45,6 +45,18 @@ jobs:
           $digest = (Get-FileHash $setup[0].FullName).Hash.ToLowerInvariant()
           "$digest  $($setup[0].Name)" | Set-Content artifacts/releases/SHA256SUMS.txt -Encoding ascii
           "LOCAL_AI_SETUP=$($setup[0].FullName)" >> $env:GITHUB_ENV
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Check the Chinese first-install wizard and custom destination
+        shell: pwsh
+        run: |
+          $python = (Get-Command python.exe -ErrorAction Stop).Source
+          & $python -m pip install --disable-pip-version-check pywin32==312 Pillow==12.3.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $default = if ([IO.DriveInfo]::GetDrives().Where({$_.Name -eq 'D:\' -and $_.DriveType -eq 'Fixed' -and $_.IsReady})) { 'D:\Local AI' } else { "$env:LOCALAPPDATA\Programs\Local AI" }
+          & $python ./local-chat/tests/verify-installer-wizard.py --installer $env:LOCAL_AI_SETUP --expected-dir $default --install-in-disposable-profile --out "$env:RUNNER_TEMP\LocalAI-wizard"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Replay the two Local AI entries and upgrade twice
         shell: powershell
         run: |
@@ -54,16 +66,14 @@ jobs:
           ./local-chat/tests/verify-managed-desktop-shortcut.ps1
           ./local-chat/tests/verify-installer-upgrade.ps1 -Installer $env:LOCAL_AI_SETUP
           ./local-chat/tests/verify-direct-run-registration-guard.ps1 -Dotnet (Get-Command dotnet.exe).Source
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.12'
       - name: Verify the installed window, settings, Start entry and taskbar icon
         shell: powershell
         run: |
           $python = (Get-Command python.exe -ErrorAction Stop).Source
-          & $python -m pip install --disable-pip-version-check pywin32==312 Pillow==12.3.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./local-chat/tests/verify-installed-release.ps1 -ReleaseDirectory "$env:LOCALAPPDATA\Programs\Local AI" -OutputDirectory "$env:RUNNER_TEMP\LocalAI-checks" -Python $python -RequireDesktopShortcut
+          . ./local-chat/tools/get-installed-release.ps1
+          $release = Get-LocalAiInstalledRelease
+          if ($release.Source -ne 'InnoUninstallKey') { throw 'Expected the registered Local AI installation.' }
+          ./local-chat/tests/verify-installed-release.ps1 -ReleaseDirectory $release.InstallLocation -OutputDirectory "$env:RUNNER_TEMP\LocalAI-checks" -Python $python -RequireDesktopShortcut
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: LocalAI-verified-installer
@@ -76,6 +86,7 @@ jobs:
         with:
           name: LocalAI-installer-checks
           path: |
+            ${{ runner.temp }}/LocalAI-wizard/
             ${{ runner.temp }}/LocalAI-*.log
             ${{ runner.temp }}/LocalAI-checks/**/receipt.json
             ${{ runner.temp }}/LocalAI-checks/**/window-layout/maximized-chat.png

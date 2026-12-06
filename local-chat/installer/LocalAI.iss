@@ -1,4 +1,4 @@
-; Local AI's ordinary per-user installer. The release build script supplies
+﻿; Local AI's ordinary per-user installer. The release build script supplies
 ; SourceDir, OutputDir and AppVersion, so this file has no developer-machine paths.
 #ifndef SourceDir
   #error SourceDir must name the staged Local AI release directory.
@@ -19,7 +19,9 @@ AppId={{D7E1A7C6-424E-498B-A53E-0137CE1C5920}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={localappdata}\Programs\Local AI
+DefaultDirName={code:DefaultInstallDir}
+UsePreviousAppDir=yes
+DisableDirPage=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -32,41 +34,48 @@ SetupIconFile={#SourceDir}\Assets\AppIcon.ico
 UninstallDisplayIcon={app}\Assets\AppIcon.ico
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+#include "wizard-style.iss"
 DisableWelcomePage=no
 CloseApplications=yes
 RestartApplications=no
 UsedUserAreasWarning=no
 
 [Languages]
-; Inno Setup's official user compiler ships no Simplified-Chinese language
-; file. Keep the installer buildable from a standard official installation;
-; the installed Local AI application itself is localized separately.
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
+
+[Messages]
+WelcomeLabel1=欢迎安装 Local AI
+WelcomeLabel2=此向导将为当前用户安装 [name/ver]。%n%n你可以选择程序的安装位置。
+SelectDirDesc=选择 Local AI 的程序安装目录。
+SelectDirLabel3=程序文件将安装到以下位置。更新会沿用现有会话和设置。
+FinishedHeadingLabel=Local AI 已安装
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; Excludes: "\release-manifest.json"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\release-manifest.json"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: RetireMovedInstall
 
 Source: "migrate-legacy-local-ai.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon; Check: DesktopShortcutMissing
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Check: ShouldCreateDesktopShortcut
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "启动 {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+#include "install-location.iss"
 var
   MigrationExitCode: Integer;
 
-function DesktopShortcutMissing: Boolean;
+function ShouldCreateDesktopShortcut: Boolean;
 begin
   { Preserve existing shortcuts so migration can inspect their target and custom icon. }
-  Result := not FileExists(ExpandConstant('{userdesktop}\{#AppName}.lnk'));
+  Result := (Moving and FileExists(SavedLink('desktop'))) or
+    (WizardIsTaskSelected('desktopicon') and not FileExists(ExpandConstant('{userdesktop}\{#AppName}.lnk')));
 end;
 
 procedure MigrateLegacyDevelopmentPackage;
@@ -88,7 +97,7 @@ begin
   if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'), Parameters,
     '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
     MigrationExitCode := 1;
-    SuppressibleMsgBox('Local AI installed, but could not start the old-version migration after installation. The old entry was kept. Close any old Local AI window and run this installer again.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('Local AI 已安装。旧版入口迁移未能启动，已保留原入口。请先保存工作并关闭旧版窗口，再运行安装程序。', mbError, MB_OK, IDOK);
     exit;
   end;
   if ExitCode <> 0 then begin
@@ -97,14 +106,21 @@ begin
       Log('Legacy migration result: ' + Failure)
     else
       Log('Legacy migration returned no result file.');
-    SuppressibleMsgBox('Local AI installed, but the old development entry was kept. Close any old Local AI window and run this installer again. Details are in the setup log.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('Local AI 已安装。旧开发版入口仍在使用或未能迁移，请关闭旧版窗口后重新运行安装程序。详细信息见安装日志。', mbError, MB_OK, IDOK);
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := PrepareLocalAiInstall(NeedsRestart);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then
+  if CurStep = ssPostInstall then begin
+    RestoreRelocatedShortcuts;
     MigrateLegacyDevelopmentPackage;
+  end;
 end;
 
 function GetCustomSetupExitCode: Integer;

@@ -1,0 +1,173 @@
+﻿// Location is separate from the user's model and conversation workspace.
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7E1A7C6-424E-498B-A53E-0137CE1C5920}_is1';
+  ProgramName = '{#AppExe}';
+
+var
+  PreviousDir, OldUninstaller: String;
+  Moving: Boolean;
+
+function DriveType(const Root: String): Cardinal;
+  external 'GetDriveTypeW@kernel32.dll stdcall';
+
+function NormalDir(const Path: String): String;
+begin
+  Result := RemoveBackslashUnlessRoot(ExpandFileName(Path));
+end;
+
+function WritableDirectory(const Path: String): Boolean;
+var
+  Source, Probe: String;
+begin
+  { CopyFile with FailIfExists never overwrites an existing file. The filename
+    comes from Inno's private, unique directory for this setup process. }
+  Source := ExpandConstant('{tmp}\write-check');
+  Probe := AddBackslash(Path) + ExtractFileName(ExpandConstant('{tmp}')) + '.probe';
+  Result := SaveStringToFile(Source, '', False) and CopyFile(Source, Probe, True);
+  if Result then Result := DeleteFile(Probe);
+end;
+
+function DefaultInstallDir(Param: String): String;
+var
+  CheckDir: String;
+begin
+  Result := ExpandConstant('{localappdata}\Programs\Local AI');
+  if (DriveType('D:\') <> 3) or not DirExists('D:\') then exit;
+  CheckDir := 'D:\Local AI';
+  if not DirExists(CheckDir) then CheckDir := 'D:\';
+  if not FileExists('D:\Local AI') and WritableDirectory(CheckDir) then
+    Result := 'D:\Local AI';
+end;
+
+function InitializeSetup: Boolean;
+begin
+  if RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', PreviousDir) and
+     (PreviousDir <> '') then PreviousDir := NormalDir(PreviousDir);
+  Result := True;
+end;
+
+function InsideOrEqual(const Path, Parent: String): Boolean;
+begin
+  Result := Pos(Lowercase(AddBackslash(Parent)), Lowercase(AddBackslash(Path))) = 1;
+end;
+
+function LocationError(const Target: String): String;
+begin
+  Result := '';
+  if (ExtractFileDir(Target) = Target) or InsideOrEqual(Target, NormalDir(ExpandConstant('{win}'))) then
+    Result := '请选择普通安装文件夹，不能选择磁盘根目录或 Windows 系统目录。'
+  else if (PreviousDir <> '') and (CompareText(PreviousDir, Target) <> 0) and
+      (InsideOrEqual(Target, PreviousDir) or InsideOrEqual(PreviousDir, Target)) then
+    Result := '新旧安装目录不能互相包含。请选择独立文件夹。';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Reason: String;
+begin
+  Result := True;
+  if CurPageID <> wpSelectDir then exit;
+  Reason := LocationError(NormalDir(WizardDirValue));
+  if Reason <> '' then begin
+    SuppressibleMsgBox(Reason, mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
+function FindOldUninstaller: Boolean;
+var
+  Command, Name: String;
+begin
+  Result := False;
+  if not RegQueryStringValue(HKCU, UninstallKey, 'UninstallString', Command) then exit;
+  OldUninstaller := RemoveQuotes(Trim(Command));
+  Name := Lowercase(ExtractFileName(OldUninstaller));
+  if (CompareText(NormalDir(ExtractFileDir(OldUninstaller)), PreviousDir) <> 0) or
+     (Length(Name) <> 12) or (Copy(Name, 1, 5) <> 'unins') or
+     (StrToIntDef(Copy(Name, 6, 3), -1) < 0) or (Copy(Name, 9, 4) <> '.exe') then exit;
+  Result := FileExists(PreviousDir + '\' + ProgramName) and FileExists(OldUninstaller) and
+            FileExists(ChangeFileExt(OldUninstaller, '.dat'));
+end;
+
+function OldProgramStopped: Boolean;
+var
+  QuotedPath, Command: String;
+  Code: Integer;
+begin
+  QuotedPath := PreviousDir;
+  StringChangeEx(QuotedPath, #39, #39 + #39, True);
+  Command := '$old = ' + #39 + QuotedPath + '\' + #39 + '; ' +
+    '$busy = Get-Process -Name QwenLocalChat.WinUI,llama-server -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.Path -and $_.Path.StartsWith($old,[StringComparison]::OrdinalIgnoreCase) }; ' +
+    'if ($busy) { exit 1 }; exit 0';
+  Result := Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command ' + AddQuotes(Command), '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+function PrepareLocalAiInstall(var NeedsRestart: Boolean): String;
+var
+  Target: String;
+begin
+  Target := NormalDir(WizardDirValue);
+  Result := LocationError(Target);
+  if Result <> '' then exit;
+  Moving := (PreviousDir <> '') and (CompareText(PreviousDir, Target) <> 0);
+  if not Moving then exit;
+  if not FindOldUninstaller then
+    Result := '无法核实旧版的卸载记录。请在原目录升级，或通过 Windows 设置卸载旧版后重试。'
+  else if not OldProgramStopped then
+    Result := '请先保存工作，关闭旧版 Local AI，并停止正在使用旧安装目录的模型后重试。';
+end;
+
+function SavedLink(const Kind: String): String;
+begin
+  Result := ExpandConstant('{tmp}\') + Kind + '.lnk';
+end;
+
+procedure SaveLinkForMove(const Path, Kind: String);
+var
+  Shell, Link: Variant;
+  Icon, Working: String;
+begin
+  if not FileExists(Path) then exit;
+  if not CopyFile(Path, SavedLink(Kind), False) then RaiseException('未能备份现有快捷方式。');
+  Shell := CreateOleObject('WScript.Shell');
+  Link := Shell.CreateShortcut(SavedLink(Kind));
+  if CompareText(Link.TargetPath, PreviousDir + '\' + ProgramName) <> 0 then begin
+    DeleteFile(SavedLink(Kind));
+    exit;
+  end;
+  Link.TargetPath := ExpandConstant('{app}\') + ProgramName;
+  Working := Link.WorkingDirectory;
+  if CompareText(Working, PreviousDir) = 0 then Link.WorkingDirectory := ExpandConstant('{app}');
+  Icon := Link.IconLocation;
+  if (Pos(Lowercase(PreviousDir + '\' + ProgramName + ','), Lowercase(Icon)) = 1) or
+     (Pos(Lowercase(PreviousDir + '\Assets\AppIcon.ico,'), Lowercase(Icon)) = 1) then
+    Link.IconLocation := ExpandConstant('{app}') + Copy(Icon, Length(PreviousDir) + 1, Length(Icon));
+  Link.Save;
+end;
+
+// Called after the new payload has been written and before [Icons] and the
+// uninstall registry key are updated. The original uninstall log owns cleanup.
+procedure RetireMovedInstall;
+var
+  Code: Integer;
+begin
+  if not Moving then exit;
+  if not FindOldUninstaller or not OldProgramStopped then
+    RaiseException('旧版程序仍在使用或卸载记录已更改。请关闭旧版后重试。');
+  SaveLinkForMove(ExpandConstant('{userdesktop}\Local AI.lnk'), 'desktop');
+  SaveLinkForMove(ExpandConstant('{userprograms}\Local AI.lnk'), 'start');
+  if not Exec(OldUninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
+       ewWaitUntilTerminated, Code) or (Code <> 0) or FileExists(PreviousDir + '\' + ProgramName) then
+    RaiseException('旧版程序文件未能卸载。请关闭占用该目录的程序后重试。');
+end;
+
+procedure RestoreRelocatedShortcuts;
+begin
+  if not Moving then exit;
+  if FileExists(SavedLink('start')) and not CopyFile(SavedLink('start'), ExpandConstant('{userprograms}\Local AI.lnk'), False) then
+    RaiseException('未能恢复开始菜单快捷方式。');
+  if FileExists(SavedLink('desktop')) and not CopyFile(SavedLink('desktop'), ExpandConstant('{userdesktop}\Local AI.lnk'), False) then
+    RaiseException('未能恢复桌面快捷方式。');
+end;

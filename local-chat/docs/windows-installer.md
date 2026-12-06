@@ -2,6 +2,10 @@
 
 在 [GitHub Releases](https://github.com/luokow/Local-AI-Desktop/releases/latest) 下载最新版的 `LocalAI-Setup-*.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。安装程序按当前 Windows 用户安装，不会请求管理员权限。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
 
+安装向导沿用桌面和任务栏图标的深靛色、白色对话气泡和金色细节。首次安装默认推荐 `D:\Local AI`，没有可用的 D 盘时使用当前用户的本地程序目录。点“下一步”进入“选择目标位置”，可直接输入路径或点“浏览”选择。升级时先显示上次使用的目录。
+
+安装向导使用简体中文。其翻译资源为 `installer/ChineseSimplified.isl`，随源码保留上游的维护者和来源说明。[Inno Setup 简体中文资源](https://github.com/jrsoftware/issrc/blob/main/Files/Languages/ChineseSimplified.isl)。构建环境不需要预装中文语言包。
+
 ## 第一次使用
 
 - **对话**。安装程序自带 llama.cpp 的 x64 CPU 推理引擎。准备一个兼容的 GGUF，在“设置 → 文本模型”导入模型或选择模型路径，再启动模型。想使用现有 GPU 后端时，可在模型档案里指定对应的 `llama-server.exe`。
@@ -19,7 +23,7 @@
 
 ## 从源码生成安装包
 
-构建机需要项目固定的 .NET 10 SDK、Windows SDK 10.0.26100、Inno Setup 6。运行以下命令，输出位于仓库的 `artifacts\releases`。
+构建机需要项目固定的 .NET 10 SDK、Windows SDK 10.0.26100、Inno Setup 6.7 或更高的 6.x 版本。运行以下命令，输出位于仓库的 `artifacts\releases`。
 
 ```powershell
 .\local-chat\tools\build-release-installer.ps1 -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'

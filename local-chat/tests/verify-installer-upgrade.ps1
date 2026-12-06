@@ -1,4 +1,4 @@
-<# Exercise the original two Start entries in a disposable Windows profile. #>
+﻿<# Exercise the original two Start entries in a disposable Windows profile. #>
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Installer)
 
@@ -18,9 +18,11 @@ $installed = Join-Path $env:LOCALAPPDATA 'Programs\Local AI\QwenLocalChat.WinUI.
 if ((Get-AppxPackage -Name $identity) -or (Test-Path $fixture) -or (Test-Path $userRoot) -or (Test-Path $installed)) {
     throw 'The upgrade replay requires an unused Local AI profile.'
 }
-function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TASKS=desktopicon') {
+function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TASKS=desktopicon', [string]$Destination) {
     $log = Join-Path $env:RUNNER_TEMP $LogName
-    $p = Start-Process -FilePath $Path -ArgumentList @('/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',$Tasks,('/LOG="' + $log + '"')) -WindowStyle Hidden -Wait -PassThru
+    $arguments = @('/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',$Tasks,('/LOG="' + $log + '"'))
+    if ($Destination) { $arguments += '/DIR="' + $Destination + '"' }
+    $p = Start-Process -FilePath $Path -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($p.ExitCode -ne 0) {
         Get-Content -LiteralPath $log -Tail 30
         throw "Installer returned $($p.ExitCode)."
@@ -92,3 +94,32 @@ if ($savedLink.TargetPath -ne $installed -or $savedLink.IconLocation -ne "$custo
     throw 'Repeating setup with the desktop option checked overwrote the migrated shortcut settings.'
 }
 Write-Output 'PASS reproduced the two 1.0.0 Start entries, retired the registered development copy and kept the old workspace on both upgrades.'
+
+# Change the program location, retaining an unrelated file in the previous directory.
+. (Join-Path $root 'tools\get-installed-release.ps1')
+$original = Get-LocalAiInstalledRelease
+if ($original.Source -ne 'InnoUninstallKey' -or $original.Executable -ne $installed) {
+    throw 'An in-place upgrade unexpectedly changed the prior installed location.'
+}
+$userFile = Join-Path $original.InstallLocation 'user-note.txt'
+[IO.File]::WriteAllText($userFile, 'Keep this file during relocation.')
+$customDirectory = Join-Path $fixture 'Custom Programs\Local AI'
+Install-LocalAI $Installer 'LocalAI-change-location.log' '/MERGETASKS=!desktopicon' $customDirectory
+$relocated = Get-LocalAiInstalledRelease
+if ($relocated.Source -ne 'InnoUninstallKey' -or $relocated.InstallLocation -ne $customDirectory) {
+    throw 'Directory selection did not update the registered installation.'
+}
+if ((Test-Path -LiteralPath $installed) -or
+    @(Get-ChildItem -LiteralPath $original.InstallLocation -Filter 'unins*.exe' -File).Count -or
+    !(Test-Path -LiteralPath $userFile)) {
+    throw 'Relocation did not cleanly separate installed files from unrelated user files.'
+}
+Install-LocalAI $Installer 'LocalAI-repeat-custom-directory.log'
+$retained = Get-LocalAiInstalledRelease
+$linkAfterMove = $wsh.CreateShortcut($deskLink)
+if ($retained.InstallLocation -ne $customDirectory -or $linkAfterMove.TargetPath -ne $retained.Executable -or
+    $linkAfterMove.IconLocation -ne "$customIcon,0" -or $linkAfterMove.Description -ne 'Existing Local AI shortcut' -or
+    [IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
+    throw 'Upgrading in the custom directory changed user data, shortcut preferences, or location.'
+}
+Write-Output 'PASS program relocation and subsequent in-place update.'
