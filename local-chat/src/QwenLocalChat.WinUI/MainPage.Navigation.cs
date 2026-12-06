@@ -78,31 +78,36 @@ public sealed partial class MainPage
             ? WorkspaceHistoryPolicy.MostRecent(VideoPanel.Sessions,
                 WorkspaceHistoryPolicy.HasVideoWork, session => session.UpdatedAt, maximum: int.MaxValue)
                 .Select(session => new RailHistoryItem(
-                    RailHistoryWorkspace.Video, session.Id, WorkspaceHistoryPolicy.VideoTitle(session), "\uE714",
+                    RailHistoryWorkspace.Video, session.Id, DisplayVideoTitle(session), "\uE714",
                     session.Id == VideoPanel.ActiveSession.Id))
                 .ToArray()
             : SelectedWorkspace == HanhuaModeItem
                 ? WorkspaceHistoryPolicy.MostRecent(HanhuaPanel.Sessions,
                     WorkspaceHistoryPolicy.HasHanhuaWork, session => session.UpdatedAt, maximum: int.MaxValue)
                     .Select(session => new RailHistoryItem(
-                        RailHistoryWorkspace.Hanhua, session.Id, session.Title, "\uE8C1",
+                        RailHistoryWorkspace.Hanhua, session.Id, DisplayHanhuaTitle(session), "\uE8C1",
                         session.Id == HanhuaPanel.ActiveSession.Id))
                     .ToArray()
                 : WorkspaceHistoryPolicy.MostRecent(_sessions.Sessions,
                     WorkspaceHistoryPolicy.HasConversationContent, session => session.UpdatedAt, maximum: int.MaxValue)
                     .Select(session => new RailHistoryItem(
-                        RailHistoryWorkspace.Chat, session.Id, session.Title, "\uE8BD",
+                        RailHistoryWorkspace.Chat, session.Id, DisplayConversationTitle(session), "\uE8BD",
                         session.Id == _sessions.Active.Id))
                     .ToArray();
 
-        RailHistoryTitle.Text = SelectedWorkspace == VideoModeItem ? "最近视频"
-            : SelectedWorkspace == HanhuaModeItem ? "最近汉化" : "最近对话";
+        RailHistoryTitle.Text = SelectedWorkspace == VideoModeItem
+            ? UiLanguage.Pick("最近视频", "Recent videos")
+            : SelectedWorkspace == HanhuaModeItem
+                ? UiLanguage.Pick("最近汉化", "Recent translations")
+                : UiLanguage.Pick("最近对话", "Recent chats");
         _currentHistoryItem = workspace is null ? null : eligible.FirstOrDefault(item => item.IsActive);
         _recentItems = workspace is null ? [] : preferences.History(workspace, eligible, item => item.SessionId).ToArray();
         PinCurrentWorkspaceItem.IsEnabled = _currentHistoryItem is not null;
-        string pinLabel = _currentHistoryItem is not null && preferences.IsPinned(workspace!, _currentHistoryItem.SessionId)
-            ? "取消置顶当前项目" : "置顶当前项目";
-        PinCurrentGlyph.Glyph = pinLabel.StartsWith("取消") ? "\uE77A" : "\uE718";
+        bool currentIsPinned = _currentHistoryItem is not null && preferences.IsPinned(workspace!, _currentHistoryItem.SessionId);
+        string pinLabel = currentIsPinned
+            ? UiLanguage.Pick("取消置顶当前项目", "Unpin current item")
+            : UiLanguage.Pick("置顶当前项目", "Pin current item");
+        PinCurrentGlyph.Glyph = currentIsPinned ? "\uE77A" : "\uE718";
         ToolTipService.SetToolTip(PinCurrentWorkspaceItem, pinLabel);
         AutomationProperties.SetName(PinCurrentWorkspaceItem, pinLabel);
         RailHistoryEntries.Children.Clear();
@@ -127,15 +132,22 @@ public sealed partial class MainPage
             };
             var kind = item.Workspace switch
             {
-                RailHistoryWorkspace.Video => "视频",
-                RailHistoryWorkspace.Hanhua => "汉化任务",
-                _ => "对话"
+                RailHistoryWorkspace.Video => UiLanguage.Pick("视频", "video"),
+                RailHistoryWorkspace.Hanhua => UiLanguage.Pick("汉化任务", "translation task"),
+                _ => UiLanguage.Pick("对话", "conversation")
             };
-            AutomationProperties.SetName(button, $"打开{kind} {item.Title}");
+            AutomationProperties.SetName(button, UiLanguage.IsEnglish
+                ? $"Open {kind} {item.Title}"
+                : $"打开{kind} {item.Title}");
             AutomationProperties.SetAutomationId(button, $"RailHistory_{item.Workspace}_{item.SessionId}");
             ToolTipService.SetToolTip(button, item.Title);
             var context = new MenuFlyout();
-            var toggle = new MenuFlyoutItem { Text = preferences.IsPinned(workspace!, item.SessionId) ? "取消置顶" : "置顶" };
+            var toggle = new MenuFlyoutItem
+            {
+                Text = preferences.IsPinned(workspace!, item.SessionId)
+                    ? UiLanguage.Pick("取消置顶", "Unpin")
+                    : UiLanguage.Pick("置顶", "Pin")
+            };
             toggle.Click += (_, _) => ToggleHistoryPin(item);
             context.Items.Add(toggle);
             button.ContextFlyout = context;
@@ -201,7 +213,9 @@ public sealed partial class MainPage
             default:
                 ModeSelector.SelectedItem = ChatModeItem;
                 var chat = _sessions.Find(item.SessionId);
-                if (chat is not null) SessionPicker.SelectedItem = chat;
+                if (chat is not null)
+                    SessionPicker.SelectedItem = SessionPicker.Items.OfType<SessionPickerItem<ConversationSession>>()
+                        .FirstOrDefault(candidate => candidate.Session.Id == chat.Id);
                 InputBox.Focus(FocusState.Keyboard);
                 break;
         }
@@ -210,10 +224,12 @@ public sealed partial class MainPage
     private void UpdateRailWorkspaceAction()
     {
         var (label, name, tooltip) = SelectedWorkspace == VideoModeItem
-            ? ("新建视频", "新建视频窗口", "新建视频窗口。正在生成的任务会留在原窗口。")
+            ? (UiLanguage.Pick("新建视频", "New video"), UiLanguage.Pick("新建视频窗口", "New video window"),
+                UiLanguage.Pick("新建视频窗口。正在生成的任务会留在原窗口。", "Create a new video window. Generating jobs remain in their current window."))
             : SelectedWorkspace == HanhuaModeItem
-                ? ("新建汉化", "新建汉化任务", "新建汉化任务。若已有任务运行，新任务会排队。")
-                : ("新建对话", "新建对话", "新建对话");
+                ? (UiLanguage.Pick("新建汉化", "New translation"), UiLanguage.Pick("新建汉化任务", "New translation task"),
+                    UiLanguage.Pick("新建汉化任务。若已有任务运行，新任务会排队。", "Create a new translation task. If another task is running, it will queue."))
+                : (UiLanguage.Pick("新建对话", "New chat"), UiLanguage.Pick("新建对话", "New chat"), UiLanguage.Pick("新建对话", "New chat"));
         NewChatRailLabel.Text = label;
         AutomationProperties.SetName(NewSessionButton, name);
         ToolTipService.SetToolTip(NewSessionButton, tooltip);

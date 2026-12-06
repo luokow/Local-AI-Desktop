@@ -46,6 +46,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private bool _populatingProfiles;
     private bool _isClosing;
     private bool _compositionReady;
+    private bool _syncingCompactSettingsPagePicker;
     private bool _populatingReadingLayout = true;
     private ReadingLayoutPreferences _readingLayout = ReadingLayoutPreferences.SafeDefaults;
     private string _layoutWorkspace = "chat";
@@ -56,6 +57,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     public RuntimeSettingsPanel()
     {
         InitializeComponent();
+        LanguagePicker.SelectedIndex = UiLanguage.Selected == UiLanguage.English ? 1 : 0;
+        SyncCompactSettingsPagePicker();
         ConfigureTemperatureBox();
         ConfigurePenaltyBoxes();
         ConfigureIntegerBoxes();
@@ -147,6 +150,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             SettingsSectionKind.Starter => StarterSettingsSectionItem,
             _ => TextSettingsSectionItem,
         };
+        SyncCompactSettingsPagePicker();
         ApplySectionVisibility(kind);
         IsEnabled = true;
         IsHitTestVisible = true;
@@ -230,14 +234,68 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void SectionWidthChanged(object sender, SizeChangedEventArgs e)
     {
         var compact = e.NewSize.Width < 500;
-        TextSettingsSectionItem.Text = compact ? "文本" : "文本模型";
-        VideoSettingsSectionItem.Text = compact ? "视频" : "视频模型";
-        ReadingSettingsSectionItem.Text = compact ? "阅读" : "阅读与布局";
-        StarterSettingsSectionItem.Text = compact ? "快捷" : "快捷模块";
+        TextSettingsSectionItem.Text = UiLanguage.Pick(compact ? "文本" : "文本模型", "Text models");
+        VideoSettingsSectionItem.Text = UiLanguage.Pick(compact ? "视频" : "视频模型", "Video models");
+        ReadingSettingsSectionItem.Text = UiLanguage.Pick(compact ? "阅读" : "阅读与布局", "Reading & layout");
+        StarterSettingsSectionItem.Text = UiLanguage.Pick(compact ? "快捷" : "快捷模块", "Shortcuts");
+        UpdateCompactSettingsPagePicker(e.NewSize.Width);
     }
 
     private void SettingsSectionSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-        => ApplySectionVisibility(CurrentSection);
+    {
+        SyncCompactSettingsPagePicker();
+        ApplySectionVisibility(CurrentSection);
+    }
+
+    private void CompactSettingsPagePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingCompactSettingsPagePicker
+            || CompactSettingsPagePicker.SelectedItem is not ComboBoxItem { Tag: string selectorName })
+            return;
+
+        var item = SelectorItemForName(selectorName);
+        if (item is null || SettingsSectionSelector.SelectedItem == item) return;
+        SettingsSectionSelector.SelectedItem = item;
+    }
+
+    private void UpdateCompactSettingsPagePicker(double availableWidth)
+    {
+        // The compact Chinese labels still fit at this width. English needs a picker before the
+        // seven full labels are clipped, which is the original narrow-window regression.
+        var usePicker = UiLanguage.IsEnglish && availableWidth < 720;
+        SettingsSectionSelector.Visibility = usePicker ? Visibility.Collapsed : Visibility.Visible;
+        CompactSettingsPagePicker.Visibility = usePicker ? Visibility.Visible : Visibility.Collapsed;
+        SyncCompactSettingsPagePicker();
+    }
+
+    private void SyncCompactSettingsPagePicker()
+    {
+        var name = SettingsSectionSelector.SelectedItem is FrameworkElement element ? element.Name : null;
+        if (string.IsNullOrWhiteSpace(name)) return;
+        _syncingCompactSettingsPagePicker = true;
+        try
+        {
+            CompactSettingsPagePicker.SelectedItem = CompactSettingsPagePicker.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, name, StringComparison.Ordinal));
+        }
+        finally
+        {
+            _syncingCompactSettingsPagePicker = false;
+        }
+    }
+
+    private SelectorBarItem? SelectorItemForName(string name) => name switch
+    {
+        nameof(GeneralSettingsSectionItem) => GeneralSettingsSectionItem,
+        nameof(TextSettingsSectionItem) => TextSettingsSectionItem,
+        nameof(VideoSettingsSectionItem) => VideoSettingsSectionItem,
+        nameof(HanhuaSettingsSectionItem) => HanhuaSettingsSectionItem,
+        nameof(ReadingSettingsSectionItem) => ReadingSettingsSectionItem,
+        nameof(AppearanceSettingsSectionItem) => AppearanceSettingsSectionItem,
+        nameof(StarterSettingsSectionItem) => StarterSettingsSectionItem,
+        _ => null,
+    };
 
     private string CurrentSection
         => SettingsSectionSelector.SelectedItem == GeneralSettingsSectionItem ? SettingsSectionKind.General
@@ -267,8 +325,10 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         if (ResetSettingsButton is not null)
         {
             var general = kind == SettingsSectionKind.General;
-            ResetSettingsButton.Content = general ? "恢复启动默认值" : "恢复默认值";
-            AutomationProperties.SetName(ResetSettingsButton, general ? "恢复启动默认值" : "恢复默认值");
+            ResetSettingsButton.Content = UiLanguage.Pick(general ? "恢复启动默认值" : "恢复默认值",
+                general ? "Restore startup defaults" : "Restore defaults");
+            AutomationProperties.SetName(ResetSettingsButton, UiLanguage.Pick(general ? "恢复启动默认值" : "恢复默认值",
+                general ? "Restore startup defaults" : "Restore defaults"));
         }
         if (VideoProfileParametersExpander is not null)
             VideoProfileParametersExpander.IsExpanded = kind == SettingsSectionKind.Video;
@@ -476,8 +536,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             SettingsPageColumn.Padding = normalized.CompactDensity ? new Thickness(24, 16, 24, 12) : new Thickness(36, 24, 36, 16);
             ApplySettingsUiFontSize(normalized.UiFontSize);
             ReadingLayoutStatusText.Text = normalized.ManualInputRatio is null
-                ? "卡片高度自动调整"
-                : $"三页共用手动高度 {normalized.ManualInputRatio.Value:P0}";
+                ? UiLanguage.Pick("卡片高度自动调整", "Composer height adjusts automatically")
+                : UiLanguage.Pick($"三页共用手动高度 {normalized.ManualInputRatio.Value:P0}",
+                    $"Shared manual composer height {normalized.ManualInputRatio.Value:P0}");
         }
         finally
         {
@@ -887,13 +948,17 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         var normalized = support.Normalized();
         var limits = new List<string>
         {
-            "生成、历史轮数和附件按这个档案单独保存。切换档案后，下面这些设置换成该档案自己的记录。",
-            normalized.Reasoning ? "思考模式可以单独开关。" : "此模型不使用思考模式。",
+            UiLanguage.Pick("生成、历史轮数和附件按这个档案单独保存。切换档案后，下面这些设置换成该档案自己的记录。",
+                "Generation, history, and attachments are stored for this profile. Switching profiles loads its own settings."),
+            normalized.Reasoning ? UiLanguage.Pick("思考模式可以单独开关。", "Reasoning can be turned on or off.")
+                : UiLanguage.Pick("此模型不使用思考模式。", "This model does not use reasoning."),
         };
         if (!normalized.ImageAttachments && !normalized.AudioAttachments && !normalized.VideoAttachments)
-            limits.Add("只支持文本附件。");
-        limits.Add($"上下文 {normalized.ContextMinimum}–{normalized.ContextMaximum}。");
-        TextModelSettingsCardTitle.Text = $"{profile.DisplayName} 的设置记录";
+            limits.Add(UiLanguage.Pick("只支持文本附件。", "Only text attachments are supported."));
+        limits.Add(UiLanguage.Pick($"上下文 {normalized.ContextMinimum}–{normalized.ContextMaximum}。",
+            $"Context {normalized.ContextMinimum}–{normalized.ContextMaximum}."));
+        TextModelSettingsCardTitle.Text = UiLanguage.Pick($"{profile.DisplayName} 的设置记录",
+            $"Settings for {profile.DisplayName}");
         TextModelSettingsCardSummary.Text = string.Join(string.Empty, limits);
     }
 
@@ -966,7 +1031,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             VideoHeightBox.Value = Math.Clamp(value.Height, capabilities.MinimumDimension, capabilities.MaximumDimension);
             VideoDurationBox.Value = Math.Clamp(value.DurationSeconds, capabilities.MinimumDurationSeconds, capabilities.MaximumDurationSeconds);
             VideoStepsBox.Value = Math.Clamp(value.Steps, capabilities.MinimumSteps, capabilities.MaximumSteps);
-            VideoModelSettingsCardTitle.Text = $"{profile.DisplayName} 的设置记录";
+            VideoModelSettingsCardTitle.Text = UiLanguage.Pick($"{profile.DisplayName} 的设置记录",
+                $"Settings for {profile.DisplayName}");
         }
         else
         {
@@ -979,7 +1045,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         VideoRandomSeedToggle.IsOn = value.RandomSeed;
         SelectTaggedItem(VideoOutputFormatBox, value.OutputFormat);
         SelectTaggedItem(VideoCodecBox, value.VideoCodec);
-        VideoModelSettingsCardSummary.Text = "分辨率、时长、步数和种子按这个视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。";
+        VideoModelSettingsCardSummary.Text = UiLanguage.Pick(
+            "分辨率、时长、步数和种子按这个视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。",
+            "Resolution, duration, steps, and seed are stored for this video profile. Switching profiles loads its own generation defaults.");
     }
 
     private VideoGenerationSettings ReadVideoCard()
@@ -1009,7 +1077,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ApplyVideoCapabilities();
         var capabilities = profile.Capabilities;
         VideoModelProfileDetails.Text = $"{profile.Adapter}  /  {profile.Service.BindHost}:{profile.Service.Port}  /  {capabilities.FramesPerSecond} fps";
-        VideoCapabilityHint.Text = $"保存后用于下一次视频生成。宽高 {capabilities.MinimumDimension}–{capabilities.MaximumDimension}，步进 {capabilities.DimensionStep}；时长 {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} 秒；步数 {capabilities.MinimumSteps}–{capabilities.MaximumSteps}。";
+        VideoCapabilityHint.Text = UiLanguage.Pick(
+            $"保存后用于下一次视频生成。宽高 {capabilities.MinimumDimension}–{capabilities.MaximumDimension}，步进 {capabilities.DimensionStep}；时长 {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} 秒；步数 {capabilities.MinimumSteps}–{capabilities.MaximumSteps}。",
+            $"Used for the next video. Dimensions {capabilities.MinimumDimension}–{capabilities.MaximumDimension}, step {capabilities.DimensionStep}; duration {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} seconds; steps {capabilities.MinimumSteps}–{capabilities.MaximumSteps}.");
         VideoProfileDisplayNameBox.Text = profile.DisplayName;
         VideoProfileFpsBox.Value = capabilities.FramesPerSecond;
         VideoProfileAlignmentMultipleBox.Value = capabilities.AlignmentMultiple;
@@ -1176,7 +1246,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private VideoModelProfile BuildEditedVideoProfile()
     {
-        var selected = SelectedVideoProfile ?? throw new InvalidOperationException("请先选择视频模型档案。");
+        var selected = SelectedVideoProfile ?? throw new InvalidOperationException(UiLanguage.Pick("请先选择视频模型档案。", "Choose a video model profile first."));
         var media = selected.EffectiveMedia;
         return selected with
         {
@@ -1237,6 +1307,65 @@ public sealed partial class RuntimeSettingsPanel : UserControl
            || BuildEditedVideoProfile() != _openedVideoProfile
            || BuildEditedHanhuaFillProfile() != _openedHanhuaFillProfile;
 
+    private static string PhraseEditorLabel(VideoPromptPhraseEditor editor)
+    {
+        if (!UiLanguage.IsEnglish) return editor.Label;
+        return editor.Key switch
+        {
+            "extraDescriptionPrefix" => "Additional visual prefix",
+            "extraSoundPrefix" => "Additional sound prefix",
+            "extraMusicPrefix" => "Additional music prefix",
+            "extraIdentityPrefix" => "Additional identity prefix",
+            "style" => "Visual style line",
+            "soundscape" => "Ambient sound",
+            "music" => "Music",
+            "summaryTag" => "Task tag",
+            "personDefinition" => "Person definition",
+            "appearanceClause" => "Appearance clause",
+            "characterClause" => "Multi-person clause",
+            "appearanceSummary" => "Appearance summary",
+            "appearanceRetention" => "Appearance retention",
+            "appearanceDetail" => "Appearance detail",
+            "poseClause" => "Pose and action clause",
+            "poseSummary" => "Pose summary",
+            "poseRetention" => "Pose retention",
+            "poseDetail" => "Pose detail",
+            "poseReplaceDetail" => "Pose replacement line",
+            "poseContinueDetail" => "Pose continuation line",
+            "clothingClause" => "Clothing clause",
+            "clothingSummary" => "Clothing summary",
+            "clothingRetention" => "Clothing retention",
+            "clothingDetail" => "Clothing detail",
+            "standalonePoseDefinition" => "Standalone pose definition",
+            "standalonePoseSummary" => "Standalone pose summary",
+            "standalonePoseRetention" => "Standalone pose retention",
+            "standalonePoseDetail" => "Standalone pose detail",
+            "sceneDefinition" => "Scene definition",
+            "sceneSummary" => "Scene summary",
+            "sceneRetention" => "Scene retention",
+            "sceneDetail" => "Scene detail",
+            "styleDefinition" => "Style definition",
+            "styleSummary" => "Style summary",
+            "styleRetention" => "Style retention",
+            "styleDetail" => "Style detail",
+            "weakDefinition" => "Weak-reference definition",
+            "weakSummary" => "Weak-reference summary",
+            "weakRetention" => "Weak-reference retention",
+            "weakDetail" => "Weak-reference detail",
+            "videoDefinition" => "Reference video definition",
+            "videoOfSubjectDefinition" => "Subject-with-video definition",
+            "videoSummary" => "Reference video summary",
+            "videoRetention" => "Reference video retention",
+            "videoDetail" => "Reference video detail",
+            "videoOfSubjectDetail" => "Subject-with-video detail",
+            "audioDefinition" => "Reference audio definition",
+            "audioSummary" => "Reference audio summary",
+            "audioRetention" => "Reference audio retention",
+            "audioDetail" => "Reference audio detail",
+            _ => editor.Label
+        };
+    }
+
     private void EnsurePhraseEditors()
     {
         if (_phraseBoxes.Count > 0 || VideoPromptPhraseHost is null) return;
@@ -1246,14 +1375,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                 && editor.Key.EndsWith("Prefix", StringComparison.Ordinal);
             var box = new TextBox
             {
-                Header = editor.Label,
+                Header = PhraseEditorLabel(editor),
                 AcceptsReturn = !prefix,
                 TextWrapping = TextWrapping.Wrap,
                 MinHeight = prefix ? 36 : 52,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
             };
             AutomationProperties.SetAutomationId(box, editor.AutomationId);
-            AutomationProperties.SetName(box, editor.Label);
+            AutomationProperties.SetName(box, PhraseEditorLabel(editor));
             _phraseBoxes[editor.Key] = box;
             var host = prefix && VideoPromptPrefixHost is not null
                 ? VideoPromptPrefixHost
@@ -1424,7 +1553,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             && IsSemanticallySameVideoProfile(selected, editedVideoProfile))
             editedVideoProfile = selected;
         var errors = candidate.Validate().ToList();
-        if (string.IsNullOrWhiteSpace(editedVideoProfile.DisplayName)) errors.Add("视频档案显示名称不能为空");
+        if (string.IsNullOrWhiteSpace(editedVideoProfile.DisplayName)) errors.Add(UiLanguage.Pick("视频档案显示名称不能为空", "Video profile display name is required"));
         errors.AddRange(editedVideoProfile.Capabilities.ValidateDefinition());
         errors.AddRange(editedVideoProfile.EffectiveMedia.ValidateDefinition());
         errors.AddRange(editedVideoProfile.EffectiveWorkflow.Validate());
@@ -1478,15 +1607,16 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         {
             var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(profile.Service.OutputDirectory);
             message = await Windows.System.Launcher.LaunchFolderAsync(folder)
-                ? "已打开视频输出目录。" : "Windows 未能打开此目录。";
+                ? UiLanguage.Pick("已打开视频输出目录。", "Opened the video output folder.")
+                : UiLanguage.Pick("Windows 未能打开此目录。", "Windows could not open this folder.");
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            message = "此档案的输出目录尚不存在。";
+            message = UiLanguage.Pick("此档案的输出目录尚不存在。", "This profile's output folder does not exist yet.");
         }
         catch (Exception error)
         {
-            message = $"无法打开视频输出目录：{error.Message}";
+            message = UiLanguage.Pick($"无法打开视频输出目录：{error.Message}", $"Could not open the video output folder: {error.Message}");
         }
         if (SelectedVideoProfile != profile) return;
         VideoOutputDirectoryFeedback.Text = message;
@@ -1494,6 +1624,20 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     private static int Whole(NumberBox box) => SettingsNumberInput.Whole(box.Text, box.Value);
+
+    private void LanguagePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string language } } picker) return;
+        try
+        {
+            UiLanguage.Save(language);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            picker.SelectedIndex = UiLanguage.Selected == UiLanguage.English ? 1 : 0;
+            ShowSaveFailure(UiLanguage.Pick("无法保存界面语言。", "Could not save the interface language.") + " " + error.Message);
+        }
+    }
 
     private static double Decimal(NumberBox box) => SettingsNumberInput.Decimal(box.Text, box.Value);
 

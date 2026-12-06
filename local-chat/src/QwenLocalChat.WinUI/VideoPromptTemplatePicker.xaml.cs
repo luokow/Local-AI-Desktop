@@ -57,7 +57,7 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
         _dutyBoxes.Clear();
         _sizeBox = null;
         _selected = spec;
-        TemplateDescriptionText.Text = spec?.Description ?? "当前模式没有可插入的模板。";
+        TemplateDescriptionText.Text = spec?.Description ?? UiLanguage.Pick("当前模式没有可插入的模板。", "No templates are available for this mode.");
         if (spec is null) return;
 
         if (spec.Kind == VideoPromptTemplateKind.CustomPictureDuties)
@@ -93,7 +93,9 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
             var selectedSize = Math.Clamp(Math.Max(uploaded, spec.MinSize), spec.MinSize, spec.MaxSize);
             _sizeBox = new ComboBox
             {
-                Header = spec.Kind == VideoPromptTemplateKind.Characters ? "人物数量" : "数量",
+                Header = spec.Kind == VideoPromptTemplateKind.Characters
+                    ? UiLanguage.Pick("人物数量", "Number of characters")
+                    : UiLanguage.Pick("数量", "Count"),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 ItemsSource = sizes,
                 SelectedItem = selectedSize,
@@ -167,7 +169,7 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
         var spec = ActiveSpec();
         if (spec is null)
         {
-            ShowError("请先选择模板。");
+            ShowError(UiLanguage.Pick("请先选择模板。", "Select a template first."));
             return;
         }
 
@@ -178,14 +180,14 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
             {
                 if (box.SelectedItem is not VideoPromptDutyChoice duty)
                 {
-                    ShowError("请给每张图选择职责。");
+                    ShowError(UiLanguage.Pick("请给每张图选择职责。", "Choose a role for every image."));
                     return;
                 }
                 duties.Add((index, duty.Duty));
             }
             if (duties.All(item => item.Duty == VideoPromptPictureDuty.Unused))
             {
-                ShowError("至少给一张图选择职责。");
+                ShowError(UiLanguage.Pick("至少给一张图选择职责。", "Choose a role for at least one image."));
                 return;
             }
             TemplateErrorText.Visibility = Visibility.Collapsed;
@@ -203,7 +205,9 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
             if (!_slotBoxes.TryGetValue(role.Key, out var box)
                 || box.SelectedItem is not VideoPromptMediaChoice choice)
             {
-                ShowError($"请选择「{role.Label}」对应的素材。需要 {spec.Roles.Count} 份。");
+                ShowError(UiLanguage.IsEnglish
+                    ? $"Choose media for “{role.Label}”. {spec.Roles.Count} item(s) required."
+                    : $"请选择「{role.Label}」对应的素材。需要 {spec.Roles.Count} 份。");
                 return;
             }
             assignments[role.Key] = choice.Index;
@@ -211,7 +215,7 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
 
         if (!VideoPromptTemplates.TryValidate(spec, assignments, out var error))
         {
-            ShowError(error ?? "模板角色分配无效。");
+            ShowError(error ?? UiLanguage.Pick("模板角色分配无效。", "The template role assignment is invalid."));
             return;
         }
 

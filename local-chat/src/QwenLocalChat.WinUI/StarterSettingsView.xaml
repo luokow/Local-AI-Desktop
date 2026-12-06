@@ -4,9 +4,9 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel x:Name="StarterRoot" Spacing="10">
-        <TextBlock Text="聊天页点击模块会填入这里保存的提示词。未保存的编辑会留在这里，切换模块前需要先保存或放弃。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,0" />
+        <TextBlock x:Uid="StarterSettingsViewTextBlockSelectAShortcutInChatTo" Text="聊天页点击模块会填入这里保存的提示词。未保存的编辑会留在这里，切换模块前需要先保存或放弃。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,0" />
 
-        <toolkit:SettingsCard
+        <toolkit:SettingsCard x:Uid="StarterSettingsViewSettingsCardCurrentShortcut"
             xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
             Header="当前模块"
             Description="选择一个已有模块继续编辑，或创建一个新模块。"
@@ -18,12 +18,12 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="StarterModulePicker"
+                    <ComboBox x:Uid="StarterSettingsViewStarterModulePicker" x:Name="StarterModulePicker"
                               MinWidth="0"
                               SelectionChanged="StarterModulePicker_SelectionChanged"
                               AutomationProperties.AutomationId="StarterModulePicker"
                               AutomationProperties.Name="当前快捷模块" />
-                    <Button Grid.Column="1"
+                    <Button x:Uid="StarterSettingsViewNewStarterModuleButton" Grid.Column="1"
                             Content="新建"
                             Click="NewStarterModuleButton_Click"
                             Style="{StaticResource SecondaryButtonStyle}"
@@ -38,19 +38,19 @@
             </StackPanel>
         </toolkit:SettingsCard>
 
-        <toolkit:SettingsCard
+        <toolkit:SettingsCard x:Uid="StarterSettingsViewSettingsCardEditShortcut"
             xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
             Header="编辑模块"
             Description="名称显示在聊天首页。提示词会原样填入输入框，发送前仍可修改。"
             ContentAlignment="Vertical"
             HorizontalContentAlignment="Stretch">
             <StackPanel Spacing="8">
-                <TextBox x:Name="StarterModuleNameBox"
+                <TextBox x:Uid="StarterSettingsViewStarterModuleNameBox" x:Name="StarterModuleNameBox"
                          Header="名称"
                          TextChanged="StarterModuleDraft_TextChanged"
                          AutomationProperties.AutomationId="StarterModuleNameSetting"
                          AutomationProperties.Name="快捷模块名称" />
-                <TextBox x:Name="StarterModulePromptBox"
+                <TextBox x:Uid="StarterSettingsViewStarterModulePromptBox" x:Name="StarterModulePromptBox"
                          Header="提示词"
                          AcceptsReturn="True"
                          TextWrapping="Wrap"
@@ -62,21 +62,21 @@
                            Style="{StaticResource SettingsSectionHintStyle}"
                            AutomationProperties.AutomationId="StarterModuleDraftStatus" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="SaveStarterModuleButton"
+                    <Button x:Uid="StarterSettingsViewSaveStarterModuleButton" x:Name="SaveStarterModuleButton"
                             Content="保存模块"
                             MinWidth="0"
                             Click="SaveStarterModuleButton_Click"
                             Style="{StaticResource PrimaryButtonStyle}"
                             AutomationProperties.AutomationId="SaveStarterModuleButton"
                             AutomationProperties.Name="保存快捷模块" />
-                    <Button x:Name="DiscardStarterModuleButton"
+                    <Button x:Uid="StarterSettingsViewDiscardStarterModuleButton" x:Name="DiscardStarterModuleButton"
                             Content="放弃编辑"
                             MinWidth="0"
                             Click="DiscardStarterModuleButton_Click"
                             Style="{StaticResource SecondaryButtonStyle}"
                             AutomationProperties.AutomationId="DiscardStarterModuleButton"
                             AutomationProperties.Name="放弃快捷模块编辑" />
-                    <Button x:Name="DeleteStarterModuleButton"
+                    <Button x:Uid="StarterSettingsViewDeleteStarterModuleButton" x:Name="DeleteStarterModuleButton"
                             Content="删除"
                             MinWidth="0"
                             Click="DeleteStarterModuleButton_Click"
@@ -92,15 +92,15 @@
                         Padding="10"
                         Visibility="Collapsed">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="删除后聊天首页不再显示这个模块。是否继续？" />
+                        <TextBlock x:Uid="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat" Text="删除后聊天首页不再显示这个模块。是否继续？" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="确认删除"
+                            <Button x:Uid="StarterSettingsViewConfirmDeleteStarterModuleButton" Content="确认删除"
                                     MinWidth="0"
                                     Click="ConfirmDeleteStarterModuleButton_Click"
                                     Style="{StaticResource PrimaryButtonStyle}"
                                     AutomationProperties.AutomationId="ConfirmDeleteStarterModuleButton"
                                     AutomationProperties.Name="确认删除快捷模块" />
-                            <Button Content="取消"
+                            <Button x:Uid="StarterSettingsViewCancelDeleteStarterModuleButton" Content="取消"
                                     MinWidth="0"
                                     Click="CancelDeleteStarterModuleButton_Click"
                                     Style="{StaticResource SecondaryButtonStyle}"
@@ -112,23 +112,23 @@
             </StackPanel>
         </toolkit:SettingsCard>
 
-        <toolkit:SettingsCard
+        <toolkit:SettingsCard x:Uid="StarterSettingsViewSettingsCardHomePageDisplayOrder"
             xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
             Header="首页显示顺序"
             Description="置顶模块会优先显示在聊天首页，窄窗口也会优先保留。"
             ContentAlignment="Vertical"
             HorizontalContentAlignment="Stretch">
             <StackPanel Spacing="8">
-                <ToggleSwitch x:Name="StarterPinnedToggle" HorizontalAlignment="Left" OffContent="未置顶" OnContent="已置顶" Toggled="StarterPinnedToggle_Toggled" AutomationProperties.AutomationId="StarterPinnedSetting" AutomationProperties.Name="快捷模块置顶" />
+                <ToggleSwitch x:Uid="StarterSettingsViewStarterPinnedToggle" x:Name="StarterPinnedToggle" HorizontalAlignment="Left" OffContent="未置顶" OnContent="已置顶" Toggled="StarterPinnedToggle_Toggled" AutomationProperties.AutomationId="StarterPinnedSetting" AutomationProperties.Name="快捷模块置顶" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="上移" Click="MoveStarterModuleUpButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleUpButton" />
-                    <Button Content="下移" Click="MoveStarterModuleDownButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleDownButton" />
+                    <Button x:Uid="StarterSettingsViewMoveStarterModuleUpButton" Content="上移" Click="MoveStarterModuleUpButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleUpButton" />
+                    <Button x:Uid="StarterSettingsViewMoveStarterModuleDownButton" Content="下移" Click="MoveStarterModuleDownButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleDownButton" />
                 </StackPanel>
             </StackPanel>
         </toolkit:SettingsCard>
 
-        <toolkit:SettingsCard xmlns:toolkit="using:CommunityToolkit.WinUI.Controls" Header="拖动排序" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Description="拖动只调整顺序。保存时置顶模块始终排在普通模块之前，跨组拖动不会改变置顶状态。">
-            <ListView x:Name="StarterOrderList" CanReorderItems="True" AllowDrop="True" SelectionMode="None" DragItemsCompleted="StarterOrderList_DragItemsCompleted" MaxHeight="180" AutomationProperties.AutomationId="StarterOrderList" AutomationProperties.Name="拖动排序快捷模块">
+        <toolkit:SettingsCard x:Uid="StarterSettingsViewSettingsCardDragToReorder" xmlns:toolkit="using:CommunityToolkit.WinUI.Controls" Header="拖动排序" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Description="拖动只调整顺序。保存时置顶模块始终排在普通模块之前，跨组拖动不会改变置顶状态。">
+            <ListView x:Uid="StarterSettingsViewStarterOrderList" x:Name="StarterOrderList" CanReorderItems="True" AllowDrop="True" SelectionMode="None" DragItemsCompleted="StarterOrderList_DragItemsCompleted" MaxHeight="180" AutomationProperties.AutomationId="StarterOrderList" AutomationProperties.Name="拖动排序快捷模块">
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <TextBlock Text="{Binding Name}" Padding="4" />
@@ -137,7 +137,7 @@
             </ListView>
         </toolkit:SettingsCard>
 
-        <toolkit:SettingsCard
+        <toolkit:SettingsCard x:Uid="StarterSettingsViewSettingsCardBuiltInShortcuts"
             xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
             Header="内置模块"
             Description="可以恢复内置模块，也可以补回之前删除的内置项。恢复会覆盖同名内置模块的已保存内容。"
@@ -148,11 +148,11 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ComboBox x:Name="StarterBuiltinPicker"
+                <ComboBox x:Uid="StarterSettingsViewStarterBuiltinPicker" x:Name="StarterBuiltinPicker"
                           MinWidth="0"
                           AutomationProperties.AutomationId="StarterBuiltinPicker"
                           AutomationProperties.Name="要恢复的内置快捷模块" />
-                <Button Grid.Column="1"
+                <Button x:Uid="StarterSettingsViewRestoreStarterModuleButton" Grid.Column="1"
                         Content="恢复"
                         Click="RestoreStarterModuleButton_Click"
                         Style="{StaticResource SecondaryButtonStyle}"
@@ -168,15 +168,15 @@
                 Padding="10"
                 Visibility="Collapsed">
             <StackPanel Spacing="8">
-                <TextBlock x:Name="StarterRestoreConfirmText" Text="恢复会覆盖这个内置模块的已保存内容。是否继续？" />
+                <TextBlock x:Uid="StarterSettingsViewStarterRestoreConfirmText" x:Name="StarterRestoreConfirmText" Text="恢复会覆盖这个内置模块的已保存内容。是否继续？" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="确认恢复"
+                    <Button x:Uid="StarterSettingsViewConfirmRestoreStarterModuleButton" Content="确认恢复"
                             MinWidth="0"
                             Click="ConfirmRestoreStarterModuleButton_Click"
                             Style="{StaticResource PrimaryButtonStyle}"
                             AutomationProperties.AutomationId="ConfirmRestoreStarterModuleButton"
                             AutomationProperties.Name="确认恢复内置快捷模块" />
-                    <Button Content="取消"
+                    <Button x:Uid="StarterSettingsViewCancelRestoreStarterModuleButton" Content="取消"
                             MinWidth="0"
                             Click="CancelRestoreStarterModuleButton_Click"
                             Style="{StaticResource SecondaryButtonStyle}"

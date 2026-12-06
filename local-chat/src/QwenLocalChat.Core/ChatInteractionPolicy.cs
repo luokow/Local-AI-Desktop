@@ -21,8 +21,8 @@ public static class ChatInteractionPolicy
         return shift || (requireControl && !control) ? ComposerKeyAction.InsertLineBreak : ComposerKeyAction.Send;
     }
 
-    public static string EnterHint(bool requireControl, string action)
-        => requireControl ? $"Ctrl+Enter {action}    Enter 换行" : $"Enter {action}    Shift+Enter 换行";
+    public static string EnterHint(bool requireControl, string action, string newline = "换行")
+        => requireControl ? $"Ctrl+Enter {action}    Enter {newline}" : $"Enter {action}    Shift+Enter {newline}";
 
     public static ComposerInteractionState ComposerState(bool busy)
     {

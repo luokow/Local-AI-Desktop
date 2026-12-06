@@ -23,7 +23,10 @@ public sealed partial class VideoGenerationPanel
     {
         _readingLayout = preferences.Normalize();
         _previewActualSize = _readingLayout.VideoPreviewActualSize;
-        VideoSendKeyHint.Text = VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(_readingLayout.Workspaces.VideoCtrlEnter, "生成");
+        VideoSendKeyHint.Text = VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(
+            _readingLayout.Workspaces.VideoCtrlEnter,
+            UiLanguage.Pick("生成", "generate"),
+            UiLanguage.Pick("换行", "new line"));
         VideoComposerSurface.Padding = WorkspaceLayoutMetrics.ComposerPadding(_readingLayout.CompactDensity);
         UpdatePreviewSizeAction();
         UpdatePromptLayout();
@@ -95,7 +98,9 @@ public sealed partial class VideoGenerationPanel
 
     private void UpdatePreviewSizeAction()
     {
-        var label = _previewActualSize ? "适应预览大小" : "原始大小预览";
+        var label = _previewActualSize
+            ? UiLanguage.Pick("适应预览大小", "Fit preview to available size")
+            : UiLanguage.Pick("原始大小预览", "Preview at original size");
         VideoPreviewSizeGlyph.Glyph = _previewActualSize ? "\uE73F" : "\uE740";
         AutomationProperties.SetName(VideoPreviewSizeButton, label);
         ToolTipService.SetToolTip(VideoPreviewSizeButton, label);

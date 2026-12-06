@@ -1,0 +1,45 @@
+using QwenLocalChat.Core;
+
+namespace QwenLocalChat_WinUI;
+
+internal static class UiStyleNames
+{
+    private sealed record Labels(string Name, string Description, string Artwork);
+
+    private static readonly Dictionary<string, Labels> English = new(StringComparer.Ordinal)
+    {
+        ["pine"] = new("Pine Ridge", "Pine green and warm paper", "Mountain woodcut"),
+        ["coast"] = new("Sea Breeze", "Ocean blue and ice white", "Coastal papercut"),
+        ["apricot"] = new("Wisteria Court", "Mulberry, wisteria and berry", "Wisteria window"),
+        ["orbit"] = new("Starry Night", "Indigo and moonlit violet", "Orbital screenprint"),
+        ["folio"] = new("Paper and Ink", "Graphite, ivory and terracotta", "Folio print"),
+        ["cinema"] = new("Cinema", "Charcoal, silver and coral", "Projector beam"),
+        ["tempo"] = new("Tempo", "Deep indigo, magenta and amber", "Indigo vinyl"),
+        ["monotype"] = new("Monotype", "Charcoal, mist grey and white", "Monochrome arcade")
+    };
+
+    public static string Name(AppearanceOption style)
+    {
+        if (!UiLanguage.IsEnglish || !style.IsBuiltIn || style.IsOverridden || !English.TryGetValue(style.Id, out var labels))
+            return style.Name;
+        return style.Name == style.EditableName ? labels.Name : $"{labels.Name} (built-in)";
+    }
+
+    public static string Description(AppearanceOption style)
+    {
+        if (!UiLanguage.IsEnglish) return style.Description;
+        if (!style.IsBuiltIn) return "Custom style";
+        if (style.IsOverridden) return "Customized built-in style";
+        return English.TryGetValue(style.Id, out var labels) ? labels.Description : style.Description;
+    }
+
+    public static string Artwork(string id, string original) =>
+        UiLanguage.IsEnglish && English.TryGetValue(id, out var labels) ? labels.Artwork : original;
+
+    public static string Icon(string id, string original) =>
+        UiLanguage.IsEnglish && English.TryGetValue(id, out var labels) ? labels.Name + " icon" : original;
+
+    public static string Palette(AppearancePreferences preferences) =>
+        !UiLanguage.IsEnglish || preferences.Saved.Any(item => item.Id == preferences.PaletteId) ? preferences.PaletteName :
+        English.TryGetValue(preferences.PaletteId, out var labels) ? labels.Name : "Custom";
+}

@@ -7,7 +7,7 @@ namespace QwenLocalChat_WinUI;
 public sealed partial class MainPage
 {
     private string? _displayedBrandIcon;
-    private string _displayedChatIdle = "就绪";
+    private string _displayedChatIdle = string.Empty;
     private Dictionary<(string Id, int Width), ImageSource> _artworkImages = [];
 
     private void ApplyArtwork()
@@ -39,7 +39,7 @@ public sealed partial class MainPage
 
         void ApplyIntroduction(WorkspaceIntroduction introduction, string workspace)
         {
-            var copy = prefs.PageTextFor(workspace);
+            var copy = UiWorkspaceText.For(prefs, workspace);
             introduction.Section = copy.Section;
             introduction.Heading = copy.Heading;
             introduction.Description = copy.Description;
@@ -56,13 +56,13 @@ public sealed partial class MainPage
 
     private void ApplyWorkspaceIdleStatus(AppearancePreferences prefs)
     {
-        var chatIdle = prefs.PageTextFor("chat").Idle;
+        var chatIdle = UiWorkspaceText.For(prefs, "chat").Idle;
         var previousStartupNotice = StartupModelPlan.ChatNoticeForTextServiceAvailability(false);
         if (_generations.Count == 0
             && (string.IsNullOrWhiteSpace(NoticeText.Text)
                 || string.Equals(NoticeText.Text, previousStartupNotice, StringComparison.Ordinal)
                 || string.Equals(NoticeText.Text, _displayedChatIdle, StringComparison.Ordinal)
-                || string.Equals(NoticeText.Text, "等待开始", StringComparison.Ordinal)))
+                || string.Equals(NoticeText.Text, UiLanguage.Pick("等待开始", "Waiting to start"), StringComparison.Ordinal)))
         {
             NoticeText.Text = chatIdle;
             NoticeText.Visibility = string.IsNullOrWhiteSpace(chatIdle) ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
@@ -70,7 +70,7 @@ public sealed partial class MainPage
         }
         _displayedChatIdle = chatIdle;
 
-        VideoPanel.SetIdleStatusText(prefs.PageTextFor("video").Idle);
-        HanhuaPanel.SetIdleStatusText(prefs.PageTextFor("hanhua").Idle);
+        VideoPanel.SetIdleStatusText(UiWorkspaceText.For(prefs, "video").Idle);
+        HanhuaPanel.SetIdleStatusText(UiWorkspaceText.For(prefs, "hanhua").Idle);
     }
 }

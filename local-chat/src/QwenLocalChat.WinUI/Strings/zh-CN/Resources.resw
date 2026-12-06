@@ -1,0 +1,908 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <data name="AppearanceSettingsViewAccentColorButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择主色</value></data>
+  <data name="AppearanceSettingsViewAccentColorPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>自定义主色</value></data>
+  <data name="AppearanceSettingsViewAppearanceApplyCustomColorsButton.Content" xml:space="preserve"><value>应用自定义颜色</value></data>
+  <data name="AppearanceSettingsViewAppearanceApplyCustomColorsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>应用并保存自定义颜色</value></data>
+  <data name="AppearanceSettingsViewAppearanceCancelStyleEditorButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="AppearanceSettingsViewAppearanceCancelStyleEditorButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消编辑风格</value></data>
+  <data name="AppearanceSettingsViewAppearanceCustomColorsExpander.Header" xml:space="preserve"><value>自定义颜色</value></data>
+  <data name="AppearanceSettingsViewAppearanceCustomColorsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>自定义外观颜色</value></data>
+  <data name="AppearanceSettingsViewAppearanceFollowThemeIconButton.Content" xml:space="preserve"><value>跟随主题</value></data>
+  <data name="AppearanceSettingsViewAppearanceFollowThemeIconButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>应用当前主题标识</value></data>
+  <data name="AppearanceSettingsViewAppearanceIconLibraryExpander.Header" xml:space="preserve"><value>标识管理</value></data>
+  <data name="AppearanceSettingsViewAppearanceIconLibraryExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>管理上传的应用标识</value></data>
+  <data name="AppearanceSettingsViewAppearanceImportArtworkButton.Content" xml:space="preserve"><value>上传图片</value></data>
+  <data name="AppearanceSettingsViewAppearanceImportArtworkButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>上传本地题图</value></data>
+  <data name="AppearanceSettingsViewAppearanceImportIconButton.Content" xml:space="preserve"><value>上传标识</value></data>
+  <data name="AppearanceSettingsViewAppearanceImportIconButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>上传本地应用标识</value></data>
+  <data name="AppearanceSettingsViewAppearanceLibraryExpander.Header" xml:space="preserve"><value>图库管理</value></data>
+  <data name="AppearanceSettingsViewAppearanceLibraryExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>管理上传的背景图片</value></data>
+  <data name="AppearanceSettingsViewAppearanceNewStyleButton.Content" xml:space="preserve"><value>新建风格</value></data>
+  <data name="AppearanceSettingsViewAppearanceNewStyleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建风格</value></data>
+  <data name="AppearanceSettingsViewAppearanceNoArtworkButton.Content" xml:space="preserve"><value>不显示</value></data>
+  <data name="AppearanceSettingsViewAppearanceNoArtworkButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>不显示背景图片</value></data>
+  <data name="AppearanceSettingsViewAppearanceSaveStyleButton.Content" xml:space="preserve"><value>保存风格</value></data>
+  <data name="AppearanceSettingsViewAppearanceSaveStyleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>保存风格</value></data>
+  <data name="AppearanceSettingsViewAppearanceStyleManagerExpander.Header" xml:space="preserve"><value>风格管理</value></data>
+  <data name="AppearanceSettingsViewAppearanceStyleManagerExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建、编辑或删除风格</value></data>
+  <data name="AppearanceSettingsViewAppearanceStylePlacementBackground.Content" xml:space="preserve"><value>工作区背景（自动淡化）</value></data>
+  <data name="AppearanceSettingsViewAppearanceStylePlacementHeader.Content" xml:space="preserve"><value>首页题图</value></data>
+  <data name="AppearanceSettingsViewApplyWorkspaceArtwork.Content" xml:space="preserve"><value>应用到此工作区</value></data>
+  <data name="AppearanceSettingsViewArtworkPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>背景图片</value></data>
+  <data name="AppearanceSettingsViewArtworkPlacementBox.Header" xml:space="preserve"><value>呈现位置</value></data>
+  <data name="AppearanceSettingsViewArtworkPlacementBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>背景图片呈现位置</value></data>
+  <data name="AppearanceSettingsViewCanvasColorButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择纸面颜色</value></data>
+  <data name="AppearanceSettingsViewCanvasColorPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>自定义纸面颜色</value></data>
+  <data name="AppearanceSettingsViewClearWorkspaceArtworkButton.Content" xml:space="preserve"><value>恢复跟随全局</value></data>
+  <data name="AppearanceSettingsViewClearWorkspaceArtworkButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复工作区跟随全局背景</value></data>
+  <data name="AppearanceSettingsViewComboBoxItemChat.Content" xml:space="preserve"><value>对话</value></data>
+  <data name="AppearanceSettingsViewComboBoxItemChat2.Content" xml:space="preserve"><value>对话</value></data>
+  <data name="AppearanceSettingsViewComboBoxItemTranslation.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="AppearanceSettingsViewComboBoxItemTranslation2.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="AppearanceSettingsViewComboBoxItemVideo.Content" xml:space="preserve"><value>视频</value></data>
+  <data name="AppearanceSettingsViewComboBoxItemVideo2.Content" xml:space="preserve"><value>视频</value></data>
+  <data name="AppearanceSettingsViewIconPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>应用标识</value></data>
+  <data name="AppearanceSettingsViewPageTextDescription.Header" xml:space="preserve"><value>说明</value></data>
+  <data name="AppearanceSettingsViewPageTextHeading.Header" xml:space="preserve"><value>标题</value></data>
+  <data name="AppearanceSettingsViewPageTextIdle.Header" xml:space="preserve"><value>空闲提示</value></data>
+  <data name="AppearanceSettingsViewPageTextSection.Header" xml:space="preserve"><value>栏目名</value></data>
+  <data name="AppearanceSettingsViewPageTextWorkspace.Header" xml:space="preserve"><value>工作区</value></data>
+  <data name="AppearanceSettingsViewRadioButtonHomePageArtwork.Content" xml:space="preserve"><value>首页题图</value></data>
+  <data name="AppearanceSettingsViewRadioButtonWorkspaceBackgroundAutoFaded.Content" xml:space="preserve"><value>工作区背景（自动淡化）</value></data>
+  <data name="AppearanceSettingsViewRailColorButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择侧栏颜色</value></data>
+  <data name="AppearanceSettingsViewRailColorPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>自定义侧栏颜色</value></data>
+  <data name="AppearanceSettingsViewResetPageText.Content" xml:space="preserve"><value>恢复默认</value></data>
+  <data name="AppearanceSettingsViewRestoreCustomColorsButton.Content" xml:space="preserve"><value>恢复上次自定义</value></data>
+  <data name="AppearanceSettingsViewRestoreCustomColorsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复上次自定义颜色</value></data>
+  <data name="AppearanceSettingsViewSavePageText.Content" xml:space="preserve"><value>保存文字</value></data>
+  <data name="AppearanceSettingsViewSettingsCardApplicationIcon.Description" xml:space="preserve"><value>标识显示在左上角和 AI 回复旁。可以使用主题配图，也可以上传自己的图片。</value></data>
+  <data name="AppearanceSettingsViewSettingsCardApplicationIcon.Header" xml:space="preserve"><value>应用标识</value></data>
+  <data name="AppearanceSettingsViewSettingsCardGlobalBackgroundImage.Description" xml:space="preserve"><value>上传的图片保存在本机，默认应用到所有工作区，可与任意配色搭配。</value></data>
+  <data name="AppearanceSettingsViewSettingsCardGlobalBackgroundImage.Header" xml:space="preserve"><value>全局背景图片</value></data>
+  <data name="AppearanceSettingsViewSettingsCardHomePageText.Description" xml:space="preserve"><value>分别设置每个工作区的文字。留空可隐藏该项。</value></data>
+  <data name="AppearanceSettingsViewSettingsCardHomePageText.Header" xml:space="preserve"><value>首页文字</value></data>
+  <data name="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackground.Description" xml:space="preserve"><value>默认跟随上面的全局背景。为对话、视频或汉化单独选择后，只影响该页面。</value></data>
+  <data name="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackground.Header" xml:space="preserve"><value>工作区题图与背景</value></data>
+  <data name="AppearanceSettingsViewStyleAccentColorBox.Header" xml:space="preserve"><value>主色</value></data>
+  <data name="AppearanceSettingsViewStyleAccentColorBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格主色</value></data>
+  <data name="AppearanceSettingsViewStyleArtworkPicker.Header" xml:space="preserve"><value>背景图片</value></data>
+  <data name="AppearanceSettingsViewStyleArtworkPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格背景图片</value></data>
+  <data name="AppearanceSettingsViewStyleCanvasColorBox.Header" xml:space="preserve"><value>纸面</value></data>
+  <data name="AppearanceSettingsViewStyleCanvasColorBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格纸面颜色</value></data>
+  <data name="AppearanceSettingsViewStyleEditorTitle.Text" xml:space="preserve"><value>新建风格</value></data>
+  <data name="AppearanceSettingsViewStyleIconPicker.Header" xml:space="preserve"><value>左上角标识</value></data>
+  <data name="AppearanceSettingsViewStyleIconPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格左上角标识</value></data>
+  <data name="AppearanceSettingsViewStyleNameBox.Header" xml:space="preserve"><value>名称</value></data>
+  <data name="AppearanceSettingsViewStyleNameBox.PlaceholderText" xml:space="preserve"><value>例如 暖黑影院</value></data>
+  <data name="AppearanceSettingsViewStyleNameBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格名称</value></data>
+  <data name="AppearanceSettingsViewStylePlacementBox.Header" xml:space="preserve"><value>图片呈现位置</value></data>
+  <data name="AppearanceSettingsViewStylePlacementBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格背景图片呈现位置</value></data>
+  <data name="AppearanceSettingsViewStyleRailColorBox.Header" xml:space="preserve"><value>侧栏</value></data>
+  <data name="AppearanceSettingsViewStyleRailColorBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>风格侧栏颜色</value></data>
+  <data name="AppearanceSettingsViewTextBlockAccent.Text" xml:space="preserve"><value>主色</value></data>
+  <data name="AppearanceSettingsViewTextBlockAccent2.Text" xml:space="preserve"><value>主色</value></data>
+  <data name="AppearanceSettingsViewTextBlockCanvas.Text" xml:space="preserve"><value>纸面</value></data>
+  <data name="AppearanceSettingsViewTextBlockCanvasColor.Text" xml:space="preserve"><value>纸面颜色</value></data>
+  <data name="AppearanceSettingsViewTextBlockChooseAColorSchemeAndAn.Text" xml:space="preserve"><value>选一套配色，再搭配你喜欢的图片。</value></data>
+  <data name="AppearanceSettingsViewTextBlockCustomizeHideOrRestoreBuiltIn.Text" xml:space="preserve"><value>内置风格可以按你的搭配覆盖，也可以隐藏后随时恢复。自建风格会保存在本机。</value></data>
+  <data name="AppearanceSettingsViewTextBlockSelectASwatchOrEnterA.Text" xml:space="preserve"><value>点色块选颜色，也可以输入 HEX 色值。调好后点击应用。</value></data>
+  <data name="AppearanceSettingsViewTextBlockSidebar.Text" xml:space="preserve"><value>侧栏</value></data>
+  <data name="AppearanceSettingsViewTextBlockSidebarColor.Text" xml:space="preserve"><value>侧栏颜色</value></data>
+  <data name="AppearanceSettingsViewTextBlockThemeGlobalAssets.Text" xml:space="preserve"><value>主题与全局素材</value></data>
+  <data name="AppearanceSettingsViewTextBlockToSaveACombinationYouCan.Text" xml:space="preserve"><value>需要保存为一套可切换的风格时，请使用下方的「风格管理」。</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkOpacity.Header" xml:space="preserve"><value>背景浓淡</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkOpacity.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>工作区背景浓淡百分比</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkPicker.Header" xml:space="preserve"><value>背景图片</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>工作区背景图片</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkPlacement.Header" xml:space="preserve"><value>呈现位置</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkPlacement.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>工作区图片呈现位置</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkPlacementBackground.Content" xml:space="preserve"><value>工作区背景</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkPlacementHeader.Content" xml:space="preserve"><value>首页题图</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkWorkspacePicker.Header" xml:space="preserve"><value>工作区</value></data>
+  <data name="AppearanceSettingsViewWorkspaceArtworkWorkspacePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择要自定义题图的工作区</value></data>
+  <data name="CompactAppearanceSettingsSectionItem.Content" xml:space="preserve"><value>外观</value></data>
+  <data name="CompactGeneralSettingsSectionItem.Content" xml:space="preserve"><value>通用</value></data>
+  <data name="CompactHanhuaSettingsSectionItem.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="CompactReadingSettingsSectionItem.Content" xml:space="preserve"><value>阅读与布局</value></data>
+  <data name="CompactStarterSettingsSectionItem.Content" xml:space="preserve"><value>快捷模块</value></data>
+  <data name="CompactTextSettingsSectionItem.Content" xml:space="preserve"><value>文本模型</value></data>
+  <data name="CompactVideoSettingsSectionItem.Content" xml:space="preserve"><value>视频模型</value></data>
+  <data name="HanhuaPanelButtonCollapse.Content" xml:space="preserve"><value>收起</value></data>
+  <data name="HanhuaPanelCancelHanhuaButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="HanhuaPanelCancelHanhuaButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消汉化</value></data>
+  <data name="HanhuaPanelCatchUpHanhuaButton.Content" xml:space="preserve"><value>补翻译</value></data>
+  <data name="HanhuaPanelCatchUpHanhuaButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>补翻译</value></data>
+  <data name="HanhuaPanelCatchUpHanhuaButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>为图片补未译对白和缺页，或为旧版 Unity 汉化补填已有记录。</value></data>
+  <data name="HanhuaPanelComboBoxItemCloud.Content" xml:space="preserve"><value>云端</value></data>
+  <data name="HanhuaPanelComboBoxItemGameText.Content" xml:space="preserve"><value>游戏文本</value></data>
+  <data name="HanhuaPanelComboBoxItemImageTranslation.Content" xml:space="preserve"><value>漫画图片</value></data>
+  <data name="HanhuaPanelComboBoxItemLocal.Content" xml:space="preserve"><value>本机</value></data>
+  <data name="HanhuaPanelComposerStartButton.Content" xml:space="preserve"><value>开始汉化</value></data>
+  <data name="HanhuaPanelComposerStartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>开始汉化</value></data>
+  <data name="HanhuaPanelDuplicateCancelButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="HanhuaPanelDuplicateCancelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消重复汉化</value></data>
+  <data name="HanhuaPanelDuplicateConfirmText.Text" xml:space="preserve"><value>这个目录已经汉化过。接着上次只补未译对白和缺页；全新会整本重抽。</value></data>
+  <data name="HanhuaPanelDuplicateContinueButton.Content" xml:space="preserve"><value>接着上次</value></data>
+  <data name="HanhuaPanelDuplicateContinueButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>接着上次汉化</value></data>
+  <data name="HanhuaPanelDuplicateFreshButton.Content" xml:space="preserve"><value>全新</value></data>
+  <data name="HanhuaPanelDuplicateFreshButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>全新汉化</value></data>
+  <data name="HanhuaPanelEngineBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化引擎</value></data>
+  <data name="HanhuaPanelEngineBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>本机走设置里的填字模型。云端走设置里的配置文件，密钥不进 Local AI。</value></data>
+  <data name="HanhuaPanelGoToLatestLogButton.Content" xml:space="preserve"><value>回到最新</value></data>
+  <data name="HanhuaPanelGoToLatestLogButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>回到最新日志</value></data>
+  <data name="HanhuaPanelHanhuaCommandSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化命令区域</value></data>
+  <data name="HanhuaPanelHanhuaComposerGlossaryMenuItem.Text" xml:space="preserve"><value>本任务术语表</value></data>
+  <data name="HanhuaPanelHanhuaComposerHint.Text" xml:space="preserve"><value>Unity 会提前翻译可读取的文字，启动汉化版后自动补译新句。</value></data>
+  <data name="HanhuaPanelHanhuaComposerHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化任务设置</value></data>
+  <data name="HanhuaPanelHanhuaComposerInfoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化目录说明</value></data>
+  <data name="HanhuaPanelHanhuaComposerInfoMenuItem.Text" xml:space="preserve"><value>汉化目录说明</value></data>
+  <data name="HanhuaPanelHanhuaComposerMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化更多工具</value></data>
+  <data name="HanhuaPanelHanhuaComposerMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>更多汉化工具</value></data>
+  <data name="HanhuaPanelHanhuaErrorDetailsButton.Content" xml:space="preserve"><value>复制详情</value></data>
+  <data name="HanhuaPanelHanhuaErrorDetailsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>复制完整汉化错误</value></data>
+  <data name="HanhuaPanelHanhuaGlossaryBox.PlaceholderText" xml:space="preserve"><value>例：アリス = 爱丽丝</value></data>
+  <data name="HanhuaPanelHanhuaGlossaryBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>本任务术语表内容</value></data>
+  <data name="HanhuaPanelHanhuaInputResizeBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>调整汉化输入区高度</value></data>
+  <data name="HanhuaPanelHanhuaIntroduction.Description" xml:space="preserve"><value>选择游戏或图片目录，开始汉化。</value></data>
+  <data name="HanhuaPanelHanhuaIntroduction.Heading" xml:space="preserve"><value>从原文到译文</value></data>
+  <data name="HanhuaPanelHanhuaJobPercentText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化阶段进度</value></data>
+  <data name="HanhuaPanelHanhuaMoreButton.Content" xml:space="preserve"><value>更多</value></data>
+  <data name="HanhuaPanelHanhuaMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>更多汉化操作</value></data>
+  <data name="HanhuaPanelHanhuaMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>术语表、任务选项和结果操作</value></data>
+  <data name="HanhuaPanelHanhuaMoreGlossaryItem.Text" xml:space="preserve"><value>编辑本任务术语表</value></data>
+  <data name="HanhuaPanelHanhuaMoreInfoItem.Text" xml:space="preserve"><value>汉化目录说明</value></data>
+  <data name="HanhuaPanelHanhuaMoreLogItem.Text" xml:space="preserve"><value>查看任务日志</value></data>
+  <data name="HanhuaPanelHanhuaMoreOptionsItem.Text" xml:space="preserve"><value>设置本任务选项</value></data>
+  <data name="HanhuaPanelHanhuaMoreResultItem.Text" xml:space="preserve"><value>打开已有结果</value></data>
+  <data name="HanhuaPanelHanhuaPhaseTitle.Text" xml:space="preserve"><value>正在准备</value></data>
+  <data name="HanhuaPanelHanhuaPhaseTitle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化当前阶段</value></data>
+  <data name="HanhuaPanelHanhuaPickFolderLabel.Text" xml:space="preserve"><value>选择游戏目录</value></data>
+  <data name="HanhuaPanelHanhuaPickFolderSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择汉化源目录</value></data>
+  <data name="HanhuaPanelHanhuaPrimarySurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化主内容区域</value></data>
+  <data name="HanhuaPanelHanhuaStatusBox.Text" xml:space="preserve"><value>就绪</value></data>
+  <data name="HanhuaPanelHanhuaStatusBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化任务状态</value></data>
+  <data name="HanhuaPanelHanhuaTaskProgressSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化状态区域</value></data>
+  <data name="HanhuaPanelImportHanhuaGlossaryButton.Content" xml:space="preserve"><value>导入文本</value></data>
+  <data name="HanhuaPanelImportHanhuaGlossaryButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>导入术语表文本</value></data>
+  <data name="HanhuaPanelJobLogEmptyLabel.Text" xml:space="preserve"><value>译文日志</value></data>
+  <data name="HanhuaPanelJobLogScrollViewer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化任务日志</value></data>
+  <data name="HanhuaPanelJobLogTitle.Text" xml:space="preserve"><value>译文日志</value></data>
+  <data name="HanhuaPanelJobLogWrapToggle.Content" xml:space="preserve"><value>自动换行</value></data>
+  <data name="HanhuaPanelJobLogWrapToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>日志自动换行</value></data>
+  <data name="HanhuaPanelKindBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化种类</value></data>
+  <data name="HanhuaPanelOpenHanhuaOutputButton.Content" xml:space="preserve"><value>打开结果</value></data>
+  <data name="HanhuaPanelOpenHanhuaOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开汉化结果</value></data>
+  <data name="HanhuaPanelSourcePathText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化源目录</value></data>
+  <data name="HanhuaPanelTextBlockOneEntryPerLineSourceFixed.Text" xml:space="preserve"><value>每行写“原文 = 固定译名”。只随当前汉化任务保存，并会传给本机或云端翻译。</value></data>
+  <data name="HanhuaPanelTextBlockThisTaskSGlossary.Text" xml:space="preserve"><value>本任务术语表</value></data>
+  <data name="InterfaceLanguage.Description" xml:space="preserve"><value>自动保存，下次打开 Local AI 时生效。</value></data>
+  <data name="InterfaceLanguage.Header" xml:space="preserve"><value>界面语言</value></data>
+  <data name="InterfaceLanguagePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>界面语言</value></data>
+  <data name="MainPageAttachChatFileButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>添加聊天附件</value></data>
+  <data name="MainPageAttachChatFileButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>添加聊天附件</value></data>
+  <data name="MainPageCancelEditUserMessageButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="MainPageChatAttachmentsHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>已选聊天附件</value></data>
+  <data name="MainPageChatComposerHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天输入区域</value></data>
+  <data name="MainPageChatComposerInstructionMenuItem.Text" xml:space="preserve"><value>本会话指令</value></data>
+  <data name="MainPageChatComposerMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天输入更多工具</value></data>
+  <data name="MainPageChatComposerMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>更多聊天输入工具</value></data>
+  <data name="MainPageChatFooterHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天命令区域</value></data>
+  <data name="MainPageChatInputInfoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>输入参数与快捷键</value></data>
+  <data name="MainPageChatInputInfoButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>输入参数与快捷键</value></data>
+  <data name="MainPageChatInputResizeHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>调整聊天输入区高度</value></data>
+  <data name="MainPageChatInstructionBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>本会话指令</value></data>
+  <data name="MainPageChatInstructionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>本会话指令</value></data>
+  <data name="MainPageChatInstructionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>设置本会话持续使用的指令</value></data>
+  <data name="MainPageChatInstructionPresetNameBox.PlaceholderText" xml:space="preserve"><value>预设名称</value></data>
+  <data name="MainPageChatInstructionPresetPicker.PlaceholderText" xml:space="preserve"><value>选择预设</value></data>
+  <data name="MainPageChatInstructionPresetPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>指令预设</value></data>
+  <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>对话</value></data>
+  <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>对话  Ctrl+1</value></data>
+  <data name="MainPageChatRailLabel.Text" xml:space="preserve"><value>对话</value></data>
+  <data name="MainPageChatSendKeyHint.Text" xml:space="preserve"><value>Enter 发送　　Shift+Enter 换行</value></data>
+  <data name="MainPageChatTaskStatusSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天状态区域</value></data>
+  <data name="MainPageChatTranscriptHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天主内容区域</value></data>
+  <data name="MainPageClearConversationButton.Text" xml:space="preserve"><value>清空当前会话</value></data>
+  <data name="MainPageCloseCancelButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="MainPageCloseKeepModelButton.Content" xml:space="preserve"><value>仅退出</value></data>
+  <data name="MainPageCloseKeepModelButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>模型在后台继续运行，下次可复用</value></data>
+  <data name="MainPageClosePromptMessage.Text" xml:space="preserve"><value>本机模型服务仍在运行。关闭时是否一并停止？</value></data>
+  <data name="MainPageClosePromptTitle.Text" xml:space="preserve"><value>退出 Local AI</value></data>
+  <data name="MainPageCloseStopModelButton.Content" xml:space="preserve"><value>退出并关闭模型服务</value></data>
+  <data name="MainPageCloseStopModelButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>退出软件并关闭本地模型服务</value></data>
+  <data name="MainPageCloseStopModelHint.Text" xml:space="preserve"><value>停止模型可释放 GPU/内存，改过的启动参数下次打开才生效。</value></data>
+  <data name="MainPageCompactHistoryButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最近项目</value></data>
+  <data name="MainPageCompactHistoryButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>最近项目</value></data>
+  <data name="MainPageContinueButton.Content" xml:space="preserve"><value>继续</value></data>
+  <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>继续生成</value></data>
+  <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>从上次中断处继续生成，或续写长文下一段</value></data>
+  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>复制整条回复</value></data>
+  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>复制整条回复</value></data>
+  <data name="MainPageDeleteChatInstructionPresetButton.Content" xml:space="preserve"><value>删除预设</value></data>
+  <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>删除当前汉化任务</value></data>
+  <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>删除当前汉化任务。至少保留一个任务，运行中的任务须先取消。</value></data>
+  <data name="MainPageDeleteSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>删除当前会话</value></data>
+  <data name="MainPageDeleteSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>删除当前会话。至少保留一个会话，删除会先停止本会话的生成。</value></data>
+  <data name="MainPageDeleteVideoSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>删除当前视频窗口</value></data>
+  <data name="MainPageDeleteVideoSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>删除当前视频窗口。至少保留一个窗口，删除会先停止该窗口的生成。</value></data>
+  <data name="MainPageEditUserMessageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>编辑并重新生成</value></data>
+  <data name="MainPageEditUserMessageButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>编辑这条提问并重新生成</value></data>
+  <data name="MainPageEditUserMessageInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>编辑提问</value></data>
+  <data name="MainPageExpandChatInputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>展开聊天输入</value></data>
+  <data name="MainPageExpandChatInputButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>展开编辑长文本</value></data>
+  <data name="MainPageExpandedEditorActionButton.Content" xml:space="preserve"><value>发送</value></data>
+  <data name="MainPageExpandedEditorCloseButton.Content" xml:space="preserve"><value>收起</value></data>
+  <data name="MainPageExpandedEditorCopyButton.Content" xml:space="preserve"><value>复制</value></data>
+  <data name="MainPageExpandedEditorFooterHint.Text" xml:space="preserve"><value>编辑区域会随窗口居中显示</value></data>
+  <data name="MainPageExpandedEditorHint.Text" xml:space="preserve"><value>Enter 发送    Shift+Enter 换行</value></data>
+  <data name="MainPageExpandedEditorTitle.Text" xml:space="preserve"><value>展开编辑</value></data>
+  <data name="MainPageExpandedInsertTemplateButton.Content" xml:space="preserve"><value>插入模板</value></data>
+  <data name="MainPageExpandedMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>插入参考标签</value></data>
+  <data name="MainPageExportConversationButton.Text" xml:space="preserve"><value>导出对话</value></data>
+  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>游戏汉化</value></data>
+  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>游戏汉化  Ctrl+3</value></data>
+  <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>游戏汉化</value></data>
+  <data name="MainPageHanhuaSessionPicker.PlaceholderText" xml:space="preserve"><value>汉化任务</value></data>
+  <data name="MainPageHanhuaSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化任务列表</value></data>
+  <data name="MainPageInputBox.PlaceholderText" xml:space="preserve"><value>写下你的问题…</value></data>
+  <data name="MainPageInputBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>消息输入框</value></data>
+  <data name="MainPageModeToolbar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>工作区模式工具栏</value></data>
+  <data name="MainPageMoreButton.Content" xml:space="preserve"><value>更多</value></data>
+  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>更多操作</value></data>
+  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>导出或清空当前会话</value></data>
+  <data name="MainPageNewChatRailLabel.Text" xml:space="preserve"><value>新建对话</value></data>
+  <data name="MainPageNewHanhuaSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建汉化任务</value></data>
+  <data name="MainPageNewHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>新建汉化任务。若已有任务运行，新任务会排队。</value></data>
+  <data name="MainPageNewSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建对话</value></data>
+  <data name="MainPageNewSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>新建对话</value></data>
+  <data name="MainPageNewVideoSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建视频窗口</value></data>
+  <data name="MainPageNewVideoSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>新建视频窗口。正在生成的任务会留在原窗口。</value></data>
+  <data name="MainPageNoticeText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天状态</value></data>
+  <data name="MainPageQwenStatusText.Text" xml:space="preserve"><value>• 模型检查中</value></data>
+  <data name="MainPageRailGroupLabel.Text" xml:space="preserve"><value>工作空间</value></data>
+  <data name="MainPageRailHistoryTitle.Text" xml:space="preserve"><value>最近对话</value></data>
+  <data name="MainPageRegenerateUserMessageButton.Content" xml:space="preserve"><value>重新生成</value></data>
+  <data name="MainPageSaveChatInstructionPresetButton.Content" xml:space="preserve"><value>保存为预设</value></data>
+  <data name="MainPageSendButton.Content" xml:space="preserve"><value>发送</value></data>
+  <data name="MainPageSendButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>发送消息</value></data>
+  <data name="MainPageSessionPicker.PlaceholderText" xml:space="preserve"><value>会话</value></data>
+  <data name="MainPageSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>会话列表</value></data>
+  <data name="MainPageSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>模型设置</value></data>
+  <data name="MainPageSettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>设置</value></data>
+  <data name="MainPageSettingsRailLabel.Text" xml:space="preserve"><value>设置</value></data>
+  <data name="MainPageStartTextModelPageButton.Content" xml:space="preserve"><value>启动模型</value></data>
+  <data name="MainPageStartTextModelPageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启动当前文本模型</value></data>
+  <data name="MainPageStartVideoModelPageButton.Content" xml:space="preserve"><value>启动模型</value></data>
+  <data name="MainPageStartVideoModelPageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启动当前视频模型</value></data>
+  <data name="MainPageTextBlockAttachments.Text" xml:space="preserve"><value>附件</value></data>
+  <data name="MainPageTextBlockBrowseInputHistory.Text" xml:space="preserve"><value>↑ / ↓ 查看输入历史</value></data>
+  <data name="MainPageTextBlockExpand.Text" xml:space="preserve"><value>展开</value></data>
+  <data name="MainPageTextBlockInstructions.Text" xml:space="preserve"><value>指令</value></data>
+  <data name="MainPageTextBlockInstructionsForThisConversation.Text" xml:space="preserve"><value>本会话指令</value></data>
+  <data name="MainPageTextBlockLocalWorkspace.Text" xml:space="preserve"><value>本地工作台</value></data>
+  <data name="MainPageTextBlockMessagesAfterThisOneWillBe.Text" xml:space="preserve"><value>将删除这条之后的对话，并用修改后的提问重新生成。</value></data>
+  <data name="MainPageTextBlockRecentChats.Text" xml:space="preserve"><value>最近对话</value></data>
+  <data name="MainPageTextBlockUsedAsASystemInstructionFor.Text" xml:space="preserve"><value>每次发送都会作为系统指令使用。留空即可恢复普通对话。</value></data>
+  <data name="MainPageTextModelSummaryText.Text" xml:space="preserve"><value>文本模型  加载档案</value></data>
+  <data name="MainPageTranscriptList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天记录</value></data>
+  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频创作</value></data>
+  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频创作  Ctrl+2</value></data>
+  <data name="MainPageVideoModelStatusText.Text" xml:space="preserve"><value>○ 视频模型未启动</value></data>
+  <data name="MainPageVideoModelSummaryText.Text" xml:space="preserve"><value>视频模型  加载档案</value></data>
+  <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>视频创作</value></data>
+  <data name="MainPageVideoSessionPicker.PlaceholderText" xml:space="preserve"><value>视频窗口</value></data>
+  <data name="MainPageVideoSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频窗口列表</value></data>
+  <data name="MainPageWorkspaceTitle.Text" xml:space="preserve"><value>对话</value></data>
+  <data name="RuntimeSettingsPanelAppearanceSettingsSectionItem.Text" xml:space="preserve"><value>外观</value></data>
+  <data name="RuntimeSettingsPanelAppearanceSettingsSectionItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>外观</value></data>
+  <data name="RuntimeSettingsPanelAutoStartOnDemandToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelAutoStartOnDemandToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelAutoStartOnDemandToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>记忆调用按需启动模型</value></data>
+  <data name="RuntimeSettingsPanelAutoStartOnDemandToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>MemOS 的 recall 和 remember 在服务停止时可启动共享模型；健康检查和列表查询不会启动</value></data>
+  <data name="RuntimeSettingsPanelAutoTightenOutputToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelAutoTightenOutputToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelAutoTightenOutputToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>按目标字数收紧输出</value></data>
+  <data name="RuntimeSettingsPanelAutoTightenOutputToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>识别「约4000字」等提示，把本轮 max_tokens 收到接近目标；默认关闭</value></data>
+  <data name="RuntimeSettingsPanelChatAttachAudioToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelChatAttachAudioToggle.OnContent" xml:space="preserve"><value>允许</value></data>
+  <data name="RuntimeSettingsPanelChatAttachAudioToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>音频</value></data>
+  <data name="RuntimeSettingsPanelChatAttachExtraExtensionsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>额外文本扩展名</value></data>
+  <data name="RuntimeSettingsPanelChatAttachImageToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelChatAttachImageToggle.OnContent" xml:space="preserve"><value>允许</value></data>
+  <data name="RuntimeSettingsPanelChatAttachImageToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>图片</value></data>
+  <data name="RuntimeSettingsPanelChatAttachMaxCharsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>每个附件读取长度</value></data>
+  <data name="RuntimeSettingsPanelChatAttachMaxFilesBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最多文件数</value></data>
+  <data name="RuntimeSettingsPanelChatAttachMaxKbBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>单文件上限（KB）</value></data>
+  <data name="RuntimeSettingsPanelChatAttachTextToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelChatAttachTextToggle.OnContent" xml:space="preserve"><value>允许</value></data>
+  <data name="RuntimeSettingsPanelChatAttachTextToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>文本</value></data>
+  <data name="RuntimeSettingsPanelChatAttachVideoToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelChatAttachVideoToggle.OnContent" xml:space="preserve"><value>允许</value></data>
+  <data name="RuntimeSettingsPanelChatAttachVideoToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频</value></data>
+  <data name="RuntimeSettingsPanelChatCtrlEnterSetting.OffContent" xml:space="preserve"><value>Enter 发送</value></data>
+  <data name="RuntimeSettingsPanelChatCtrlEnterSetting.OnContent" xml:space="preserve"><value>Ctrl+Enter 发送</value></data>
+  <data name="RuntimeSettingsPanelChatReadingWidthBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天阅读宽度</value></data>
+  <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>输出去重裁尾</value></data>
+  <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认关闭。开启后客户端会裁段落/口号复读，并可能提前停流；误判会让长文变短变乱</value></data>
+  <data name="RuntimeSettingsPanelCloseSettingsButton.Content" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelCloseSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>关闭设置</value></data>
+  <data name="RuntimeSettingsPanelCloseSettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>关闭面板；若有未保存修改会先确认</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemAuto.Content" xml:space="preserve"><value>自动</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemAuto2.Content" xml:space="preserve"><value>自动</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemByCreationTimeNewestFirst.Content" xml:space="preserve"><value>按创建时间（新会话在上）</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemByRecentActivityMostRecentFirst.Content" xml:space="preserve"><value>按最近更新（刚聊过的在上）</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemChat.Content" xml:space="preserve"><value>聊天</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemChat2.Content" xml:space="preserve"><value>聊天</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemCloud.Content" xml:space="preserve"><value>云端</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemDoNotStartAutomatically.Content" xml:space="preserve"><value>不自动启动</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemFirstFrameImageToVideo.Content" xml:space="preserve"><value>首帧图生视频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemFirstFrameLastFrame.Content" xml:space="preserve"><value>首帧 + 尾帧</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemLastFrameImageToVideo.Content" xml:space="preserve"><value>尾帧图生视频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemLocal.Content" xml:space="preserve"><value>本机</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemMatchGenerationResolution.Content" xml:space="preserve"><value>匹配生成分辨率</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemMaximumShortSideUsesMoreVram.Content" xml:space="preserve"><value>最大短边（更吃显存）</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemReferenceAudio.Content" xml:space="preserve"><value>参考音频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemReferenceImage.Content" xml:space="preserve"><value>参考图</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemReferenceVideo.Content" xml:space="preserve"><value>参考视频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemSettings.Content" xml:space="preserve"><value>设置</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemStandard720.Content" xml:space="preserve"><value>标准（720）</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemTextModels.Content" xml:space="preserve"><value>文本模型</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemTextToVideo.Content" xml:space="preserve"><value>文生视频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemTranslation.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemTranslation2.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemUnlimited.Content" xml:space="preserve"><value>不限制</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemVideo.Content" xml:space="preserve"><value>视频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemVideo2.Content" xml:space="preserve"><value>视频</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemVideoModels.Content" xml:space="preserve"><value>视频模型</value></data>
+  <data name="RuntimeSettingsPanelComboBoxItemWide1040.Content" xml:space="preserve"><value>宽阅读（1040）</value></data>
+  <data name="RuntimeSettingsPanelCompactDensityToggle.OffContent" xml:space="preserve"><value>标准</value></data>
+  <data name="RuntimeSettingsPanelCompactDensityToggle.OnContent" xml:space="preserve"><value>紧凑</value></data>
+  <data name="RuntimeSettingsPanelCompactDensityToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>紧凑界面密度</value></data>
+  <data name="RuntimeSettingsPanelCompactSettingsPagePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择设置页面</value></data>
+  <data name="RuntimeSettingsPanelContextSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>上下文窗口</value></data>
+  <data name="RuntimeSettingsPanelContextSizeBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>模型服务的上下文容量，修改后需重启模型</value></data>
+  <data name="RuntimeSettingsPanelDiscardAndCloseButton.Content" xml:space="preserve"><value>放弃并关闭</value></data>
+  <data name="RuntimeSettingsPanelDiscardAndCloseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>放弃并关闭设置</value></data>
+  <data name="RuntimeSettingsPanelDryMultiplierBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>DRY 抗重复</value></data>
+  <data name="RuntimeSettingsPanelDryMultiplierBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认 0（关闭）。长程复读时可试 0.8～1.2</value></data>
+  <data name="RuntimeSettingsPanelExpanderAdvancedBoilerplateRarelyNeeded.Header" xml:space="preserve"><value>高级套话（一般不用改）</value></data>
+  <data name="RuntimeSettingsPanelFrequencyPenaltyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>频率惩罚</value></data>
+  <data name="RuntimeSettingsPanelFrequencyPenaltyBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认 0（关闭）。复读严重时可试 0.3～0.5，过高易词串散乱</value></data>
+  <data name="RuntimeSettingsPanelGeneralSettingsSectionItem.Text" xml:space="preserve"><value>通用</value></data>
+  <data name="RuntimeSettingsPanelGeneralSettingsSectionItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>通用</value></data>
+  <data name="RuntimeSettingsPanelGenerationSettingsExpander.Description" xml:space="preserve"><value>频率惩罚、DRY 和长文分段。默认关闭。</value></data>
+  <data name="RuntimeSettingsPanelGenerationSettingsExpander.Header" xml:space="preserve"><value>少用的生成项</value></data>
+  <data name="RuntimeSettingsPanelGpuLayersBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>GPU 层</value></data>
+  <data name="RuntimeSettingsPanelHanhuaCloudConfigBox.PlaceholderText" xml:space="preserve"><value>选择含 baseUrl / model 的 JSON</value></data>
+  <data name="RuntimeSettingsPanelHanhuaCloudConfigBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>云端配置文件</value></data>
+  <data name="RuntimeSettingsPanelHanhuaCloudConfigPickButton.Content" xml:space="preserve"><value>浏览</value></data>
+  <data name="RuntimeSettingsPanelHanhuaCloudConfigPickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览云端配置文件</value></data>
+  <data name="RuntimeSettingsPanelHanhuaDefaultEngineBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新汉化任务默认引擎</value></data>
+  <data name="RuntimeSettingsPanelHanhuaFillModelPathBox.PlaceholderText" xml:space="preserve"><value>选择填字 GGUF</value></data>
+  <data name="RuntimeSettingsPanelHanhuaFillModelPathBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>填字模型文件</value></data>
+  <data name="RuntimeSettingsPanelHanhuaFillModelPickButton.Content" xml:space="preserve"><value>浏览</value></data>
+  <data name="RuntimeSettingsPanelHanhuaFillModelPickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览填字模型文件</value></data>
+  <data name="RuntimeSettingsPanelHanhuaFillProfileBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化填字模型</value></data>
+  <data name="RuntimeSettingsPanelHanhuaMitRootBox.PlaceholderText" xml:space="preserve"><value>选择 MIT 目录</value></data>
+  <data name="RuntimeSettingsPanelHanhuaMitRootBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>manga-image-translator 根目录</value></data>
+  <data name="RuntimeSettingsPanelHanhuaMitRootPickButton.Content" xml:space="preserve"><value>浏览</value></data>
+  <data name="RuntimeSettingsPanelHanhuaMitRootPickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览 MIT 目录</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPackRootBox.PlaceholderText" xml:space="preserve"><value>选择内嵌汉化工具包目录</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPackRootBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化工具包根目录</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPackRootPickButton.Content" xml:space="preserve"><value>浏览</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPackRootPickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览汉化工具包目录</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPythonExeBox.PlaceholderText" xml:space="preserve"><value>选择 python.exe</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPythonExeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Python 可执行文件</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPythonExePickButton.Content" xml:space="preserve"><value>浏览</value></data>
+  <data name="RuntimeSettingsPanelHanhuaPythonExePickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览 Python 可执行文件</value></data>
+  <data name="RuntimeSettingsPanelHanhuaSettingsSectionItem.Text" xml:space="preserve"><value>汉化</value></data>
+  <data name="RuntimeSettingsPanelJinjaToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelJinjaToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelJinjaToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Jinja 模板</value></data>
+  <data name="RuntimeSettingsPanelJinjaToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>用模型自带对话模板，建议保持开启</value></data>
+  <data name="RuntimeSettingsPanelKeepEditingButton.Content" xml:space="preserve"><value>继续编辑</value></data>
+  <data name="RuntimeSettingsPanelKeepEditingButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>继续编辑设置</value></data>
+  <data name="RuntimeSettingsPanelLayoutWorkspaceBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>要重置的页面布局</value></data>
+  <data name="RuntimeSettingsPanelMaxHistoryRoundsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>历史轮数</value></data>
+  <data name="RuntimeSettingsPanelMaxHistoryRoundsBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>参与上下文的最近完整问答轮数；默认 40</value></data>
+  <data name="RuntimeSettingsPanelMaxOutputTokensBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最大输出 Token</value></data>
+  <data name="RuntimeSettingsPanelMaxOutputTokensBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>单次最多生成多少 token。默认 4096；须为上下文至少留 512。超时过短时请求会自动按输出量放宽。</value></data>
+  <data name="RuntimeSettingsPanelMemosTopKBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>MemOS 召回</value></data>
+  <data name="RuntimeSettingsPanelModelAliasBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>模型别名</value></data>
+  <data name="RuntimeSettingsPanelModelExclusivityToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelModelExclusivityToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelModelExclusivityToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天、视频与汉化显存互斥</value></data>
+  <data name="RuntimeSettingsPanelModelPathBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>模型文件</value></data>
+  <data name="RuntimeSettingsPanelOpenLogsDirectorySetting.Content" xml:space="preserve"><value>打开日志目录</value></data>
+  <data name="RuntimeSettingsPanelOpenLogsDirectorySetting.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开日志目录</value></data>
+  <data name="RuntimeSettingsPanelOpenVideoOutputDirectoryButton.Content" xml:space="preserve"><value>打开目录</value></data>
+  <data name="RuntimeSettingsPanelOpenVideoOutputDirectoryButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开此档案的视频输出目录</value></data>
+  <data name="RuntimeSettingsPanelParallelSlotsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>并发槽位</value></data>
+  <data name="RuntimeSettingsPanelParallelSlotsBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>可同时生成的会话数。启用共享 KV：平时只跑一路时尽量用满「上下文窗口」；多路同时生成时才共享同一池，无需为并发永久切短单路窗口。</value></data>
+  <data name="RuntimeSettingsPanelPortBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>端口</value></data>
+  <data name="RuntimeSettingsPanelPresencePenaltyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>存在惩罚</value></data>
+  <data name="RuntimeSettingsPanelPresencePenaltyBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认 0（关闭）</value></data>
+  <data name="RuntimeSettingsPanelReadingBodyFontSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>正文字号</value></data>
+  <data name="RuntimeSettingsPanelReadingInputFontSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>输入文字大小</value></data>
+  <data name="RuntimeSettingsPanelReadingLineSpacingBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>正文行距百分比</value></data>
+  <data name="RuntimeSettingsPanelReadingSettingsSectionItem.Text" xml:space="preserve"><value>阅读与布局</value></data>
+  <data name="RuntimeSettingsPanelReadingSettingsSectionItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>阅读与布局</value></data>
+  <data name="RuntimeSettingsPanelReadingUiFontSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>界面文字大小</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>思考模式</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>控制模型服务的思考模式，修改后需重启模型</value></data>
+  <data name="RuntimeSettingsPanelReleaseTextModelButton.Content" xml:space="preserve"><value>释放模型</value></data>
+  <data name="RuntimeSettingsPanelReleaseTextModelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>释放文本模型</value></data>
+  <data name="RuntimeSettingsPanelReleaseVideoModelButton.Content" xml:space="preserve"><value>释放模型</value></data>
+  <data name="RuntimeSettingsPanelReleaseVideoModelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>释放视频模型</value></data>
+  <data name="RuntimeSettingsPanelRepeatLastNBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>重复检测窗口</value></data>
+  <data name="RuntimeSettingsPanelRepeatLastNBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认 64。开启重复惩罚时才有意义</value></data>
+  <data name="RuntimeSettingsPanelRepeatPenaltyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>重复惩罚</value></data>
+  <data name="RuntimeSettingsPanelRepeatPenaltyBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认 1.0（关闭）。复读时可试 1.08～1.15</value></data>
+  <data name="RuntimeSettingsPanelRequestTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>请求超时（秒）</value></data>
+  <data name="RuntimeSettingsPanelRequestTimeoutBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>默认 900。若小于「输出÷20+60」保存会提示；发送时也会自动兜底。</value></data>
+  <data name="RuntimeSettingsPanelResetReadingLayoutButton.Content" xml:space="preserve"><value>恢复全部布局默认</value></data>
+  <data name="RuntimeSettingsPanelResetReadingLayoutButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复阅读与布局默认值</value></data>
+  <data name="RuntimeSettingsPanelResetSettingsButton.Content" xml:space="preserve"><value>恢复默认值</value></data>
+  <data name="RuntimeSettingsPanelResetSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复默认值</value></data>
+  <data name="RuntimeSettingsPanelResetSettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>仅重填表单默认值，需再点保存才会写入</value></data>
+  <data name="RuntimeSettingsPanelResetVideoPromptPhrasesButton.Content" xml:space="preserve"><value>恢复官方套话</value></data>
+  <data name="RuntimeSettingsPanelResetVideoPromptPhrasesButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复模板套话为官方默认</value></data>
+  <data name="RuntimeSettingsPanelResetWorkspaceLayoutButton.Content" xml:space="preserve"><value>重置所选页</value></data>
+  <data name="RuntimeSettingsPanelResetWorkspaceLayoutButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>重置所选页面布局</value></data>
+  <data name="RuntimeSettingsPanelRestoreAutomaticInputHeightButton.Content" xml:space="preserve"><value>恢复自动高度</value></data>
+  <data name="RuntimeSettingsPanelRestoreAutomaticInputHeightButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>三页恢复自动高度</value></data>
+  <data name="RuntimeSettingsPanelSaveLogsToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelSaveLogsToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelSaveLogsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>保存聊天日志</value></data>
+  <data name="RuntimeSettingsPanelSaveLogsToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>把之后的对话保存到本机日志目录</value></data>
+  <data name="RuntimeSettingsPanelSaveSettingsButton.Content" xml:space="preserve"><value>保存</value></data>
+  <data name="RuntimeSettingsPanelSaveSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>保存设置</value></data>
+  <data name="RuntimeSettingsPanelSegmentedLongFormToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelSegmentedLongFormToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelSegmentedLongFormToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>长文分段写作</value></data>
+  <data name="RuntimeSettingsPanelSegmentedLongFormToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>约≥2000字时拆成多段；默认关闭</value></data>
+  <data name="RuntimeSettingsPanelSessionSortModeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>对话列表排序</value></data>
+  <data name="RuntimeSettingsPanelSessionSortModeBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>创建时间：新建在上且聊天时不跳位；最近更新：刚聊过的会话排到最前</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAdditionalTextExtensions.Header" xml:space="preserve"><value>额外文本扩展名</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAudio.Header" xml:space="preserve"><value>音频</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAudioShift.Header" xml:space="preserve"><value>音频 shift</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardBodyFontSize.Header" xml:space="preserve"><value>正文字号</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardBodyLineSpacing.Description" xml:space="preserve"><value>影响聊天、视频和汉化的正文行距。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardBodyLineSpacing.Header" xml:space="preserve"><value>正文行距</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardChatListOrder.Description" xml:space="preserve"><value>选择顺序后，点下方「保存」更新对话列表。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardChatListOrder.Header" xml:space="preserve"><value>对话列表排序</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardChatReadingWidth.Header" xml:space="preserve"><value>聊天阅读宽度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardChatSendKey.Description" xml:space="preserve"><value>自动保存。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardChatSendKey.Header" xml:space="preserve"><value>对话发送键</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardCloudConfigurationFile.Description" xml:space="preserve"><value>换线路就换文件。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardCloudConfigurationFile.Header" xml:space="preserve"><value>云端配置文件</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardCompactDensity.Description" xml:space="preserve"><value>收紧辅助间距。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardCompactDensity.Header" xml:space="preserve"><value>紧凑密度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Description" xml:space="preserve"><value>可在任一工作区拖动；对话、视频创作和游戏汉化共用。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Header" xml:space="preserve"><value>输入卡高度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardConcurrentSlots.Description" xml:space="preserve"><value>多路同时生成时才共享同一上下文池。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardConcurrentSlots.Header" xml:space="preserve"><value>并发槽位</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardContextWindow.Description" xml:space="preserve"><value>修改后需重启模型。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardContextWindow.Header" xml:space="preserve"><value>上下文窗口</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDefaultEngineForNewTranslationTasks.Description" xml:space="preserve"><value>只预选新建任务或首次打开的空任务；当前任务的选择独立保存。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDefaultEngineForNewTranslationTasks.Header" xml:space="preserve"><value>新汉化任务默认引擎</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDefaultMode.Header" xml:space="preserve"><value>默认模式</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDenoise.Header" xml:space="preserve"><value>去噪</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDimensionStep.Header" xml:space="preserve"><value>尺寸步进</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDisplayName.Header" xml:space="preserve"><value>显示名称</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDryAntiRepetition.Description" xml:space="preserve"><value>默认 0。长程复读时可试 0.8～1.2。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDryAntiRepetition.Header" xml:space="preserve"><value>DRY 抗重复</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDurationSeconds.Header" xml:space="preserve"><value>时长（秒）</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFirstFrameImageToVideo.Header" xml:space="preserve"><value>首帧图生视频</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFirstFrameLastFrameLastFrame.Header" xml:space="preserve"><value>首帧 + 尾帧 / 尾帧</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFixedSafetyLimit.Description" xml:space="preserve"><value>服务监听 127.0.0.1；子进程使用本地模型配置。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFixedSafetyLimit.Header" xml:space="preserve"><value>固定安全边界</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFixedSeed.Header" xml:space="preserve"><value>固定种子</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFrameAlignmentMultiple.Header" xml:space="preserve"><value>帧对齐倍数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFrameAlignmentOffset.Header" xml:space="preserve"><value>帧对齐偏移</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFrameRate.Header" xml:space="preserve"><value>帧率</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFrequencyPenalty.Description" xml:space="preserve"><value>默认 0。复读严重时可试 0.3～0.5。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardFrequencyPenalty.Header" xml:space="preserve"><value>频率惩罚</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardGpuLayers.Header" xml:space="preserve"><value>GPU 层</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardHeight.Header" xml:space="preserve"><value>高度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardHistoryRounds.Description" xml:space="preserve"><value>参与上下文的最近完整问答轮数。默认 40。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardHistoryRounds.Header" xml:space="preserve"><value>历史轮数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImages.Header" xml:space="preserve"><value>图片</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Description" xml:space="preserve"><value>选择包含唯一 GGUF 的本地目录，会创建档案并切换当前文本模型。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Header" xml:space="preserve"><value>导入或更换模型目录</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardInputFontSize.Header" xml:space="preserve"><value>输入字号</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardInterfaceFontSize.Header" xml:space="preserve"><value>界面字号</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardJinjaTemplate.Description" xml:space="preserve"><value>用模型自带对话模板，建议保持开启。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardJinjaTemplate.Header" xml:space="preserve"><value>Jinja 模板</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardKeepChatVideoAndTranslationGpu.Header" xml:space="preserve"><value>聊天、视频与汉化显存互斥</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardLogFolder.Description" xml:space="preserve"><value>仅打开本机 Local AI 日志位置。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardLogFolder.Header" xml:space="preserve"><value>日志目录</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardLongTermMemory.Description" xml:space="preserve"><value>保存并在后续对话中召回相关记忆。下次发送即时生效。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardLongTermMemory.Header" xml:space="preserve"><value>长期记忆</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMangaImageTranslatorRoot.Header" xml:space="preserve"><value>manga-image-translator 根目录</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMatchRequestedLength.Description" xml:space="preserve"><value>识别「约4000字」等提示。默认关闭。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMatchRequestedLength.Header" xml:space="preserve"><value>按目标字数收紧输出</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumDimension.Header" xml:space="preserve"><value>最大边长</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumDurationSeconds.Header" xml:space="preserve"><value>最长时长（秒）</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumFiles.Description" xml:space="preserve"><value>可调到 9 个。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumFiles.Header" xml:space="preserve"><value>最多文件数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumOutputTokens.Description" xml:space="preserve"><value>默认 4096。须为上下文至少留 512。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumOutputTokens.Header" xml:space="preserve"><value>最大输出 Token</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumPixels.Header" xml:space="preserve"><value>最大像素数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumReferenceAudioFiles.Header" xml:space="preserve"><value>最大参考音频数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumReferenceImages.Header" xml:space="preserve"><value>最大参考图张数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumReferenceVideos.Header" xml:space="preserve"><value>最大参考视频数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMaximumSteps.Header" xml:space="preserve"><value>最多步数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMemoryRequestsStartTheModelOn.Description" xml:space="preserve"><value>健康检查和列表查询不会启动。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMemoryRequestsStartTheModelOn.Header" xml:space="preserve"><value>记忆调用按需启动模型</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMemosRecall.Header" xml:space="preserve"><value>MemOS 召回</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMinimumDimension.Header" xml:space="preserve"><value>最小边长</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMinimumDurationSeconds.Header" xml:space="preserve"><value>最短时长（秒）</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardMinimumSteps.Header" xml:space="preserve"><value>最少步数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelAlias.Header" xml:space="preserve"><value>模型别名</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelFolder.Header" xml:space="preserve"><value>模型目录</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelProfile.Description" xml:space="preserve"><value>名称、API model 和启动参数均来自档案。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelProfile.Header" xml:space="preserve"><value>模型档案</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelProfile2.Description" xml:space="preserve"><value>节点映射和能力范围随模型切换。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelProfile2.Header" xml:space="preserve"><value>模型档案</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelToStartWithTheApp.Header" xml:space="preserve"><value>打开应用时启动模型</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardNegativePrompt.Header" xml:space="preserve"><value>负面提示词</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardOpenTo.Description" xml:space="preserve"><value>未完成的汉化或视频只提示，不改页面。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardOpenTo.Header" xml:space="preserve"><value>打开后显示</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardOutputFormat.Header" xml:space="preserve"><value>输出格式</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPerFileLimitKb.Description" xml:space="preserve"><value>可调到 16 MB。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPerFileLimitKb.Header" xml:space="preserve"><value>单文件上限（KB）</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPort.Description" xml:space="preserve"><value>变更后需重启模型。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPort.Header" xml:space="preserve"><value>端口</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPresencePenalty.Description" xml:space="preserve"><value>默认 0。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPresencePenalty.Header" xml:space="preserve"><value>存在惩罚</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardProfileDetails.Header" xml:space="preserve"><value>档案说明</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardProfileDetails2.Header" xml:space="preserve"><value>档案说明</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardPythonExecutable.Header" xml:space="preserve"><value>Python 可执行文件</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRandomSeed.Description" xml:space="preserve"><value>尺寸、时长、步数和帧率限制由当前模型档案提供。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRandomSeed.Header" xml:space="preserve"><value>随机种子</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Description" xml:space="preserve"><value>修改后需重启模型。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Header" xml:space="preserve"><value>思考模式</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Description" xml:space="preserve"><value>置顶项目始终单独保留。自动保存。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Header" xml:space="preserve"><value>最近项目数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardReferenceImageSize.Header" xml:space="preserve"><value>参考图尺寸</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRepeatPenalty.Description" xml:space="preserve"><value>默认 1.0。复读时可试 1.08～1.15。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRepeatPenalty.Header" xml:space="preserve"><value>重复惩罚</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRepetitionWindow.Description" xml:space="preserve"><value>默认 64。开启重复惩罚时才有意义。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRepetitionWindow.Header" xml:space="preserve"><value>重复检测窗口</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRequestTimeoutSeconds.Description" xml:space="preserve"><value>默认 900。过短时发送会自动放宽。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRequestTimeoutSeconds.Header" xml:space="preserve"><value>请求超时（秒）</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardResetPageLayout.Description" xml:space="preserve"><value>只恢复所选页的专属布局。选对话、视频或汉化时，三页共用输入卡高度也会恢复自动。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardResetPageLayout.Header" xml:space="preserve"><value>重置页面布局</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRestoreReadingLayoutDefaults.Description" xml:space="preserve"><value>恢复字号、密度、聊天阅读、设置宽度及其他布局偏好。不影响工作区显示、最近项目和提交键。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardRestoreReadingLayoutDefaults.Header" xml:space="preserve"><value>恢复阅读与布局默认值</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSampler.Header" xml:space="preserve"><value>采样器</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSaveChatLogs.Description" xml:space="preserve"><value>将之后的对话保存到本机 Markdown 日志。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSaveChatLogs.Header" xml:space="preserve"><value>保存聊天日志</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSaveSettings.Description" xml:space="preserve"><value>恢复默认值只重填表单，要再点保存才写入。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSaveSettings.Header" xml:space="preserve"><value>写入设置</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardScheduler.Header" xml:space="preserve"><value>调度器</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Description" xml:space="preserve"><value>约 ≥2000 字时拆成多段。默认关闭。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Header" xml:space="preserve"><value>长文分段写作</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Description" xml:space="preserve"><value>当前档案实际启动所用的模型文件；绝对路径或相对项目根。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Header" xml:space="preserve"><value>服务模型文件路径</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardStartupWaitSeconds.Header" xml:space="preserve"><value>启动等待（秒）</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSteps.Header" xml:space="preserve"><value>步数</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardStreamResponses.Header" xml:space="preserve"><value>流式输出</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTemperature.Description" xml:space="preserve"><value>越高越发散。长文可试 0.5～0.7。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTemperature.Header" xml:space="preserve"><value>温度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardText.Header" xml:space="preserve"><value>文本</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextReadPerFile.Description" xml:space="preserve"><value>发送给模型的最多字符数。长文仍受当前上下文窗口限制。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextReadPerFile.Header" xml:space="preserve"><value>每个文件读取长度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelFile.Header" xml:space="preserve"><value>填字模型文件</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Description" xml:space="preserve"><value>改档案和 GGUF 不影响聊天默认档案。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Header" xml:space="preserve"><value>填字模型档案</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextToVideo.Header" xml:space="preserve"><value>文生视频</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTranslationToolkitRoot.Header" xml:space="preserve"><value>汉化工具包根目录</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput.Description" xml:space="preserve"><value>默认关闭。误判会让长文变短。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput.Header" xml:space="preserve"><value>输出去重裁尾</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardVideo.Header" xml:space="preserve"><value>视频</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardVideoEncoding.Header" xml:space="preserve"><value>视频编码</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardVideoGenerationKey.Description" xml:space="preserve"><value>自动保存。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardVideoGenerationKey.Header" xml:space="preserve"><value>视频生成键</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardVideoOutputFolder.Header" xml:space="preserve"><value>视频输出目录</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardVideoShift.Header" xml:space="preserve"><value>视频 shift</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWideSettingsLayout.Description" xml:space="preserve"><value>仅在窗口足够宽时展开设置内容列。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWideSettingsLayout.Header" xml:space="preserve"><value>设置页宽幅布局</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWidth.Header" xml:space="preserve"><value>宽度</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWorkspaceVisibility.Description" xml:space="preserve"><value>勾选要显示的工作区。全部关闭时，启动后直接打开这里恢复。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWorkspaceVisibility.Header" xml:space="preserve"><value>工作区显示</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWrapCode.Header" xml:space="preserve"><value>代码自动换行</value></data>
+  <data name="RuntimeSettingsPanelSettingsPageTitle.Text" xml:space="preserve"><value>设置</value></data>
+  <data name="RuntimeSettingsPanelShowChatWorkspace.Content" xml:space="preserve"><value>对话</value></data>
+  <data name="RuntimeSettingsPanelShowHanhuaWorkspace.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="RuntimeSettingsPanelShowVideoWorkspace.Content" xml:space="preserve"><value>视频</value></data>
+  <data name="RuntimeSettingsPanelStarterSettingsSectionItem.Text" xml:space="preserve"><value>快捷模块</value></data>
+  <data name="RuntimeSettingsPanelStarterSettingsSectionItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷模块</value></data>
+  <data name="RuntimeSettingsPanelStartupModelBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开应用后启动的模型</value></data>
+  <data name="RuntimeSettingsPanelStartupPageBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开应用后显示的页面</value></data>
+  <data name="RuntimeSettingsPanelStartupSettingsExpander.Description" xml:space="preserve"><value>选择启动页面、自动启动的模型和显存互斥策略，点下方「保存」生效。</value></data>
+  <data name="RuntimeSettingsPanelStartupSettingsExpander.Header" xml:space="preserve"><value>启动与驻留</value></data>
+  <data name="RuntimeSettingsPanelStartupTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启动等待（秒）</value></data>
+  <data name="RuntimeSettingsPanelStreamResponsesToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelStreamResponsesToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelStreamResponsesToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>流式输出</value></data>
+  <data name="RuntimeSettingsPanelTemperatureBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>温度</value></data>
+  <data name="RuntimeSettingsPanelTemperatureBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>越高越发散。长文可试 0.5～0.7</value></data>
+  <data name="RuntimeSettingsPanelTextBlockAllSettingsSaveAutomaticallyFontSizes.Text" xml:space="preserve"><value>各项自动保存。字号单位为 Windows 逻辑像素（DIP）。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockChangingTheContextWindowRequiresRestarting.Text" xml:space="preserve"><value>上下文窗口需重启模型；历史轮数、召回、记忆和日志即时生效。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockChatAttachments.Text" xml:space="preserve"><value>聊天附件</value></data>
+  <data name="RuntimeSettingsPanelTextBlockChatReading.Text" xml:space="preserve"><value>聊天阅读</value></data>
+  <data name="RuntimeSettingsPanelTextBlockCloudTranslation.Text" xml:space="preserve"><value>云端翻译</value></data>
+  <data name="RuntimeSettingsPanelTextBlockContextMemory.Text" xml:space="preserve"><value>上下文与记忆</value></data>
+  <data name="RuntimeSettingsPanelTextBlockCurrentTextModel.Text" xml:space="preserve"><value>当前文本模型</value></data>
+  <data name="RuntimeSettingsPanelTextBlockCurrentVideoModel.Text" xml:space="preserve"><value>当前视频模型</value></data>
+  <data name="RuntimeSettingsPanelTextBlockDefaultsTo4ReferenceImagesAnd.Text" xml:space="preserve"><value>默认参考图 4 张、视频和音频各 1。某一类调到 0 只隐藏那一类。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockDefaultsToTheProfileSRecommended.Text" xml:space="preserve"><value>默认按档案推荐值填写。保存后提交时覆盖对应节点，不会改写磁盘上的工作流文件。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockGeneration.Text" xml:space="preserve"><value>生成</value></data>
+  <data name="RuntimeSettingsPanelTextBlockGenerationDefaults.Text" xml:space="preserve"><value>生成默认值</value></data>
+  <data name="RuntimeSettingsPanelTextBlockGlobalReadingDisplay.Text" xml:space="preserve"><value>全局阅读显示</value></data>
+  <data name="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files.Text" xml:space="preserve"><value>即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。当前文本模型只读文本和 PDF 抽出的文字。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockInferenceBackendStartup.Text" xml:space="preserve"><value>推理后端与启动</value></data>
+  <data name="RuntimeSettingsPanelTextBlockLocalService.Text" xml:space="preserve"><value>本地服务</value></data>
+  <data name="RuntimeSettingsPanelTextBlockLocalTranslationEnvironment.Text" xml:space="preserve"><value>本机汉化环境</value></data>
+  <data name="RuntimeSettingsPanelTextBlockMediaLimits.Text" xml:space="preserve"><value>媒体上限</value></data>
+  <data name="RuntimeSettingsPanelTextBlockNamesForTheFourCellsOn.Text" xml:space="preserve"><value>生成页四个格子的名字。日常改提示词请在视频页填四格，或点「查看正文」。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockNewTaskDefaults.Text" xml:space="preserve"><value>新任务默认值</value></data>
+  <data name="RuntimeSettingsPanelTextBlockOfficialSkeletonTextInsertedIntoTemplates.Text" xml:space="preserve"><value>插入模板时的官方骨架句子。占位符：{id} {pic} {vid} {clauses}。留空则用默认。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration.Text" xml:space="preserve"><value>仅云端引擎读取此配置；密钥由 JSON 文件管理。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockOnlyPreselectsFutureNewTasksThe.Text" xml:space="preserve"><value>只预选后续新建任务；当前任务的引擎独立保存。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockRestoreByPage.Text" xml:space="preserve"><value>按页恢复</value></data>
+  <data name="RuntimeSettingsPanelTextBlockSharedLayoutForThreeWorkspaces.Text" xml:space="preserve"><value>三页共同布局</value></data>
+  <data name="RuntimeSettingsPanelTextBlockStartsOnDemandWhenGenerationBegins.Text" xml:space="preserve"><value>首次开始生成时会按需启动；也可先启动检查服务。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockStartsOnDemandWhenYouFirst.Text" xml:space="preserve"><value>首次发送时会按需启动；也可先启动检查服务。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockStopAndReopenTheModelAfter.Text" xml:space="preserve"><value>需停止模型后重开。并发大于 1 时用共享上下文池。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockTakesEffectOnTheNextMessage.Text" xml:space="preserve"><value>即时生效，下一句对话使用</value></data>
+  <data name="RuntimeSettingsPanelTextBlockTextRenderingModel.Text" xml:space="preserve"><value>填字模型</value></data>
+  <data name="RuntimeSettingsPanelTextBlockTheFollowingFiveSettingsAffectChat.Text" xml:space="preserve"><value>以下五项同时影响对话、视频和汉化。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockThereAreUnsavedChangesClosingWill.Text" xml:space="preserve"><value>有未保存的修改，关闭将丢弃本次改动。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockThesePathsAreUsedOnlyFor.Text" xml:space="preserve"><value>这些路径仅用于汉化任务，不影响聊天和视频模型。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockTheseValuesWerePreviouslyHardCoded.Text" xml:space="preserve"><value>这些值以前写死在工作流模板里。改完后下次提交会写到对应节点。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockWorkflowParameters.Text" xml:space="preserve"><value>工作流参数</value></data>
+  <data name="RuntimeSettingsPanelTextBlockWorkspaceVisibilityRecentItemCountAnd.Text" xml:space="preserve"><value>工作区显示、最近项目数和提交快捷键会自动保存。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockWorkspacesActions.Text" xml:space="preserve"><value>工作区与操作</value></data>
+  <data name="RuntimeSettingsPanelTextImportButton.Content" xml:space="preserve"><value>选择或更换目录</value></data>
+  <data name="RuntimeSettingsPanelTextImportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择本地文本模型目录</value></data>
+  <data name="RuntimeSettingsPanelTextModelDetailsExpander.Description" xml:space="preserve"><value>模型目录用于导入或更换；服务模型文件路径在下方单独保存。</value></data>
+  <data name="RuntimeSettingsPanelTextModelDetailsExpander.Header" xml:space="preserve"><value>档案、模型文件与服务</value></data>
+  <data name="RuntimeSettingsPanelTextModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>文本模型档案与操作</value></data>
+  <data name="RuntimeSettingsPanelTextModelProfileBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>当前文本模型</value></data>
+  <data name="RuntimeSettingsPanelTextModelSettingsCardSummary.Text" xml:space="preserve"><value>生成、历史轮数和附件按当前档案单独保存。切换档案后，下面的设置换成该档案自己的记录。</value></data>
+  <data name="RuntimeSettingsPanelTextModelSettingsCardTitle.Text" xml:space="preserve"><value>此模型的设置记录</value></data>
+  <data name="RuntimeSettingsPanelTextSettingsSectionItem.Text" xml:space="preserve"><value>文本模型</value></data>
+  <data name="RuntimeSettingsPanelUseMemosToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelUseMemosToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelUseMemosToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>使用 MemOS 长期记忆</value></data>
+  <data name="RuntimeSettingsPanelUseMemosToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>开启后保存并召回 MemOS 长期记忆</value></data>
+  <data name="RuntimeSettingsPanelVideoCapabilityHint.Text" xml:space="preserve"><value>保存后用于下一次视频生成；具体范围由当前模型档案决定。</value></data>
+  <data name="RuntimeSettingsPanelVideoCodecBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频编码</value></data>
+  <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OffContent" xml:space="preserve"><value>Enter 生成</value></data>
+  <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OnContent" xml:space="preserve"><value>Ctrl+Enter 生成</value></data>
+  <data name="RuntimeSettingsPanelVideoDurationBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>时长（秒）</value></data>
+  <data name="RuntimeSettingsPanelVideoHeightBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>高度</value></data>
+  <data name="RuntimeSettingsPanelVideoImportButton.Content" xml:space="preserve"><value>选择本地目录</value></data>
+  <data name="RuntimeSettingsPanelVideoImportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择本地视频模型目录</value></data>
+  <data name="RuntimeSettingsPanelVideoModelDetailsExpander.Description" xml:space="preserve"><value>查看服务信息，或选择和释放本地视频模型。</value></data>
+  <data name="RuntimeSettingsPanelVideoModelDetailsExpander.Header" xml:space="preserve"><value>档案与模型操作</value></data>
+  <data name="RuntimeSettingsPanelVideoModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频模型档案与操作</value></data>
+  <data name="RuntimeSettingsPanelVideoModelProfileBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>当前视频模型</value></data>
+  <data name="RuntimeSettingsPanelVideoModelSettingsCardSummary.Text" xml:space="preserve"><value>分辨率、时长、步数和种子按当前视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。</value></data>
+  <data name="RuntimeSettingsPanelVideoModelSettingsCardTitle.Text" xml:space="preserve"><value>此模型的设置记录</value></data>
+  <data name="RuntimeSettingsPanelVideoOutputFormatBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>输出格式</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileAlignmentMultipleBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>帧对齐倍数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileAlignmentOffsetBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>帧对齐偏移</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileDefaultModeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>默认模式</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileDenoiseBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>去噪</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileDimensionStepBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>尺寸步进</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileDisplayNameBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>显示名称</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFirstFrameToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFirstFrameToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFirstFrameToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>首帧图生视频</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFirstLastFrameToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFirstLastFrameToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFirstLastFrameToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>首帧 + 尾帧 / 尾帧</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileFpsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>帧率</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaxReferenceAudiosBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最大参考音频数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaxReferenceImagesBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最大参考图张数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaxReferenceVideosBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最大参考视频数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaximumDimensionBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最大边长</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaximumDurationBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最长时长（秒）</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaximumPixelsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最大像素数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMaximumStepsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最多步数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMinimumDimensionBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最小边长</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMinimumDurationBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最短时长（秒）</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileMinimumStepsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最少步数</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileNegativePromptBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>负面提示词</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileParametersExpander.Header" xml:space="preserve"><value>模型档案参数（能力范围与工作流）</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileRefImageSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>参考图尺寸</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileSamplerBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>采样器</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileSchedulerBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>调度器</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileShiftAudioBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>音频 shift</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileShiftVideoBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频 shift</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileTextToVideoToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileTextToVideoToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileTextToVideoToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>文生视频</value></data>
+  <data name="RuntimeSettingsPanelVideoPromptPhrasesExpander.Header" xml:space="preserve"><value>提示词模板</value></data>
+  <data name="RuntimeSettingsPanelVideoRandomSeedToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelVideoRandomSeedToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelVideoRandomSeedToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>随机种子</value></data>
+  <data name="RuntimeSettingsPanelVideoSeedBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>固定种子</value></data>
+  <data name="RuntimeSettingsPanelVideoSettingsSectionItem.Text" xml:space="preserve"><value>视频模型</value></data>
+  <data name="RuntimeSettingsPanelVideoStepsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>步数</value></data>
+  <data name="RuntimeSettingsPanelVideoWidthBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>宽度</value></data>
+  <data name="RuntimeSettingsPanelWideSettingsToggle.OffContent" xml:space="preserve"><value>标准</value></data>
+  <data name="RuntimeSettingsPanelWideSettingsToggle.OnContent" xml:space="preserve"><value>宽</value></data>
+  <data name="RuntimeSettingsPanelWideSettingsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>设置页宽阅读</value></data>
+  <data name="RuntimeSettingsPanelWorkspaceRecentCount.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>最近项目数</value></data>
+  <data name="RuntimeSettingsPanelWrapCodeToggle.OffContent" xml:space="preserve"><value>横向滚动</value></data>
+  <data name="RuntimeSettingsPanelWrapCodeToggle.OnContent" xml:space="preserve"><value>换行</value></data>
+  <data name="RuntimeSettingsPanelWrapCodeToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>代码自动换行</value></data>
+  <data name="StarterSettingsViewCancelDeleteStarterModuleButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="StarterSettingsViewCancelDeleteStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消删除快捷模块</value></data>
+  <data name="StarterSettingsViewCancelRestoreStarterModuleButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="StarterSettingsViewCancelRestoreStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消恢复内置快捷模块</value></data>
+  <data name="StarterSettingsViewConfirmDeleteStarterModuleButton.Content" xml:space="preserve"><value>确认删除</value></data>
+  <data name="StarterSettingsViewConfirmDeleteStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>确认删除快捷模块</value></data>
+  <data name="StarterSettingsViewConfirmRestoreStarterModuleButton.Content" xml:space="preserve"><value>确认恢复</value></data>
+  <data name="StarterSettingsViewConfirmRestoreStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>确认恢复内置快捷模块</value></data>
+  <data name="StarterSettingsViewDeleteStarterModuleButton.Content" xml:space="preserve"><value>删除</value></data>
+  <data name="StarterSettingsViewDeleteStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>删除当前快捷模块</value></data>
+  <data name="StarterSettingsViewDiscardStarterModuleButton.Content" xml:space="preserve"><value>放弃编辑</value></data>
+  <data name="StarterSettingsViewDiscardStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>放弃快捷模块编辑</value></data>
+  <data name="StarterSettingsViewMoveStarterModuleDownButton.Content" xml:space="preserve"><value>下移</value></data>
+  <data name="StarterSettingsViewMoveStarterModuleUpButton.Content" xml:space="preserve"><value>上移</value></data>
+  <data name="StarterSettingsViewNewStarterModuleButton.Content" xml:space="preserve"><value>新建</value></data>
+  <data name="StarterSettingsViewNewStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建快捷模块</value></data>
+  <data name="StarterSettingsViewRestoreStarterModuleButton.Content" xml:space="preserve"><value>恢复</value></data>
+  <data name="StarterSettingsViewRestoreStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复内置快捷模块</value></data>
+  <data name="StarterSettingsViewSaveStarterModuleButton.Content" xml:space="preserve"><value>保存模块</value></data>
+  <data name="StarterSettingsViewSaveStarterModuleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>保存快捷模块</value></data>
+  <data name="StarterSettingsViewSettingsCardBuiltInShortcuts.Description" xml:space="preserve"><value>可以恢复内置模块，也可以补回之前删除的内置项。恢复会覆盖同名内置模块的已保存内容。</value></data>
+  <data name="StarterSettingsViewSettingsCardBuiltInShortcuts.Header" xml:space="preserve"><value>内置模块</value></data>
+  <data name="StarterSettingsViewSettingsCardCurrentShortcut.Description" xml:space="preserve"><value>选择一个已有模块继续编辑，或创建一个新模块。</value></data>
+  <data name="StarterSettingsViewSettingsCardCurrentShortcut.Header" xml:space="preserve"><value>当前模块</value></data>
+  <data name="StarterSettingsViewSettingsCardDragToReorder.Description" xml:space="preserve"><value>拖动只调整顺序。保存时置顶模块始终排在普通模块之前，跨组拖动不会改变置顶状态。</value></data>
+  <data name="StarterSettingsViewSettingsCardDragToReorder.Header" xml:space="preserve"><value>拖动排序</value></data>
+  <data name="StarterSettingsViewSettingsCardEditShortcut.Description" xml:space="preserve"><value>名称显示在聊天首页。提示词会原样填入输入框，发送前仍可修改。</value></data>
+  <data name="StarterSettingsViewSettingsCardEditShortcut.Header" xml:space="preserve"><value>编辑模块</value></data>
+  <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Description" xml:space="preserve"><value>置顶模块会优先显示在聊天首页，窄窗口也会优先保留。</value></data>
+  <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Header" xml:space="preserve"><value>首页显示顺序</value></data>
+  <data name="StarterSettingsViewStarterBuiltinPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>要恢复的内置快捷模块</value></data>
+  <data name="StarterSettingsViewStarterModuleNameBox.Header" xml:space="preserve"><value>名称</value></data>
+  <data name="StarterSettingsViewStarterModuleNameBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷模块名称</value></data>
+  <data name="StarterSettingsViewStarterModulePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>当前快捷模块</value></data>
+  <data name="StarterSettingsViewStarterModulePromptBox.Header" xml:space="preserve"><value>提示词</value></data>
+  <data name="StarterSettingsViewStarterModulePromptBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷模块提示词</value></data>
+  <data name="StarterSettingsViewStarterOrderList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>拖动排序快捷模块</value></data>
+  <data name="StarterSettingsViewStarterPinnedToggle.OffContent" xml:space="preserve"><value>未置顶</value></data>
+  <data name="StarterSettingsViewStarterPinnedToggle.OnContent" xml:space="preserve"><value>已置顶</value></data>
+  <data name="StarterSettingsViewStarterPinnedToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷模块置顶</value></data>
+  <data name="StarterSettingsViewStarterRestoreConfirmText.Text" xml:space="preserve"><value>恢复会覆盖这个内置模块的已保存内容。是否继续？</value></data>
+  <data name="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat.Text" xml:space="preserve"><value>删除后聊天首页不再显示这个模块。是否继续？</value></data>
+  <data name="StarterSettingsViewTextBlockSelectAShortcutInChatTo.Text" xml:space="preserve"><value>聊天页点击模块会填入这里保存的提示词。未保存的编辑会留在这里，切换模块前需要先保存或放弃。</value></data>
+  <data name="VideoGenerationPanelAssembledOverrideHint.Text" xml:space="preserve"><value>正文已手动改过。再改四格会按四格重新组装。</value></data>
+  <data name="VideoGenerationPanelButtonExpandVideoPrompt.Content" xml:space="preserve"><value>展开视频提示词</value></data>
+  <data name="VideoGenerationPanelCancelVideoButton.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="VideoGenerationPanelCancelVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消视频生成</value></data>
+  <data name="VideoGenerationPanelClearAppliedTemplateButton.Content" xml:space="preserve"><value>清除模板</value></data>
+  <data name="VideoGenerationPanelClearAppliedTemplateButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>清除已套模板</value></data>
+  <data name="VideoGenerationPanelClearFirstFrameButton.Content" xml:space="preserve"><value>清除</value></data>
+  <data name="VideoGenerationPanelClearLastFrameButton.Content" xml:space="preserve"><value>清除</value></data>
+  <data name="VideoGenerationPanelClearVideoSessionButton.Text" xml:space="preserve"><value>清空当前会话</value></data>
+  <data name="VideoGenerationPanelCloseVideoJobParametersButton.Content" xml:space="preserve"><value>关闭</value></data>
+  <data name="VideoGenerationPanelCloseVideoJobParametersButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>关闭生成参数</value></data>
+  <data name="VideoGenerationPanelDeleteVideoGenerationPresetButton.Content" xml:space="preserve"><value>删除</value></data>
+  <data name="VideoGenerationPanelDeleteVideoGenerationPresetButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>删除所选视频参数预设</value></data>
+  <data name="VideoGenerationPanelExpandVideoInputButton.Content" xml:space="preserve"><value>展开</value></data>
+  <data name="VideoGenerationPanelExpandVideoInputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>展开视频提示词</value></data>
+  <data name="VideoGenerationPanelExtraActionBox.PlaceholderText" xml:space="preserve"><value>运镜、动作、表情</value></data>
+  <data name="VideoGenerationPanelExtraActionBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>镜头</value></data>
+  <data name="VideoGenerationPanelExtraActionLabel.Text" xml:space="preserve"><value>镜头</value></data>
+  <data name="VideoGenerationPanelExtraIdentityBox.PlaceholderText" xml:space="preserve"><value>锁脸、服装，可空</value></data>
+  <data name="VideoGenerationPanelExtraIdentityBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>身份</value></data>
+  <data name="VideoGenerationPanelExtraIdentityLabel.Text" xml:space="preserve"><value>身份</value></data>
+  <data name="VideoGenerationPanelExtraMusicBox.PlaceholderText" xml:space="preserve"><value>可空</value></data>
+  <data name="VideoGenerationPanelExtraMusicBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>配乐</value></data>
+  <data name="VideoGenerationPanelExtraMusicLabel.Text" xml:space="preserve"><value>配乐</value></data>
+  <data name="VideoGenerationPanelExtraSoundBox.PlaceholderText" xml:space="preserve"><value>可空</value></data>
+  <data name="VideoGenerationPanelExtraSoundBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>声音</value></data>
+  <data name="VideoGenerationPanelExtraSoundLabel.Text" xml:space="preserve"><value>声音</value></data>
+  <data name="VideoGenerationPanelFirstFramePathText.Text" xml:space="preserve"><value>未选择</value></data>
+  <data name="VideoGenerationPanelInsertVideoPromptTemplateButton.Content" xml:space="preserve"><value>插入模板</value></data>
+  <data name="VideoGenerationPanelInsertVideoPromptTemplateButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>插入提示词模板</value></data>
+  <data name="VideoGenerationPanelLastFramePathText.Text" xml:space="preserve"><value>未选择</value></data>
+  <data name="VideoGenerationPanelOpenVideoOutputButton.Content" xml:space="preserve"><value>文件位置</value></data>
+  <data name="VideoGenerationPanelOpenVideoOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>定位当前会话的成片</value></data>
+  <data name="VideoGenerationPanelOpenVideoOutputButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>在资源管理器中选中当前会话的成片</value></data>
+  <data name="VideoGenerationPanelPickFirstFrameButton.Content" xml:space="preserve"><value>选择</value></data>
+  <data name="VideoGenerationPanelPickLastFrameButton.Content" xml:space="preserve"><value>选择</value></data>
+  <data name="VideoGenerationPanelResetVideoJobParametersButton.Content" xml:space="preserve"><value>恢复默认值</value></data>
+  <data name="VideoGenerationPanelResetVideoJobParametersButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>恢复本次参数为全局默认值</value></data>
+  <data name="VideoGenerationPanelResumeVideoButton.Content" xml:space="preserve"><value>继续上次</value></data>
+  <data name="VideoGenerationPanelResumeVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>继续上次视频任务</value></data>
+  <data name="VideoGenerationPanelRetryVideoButton.Content" xml:space="preserve"><value>重试</value></data>
+  <data name="VideoGenerationPanelRetryVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>失败后重试视频生成</value></data>
+  <data name="VideoGenerationPanelRetryVideoButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>重试视频生成；可恢复的任务请使用“继续上次”。</value></data>
+  <data name="VideoGenerationPanelSaveVideoGenerationPresetButton.Content" xml:space="preserve"><value>保存为预设</value></data>
+  <data name="VideoGenerationPanelSaveVideoGenerationPresetButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>保存当前视频参数为预设</value></data>
+  <data name="VideoGenerationPanelStartVideoButton.Content" xml:space="preserve"><value>生成视频</value></data>
+  <data name="VideoGenerationPanelStartVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>生成视频</value></data>
+  <data name="VideoGenerationPanelTextBlockBrowseInputHistory.Text" xml:space="preserve"><value>↑ / ↓ 查看输入历史</value></data>
+  <data name="VideoGenerationPanelTextBlockBrowseInputHistory2.Text" xml:space="preserve"><value>↑ / ↓ 查看输入历史</value></data>
+  <data name="VideoGenerationPanelTextBlockFirstFrame.Text" xml:space="preserve"><value>首帧</value></data>
+  <data name="VideoGenerationPanelTextBlockForThisGenerationOnly.Text" xml:space="preserve"><value>仅用于本次生成</value></data>
+  <data name="VideoGenerationPanelTextBlockGenerationParameters.Text" xml:space="preserve"><value>生成参数</value></data>
+  <data name="VideoGenerationPanelTextBlockLastFrame.Text" xml:space="preserve"><value>尾帧</value></data>
+  <data name="VideoGenerationPanelTextBlockParameters.Text" xml:space="preserve"><value>参数</value></data>
+  <data name="VideoGenerationPanelTextBlockTypeToInsertAReferenceTag.Text" xml:space="preserve"><value>输入 @ 插入参考标签；插入模板后在前缀后填写，提交时并进对应字段</value></data>
+  <data name="VideoGenerationPanelVideoCommandSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频命令区域</value></data>
+  <data name="VideoGenerationPanelVideoComposerInfoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频提示词说明和快捷键</value></data>
+  <data name="VideoGenerationPanelVideoComposerMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>更多视频输入操作</value></data>
+  <data name="VideoGenerationPanelVideoComposerSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频输入区域</value></data>
+  <data name="VideoGenerationPanelVideoConditioningModeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频生成模式</value></data>
+  <data name="VideoGenerationPanelVideoConditioningModeBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>文生 / 首帧 / 首尾帧 / 尾帧 / 参考图 / 参考视频 / 参考音频。数量上限在设置里调整。</value></data>
+  <data name="VideoGenerationPanelVideoErrorDetailsButton.Content" xml:space="preserve"><value>查看详情</value></data>
+  <data name="VideoGenerationPanelVideoErrorDetailsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>查看完整视频错误</value></data>
+  <data name="VideoGenerationPanelVideoGenerationPresetPicker.PlaceholderText" xml:space="preserve"><value>选择参数预设</value></data>
+  <data name="VideoGenerationPanelVideoGenerationPresetPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频参数预设</value></data>
+  <data name="VideoGenerationPanelVideoInputResizeBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>调整视频预览与输入高度</value></data>
+  <data name="VideoGenerationPanelVideoIntroduction.Description" xml:space="preserve"><value>描述画面、镜头与声音，成片会在这里播放。</value></data>
+  <data name="VideoGenerationPanelVideoIntroduction.Heading" xml:space="preserve"><value>想拍怎样的画面？</value></data>
+  <data name="VideoGenerationPanelVideoJobDurationBox.Header" xml:space="preserve"><value>时长（秒）</value></data>
+  <data name="VideoGenerationPanelVideoJobDurationBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频时长</value></data>
+  <data name="VideoGenerationPanelVideoJobExtremeRealismLoraStrengthBox.Header" xml:space="preserve"><value>强度</value></data>
+  <data name="VideoGenerationPanelVideoJobExtremeRealismLoraStrengthBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Extreme Realism V3 LoRA 强度</value></data>
+  <data name="VideoGenerationPanelVideoJobExtremeRealismLoraToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="VideoGenerationPanelVideoJobExtremeRealismLoraToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="VideoGenerationPanelVideoJobExtremeRealismLoraToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启用 Extreme Realism V3 LoRA</value></data>
+  <data name="VideoGenerationPanelVideoJobHeightBox.Header" xml:space="preserve"><value>高度</value></data>
+  <data name="VideoGenerationPanelVideoJobHeightBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频高度</value></data>
+  <data name="VideoGenerationPanelVideoJobParametersDetails.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>本次生成参数</value></data>
+  <data name="VideoGenerationPanelVideoJobParametersScroller.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>本次生成参数字段</value></data>
+  <data name="VideoGenerationPanelVideoJobParametersToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>展开本次生成参数</value></data>
+  <data name="VideoGenerationPanelVideoJobPercentText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频生成百分比</value></data>
+  <data name="VideoGenerationPanelVideoJobRandomSeedToggle.Header" xml:space="preserve"><value>随机种子</value></data>
+  <data name="VideoGenerationPanelVideoJobRandomSeedToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="VideoGenerationPanelVideoJobRandomSeedToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="VideoGenerationPanelVideoJobSeedBox.Header" xml:space="preserve"><value>固定种子</value></data>
+  <data name="VideoGenerationPanelVideoJobSeedBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频固定种子</value></data>
+  <data name="VideoGenerationPanelVideoJobStatus.Text" xml:space="preserve"><value>就绪</value></data>
+  <data name="VideoGenerationPanelVideoJobStatus.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频任务状态</value></data>
+  <data name="VideoGenerationPanelVideoJobStepsBox.Header" xml:space="preserve"><value>步数</value></data>
+  <data name="VideoGenerationPanelVideoJobStepsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频步数</value></data>
+  <data name="VideoGenerationPanelVideoJobWidthBox.Header" xml:space="preserve"><value>宽度</value></data>
+  <data name="VideoGenerationPanelVideoJobWidthBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频宽度</value></data>
+  <data name="VideoGenerationPanelVideoMentionHintText.Text" xml:space="preserve"><value>输入 @ 插入参考标签；插入模板后在前缀后填写，提交时并进对应字段</value></data>
+  <data name="VideoGenerationPanelVideoMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>插入参考标签</value></data>
+  <data name="VideoGenerationPanelVideoMoreButton.Content" xml:space="preserve"><value>更多</value></data>
+  <data name="VideoGenerationPanelVideoMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>更多操作</value></data>
+  <data name="VideoGenerationPanelVideoMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>清空当前窗口</value></data>
+  <data name="VideoGenerationPanelVideoMoreSendKeyHint.Text" xml:space="preserve"><value>Enter 生成　　Shift+Enter 换行</value></data>
+  <data name="VideoGenerationPanelVideoPreviewOpenOutputButton.Content" xml:space="preserve"><value>打开所在位置</value></data>
+  <data name="VideoGenerationPanelVideoPreviewOpenOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开当前成片所在位置</value></data>
+  <data name="VideoGenerationPanelVideoPreviewRegion.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频预览区域</value></data>
+  <data name="VideoGenerationPanelVideoPreviewSizeButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>原始大小预览</value></data>
+  <data name="VideoGenerationPanelVideoPreviewSizeButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>原始大小预览</value></data>
+  <data name="VideoGenerationPanelVideoPromptInput.PlaceholderText" xml:space="preserve"><value>描述画面、镜头与声音</value></data>
+  <data name="VideoGenerationPanelVideoPromptInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频提示词</value></data>
+  <data name="VideoGenerationPanelVideoSendKeyHint.Text" xml:space="preserve"><value>Enter 生成　　Shift+Enter 换行</value></data>
+  <data name="VideoGenerationPanelVideoTaskStatusSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频状态区域</value></data>
+  <data name="VideoPromptTemplatePickerButtonCancel.Content" xml:space="preserve"><value>取消</value></data>
+  <data name="VideoPromptTemplatePickerConfirmVideoTemplateButton.Content" xml:space="preserve"><value>插入模板</value></data>
+  <data name="VideoPromptTemplatePickerTemplateKindBox.Header" xml:space="preserve"><value>模板</value></data>
+  <data name="WorkspaceIntroductionChapterSubtitle.Text" xml:space="preserve"><value>从一个问题开始，也可以带上一份文件。</value></data>
+  <data name="WorkspaceIntroductionChapterTitle.Text" xml:space="preserve"><value>今天想聊些什么？</value></data>
+  <data name="WorkspaceResizeBarGripHandle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>拖动或按 ↑ ↓ 调整三页卡片高度。按 Home 恢复自动布局</value></data>
+  <data name="WorkspaceResizeBarResetButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>三页恢复自动布局</value></data>
+  <data name="WorkspaceResizeBarResetButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>三页一起恢复自动布局，按各页内容调整高度</value></data>
+</root>

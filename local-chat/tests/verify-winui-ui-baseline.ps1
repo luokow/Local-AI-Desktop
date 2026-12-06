@@ -1386,8 +1386,8 @@ foreach ($numberBox in @($settingsNumbers)) {
 }
 foreach ($fragment in @(
     'ConfigureSpinButtonToolTips',
-    '"UpSpinButton" or "PopupUpSpinButton" => "增大"',
-    '"DownSpinButton" or "PopupDownSpinButton" => "减小"',
+    '"UpSpinButton" or "PopupUpSpinButton" => UiLanguage\.Pick\("增大", "Increase "\)',
+    '"DownSpinButton" or "PopupDownSpinButton" => UiLanguage\.Pick\("减小", "Decrease "\)',
     'ToolTipService\.SetToolTip\(button, \$"\{direction\}\{GetFieldLabel\(box\)\}"\)',
     'AutomationProperties\.GetName\(box\)',
     'root is Popup popup && popup\.Child is DependencyObject popupChild'

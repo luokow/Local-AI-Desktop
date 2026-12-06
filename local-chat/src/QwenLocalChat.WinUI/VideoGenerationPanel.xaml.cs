@@ -33,6 +33,12 @@ internal sealed record ModelLifecycleUpdate(ModelLifecycleState State, string? D
 
 public sealed partial class VideoGenerationPanel : UserControl
 {
+    private const string DefaultAppliedTemplateTitle = "__local_ai_default_applied_template__";
+    private const string CompletedStatus = "__local_ai_video_completed__";
+    private const string CompletedWithoutOutputStatus = "__local_ai_video_completed_without_output__";
+    private const string CancelledStatus = "__local_ai_video_cancelled__";
+    private const string QueueCancelledStatus = "__local_ai_video_queue_cancelled__";
+    private const string FailedStatus = "__local_ai_video_failed__";
     private Func<CancellationToken, Task>? _prepareForVideoAsync;
     private Func<VideoGenerationSettings>? _settingsProvider;
     private Func<VideoPromptTemplatePhrases>? _templatePhrasesProvider;
@@ -85,7 +91,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     private bool _drainQueue = true;
     private VideoGenerationPresetStore? _generationPresetStore;
     private List<VideoGenerationPreset> _generationPresets = [];
-    private string _idleStatus = "就绪";
+    private string _idleStatus = UiLanguage.Pick("就绪", "Ready");
 
     public bool IsGenerating { get; private set; }
     public bool HasRunningJob => _runningSessionId is not null;
@@ -194,10 +200,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             || !string.IsNullOrWhiteSpace(_fullError))
             return;
 
-        ActiveSession.LastStatus = message;
-        ActiveSession.UpdatedAt = DateTimeOffset.UtcNow;
         VideoJobStatus.Text = message;
-        PersistSessions();
     }
 
     /// <summary>Updates empty-state copy while preserving queued, active and error status.</summary>
@@ -208,7 +211,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (!IsActiveSessionGenerating && !IsActiveSessionQueued && string.IsNullOrWhiteSpace(_fullError)
             && (string.IsNullOrWhiteSpace(VideoJobStatus.Text)
                 || string.Equals(VideoJobStatus.Text, previous, StringComparison.Ordinal)
-                || string.Equals(VideoJobStatus.Text, "等待开始", StringComparison.Ordinal)))
+                || string.Equals(VideoJobStatus.Text, UiLanguage.Pick("等待开始", "Waiting to start"), StringComparison.Ordinal)))
         {
             VideoJobStatus.Text = _idleStatus;
             VideoJobStatus.Visibility = string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
@@ -252,7 +255,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             && !await CancelJobForSessionAsync(sessionId))
         {
             if (IsViewingSession(sessionId))
-                VideoJobStatus.Text = "正在取消视频任务，完成后可再次清空。";
+                VideoJobStatus.Text = UiLanguage.Pick("正在取消视频任务，完成后可再次清空。", "Cancelling the video task. You can clear it again when complete.");
             return;
         }
 
@@ -262,7 +265,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (IsViewingSession(sessionId))
         {
             await ApplySessionToUiAsync(session);
-            VideoJobStatus.Text = "当前窗口已清空。成片文件仍在输出目录。";
+            VideoJobStatus.Text = UiLanguage.Pick("当前窗口已清空。成片文件仍在输出目录。", "The current workspace is cleared. Output files remain in the output folder.");
         }
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
@@ -298,12 +301,14 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         if (!snapshot.HasWork) return null;
         if (snapshot.Running is not null && snapshot.QueuedCount > 0)
-            return $"正在恢复未完成的视频任务，另外还有 {snapshot.QueuedCount} 个已排队。";
+            return UiLanguage.IsEnglish
+                ? $"Restoring an unfinished video task, with {snapshot.QueuedCount} more queued."
+                : $"正在恢复未完成的视频任务，另外还有 {snapshot.QueuedCount} 个已排队。";
         if (snapshot.Running is not null)
-            return "正在恢复未完成的视频任务。";
+            return UiLanguage.Pick("正在恢复未完成的视频任务。", "Restoring an unfinished video task.");
         return snapshot.QueuedCount == 1
-            ? "正在恢复 1 个已排队的视频任务。"
-            : $"正在恢复 {snapshot.QueuedCount} 个已排队的视频任务。";
+            ? UiLanguage.Pick("正在恢复 1 个已排队的视频任务。", "Restoring 1 queued video task.")
+            : UiLanguage.IsEnglish ? $"Restoring {snapshot.QueuedCount} queued video tasks." : $"正在恢复 {snapshot.QueuedCount} 个已排队的视频任务。";
     }
 
     private void PersistRuntime(bool clearPromptId = false)
@@ -439,7 +444,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             _referenceImagePaths.FirstOrDefault(),
             ReadJobOverrides(),
             viewingRunning ? session.LastOutputPath : _previewOutputPath ?? session.LastOutputPath,
-            viewingRunning ? session.LastStatus : VideoJobStatus.Text,
+            viewingRunning ? session.LastStatus : StatusForStorage(VideoJobStatus.Text, _previewOutputPath ?? session.LastOutputPath, _fullError) ?? session.LastStatus,
             viewingRunning ? session.LastError : _fullError,
             viewingRunning ? _runningRequest?.Prompt ?? session.LastPrompt : session.LastPrompt,
             _referenceImagePaths.ToArray(),
@@ -465,7 +470,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
         VideoPromptInput.Text = session.DraftPrompt ?? string.Empty;
         _appliedTemplate = session.DraftTemplate;
-        _appliedTemplateTitle = session.DraftTemplateTitle;
+        _appliedTemplateTitle = CanonicalTemplateTitle(session.DraftTemplateTitle);
         _assembledOverride = session.AssembledOverride;
         ApplySessionExtras(session);
         _conditioningMode = VideoMediaCapabilities.ParseMode(session.ConditioningMode) ?? VideoConditioningMode.Text;
@@ -503,7 +508,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         UpdateAppliedTemplateUi();
         SetVideoError(session.LastError);
         var isEmpty = string.IsNullOrWhiteSpace(session.LastStatus);
-        VideoJobStatus.Text = isEmpty ? _idleStatus : session.LastStatus;
+        VideoJobStatus.Text = isEmpty ? _idleStatus : DisplaySessionStatus(session.LastStatus, session.LastOutputPath, session.LastError);
         VideoJobStatus.Visibility = isEmpty && string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
         ClearVideoPreview();
         RefreshGeneratingUi();
@@ -552,10 +557,10 @@ public sealed partial class VideoGenerationPanel : UserControl
         var session = _sessions.Find(sessionId);
         if (session is null) return;
         session.LastOutputPath = string.IsNullOrWhiteSpace(outputPath) ? session.LastOutputPath : outputPath;
-        session.LastStatus = status;
+        session.LastStatus = StatusForStorage(status, outputPath, error);
         session.LastError = error;
         session.LastPrompt = prompt ?? session.LastPrompt;
-        if (session.Title is VideoSession.EmptyTitle or "")
+        if (IsDefaultVideoSessionTitle(session.Title))
             session.Title = VideoSession.SuggestTitle(session.LastPrompt ?? session.DraftPrompt);
         session.UpdatedAt = DateTimeOffset.UtcNow;
         _sessions.ApplySort();
@@ -612,7 +617,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         var checkpoint = GetResumableCheckpointForActiveSession();
         if (checkpoint is null)
         {
-            SetVideoError("没有可恢复的视频检查点。");
+            SetVideoError(UiLanguage.Pick("没有可恢复的视频检查点。", "There is no video checkpoint to resume."));
             RefreshResumeUi();
             return;
         }
@@ -631,8 +636,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (prompt.Length == 0)
         {
             VideoJobStatus.Text = string.IsNullOrWhiteSpace(_appliedTemplate)
-                ? "请输入视频提示词。"
-                : "请先插入模板，或填写补充内容。";
+                ? UiLanguage.Pick("请输入视频提示词。", "Enter a video prompt.")
+                : UiLanguage.Pick("请先插入模板，或填写补充内容。", "Insert a template or enter additional prompt text.");
             VideoPromptInput.Focus(FocusState.Programmatic);
             return;
         }
@@ -721,7 +726,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
             ModelStatusChanged?.Invoke(new(ModelLifecycleState.Starting));
             if (viewing && request.SessionId == _sessions.Active.Id)
-                VideoJobStatus.Text = $"正在检查 {CurrentProfile.DisplayName}…";
+                VideoJobStatus.Text = UiLanguage.IsEnglish
+                    ? $"Checking {CurrentProfile.DisplayName}…"
+                    : $"正在检查 {CurrentProfile.DisplayName}…";
             if (_prepareForVideoAsync is not null) await _prepareForVideoAsync(_jobCts!.Token);
 
             EnsureClients();
@@ -738,8 +745,8 @@ public sealed partial class VideoGenerationPanel : UserControl
             }
             if (viewing && request.SessionId == _sessions.Active.Id)
                 VideoJobStatus.Text = string.IsNullOrWhiteSpace(attachPromptId)
-                    ? $"{CurrentProfile.DisplayName} 已就绪，正在提交任务…"
-                    : $"{CurrentProfile.DisplayName} 已就绪，正在接回未完成任务…";
+                    ? UiLanguage.IsEnglish ? $"{CurrentProfile.DisplayName} is ready. Submitting task…" : $"{CurrentProfile.DisplayName} 已就绪，正在提交任务…"
+                    : UiLanguage.IsEnglish ? $"{CurrentProfile.DisplayName} is ready. Restoring unfinished task…" : $"{CurrentProfile.DisplayName} 已就绪，正在接回未完成任务…";
             var resumeCheckpoint = request.ResumeRequested ? _checkpointStore?.Load() : null;
             _elapsed.Restart();
             if (!string.IsNullOrWhiteSpace(attachPromptId)
@@ -755,7 +762,9 @@ public sealed partial class VideoGenerationPanel : UserControl
             viewing = jobSessionId == _sessions.Active.Id;
             if (_job?.Status == "completed" && _job.OutputPath is { } output && File.Exists(output))
             {
-                var status = $"生成完成  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}";
+                var status = UiLanguage.IsEnglish
+                    ? $"Generation complete  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}"
+                    : $"生成完成  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}";
                 BindJobResult(jobSessionId, output, status, null, request.Prompt);
                 if (viewing && jobSessionId == _sessions.Active.Id)
                 {
@@ -772,7 +781,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             }
             else if (_job?.Status == "completed")
             {
-                var status = "任务完成，但 ComfyUI 未返回可用的本地视频路径。";
+                var status = UiLanguage.Pick("任务完成，但 ComfyUI 未返回可用的本地视频路径。", "Task completed, but ComfyUI did not return a usable local video path.");
                 BindJobResult(jobSessionId, null, status, null, request.Prompt);
                 if (viewing && jobSessionId == _sessions.Active.Id)
                     VideoJobStatus.Text = status;
@@ -795,16 +804,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
             if (!_detaching)
             {
-                BindJobResult(request.SessionId, null, "已取消", null, request.Prompt);
+                BindJobResult(request.SessionId, null, UiLanguage.Pick("已取消", "Cancelled"), null, request.Prompt);
                 if (request.SessionId == _sessions.Active.Id)
-                    VideoJobStatus.Text = "已取消";
+                    VideoJobStatus.Text = UiLanguage.Pick("已取消", "Cancelled");
             }
         }
         catch (Exception error)
         {
-            BindJobResult(request.SessionId, null, $"生成失败：{error.Message}", error.Message, request.Prompt);
+            BindJobResult(request.SessionId, null, UiLanguage.IsEnglish ? $"Generation failed: {error.Message}" : $"生成失败：{error.Message}", error.Message, request.Prompt);
             if (request.SessionId == _sessions.Active.Id)
-                SetVideoError($"生成失败：{error.Message}");
+                SetVideoError(UiLanguage.IsEnglish ? $"Generation failed: {error.Message}" : $"生成失败：{error.Message}");
         }
         finally
         {
@@ -885,7 +894,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             var session = _sessions.Find(item.SessionId);
             if (session is not null)
             {
-                session.LastStatus = status;
+                session.LastStatus = $"queued:{position}";
                 session.LastError = null;
                 session.UpdatedAt = DateTimeOffset.Now;
             }
@@ -965,7 +974,9 @@ public sealed partial class VideoGenerationPanel : UserControl
                 if (fromOutput is not null)
                     resumeLatent = StageLatentForLoad(CurrentProfile.Service.ComfyUiRoot, fromOutput);
             }
-            SetRunningVideoStatus($"从第 {resumeFromStep}/{totalSteps} 步继续…");
+            SetRunningVideoStatus(UiLanguage.IsEnglish
+                ? $"Resuming from step {resumeFromStep}/{totalSteps}…"
+                : $"从第 {resumeFromStep}/{totalSteps} 步继续…");
         }
 
         var workflowSha = VideoGenerationCheckpointStore.ComputeWorkflowSha256(_client!.WorkflowPath);
@@ -1018,9 +1029,9 @@ public sealed partial class VideoGenerationPanel : UserControl
 
         SetRunningVideoStatus(useStepCheckpoints
             ? (resumeFromStep > 0
-                ? $"已提交续跑（从步 {resumeFromStep}）…"
-                : "已提交分段检查点任务…")
-            : "已提交视频任务…");
+                ? UiLanguage.IsEnglish ? $"Resume submitted from step {resumeFromStep}…" : $"已提交续跑（从步 {resumeFromStep}）…"
+                : UiLanguage.Pick("已提交分段检查点任务…", "Segmented checkpoint task submitted…"))
+            : UiLanguage.Pick("已提交视频任务…", "Video task submitted…"));
         ApplyProgressUi(new VideoProgressObservation(
             DisplayElapsed,
             "pending",
@@ -1140,14 +1151,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoGenerationCheckpoint? resume,
         CancellationToken cancellationToken)
     {
-        var client = _client ?? throw new InvalidOperationException("视频客户端尚未初始化。");
+        var client = _client ?? throw new InvalidOperationException(UiLanguage.Pick("视频客户端尚未初始化。", "Video client is not initialized."));
         var profile = CurrentProfile;
         if (resume is not null)
             resume = RefreshH3CheckpointFromDisk(_runningSessionId ?? _sessions.Active.Id, "ready_to_resume") ?? resume;
         var isResume = resume is not null;
 
         if (isResume && !string.Equals(resume!.CheckpointFormat, VideoGenerationCheckpoint.H3NestedTensorFormat, StringComparison.Ordinal))
-            throw new InvalidOperationException($"此检查点与当前的 {profile.DisplayName} 档位不兼容。");
+            throw new InvalidOperationException(UiLanguage.IsEnglish
+                ? $"This checkpoint is incompatible with the current {profile.DisplayName} profile."
+                : $"此检查点与当前的 {profile.DisplayName} 档位不兼容。");
 
         // Hash local file contents before each resume. The upload name changes per request and
         // cannot prove that an image/video/audio reference is still the same source material.
@@ -1155,9 +1168,13 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (!checkpointNodeAvailable)
         {
             if (isResume)
-                throw new InvalidOperationException($"安装 {profile.DisplayName} 的检查点节点并重启 ComfyUI 后，可继续此任务。");
+                throw new InvalidOperationException(UiLanguage.IsEnglish
+                    ? $"Install {profile.DisplayName}'s checkpoint node and restart ComfyUI to resume this task."
+                    : $"安装 {profile.DisplayName} 的检查点节点并重启 ComfyUI 后，可继续此任务。");
 
-            SetRunningVideoStatus($"{profile.DisplayName} 的检查点节点未安装，本次从第 1 步生成。");
+            SetRunningVideoStatus(UiLanguage.IsEnglish
+                ? $"{profile.DisplayName}'s checkpoint node is not installed. This run starts from step 1."
+                : $"{profile.DisplayName} 的检查点节点未安装，本次从第 1 步生成。");
             await RunH3WithoutCheckpointAsync(client, prompt, settings, media, cancellationToken);
             return;
         }
@@ -1180,13 +1197,13 @@ public sealed partial class VideoGenerationPanel : UserControl
             mediaSha);
 
         if (isResume && !resume!.CanResumeH3(binding))
-            throw new InvalidOperationException("检查点与当前视频窗口、提示词、参数、工作流或参考媒体不一致，已拒绝续跑。");
+            throw new InvalidOperationException(UiLanguage.Pick("检查点与当前视频窗口、提示词、参数、工作流或参考媒体不一致，已拒绝续跑。", "The checkpoint differs from the current video session, prompt, parameters, workflow, or reference media. Resume was rejected."));
 
         var checkpointPath = isResume
             ? H3CheckpointWorkflowBuilder.PathFor(profile.Service.OutputDirectory, binding.RunId, resume!.CompletedSteps)
             : null;
         if (isResume && !File.Exists(checkpointPath))
-            throw new InvalidOperationException("找不到完整的检查点文件，无法继续此任务。");
+            throw new InvalidOperationException(UiLanguage.Pick("找不到完整的检查点文件，无法继续此任务。", "A complete checkpoint file was not found, so this task cannot resume."));
 
         var startAtStep = isResume ? resume!.CompletedSteps : 0;
         var segmentSize = isResume && resume!.SegmentSize > 0
@@ -1195,8 +1212,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         H3CheckpointWorkflowBuilder.Apply(graph, binding, segmentSize, startAtStep);
 
         SetRunningVideoStatus(startAtStep > 0
-            ? $"已完成 {startAtStep}/{settings.Steps} 步，正在继续生成…"
-            : "正在生成视频，采样进度将分段保存…");
+            ? UiLanguage.IsEnglish ? $"Completed {startAtStep}/{settings.Steps} steps. Continuing generation…" : $"已完成 {startAtStep}/{settings.Steps} 步，正在继续生成…"
+            : UiLanguage.Pick("正在生成视频，采样进度将分段保存…", "Generating video. Sampling progress is being saved in segments…"));
         ApplyProgressUi(new VideoProgressObservation(
             DisplayElapsed,
             "pending",
@@ -1362,9 +1379,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         var sessionId = _sessions.Active.Id;
         if (DropSessionFromQueue(sessionId))
         {
-            BindJobResult(sessionId, null, "已取消排队", null);
+            BindJobResult(sessionId, null, UiLanguage.Pick("已取消排队", "Queue entry cancelled"), null);
             if (IsViewingSession(sessionId))
-                VideoJobStatus.Text = "已取消排队";
+                VideoJobStatus.Text = UiLanguage.Pick("已取消排队", "Queue entry cancelled");
             RefreshGeneratingUi();
             return;
         }
@@ -1380,7 +1397,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             if (IsViewingSession(sessionId))
             {
                 CancelVideoButton.IsEnabled = false;
-                VideoJobStatus.Text = "正在取消视频任务…";
+                VideoJobStatus.Text = UiLanguage.Pick("正在取消视频任务…", "Cancelling video task…");
             }
             if (!string.IsNullOrWhiteSpace(promptId) && client is not null && !jobIsTerminal)
                 await client.CancelAsync(promptId);
@@ -1388,7 +1405,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         catch (Exception error)
         {
             if (IsViewingSession(sessionId))
-                SetVideoError($"取消请求失败：{error.Message}");
+                SetVideoError(UiLanguage.IsEnglish ? $"Cancellation failed: {error.Message}" : $"取消请求失败：{error.Message}");
         }
         finally
         {
@@ -1412,7 +1429,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
             if (!File.Exists(path))
             {
-                VideoJobStatus.Text = "当前成片已无法定位。";
+                VideoJobStatus.Text = UiLanguage.Pick("当前成片已无法定位。", "The current output video can no longer be located.");
                 UpdateOpenOutputButtonState();
                 return;
             }
@@ -1421,7 +1438,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
         catch (Exception error)
         {
-            VideoJobStatus.Text = $"无法定位当前成片：{error.Message}";
+            VideoJobStatus.Text = UiLanguage.IsEnglish ? $"Could not locate current output video: {error.Message}" : $"无法定位当前成片：{error.Message}";
         }
     }
 
@@ -1436,7 +1453,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     public async Task ReleaseModelAsync(CancellationToken cancellationToken = default)
     {
-        if (IsGenerating) throw new InvalidOperationException("视频仍在生成，不能启动聊天模型。");
+        if (IsGenerating) throw new InvalidOperationException(UiLanguage.Pick("视频仍在生成，不能启动聊天模型。", "Video is still generating, so the chat model cannot start."));
         if (_serviceManager is null)
         {
             ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
@@ -1454,7 +1471,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     /// </summary>
     public async Task StopModelServiceAsync(CancellationToken cancellationToken = default)
     {
-        if (HasPendingWork) throw new InvalidOperationException("视频任务正在生成或排队，不能关闭模型。");
+        if (HasPendingWork) throw new InvalidOperationException(UiLanguage.Pick("视频任务正在生成或排队，不能关闭模型。", "Video work is generating or queued, so the model cannot close."));
         if (_serviceManager is null)
         {
             ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
@@ -1467,7 +1484,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     public async Task StartModelAsync(CancellationToken cancellationToken = default)
     {
-        if (IsGenerating) throw new InvalidOperationException("视频仍在生成，不能重复启动模型。");
+        if (IsGenerating) throw new InvalidOperationException(UiLanguage.Pick("视频仍在生成，不能重复启动模型。", "Video is still generating, so the model cannot start again."));
         ModelStatusChanged?.Invoke(new(ModelLifecycleState.Starting));
         try
         {
@@ -1544,8 +1561,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (_serviceManager is not null && _client is not null && string.Equals(_activeProfileId, profile.Id, StringComparison.Ordinal))
             return;
         if (_serviceManager is not null || _client is not null)
-            throw new InvalidOperationException("视频模型档案已切换，请先释放旧模型后重试。");
-        if (string.IsNullOrWhiteSpace(_projectRoot)) throw new InvalidOperationException("视频模型目录尚未初始化。");
+            throw new InvalidOperationException(UiLanguage.Pick("视频模型档案已切换，请先释放旧模型后重试。", "The video model profile changed. Release the previous model before retrying."));
+        if (string.IsNullOrWhiteSpace(_projectRoot)) throw new InvalidOperationException(UiLanguage.Pick("视频模型目录尚未初始化。", "Video model directory is not initialized."));
         // A missing workflow can be fixed on disk. Keep initialization retryable.
         var client = new ComfyUiWorkflowVideoClient(_projectRoot, profile);
         try { _serviceManager = new ComfyUiServiceManager(profile.Service, requiredNodeClasses: profile.RequiredNodeClasses); }
@@ -1558,11 +1575,11 @@ public sealed partial class VideoGenerationPanel : UserControl
         => _settingsProvider?.Invoke() ?? VideoGenerationSettings.SafeDefaults;
 
     private VideoModelProfile CurrentProfile
-        => _profileProvider?.Invoke() ?? throw new InvalidOperationException("视频模型档案尚未初始化。");
+        => _profileProvider?.Invoke() ?? throw new InvalidOperationException(UiLanguage.Pick("视频模型档案尚未初始化。", "Video model profile is not initialized."));
 
     public async Task ResetProfileAsync(bool stopModel)
     {
-        if (IsGenerating) throw new InvalidOperationException("视频仍在生成，不能切换视频模型。");
+        if (IsGenerating) throw new InvalidOperationException(UiLanguage.Pick("视频仍在生成，不能切换视频模型。", "Video is still generating, so the video model cannot change."));
         await ShutdownAsync(stopModel);
         ClearVideoPreview();
         RefreshRetryVideoPresentation();
@@ -1632,7 +1649,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         try
         {
             VideoGenerationPresetPicker.Items.Clear();
-            VideoGenerationPresetPicker.Items.Add(new ComboBoxItem { Content = "使用当前参数", Tag = "" });
+            VideoGenerationPresetPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick("使用当前参数", "Use current parameters"), Tag = "" });
             foreach (var preset in _generationPresets.Where(item => item.ProfileId == CurrentProfile.Id))
                 VideoGenerationPresetPicker.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
             VideoGenerationPresetPicker.SelectedIndex = 0;
@@ -1678,13 +1695,13 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private async void SaveVideoGenerationPresetButton_Click(object sender, RoutedEventArgs e)
     {
-        var nameBox = new TextBox { Name = "VideoGenerationPresetName", PlaceholderText = "例如 竖屏口播", MinWidth = 260 };
+        var nameBox = new TextBox { Name = "VideoGenerationPresetName", PlaceholderText = UiLanguage.Pick("例如 竖屏口播", "For example, vertical presenter"), MinWidth = 260 };
         AutomationProperties.SetAutomationId(nameBox, "VideoGenerationPresetName");
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, Title = "保存视频参数预设",
+            XamlRoot = XamlRoot, Title = UiLanguage.Pick("保存视频参数预设", "Save video parameter preset"),
             Content = nameBox,
-            PrimaryButtonText = "保存", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Primary,
+            PrimaryButtonText = UiLanguage.Pick("保存", "Save"), CloseButtonText = UiLanguage.Pick("取消", "Cancel"), DefaultButton = ContentDialogButton.Primary,
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || dialog.Content is not TextBox { Text: var name }) return;
         name = name.Trim();
@@ -1715,7 +1732,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ShowWorkspaceNotice($"参数预设未能保存：{error.Message}");
+            ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not save parameter preset: {error.Message}" : $"参数预设未能保存：{error.Message}");
             return false;
         }
     }
@@ -1726,7 +1743,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         var settings = ReadJobOverrides().ApplyTo(CurrentSettings);
         // Same meta style as chat "上下文 / 输出上限": compact values only, no extra labels.
         VideoPresetText.Text = $"{settings.Width} × {settings.Height}";
-        VideoDurationSummaryText.Text = $"{settings.DurationSeconds} 秒";
+        VideoDurationSummaryText.Text = UiLanguage.IsEnglish ? $"{settings.DurationSeconds} sec" : $"{settings.DurationSeconds} 秒";
     }
 
     private void VideoJobParameter_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -1793,7 +1810,9 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         VideoJobParametersDetails.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         VideoJobParametersChevron.Glyph = expanded ? "\uE76B" : "\uE76C";
-        AutomationProperties.SetName(VideoJobParametersToggle, expanded ? "收起本次生成参数" : "展开本次生成参数");
+        AutomationProperties.SetName(VideoJobParametersToggle, expanded
+            ? UiLanguage.Pick("收起本次生成参数", "Collapse generation parameters")
+            : UiLanguage.Pick("展开本次生成参数", "Expand generation parameters"));
         ArrangeVideoJobParameters();
         UpdatePromptLayout();
         if (expanded)
@@ -1937,7 +1956,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 estimate,
                 observation.Elapsed);
             if (IsActiveSessionQueued)
-                text += "  下个视频已排队";
+                text += UiLanguage.Pick("  下个视频已排队", "  Next video queued");
             VideoJobStatus.Text = text;
         }
 
@@ -1968,7 +1987,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         var canResume = !IsGenerating && checkpoint is not null;
         ResumeVideoButton.Visibility = canResume ? Visibility.Visible : Visibility.Collapsed;
         if (canResume && string.IsNullOrWhiteSpace(_fullError))
-            VideoJobStatus.Text = $"可继续上次任务：已完成 {checkpoint!.CompletedSteps}/{checkpoint.Steps} 步";
+            VideoJobStatus.Text = UiLanguage.IsEnglish
+                ? $"Previous task can resume: {checkpoint!.CompletedSteps}/{checkpoint.Steps} steps completed"
+                : $"可继续上次任务：已完成 {checkpoint!.CompletedSteps}/{checkpoint.Steps} 步";
     }
 
     // The checkpoint file is global, while a video window is not.  Centralizing this gate keeps
@@ -2043,7 +2064,9 @@ public sealed partial class VideoGenerationPanel : UserControl
             if (await LoadVideoPreviewAsync(preview, sessionId)
                 && sessionId == _sessions.Active.Id
                 && (string.IsNullOrWhiteSpace(VideoJobStatus.Text) || VideoJobStatus.Text == _idleStatus))
-                VideoJobStatus.Text = $"窗口成片  {Path.GetFileName(preview)}";
+            VideoJobStatus.Text = UiLanguage.IsEnglish
+                ? $"Workspace output  {Path.GetFileName(preview)}"
+                : $"窗口成片  {Path.GetFileName(preview)}";
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -2085,11 +2108,11 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoResultNameText.Text = Path.GetFileName(_previewOutputPath);
         var dimensions = _mediaWidth > 0 && _mediaHeight > 0
             ? $"{_mediaWidth} × {_mediaHeight}"
-            : "本地成片";
+            : UiLanguage.Pick("本地成片", "Local output");
         VideoResultDetailText.Text = IsActiveSessionGenerating
-            ? $"{dimensions}　正在生成新片段"
+            ? UiLanguage.IsEnglish ? $"{dimensions}  Generating new segment" : $"{dimensions}　正在生成新片段"
             : IsActiveSessionQueued
-                ? $"{dimensions}　新任务排队中"
+                ? UiLanguage.IsEnglish ? $"{dimensions}  New task queued" : $"{dimensions}　新任务排队中"
                 : dimensions;
         UpdateVideoResultLayout();
     }
@@ -2236,7 +2259,9 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void ExpandVideoInputButton_Click(object sender, RoutedEventArgs e)
         => ExpandedTextRequested?.Invoke(
-            HasAppliedTemplate ? "查看并修改完整提示词" : "展开编辑视频提示词",
+            HasAppliedTemplate
+                ? UiLanguage.Pick("查看并修改完整提示词", "View and edit full prompt")
+                : UiLanguage.Pick("展开编辑视频提示词", "Expand video prompt editor"),
             HasAppliedTemplate ? CurrentAssembledPrompt() : (VideoPromptInput.Text ?? ""),
             false);
 
@@ -2274,24 +2299,94 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void RefreshRetryVideoPresentation()
     {
         var profile = CurrentProfileOrNull();
-        RetryVideoButton.Content = VideoRetryPresentation.Label(profile);
-        AutomationProperties.SetName(RetryVideoButton, VideoRetryPresentation.AutomationName(profile));
-        ToolTipService.SetToolTip(RetryVideoButton, VideoRetryPresentation.ToolTip(profile));
+        var restarts = VideoRetryPresentation.RestartsFromFirstStep(profile);
+        if (!UiLanguage.IsEnglish)
+        {
+            RetryVideoButton.Content = VideoRetryPresentation.Label(profile);
+            AutomationProperties.SetName(RetryVideoButton, VideoRetryPresentation.AutomationName(profile));
+            ToolTipService.SetToolTip(RetryVideoButton, VideoRetryPresentation.ToolTip(profile));
+            return;
+        }
+
+        RetryVideoButton.Content = restarts ? "Generate again" : "Retry";
+        AutomationProperties.SetName(RetryVideoButton, restarts
+            ? "Generate video again from step 1"
+            : "Retry video generation after failure");
+        ToolTipService.SetToolTip(RetryVideoButton, restarts
+            ? "This workflow cannot resume from an intermediate step, so it will generate again from step 1."
+            : "Retry video generation. Use Continue previous for resumable tasks.");
     }
 
     private void VideoErrorDetailsButton_Click(object sender, RoutedEventArgs e)
-        => ExpandedTextRequested?.Invoke("视频生成错误", _fullError ?? VideoJobStatus.Text, true);
+        => ExpandedTextRequested?.Invoke(UiLanguage.Pick("视频生成错误", "Video generation error"), _fullError ?? VideoJobStatus.Text, true);
 
     private static string NormalizeIdleStatus(string? text)
         => text?.Replace('\n', ' ').Replace('\r', ' ').Trim() ?? "";
 
+    private static string? StatusForStorage(string? displayStatus, string? outputPath, string? error)
+    {
+        if (!string.IsNullOrWhiteSpace(error)) return FailedStatus;
+        var value = displayStatus?.Trim();
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (!string.IsNullOrWhiteSpace(outputPath)
+            && (value.StartsWith("生成完成", StringComparison.Ordinal)
+                || value.StartsWith("Generation complete", StringComparison.Ordinal)))
+            return CompletedStatus;
+        if (value is "任务完成，但 ComfyUI 未返回可用的本地视频路径。"
+            or "Task completed, but ComfyUI did not return a usable local video path.")
+            return CompletedWithoutOutputStatus;
+        if (value is "已取消" or "Cancelled") return CancelledStatus;
+        if (value is "已取消排队" or "Queue entry cancelled") return QueueCancelledStatus;
+        return value is "等待执行" or "Pending" ? "pending"
+            : value is "正在生成" or "Generating" ? "in_progress"
+            : value is "生成完成" or "Generation complete" ? CompletedStatus
+            : value is "生成失败" or "Generation failed" ? FailedStatus
+            : null;
+    }
+
+    private static string DisplaySessionStatus(string? storedStatus, string? outputPath, string? error)
+    {
+        if (string.IsNullOrWhiteSpace(storedStatus)) return string.Empty;
+        // Old versions stored the rendered Chinese/English result text. Recognize only the
+        // former product strings here; all other values remain literal user/external content.
+        storedStatus = StatusForStorage(storedStatus, outputPath, error) ?? storedStatus;
+        if (storedStatus.StartsWith("queued:", StringComparison.Ordinal)
+            && int.TryParse(storedStatus["queued:".Length..], out var position))
+            return UiLanguage.IsEnglish ? $"Queued ({position} ahead)" : $"队列中（前方 {position} 个）";
+        return storedStatus switch
+        {
+            CompletedStatus when !string.IsNullOrWhiteSpace(outputPath)
+                => UiLanguage.IsEnglish ? $"Generation complete  {Path.GetFileName(outputPath)}" : $"生成完成  {Path.GetFileName(outputPath)}",
+            CompletedStatus => UiLanguage.Pick("生成完成", "Generation complete"),
+            CompletedWithoutOutputStatus => UiLanguage.Pick("任务完成，但 ComfyUI 未返回可用的本地视频路径。", "Task completed, but ComfyUI did not return a usable local video path."),
+            CancelledStatus => UiLanguage.Pick("已取消", "Cancelled"),
+            QueueCancelledStatus => UiLanguage.Pick("已取消排队", "Queue entry cancelled"),
+            FailedStatus => string.IsNullOrWhiteSpace(error)
+                ? UiLanguage.Pick("生成失败", "Generation failed")
+                : UiLanguage.IsEnglish ? $"Generation failed: {error}" : $"生成失败：{error}",
+            "pending" or "in_progress" or "completed" or "failed" or "cancelled" => StatusLabel(storedStatus),
+            _ => storedStatus,
+        };
+    }
+
+    private static string? CanonicalTemplateTitle(string? storedTitle)
+        => storedTitle is "已套模板" or "Template applied" ? DefaultAppliedTemplateTitle : storedTitle;
+
+    private static string DisplayTemplateTitle(string? storedTitle)
+        => CanonicalTemplateTitle(storedTitle) == DefaultAppliedTemplateTitle
+            ? UiLanguage.Pick("已套模板", "Template applied")
+            : storedTitle ?? string.Empty;
+
+    private static bool IsDefaultVideoSessionTitle(string? title)
+        => title is VideoSession.EmptyTitle or "";
+
     private static string StatusLabel(string status) => status switch
     {
-        "pending" => "等待执行",
-        "in_progress" => "正在生成",
-        "completed" => "生成完成",
-        "failed" => "生成失败",
-        "cancelled" => "已取消",
+        "pending" => UiLanguage.Pick("等待执行", "Pending"),
+        "in_progress" => UiLanguage.Pick("正在生成", "Generating"),
+        "completed" => UiLanguage.Pick("生成完成", "Generation complete"),
+        "failed" => UiLanguage.Pick("生成失败", "Generation failed"),
+        "cancelled" => UiLanguage.Pick("已取消", "Cancelled"),
         _ => status,
     };
 
@@ -2319,7 +2414,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             {
                 VideoConditioningModeBox.Items.Add(new ComboBoxItem
                 {
-                    Content = VideoMediaCapabilities.DisplayName(mode),
+                    Content = DisplayMediaMode(mode),
                     Tag = mode,
                 });
             }
@@ -2383,13 +2478,13 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void UpdatePromptModeHints()
     {
-        VideoPromptInput.PlaceholderText = VideoMediaCapabilities.PromptPlaceholder(_conditioningMode);
+        VideoPromptInput.PlaceholderText = PromptPlaceholder(_conditioningMode);
         var tagHint = VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
-            ? VideoMediaCapabilities.ReferenceFamilyPromptTagHint(
+            ? ReferenceFamilyPromptTagHint(
                 _referenceImagePaths.Count(path => !string.IsNullOrWhiteSpace(path)),
                 _referenceVideoPaths.Count(path => !string.IsNullOrWhiteSpace(path)),
                 _referenceAudioPaths.Count(path => !string.IsNullOrWhiteSpace(path)))
-            : VideoMediaCapabilities.PromptTagHint(_conditioningMode);
+            : PromptTagHint(_conditioningMode);
         if (string.IsNullOrWhiteSpace(tagHint))
         {
             VideoPromptTagHintText.Text = string.Empty;
@@ -2451,6 +2546,72 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private static IReadOnlyList<VideoPromptMediaChoice> PictureChoices(IEnumerable<string?> paths)
         => IndexedChoices("Picture", paths);
+
+    private static string DisplayMediaMode(VideoConditioningMode mode) => mode switch
+    {
+        VideoConditioningMode.Text => UiLanguage.Pick("文生视频", "Text to video"),
+        VideoConditioningMode.FirstFrame => UiLanguage.Pick("首帧图生视频", "First-frame image to video"),
+        VideoConditioningMode.FirstLastFrame => UiLanguage.Pick("首帧 + 尾帧", "First and last frame"),
+        VideoConditioningMode.LastFrame => UiLanguage.Pick("尾帧图生视频", "Last-frame image to video"),
+        VideoConditioningMode.SingleReferenceImage or VideoConditioningMode.ReferenceVideo or VideoConditioningMode.ReferenceAudio
+            => UiLanguage.Pick("参考（图/视频/音频）", "Reference (image/video/audio)"),
+        _ => VideoMediaCapabilities.DisplayName(mode),
+    };
+
+    private static string PromptPlaceholder(VideoConditioningMode mode) => mode switch
+    {
+        VideoConditioningMode.FirstFrame => UiLanguage.Pick("描述从首帧开始的运动、镜头和环境声音", "Describe motion, camera work, and ambient sound from the first frame."),
+        VideoConditioningMode.FirstLastFrame => UiLanguage.Pick("描述从首帧到尾帧的过渡、镜头和环境声音", "Describe the transition, camera work, and ambient sound from first to last frame."),
+        VideoConditioningMode.LastFrame => UiLanguage.Pick("描述如何从合理前态落到尾帧，以及镜头和环境声音", "Describe how the scene reaches the last frame, with camera work and ambient sound."),
+        VideoConditioningMode.SingleReferenceImage or VideoConditioningMode.ReferenceVideo or VideoConditioningMode.ReferenceAudio
+            => UiLanguage.Pick("描述画面；用 <Picture N> / <Video N> / <Audio N> 引用已上传的参考素材", "Describe the scene; use <Picture N> / <Video N> / <Audio N> for uploaded references."),
+        _ => UiLanguage.Pick("描述画面、镜头与声音", "Describe the scene, camera work, and sound."),
+    };
+
+    private static string? PromptTagHint(VideoConditioningMode mode) => mode switch
+    {
+        VideoConditioningMode.FirstFrame => UiLanguage.Pick("首帧锚定开场；提示词写镜头与运动即可。Comfy 把这张图标成 <Picture 1>。", "The first frame anchors the opening; describe camera work and motion. Comfy labels it <Picture 1>."),
+        VideoConditioningMode.FirstLastFrame => UiLanguage.Pick("首帧开场、尾帧收束；提示词写中间过程即可。Comfy 固定图 1 = 首帧、图 2 = 尾帧。", "The first frame opens and the last frame closes; describe the transition. Comfy fixes image 1 as first frame and image 2 as last frame."),
+        VideoConditioningMode.LastFrame => UiLanguage.Pick("尾帧锚定收束；提示词写如何落到这张图。Comfy 把这张图标成 <Picture 1>。", "The last frame anchors the ending; describe how the scene reaches it. Comfy labels it <Picture 1>."),
+        VideoConditioningMode.SingleReferenceImage => ReferencePromptTagHint(1),
+        VideoConditioningMode.ReferenceVideo => ReferenceVideoPromptTagHint(1),
+        VideoConditioningMode.ReferenceAudio => ReferenceAudioPromptTagHint(1),
+        _ => null,
+    };
+
+    private static string ReferencePromptTagHint(int count)
+    {
+        var n = Math.Max(1, count);
+        if (n == 1) return UiLanguage.Pick("用 <Picture 1> 对应图 1；输入 @ 插入", "Use <Picture 1> for image 1; type @ to insert.");
+        var tags = string.Join(UiLanguage.Pick("、", ", "), Enumerable.Range(1, n).Select(i => $"<Picture {i}>"));
+        return UiLanguage.IsEnglish ? $"Use {tags} for images 1–{n}; type @ to insert." : $"用 {tags} 对应图 1–{n}；输入 @ 插入";
+    }
+
+    private static string ReferenceVideoPromptTagHint(int count)
+    {
+        var n = Math.Max(1, count);
+        if (n == 1) return UiLanguage.Pick("用 <Video 1> 对应参考视频；输入 @ 插入", "Use <Video 1> for the reference video; type @ to insert.");
+        var tags = string.Join(UiLanguage.Pick("、", ", "), Enumerable.Range(1, n).Select(i => $"<Video {i}>"));
+        return UiLanguage.IsEnglish ? $"Use {tags} for videos 1–{n}; type @ to insert." : $"用 {tags} 对应视频 1–{n}；输入 @ 插入";
+    }
+
+    private static string ReferenceAudioPromptTagHint(int count)
+    {
+        var n = Math.Max(1, count);
+        if (n == 1) return UiLanguage.Pick("用 <Audio 1> 对应参考音频；输入 @ 插入", "Use <Audio 1> for the reference audio; type @ to insert.");
+        var tags = string.Join(UiLanguage.Pick("、", ", "), Enumerable.Range(1, n).Select(i => $"<Audio {i}>"));
+        return UiLanguage.IsEnglish ? $"Use {tags} for audio 1–{n}; type @ to insert." : $"用 {tags} 对应音频 1–{n}；输入 @ 插入";
+    }
+
+    private static string ReferenceFamilyPromptTagHint(int imageCount, int videoCount, int audioCount)
+    {
+        var parts = new List<string>();
+        if (imageCount > 0) parts.Add(ReferencePromptTagHint(imageCount).Replace(UiLanguage.Pick("；输入 @ 插入", "; type @ to insert."), "", StringComparison.Ordinal));
+        if (videoCount > 0) parts.Add(ReferenceVideoPromptTagHint(videoCount).Replace(UiLanguage.Pick("；输入 @ 插入", "; type @ to insert."), "", StringComparison.Ordinal));
+        if (audioCount > 0) parts.Add(ReferenceAudioPromptTagHint(audioCount).Replace(UiLanguage.Pick("；输入 @ 插入", "; type @ to insert."), "", StringComparison.Ordinal));
+        if (parts.Count == 0) return UiLanguage.Pick("用 <Picture N>、<Video N>、<Audio N> 引用参考素材；输入 @ 插入", "Use <Picture N>, <Video N>, and <Audio N> for reference media; type @ to insert.");
+        return UiLanguage.IsEnglish ? string.Join("; ", parts) + "; type @ to insert." : string.Join("；", parts) + "；输入 @ 插入";
+    }
 
     private static IReadOnlyList<VideoPromptMediaChoice> IndexedChoices(string kind, IEnumerable<string?> paths)
         => (paths ?? [])
@@ -2553,7 +2714,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             phrases);
         WriteSlotBoxes(extras);
         _appliedTemplate = text;
-        _appliedTemplateTitle = string.IsNullOrWhiteSpace(title) ? "已套模板" : title.Trim();
+        _appliedTemplateTitle = string.IsNullOrWhiteSpace(title) ? DefaultAppliedTemplateTitle : title.Trim();
         _assembledOverride = null;
         UpdateAppliedTemplateUi();
         FlushActiveDraft();
@@ -2590,21 +2751,29 @@ public sealed partial class VideoGenerationPanel : UserControl
         var applied = HasAppliedTemplate;
         if (AppliedTemplateText is not null)
         {
-            AppliedTemplateText.Text = applied ? $"已套：{_appliedTemplateTitle}" : string.Empty;
+            AppliedTemplateText.Text = applied
+                ? UiLanguage.IsEnglish ? $"Applied: {DisplayTemplateTitle(_appliedTemplateTitle)}" : $"已套：{DisplayTemplateTitle(_appliedTemplateTitle)}"
+                : string.Empty;
             AppliedTemplateText.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
         }
         if (ClearAppliedTemplateButton is not null)
             ClearAppliedTemplateButton.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
         if (InsertVideoPromptTemplateButton is not null && InsertVideoPromptTemplateButton.Visibility == Visibility.Visible)
-            InsertVideoPromptTemplateButton.Content = applied ? "更换模板" : "插入模板";
+            InsertVideoPromptTemplateButton.Content = applied
+                ? UiLanguage.Pick("更换模板", "Change template")
+                : UiLanguage.Pick("插入模板", "Insert template");
         if (VideoPromptInput is not null)
             VideoPromptInput.Visibility = applied ? Visibility.Collapsed : Visibility.Visible;
         if (PromptSlotsHost is not null)
             PromptSlotsHost.Visibility = applied ? Visibility.Visible : Visibility.Collapsed;
         if (ExpandVideoInputButton is not null)
         {
-            ExpandVideoInputButton.Content = applied ? "查看正文" : "展开";
-            AutomationProperties.SetName(ExpandVideoInputButton, applied ? "查看并修改完整提示词" : "展开视频提示词");
+            ExpandVideoInputButton.Content = applied
+                ? UiLanguage.Pick("查看正文", "View prompt")
+                : UiLanguage.Pick("展开", "Expand");
+            AutomationProperties.SetName(ExpandVideoInputButton, applied
+                ? UiLanguage.Pick("查看并修改完整提示词", "View and edit full prompt")
+                : UiLanguage.Pick("展开视频提示词", "Expand video prompt"));
         }
         ApplySlotHeaders(CurrentPhrases());
         UpdateAssembledOverrideHint();
@@ -2750,8 +2919,8 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void UpdateMediaPathLabels()
     {
-        FirstFramePathText.Text = string.IsNullOrWhiteSpace(_firstFramePath) ? "未选择" : Path.GetFileName(_firstFramePath);
-        LastFramePathText.Text = string.IsNullOrWhiteSpace(_lastFramePath) ? "未选择" : Path.GetFileName(_lastFramePath);
+        FirstFramePathText.Text = string.IsNullOrWhiteSpace(_firstFramePath) ? UiLanguage.Pick("未选择", "Not selected") : Path.GetFileName(_firstFramePath);
+        LastFramePathText.Text = string.IsNullOrWhiteSpace(_lastFramePath) ? UiLanguage.Pick("未选择", "Not selected") : Path.GetFileName(_lastFramePath);
         SetStillThumbnail(FirstFrameThumbHost, FirstFrameThumb, _firstFramePath);
         SetStillThumbnail(LastFrameThumbHost, LastFrameThumb, _lastFramePath);
         RebuildReferenceMediaSlots();
@@ -2771,9 +2940,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         CompactReferencePaths(_referenceAudioPaths, audioMax);
 
         var items = new List<UIElement>();
-        items.AddRange(CreateReferenceChips(_referenceImagePaths, "图", "image", PickImagePathAsync));
-        items.AddRange(CreateReferenceChips(_referenceVideoPaths, "视频", "video", PickVideoPathAsync));
-        items.AddRange(CreateReferenceChips(_referenceAudioPaths, "音频", "audio", PickAudioPathAsync));
+        items.AddRange(CreateReferenceChips(_referenceImagePaths, UiLanguage.Pick("图", "Image"), "image", PickImagePathAsync));
+        items.AddRange(CreateReferenceChips(_referenceVideoPaths, UiLanguage.Pick("视频", "Video"), "video", PickVideoPathAsync));
+        items.AddRange(CreateReferenceChips(_referenceAudioPaths, UiLanguage.Pick("音频", "Audio"), "audio", PickAudioPathAsync));
         foreach (var action in VideoMediaCapabilities.ReferenceAddActions(
             _referenceImagePaths.Count, imageMax,
             _referenceVideoPaths.Count, videoMax,
@@ -2827,12 +2996,12 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         var add = new Button
         {
-            Content = action.Label,
+            Content = LocalizedReferenceAddLabel(action),
             Style = (Style)Application.Current.Resources["ToolbarButtonStyle"],
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        AutomationProperties.SetName(add, action.Name);
-        ToolTipService.SetToolTip(add, action.Tooltip);
+        AutomationProperties.SetName(add, LocalizedReferenceAddName(action));
+        ToolTipService.SetToolTip(add, LocalizedReferenceAddToolTip(action));
         add.Click += async (_, _) =>
         {
             switch (action.Kind)
@@ -2851,6 +3020,30 @@ public sealed partial class VideoGenerationPanel : UserControl
         return add;
     }
 
+    private static string LocalizedReferenceAddLabel(ReferenceAddAction action) => action.Kind switch
+    {
+        "image" => UiLanguage.Pick("添加图", "Add image"),
+        "video" => UiLanguage.Pick("添加视频", "Add video"),
+        "audio" => UiLanguage.Pick("添加音频", "Add audio"),
+        _ => action.Label,
+    };
+
+    private static string LocalizedReferenceAddName(ReferenceAddAction action) => action.Kind switch
+    {
+        "image" => UiLanguage.Pick("添加参考图", "Add reference image"),
+        "video" => UiLanguage.Pick("添加参考视频", "Add reference video"),
+        "audio" => UiLanguage.Pick("添加参考音频", "Add reference audio"),
+        _ => action.Name,
+    };
+
+    private static string LocalizedReferenceAddToolTip(ReferenceAddAction action) => action.Kind switch
+    {
+        "image" => UiLanguage.Pick("一次可选多张参考图", "Select multiple reference images at once"),
+        "video" => UiLanguage.Pick("一次可选多段参考视频", "Select multiple reference videos at once"),
+        "audio" => UiLanguage.Pick("一次可选多段参考音频", "Select multiple reference audio clips at once"),
+        _ => action.Tooltip,
+    };
+
     private async Task AppendPickedReferences(
         List<string> paths,
         int max,
@@ -2868,7 +3061,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private Border CreateReferenceChip(string label, string fullPath, string mediaKind, Func<Task> replaceAsync, Action clear)
     {
-        var displayName = string.IsNullOrWhiteSpace(fullPath) ? "未选择" : Path.GetFileName(fullPath);
+        var displayName = string.IsNullOrWhiteSpace(fullPath) ? UiLanguage.Pick("未选择", "Not selected") : Path.GetFileName(fullPath);
         var nameText = new TextBlock
         {
             Text = displayName,
@@ -2885,14 +3078,14 @@ public sealed partial class VideoGenerationPanel : UserControl
             MinHeight = 0,
         };
         nameButton.Click += async (_, _) => await replaceAsync();
-        ToolTipService.SetToolTip(nameButton, displayName + "（点击更换）");
+        ToolTipService.SetToolTip(nameButton, UiLanguage.IsEnglish ? displayName + " (select to replace)" : displayName + "（点击更换）");
 
         var clearButton = new Button
         {
-            Content = "清除",
+            Content = UiLanguage.Pick("清除", "Clear"),
             Style = (Style)Application.Current.Resources["ToolbarButtonStyle"],
         };
-        AutomationProperties.SetName(clearButton, "清除" + label);
+        AutomationProperties.SetName(clearButton, UiLanguage.IsEnglish ? $"Clear {label}" : "清除" + label);
         clearButton.Click += (_, _) => clear();
 
         var row = new Grid

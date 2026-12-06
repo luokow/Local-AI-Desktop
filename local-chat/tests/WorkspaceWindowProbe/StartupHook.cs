@@ -317,12 +317,7 @@ public static class StartupHook
                         }
                         FrameworkElement? Named(string id) => visible.FirstOrDefault(e => Id(e) == id);
                         var header = Named("SettingsHeaderStack");
-                        // “设置” also appears in the workspace rail.  The page title
-                        // must be located beneath this panel's own header, rather than
-                        // by matching the first same-text element in the whole window.
-                        var title = header is null ? null : Enumerate(header)
-                            .OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
-                            .FirstOrDefault(text => text.Text == "设置" && text.ActualWidth > 0 && text.ActualHeight > 0);
+                        var title = Named("SettingsPageTitle");
                         var selector = Named("SettingsSectionSelector") as Microsoft.UI.Xaml.Controls.SelectorBar;
                         var tabLabels = selector?.Items.OfType<Microsoft.UI.Xaml.Controls.SelectorBarItem>()
                             .ToDictionary(item => Id(item), item => item.Text) ?? [];
@@ -491,6 +486,12 @@ public static class StartupHook
                             else throw new InvalidOperationException($"No expand/collapse pattern for {target}");
                         }
                         else throw new InvalidOperationException($"No expand/collapse pattern for {target}");
+                    }
+                    else if (action == "displayed-captions") {
+                        reply.SetResult(visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .Where(text => text.ActualWidth > 0 && text.ActualHeight > 0)
+                            .Select(text => text.Text).Where(text => !string.IsNullOrWhiteSpace(text))
+                            .Distinct().ToArray());
                     }
                     else if (action == "contains") {
                         reply.SetResult(new {

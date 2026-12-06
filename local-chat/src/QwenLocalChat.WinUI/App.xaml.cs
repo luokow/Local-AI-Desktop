@@ -51,6 +51,7 @@ public partial class App : Application
     /// </summary>
     public App()
     {
+        UiLanguage.Initialize();
         InitializeComponent();
     }
 

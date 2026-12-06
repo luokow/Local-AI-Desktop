@@ -210,18 +210,31 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Column="0" Text="设置" Style="{StaticResource SettingsPageTitleStyle}" VerticalAlignment="Center" />
-                        <Button x:Name="CloseSettingsButton" Grid.Column="1" AutomationProperties.AutomationId="CloseSettingsButton" AutomationProperties.Name="关闭设置" Content="关闭" Click="CloseButton_Click" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="关闭面板；若有未保存修改会先确认" VerticalAlignment="Top" />
+                        <TextBlock x:Uid="RuntimeSettingsPanelSettingsPageTitle" x:Name="SettingsPageTitle" Grid.Column="0" Text="设置" Style="{StaticResource SettingsPageTitleStyle}" VerticalAlignment="Center" />
+                        <Button x:Uid="RuntimeSettingsPanelCloseSettingsButton" x:Name="CloseSettingsButton" Grid.Column="1" AutomationProperties.AutomationId="CloseSettingsButton" AutomationProperties.Name="关闭设置" Content="关闭" Click="CloseButton_Click" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="关闭面板；若有未保存修改会先确认" VerticalAlignment="Top" />
                         <Border Grid.Row="1" Grid.ColumnSpan="2" Padding="0,4,0,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" SizeChanged="SectionWidthChanged">
+                            <Grid>
                             <SelectorBar x:Name="SettingsSectionSelector" AutomationProperties.AutomationId="SettingsSectionSelector" SelectionChanged="SettingsSectionSelector_SelectionChanged">
-                                    <SelectorBarItem x:Name="GeneralSettingsSectionItem" AutomationProperties.AutomationId="GeneralSettingsSectionItem" AutomationProperties.Name="通用" Text="通用" />
-                                    <SelectorBarItem x:Name="TextSettingsSectionItem" Text="文本模型" />
-                                    <SelectorBarItem x:Name="VideoSettingsSectionItem" Text="视频模型" />
-                                    <SelectorBarItem x:Name="HanhuaSettingsSectionItem" Text="汉化" />
-                                    <SelectorBarItem x:Name="ReadingSettingsSectionItem" AutomationProperties.AutomationId="ReadingSettingsSectionItem" AutomationProperties.Name="阅读与布局" Text="阅读与布局" />
-                                    <SelectorBarItem x:Name="AppearanceSettingsSectionItem" AutomationProperties.AutomationId="AppearanceSettingsSectionItem" AutomationProperties.Name="外观" Text="外观" />
-                                    <SelectorBarItem x:Name="StarterSettingsSectionItem" AutomationProperties.AutomationId="StarterSettingsSectionItem" AutomationProperties.Name="快捷模块" Text="快捷模块" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelGeneralSettingsSectionItem" x:Name="GeneralSettingsSectionItem" AutomationProperties.AutomationId="GeneralSettingsSectionItem" AutomationProperties.Name="通用" Text="通用" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelTextSettingsSectionItem" x:Name="TextSettingsSectionItem" Text="文本模型" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelVideoSettingsSectionItem" x:Name="VideoSettingsSectionItem" Text="视频模型" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelHanhuaSettingsSectionItem" x:Name="HanhuaSettingsSectionItem" Text="汉化" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelReadingSettingsSectionItem" x:Name="ReadingSettingsSectionItem" AutomationProperties.AutomationId="ReadingSettingsSectionItem" AutomationProperties.Name="阅读与布局" Text="阅读与布局" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelAppearanceSettingsSectionItem" x:Name="AppearanceSettingsSectionItem" AutomationProperties.AutomationId="AppearanceSettingsSectionItem" AutomationProperties.Name="外观" Text="外观" />
+                                    <SelectorBarItem x:Uid="RuntimeSettingsPanelStarterSettingsSectionItem" x:Name="StarterSettingsSectionItem" AutomationProperties.AutomationId="StarterSettingsSectionItem" AutomationProperties.Name="快捷模块" Text="快捷模块" />
                             </SelectorBar>
+                            <ComboBox x:Name="CompactSettingsPagePicker" x:Uid="RuntimeSettingsPanelCompactSettingsPagePicker" Visibility="Collapsed"
+                                      AutomationProperties.AutomationId="CompactSettingsPagePicker" AutomationProperties.Name="选择设置页面"
+                                      SelectionChanged="CompactSettingsPagePicker_SelectionChanged" HorizontalAlignment="Left" MinWidth="180">
+                                <ComboBoxItem x:Uid="CompactGeneralSettingsSectionItem" Tag="GeneralSettingsSectionItem" Content="通用" />
+                                <ComboBoxItem x:Uid="CompactTextSettingsSectionItem" Tag="TextSettingsSectionItem" Content="文本模型" />
+                                <ComboBoxItem x:Uid="CompactVideoSettingsSectionItem" Tag="VideoSettingsSectionItem" Content="视频模型" />
+                                <ComboBoxItem x:Uid="CompactHanhuaSettingsSectionItem" Tag="HanhuaSettingsSectionItem" Content="汉化" />
+                                <ComboBoxItem x:Uid="CompactReadingSettingsSectionItem" Tag="ReadingSettingsSectionItem" Content="阅读与布局" />
+                                <ComboBoxItem x:Uid="CompactAppearanceSettingsSectionItem" Tag="AppearanceSettingsSectionItem" Content="外观" />
+                                <ComboBoxItem x:Uid="CompactStarterSettingsSectionItem" Tag="StarterSettingsSectionItem" Content="快捷模块" />
+                            </ComboBox>
+                            </Grid>
                         </Border>
                     </Grid>
                 </StackPanel>
@@ -229,373 +242,379 @@
                 <ScrollViewer x:Name="SettingsContentScrollViewer" Grid.Row="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="SettingsCardStack" HorizontalAlignment="Stretch" Padding="0,12,0,24" Spacing="16">
                         <StackPanel x:Name="GeneralSettingsSection" Visibility="Collapsed" Spacing="6">
-                            <toolkit:SettingsExpander x:Name="StartupSettingsExpander" AutomationProperties.AutomationId="StartupSettingsExpander"
+                            <toolkit:SettingsCard x:Uid="InterfaceLanguage" Header="界面语言" Description="自动保存，下次打开 Local AI 时生效。">
+                                <ComboBox x:Name="LanguagePicker" x:Uid="InterfaceLanguagePicker" AutomationProperties.AutomationId="InterfaceLanguagePicker" AutomationProperties.Name="界面语言" MinWidth="150" SelectionChanged="LanguagePicker_SelectionChanged">
+                                    <ComboBoxItem Tag="zh-CN" Content="简体中文" />
+                                    <ComboBoxItem Tag="en-US" Content="English" />
+                                </ComboBox>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelStartupSettingsExpander" x:Name="StartupSettingsExpander" AutomationProperties.AutomationId="StartupSettingsExpander"
                                                       Header="启动与驻留" Description="选择启动页面、自动启动的模型和显存互斥策略，点下方「保存」生效。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
-                                    <toolkit:SettingsCard Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
-                                        <ComboBox x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
-                                            <ComboBoxItem Content="聊天" Tag="chat" />
-                                            <ComboBoxItem Content="视频" Tag="video" />
-                                            <ComboBoxItem Content="汉化" Tag="hanhua" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardOpenTo" Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
+                                        <ComboBox x:Uid="RuntimeSettingsPanelStartupPageBox" x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemChat" Content="聊天" Tag="chat" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemVideo" Content="视频" Tag="video" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemTranslation" Content="汉化" Tag="hanhua" />
                                         </ComboBox>
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="打开应用时启动模型">
-                                        <ComboBox x:Name="StartupModelBox" AutomationProperties.AutomationId="StartupModelSetting" AutomationProperties.Name="打开应用后启动的模型" MinWidth="160">
-                                            <ComboBoxItem Content="文本模型" Tag="text" />
-                                            <ComboBoxItem Content="视频模型" Tag="video" />
-                                            <ComboBoxItem Content="不自动启动" Tag="none" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardModelToStartWithTheApp" Header="打开应用时启动模型">
+                                        <ComboBox x:Uid="RuntimeSettingsPanelStartupModelBox" x:Name="StartupModelBox" AutomationProperties.AutomationId="StartupModelSetting" AutomationProperties.Name="打开应用后启动的模型" MinWidth="160">
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemTextModels" Content="文本模型" Tag="text" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemVideoModels" Content="视频模型" Tag="video" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemDoNotStartAutomatically" Content="不自动启动" Tag="none" />
                                         </ComboBox>
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="聊天、视频与汉化显存互斥">
-                                        <ToggleSwitch x:Name="ModelExclusivityToggle" AutomationProperties.AutomationId="ModelExclusivitySetting" AutomationProperties.Name="聊天、视频与汉化显存互斥" OnContent="开启" OffContent="关闭" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardKeepChatVideoAndTranslationGpu" Header="聊天、视频与汉化显存互斥">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelModelExclusivityToggle" x:Name="ModelExclusivityToggle" AutomationProperties.AutomationId="ModelExclusivitySetting" AutomationProperties.Name="聊天、视频与汉化显存互斥" OnContent="开启" OffContent="关闭" />
                                     </toolkit:SettingsCard>
                                 </toolkit:SettingsExpander.Items>
                             </toolkit:SettingsExpander>
 
-                            <TextBlock Text="工作区与操作" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="工作区显示、最近项目数和提交快捷键会自动保存。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
-                            <toolkit:SettingsCard Header="工作区显示" Description="勾选要显示的工作区。全部关闭时，启动后直接打开这里恢复。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockWorkspacesActions" Text="工作区与操作" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockWorkspaceVisibilityRecentItemCountAnd" Text="工作区显示、最近项目数和提交快捷键会自动保存。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardWorkspaceVisibility" Header="工作区显示" Description="勾选要显示的工作区。全部关闭时，启动后直接打开这里恢复。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <CheckBox x:Name="ShowChatWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                    <CheckBox x:Name="ShowVideoWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowVideoWorkspace" Content="视频" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                    <CheckBox x:Name="ShowHanhuaWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowHanhuaWorkspace" Content="汉化" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Uid="RuntimeSettingsPanelShowChatWorkspace" x:Name="ShowChatWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Uid="RuntimeSettingsPanelShowVideoWorkspace" x:Name="ShowVideoWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowVideoWorkspace" Content="视频" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Uid="RuntimeSettingsPanelShowHanhuaWorkspace" x:Name="ShowHanhuaWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowHanhuaWorkspace" Content="汉化" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="最近项目数" Description="置顶项目始终单独保留。自动保存。">
-                                <NumberBox x:Name="WorkspaceRecentCount" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="WorkspaceRecentCount" AutomationProperties.Name="最近项目数" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValueChanged="WorkspaceRecentCount_Changed"/>
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardRecentItemCount" Header="最近项目数" Description="置顶项目始终单独保留。自动保存。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelWorkspaceRecentCount" x:Name="WorkspaceRecentCount" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="WorkspaceRecentCount" AutomationProperties.Name="最近项目数" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValueChanged="WorkspaceRecentCount_Changed"/>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="对话列表排序" Description="选择顺序后，点下方「保存」更新对话列表。">
-                                <ComboBox x:Name="SessionSortModeBox" AutomationProperties.AutomationId="SessionSortModeSetting" AutomationProperties.Name="对话列表排序" MinWidth="220" SelectedIndex="0" ToolTipService.ToolTip="创建时间：新建在上且聊天时不跳位；最近更新：刚聊过的会话排到最前">
-                                    <ComboBoxItem Content="按创建时间（新会话在上）" Tag="created" />
-                                    <ComboBoxItem Content="按最近更新（刚聊过的在上）" Tag="updated" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardChatListOrder" Header="对话列表排序" Description="选择顺序后，点下方「保存」更新对话列表。">
+                                <ComboBox x:Uid="RuntimeSettingsPanelSessionSortModeBox" x:Name="SessionSortModeBox" AutomationProperties.AutomationId="SessionSortModeSetting" AutomationProperties.Name="对话列表排序" MinWidth="220" SelectedIndex="0" ToolTipService.ToolTip="创建时间：新建在上且聊天时不跳位；最近更新：刚聊过的会话排到最前">
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemByCreationTimeNewestFirst" Content="按创建时间（新会话在上）" Tag="created" />
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemByRecentActivityMostRecentFirst" Content="按最近更新（刚聊过的在上）" Tag="updated" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="对话发送键" Description="自动保存。">
-                                <ToggleSwitch x:Name="ChatCtrlEnterSetting" AutomationProperties.AutomationId="ChatCtrlEnterSetting" OffContent="Enter 发送" OnContent="Ctrl+Enter 发送" Toggled="WorkspaceSendKey_Toggled"/>
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardChatSendKey" Header="对话发送键" Description="自动保存。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelChatCtrlEnterSetting" x:Name="ChatCtrlEnterSetting" AutomationProperties.AutomationId="ChatCtrlEnterSetting" OffContent="Enter 发送" OnContent="Ctrl+Enter 发送" Toggled="WorkspaceSendKey_Toggled"/>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="视频生成键" Description="自动保存。">
-                                <ToggleSwitch x:Name="VideoCtrlEnterSetting" AutomationProperties.AutomationId="VideoCtrlEnterSetting" OffContent="Enter 生成" OnContent="Ctrl+Enter 生成" Toggled="WorkspaceSendKey_Toggled"/>
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardVideoGenerationKey" Header="视频生成键" Description="自动保存。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelVideoCtrlEnterSetting" x:Name="VideoCtrlEnterSetting" AutomationProperties.AutomationId="VideoCtrlEnterSetting" OffContent="Enter 生成" OnContent="Ctrl+Enter 生成" Toggled="WorkspaceSendKey_Toggled"/>
                             </toolkit:SettingsCard>
                         </StackPanel>
 
                         <StackPanel x:Name="TextSettingsSection" Spacing="6">
-                            <TextBlock Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,4,0,2" />
-                            <toolkit:SettingsCard Header="模型档案" Description="名称、API model 和启动参数均来自档案。">
-                                <ComboBox x:Name="TextModelProfileBox" AutomationProperties.AutomationId="TextModelProfileSetting" AutomationProperties.Name="当前文本模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="TextModelProfileBox_SelectionChanged" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCurrentTextModel" Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,4,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardModelProfile" Header="模型档案" Description="名称、API model 和启动参数均来自档案。">
+                                <ComboBox x:Uid="RuntimeSettingsPanelTextModelProfileBox" x:Name="TextModelProfileBox" AutomationProperties.AutomationId="TextModelProfileSetting" AutomationProperties.Name="当前文本模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="TextModelProfileBox_SelectionChanged" />
                             </toolkit:SettingsCard>
-                            <TextBlock Text="生成" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,16,0,2" />
-                            <TextBlock Text="即时生效，下一句对话使用" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
-                            <toolkit:SettingsCard Header="最大输出 Token" Description="默认 4096。须为上下文至少留 512。">
-                                <NumberBox x:Name="MaxOutputTokensBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MaxOutputTokensSetting" AutomationProperties.Name="最大输出 Token" Minimum="128" Maximum="28672" SmallChange="256" LargeChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="单次最多生成多少 token。默认 4096；须为上下文至少留 512。超时过短时请求会自动按输出量放宽。" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockGeneration" Text="生成" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,16,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockTakesEffectOnTheNextMessage" Text="即时生效，下一句对话使用" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumOutputTokens" Header="最大输出 Token" Description="默认 4096。须为上下文至少留 512。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelMaxOutputTokensBox" x:Name="MaxOutputTokensBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MaxOutputTokensSetting" AutomationProperties.Name="最大输出 Token" Minimum="128" Maximum="28672" SmallChange="256" LargeChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="单次最多生成多少 token。默认 4096；须为上下文至少留 512。超时过短时请求会自动按输出量放宽。" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="温度" Description="越高越发散。长文可试 0.5～0.7。">
-                                <NumberBox x:Name="TemperatureBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="TemperatureSetting" AutomationProperties.Name="温度" Minimum="0" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="越高越发散。长文可试 0.5～0.7" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTemperature" Header="温度" Description="越高越发散。长文可试 0.5～0.7。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelTemperatureBox" x:Name="TemperatureBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="TemperatureSetting" AutomationProperties.Name="温度" Minimum="0" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="越高越发散。长文可试 0.5～0.7" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="请求超时（秒）" Description="默认 900。过短时发送会自动放宽。">
-                                <NumberBox x:Name="RequestTimeoutBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="RequestTimeoutSetting" AutomationProperties.Name="请求超时（秒）" Minimum="30" Maximum="1800" SmallChange="30" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 900。若小于「输出÷20+60」保存会提示；发送时也会自动兜底。" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardRequestTimeoutSeconds" Header="请求超时（秒）" Description="默认 900。过短时发送会自动放宽。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelRequestTimeoutBox" x:Name="RequestTimeoutBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="RequestTimeoutSetting" AutomationProperties.Name="请求超时（秒）" Minimum="30" Maximum="1800" SmallChange="30" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 900。若小于「输出÷20+60」保存会提示；发送时也会自动兜底。" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="流式输出">
-                                <ToggleSwitch x:Name="StreamResponsesToggle" AutomationProperties.AutomationId="StreamResponsesSetting" AutomationProperties.Name="流式输出" OnContent="开启" OffContent="关闭" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardStreamResponses" Header="流式输出">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelStreamResponsesToggle" x:Name="StreamResponsesToggle" AutomationProperties.AutomationId="StreamResponsesSetting" AutomationProperties.Name="流式输出" OnContent="开启" OffContent="关闭" />
                             </toolkit:SettingsCard>
                         </StackPanel>
 
                         <StackPanel x:Name="TextSettingsAdvancedSection" Spacing="4">
-                            <toolkit:SettingsExpander x:Name="TextModelDetailsExpander" AutomationProperties.AutomationId="TextModelDetailsExpander" AutomationProperties.Name="文本模型档案与操作" Header="档案、模型文件与服务" Description="模型目录用于导入或更换；服务模型文件路径在下方单独保存。" IsExpanded="False">
+                            <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelTextModelDetailsExpander" x:Name="TextModelDetailsExpander" AutomationProperties.AutomationId="TextModelDetailsExpander" AutomationProperties.Name="文本模型档案与操作" Header="档案、模型文件与服务" Description="模型目录用于导入或更换；服务模型文件路径在下方单独保存。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
-                                    <toolkit:SettingsCard Header="档案说明" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardProfileDetails" Header="档案说明" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
-                                            <TextBlock Text="首次发送时会按需启动；也可先启动检查服务。" Style="{StaticResource SettingsSectionHintStyle}" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockStartsOnDemandWhenYouFirst" Text="首次发送时会按需启动；也可先启动检查服务。" Style="{StaticResource SettingsSectionHintStyle}" />
                                             <TextBlock x:Name="TextModelProfileDetails" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
                                     <Border x:Name="TextSettingsRecordHost" Background="Transparent" Padding="12,8">
                                         <StackPanel Spacing="4">
-                                            <TextBlock x:Name="TextModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                                            <TextBlock x:Name="TextModelSettingsCardSummary" AutomationProperties.AutomationId="TextModelSettingsCardSummary" Text="生成、历史轮数和附件按当前档案单独保存。切换档案后，下面的设置换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelTextModelSettingsCardTitle" x:Name="TextModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelTextModelSettingsCardSummary" x:Name="TextModelSettingsCardSummary" AutomationProperties.AutomationId="TextModelSettingsCardSummary" Text="生成、历史轮数和附件按当前档案单独保存。切换档案后，下面的设置换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </Border>
                                     <TextBlock x:Name="TextModelOperationStatus" AutomationProperties.AutomationId="TextModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
-                                    <toolkit:SettingsCard Header="导入或更换模型目录" Description="选择包含唯一 GGUF 的本地目录，会创建档案并切换当前文本模型。">
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder" Header="导入或更换模型目录" Description="选择包含唯一 GGUF 的本地目录，会创建档案并切换当前文本模型。">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="TextImportButton" MinWidth="120" AutomationProperties.AutomationId="TextImportButton" AutomationProperties.Name="选择本地文本模型目录" Content="选择或更换目录" Click="TextImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
-                                            <Button x:Name="ReleaseTextModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseTextModelButton" AutomationProperties.Name="释放文本模型" Content="释放模型" Click="ReleaseTextModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button x:Uid="RuntimeSettingsPanelTextImportButton" x:Name="TextImportButton" MinWidth="120" AutomationProperties.AutomationId="TextImportButton" AutomationProperties.Name="选择本地文本模型目录" Content="选择或更换目录" Click="TextImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button x:Uid="RuntimeSettingsPanelReleaseTextModelButton" x:Name="ReleaseTextModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseTextModelButton" AutomationProperties.Name="释放文本模型" Content="释放模型" Click="ReleaseTextModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
                                 </toolkit:SettingsExpander.Items>
                             </toolkit:SettingsExpander>
-                            <toolkit:SettingsExpander x:Name="GenerationSettingsExpander" Header="少用的生成项" Description="频率惩罚、DRY 和长文分段。默认关闭。">
+                            <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelGenerationSettingsExpander" x:Name="GenerationSettingsExpander" Header="少用的生成项" Description="频率惩罚、DRY 和长文分段。默认关闭。">
                                 <toolkit:SettingsExpander.Items>
-                                    <toolkit:SettingsCard Header="频率惩罚" Description="默认 0。复读严重时可试 0.3～0.5。">
-                                        <NumberBox x:Name="FrequencyPenaltyBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="FrequencyPenaltySetting" AutomationProperties.Name="频率惩罚" Minimum="0" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 0（关闭）。复读严重时可试 0.3～0.5，过高易词串散乱" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFrequencyPenalty" Header="频率惩罚" Description="默认 0。复读严重时可试 0.3～0.5。">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelFrequencyPenaltyBox" x:Name="FrequencyPenaltyBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="FrequencyPenaltySetting" AutomationProperties.Name="频率惩罚" Minimum="0" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 0（关闭）。复读严重时可试 0.3～0.5，过高易词串散乱" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="存在惩罚" Description="默认 0。">
-                                        <NumberBox x:Name="PresencePenaltyBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="PresencePenaltySetting" AutomationProperties.Name="存在惩罚" Minimum="0" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 0（关闭）" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardPresencePenalty" Header="存在惩罚" Description="默认 0。">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelPresencePenaltyBox" x:Name="PresencePenaltyBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="PresencePenaltySetting" AutomationProperties.Name="存在惩罚" Minimum="0" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 0（关闭）" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="重复惩罚" Description="默认 1.0。复读时可试 1.08～1.15。">
-                                        <NumberBox x:Name="RepeatPenaltyBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="RepeatPenaltySetting" AutomationProperties.Name="重复惩罚" Minimum="1" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 1.0（关闭）。复读时可试 1.08～1.15" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardRepeatPenalty" Header="重复惩罚" Description="默认 1.0。复读时可试 1.08～1.15。">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelRepeatPenaltyBox" x:Name="RepeatPenaltyBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="RepeatPenaltySetting" AutomationProperties.Name="重复惩罚" Minimum="1" Maximum="2" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 1.0（关闭）。复读时可试 1.08～1.15" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="DRY 抗重复" Description="默认 0。长程复读时可试 0.8～1.2。">
-                                        <NumberBox x:Name="DryMultiplierBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="DryMultiplierSetting" AutomationProperties.Name="DRY 抗重复" Minimum="0" Maximum="5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 0（关闭）。长程复读时可试 0.8～1.2" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDryAntiRepetition" Header="DRY 抗重复" Description="默认 0。长程复读时可试 0.8～1.2。">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelDryMultiplierBox" x:Name="DryMultiplierBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="DryMultiplierSetting" AutomationProperties.Name="DRY 抗重复" Minimum="0" Maximum="5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 0（关闭）。长程复读时可试 0.8～1.2" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="重复检测窗口" Description="默认 64。开启重复惩罚时才有意义。">
-                                        <NumberBox x:Name="RepeatLastNBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="RepeatLastNSetting" AutomationProperties.Name="重复检测窗口" Minimum="0" Maximum="2048" SmallChange="32" LargeChange="128" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 64。开启重复惩罚时才有意义" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardRepetitionWindow" Header="重复检测窗口" Description="默认 64。开启重复惩罚时才有意义。">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelRepeatLastNBox" x:Name="RepeatLastNBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="RepeatLastNSetting" AutomationProperties.Name="重复检测窗口" Minimum="0" Maximum="2048" SmallChange="32" LargeChange="128" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="默认 64。开启重复惩罚时才有意义" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="输出去重裁尾" Description="默认关闭。误判会让长文变短。">
-                                        <ToggleSwitch x:Name="ClientRepetitionGuardToggle" AutomationProperties.AutomationId="ClientRepetitionGuardSetting" AutomationProperties.Name="输出去重裁尾" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="默认关闭。开启后客户端会裁段落/口号复读，并可能提前停流；误判会让长文变短变乱" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput" Header="输出去重裁尾" Description="默认关闭。误判会让长文变短。">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelClientRepetitionGuardToggle" x:Name="ClientRepetitionGuardToggle" AutomationProperties.AutomationId="ClientRepetitionGuardSetting" AutomationProperties.Name="输出去重裁尾" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="默认关闭。开启后客户端会裁段落/口号复读，并可能提前停流；误判会让长文变短变乱" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="按目标字数收紧输出" Description="识别「约4000字」等提示。默认关闭。">
-                                        <ToggleSwitch x:Name="AutoTightenOutputToggle" AutomationProperties.AutomationId="AutoTightenOutputSetting" AutomationProperties.Name="按目标字数收紧输出" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="识别「约4000字」等提示，把本轮 max_tokens 收到接近目标；默认关闭" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMatchRequestedLength" Header="按目标字数收紧输出" Description="识别「约4000字」等提示。默认关闭。">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelAutoTightenOutputToggle" x:Name="AutoTightenOutputToggle" AutomationProperties.AutomationId="AutoTightenOutputSetting" AutomationProperties.Name="按目标字数收紧输出" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="识别「约4000字」等提示，把本轮 max_tokens 收到接近目标；默认关闭" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="长文分段写作" Description="约 ≥2000 字时拆成多段。默认关闭。">
-                                        <ToggleSwitch x:Name="SegmentedLongFormToggle" AutomationProperties.AutomationId="SegmentedLongFormSetting" AutomationProperties.Name="长文分段写作" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="约≥2000字时拆成多段；默认关闭" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting" Header="长文分段写作" Description="约 ≥2000 字时拆成多段。默认关闭。">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelSegmentedLongFormToggle" x:Name="SegmentedLongFormToggle" AutomationProperties.AutomationId="SegmentedLongFormSetting" AutomationProperties.Name="长文分段写作" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="约≥2000字时拆成多段；默认关闭" />
                                     </toolkit:SettingsCard>
                                 </toolkit:SettingsExpander.Items>
                             </toolkit:SettingsExpander>
 
-                            <TextBlock Text="上下文与记忆" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="上下文窗口需重启模型；历史轮数、召回、记忆和日志即时生效。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
-                            <toolkit:SettingsCard Header="上下文窗口" Description="修改后需重启模型。">
-                                <NumberBox x:Name="ContextSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ContextSizeSetting" AutomationProperties.Name="上下文窗口" Minimum="2048" Maximum="32768" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="模型服务的上下文容量，修改后需重启模型" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockContextMemory" Text="上下文与记忆" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockChangingTheContextWindowRequiresRestarting" Text="上下文窗口需重启模型；历史轮数、召回、记忆和日志即时生效。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardContextWindow" Header="上下文窗口" Description="修改后需重启模型。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelContextSizeBox" x:Name="ContextSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ContextSizeSetting" AutomationProperties.Name="上下文窗口" Minimum="2048" Maximum="32768" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="模型服务的上下文容量，修改后需重启模型" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="历史轮数" Description="参与上下文的最近完整问答轮数。默认 40。">
-                                <NumberBox x:Name="MaxHistoryRoundsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MaxHistoryRoundsSetting" AutomationProperties.Name="历史轮数" Minimum="1" Maximum="100" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="参与上下文的最近完整问答轮数；默认 40" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardHistoryRounds" Header="历史轮数" Description="参与上下文的最近完整问答轮数。默认 40。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelMaxHistoryRoundsBox" x:Name="MaxHistoryRoundsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MaxHistoryRoundsSetting" AutomationProperties.Name="历史轮数" Minimum="1" Maximum="100" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="参与上下文的最近完整问答轮数；默认 40" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="MemOS 召回">
-                                <NumberBox x:Name="MemosTopKBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MemosTopKSetting" AutomationProperties.Name="MemOS 召回" Minimum="1" Maximum="20" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMemosRecall" Header="MemOS 召回">
+                                <NumberBox x:Uid="RuntimeSettingsPanelMemosTopKBox" x:Name="MemosTopKBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MemosTopKSetting" AutomationProperties.Name="MemOS 召回" Minimum="1" Maximum="20" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="长期记忆" Description="保存并在后续对话中召回相关记忆。下次发送即时生效。">
-                                <ToggleSwitch x:Name="UseMemosToggle" AutomationProperties.AutomationId="UseMemosSetting" AutomationProperties.Name="使用 MemOS 长期记忆" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" ToolTipService.ToolTip="开启后保存并召回 MemOS 长期记忆" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardLongTermMemory" Header="长期记忆" Description="保存并在后续对话中召回相关记忆。下次发送即时生效。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelUseMemosToggle" x:Name="UseMemosToggle" AutomationProperties.AutomationId="UseMemosSetting" AutomationProperties.Name="使用 MemOS 长期记忆" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" ToolTipService.ToolTip="开启后保存并召回 MemOS 长期记忆" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="保存聊天日志" Description="将之后的对话保存到本机 Markdown 日志。">
-                                <ToggleSwitch x:Name="SaveLogsToggle" AutomationProperties.AutomationId="SaveChatLogsSetting" AutomationProperties.Name="保存聊天日志" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" ToolTipService.ToolTip="把之后的对话保存到本机日志目录" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardSaveChatLogs" Header="保存聊天日志" Description="将之后的对话保存到本机 Markdown 日志。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelSaveLogsToggle" x:Name="SaveLogsToggle" AutomationProperties.AutomationId="SaveChatLogsSetting" AutomationProperties.Name="保存聊天日志" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" ToolTipService.ToolTip="把之后的对话保存到本机日志目录" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="日志目录" Description="仅打开本机 Local AI 日志位置。">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardLogFolder" Header="日志目录" Description="仅打开本机 Local AI 日志位置。">
                                 <StackPanel Spacing="6">
-                                    <Button Content="打开日志目录" Click="OpenLogsButton_Click" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"
+                                    <Button x:Uid="RuntimeSettingsPanelOpenLogsDirectorySetting" Content="打开日志目录" Click="OpenLogsButton_Click" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"
                                             AutomationProperties.AutomationId="OpenLogsDirectorySetting" AutomationProperties.Name="打开日志目录" />
                                     <TextBlock x:Name="MemoryAndLogFeedback" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap"
                                                AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
 
-                            <TextBlock Text="推理后端与启动" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="需停止模型后重开。并发大于 1 时用共享上下文池。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
-                            <toolkit:SettingsCard Header="GPU 层">
-                                <NumberBox x:Name="GpuLayersBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="GpuLayersSetting" AutomationProperties.Name="GPU 层" Minimum="0" Maximum="999" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockInferenceBackendStartup" Text="推理后端与启动" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockStopAndReopenTheModelAfter" Text="需停止模型后重开。并发大于 1 时用共享上下文池。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardGpuLayers" Header="GPU 层">
+                                <NumberBox x:Uid="RuntimeSettingsPanelGpuLayersBox" x:Name="GpuLayersBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="GpuLayersSetting" AutomationProperties.Name="GPU 层" Minimum="0" Maximum="999" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="并发槽位" Description="多路同时生成时才共享同一上下文池。">
-                                <NumberBox x:Name="ParallelSlotsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ParallelSlotsSetting" AutomationProperties.Name="并发槽位" Minimum="1" Maximum="8" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="可同时生成的会话数。启用共享 KV：平时只跑一路时尽量用满「上下文窗口」；多路同时生成时才共享同一池，无需为并发永久切短单路窗口。" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardConcurrentSlots" Header="并发槽位" Description="多路同时生成时才共享同一上下文池。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelParallelSlotsBox" x:Name="ParallelSlotsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ParallelSlotsSetting" AutomationProperties.Name="并发槽位" Minimum="1" Maximum="8" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="可同时生成的会话数。启用共享 KV：平时只跑一路时尽量用满「上下文窗口」；多路同时生成时才共享同一池，无需为并发永久切短单路窗口。" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="启动等待（秒）">
-                                <NumberBox x:Name="StartupTimeoutBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="StartupTimeoutSetting" AutomationProperties.Name="启动等待（秒）" Minimum="30" Maximum="600" SmallChange="30" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardStartupWaitSeconds" Header="启动等待（秒）">
+                                <NumberBox x:Uid="RuntimeSettingsPanelStartupTimeoutBox" x:Name="StartupTimeoutBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="StartupTimeoutSetting" AutomationProperties.Name="启动等待（秒）" Minimum="30" Maximum="600" SmallChange="30" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="思考模式" Description="修改后需重启模型。">
-                                <ToggleSwitch x:Name="ReasoningToggle" AutomationProperties.AutomationId="ReasoningSetting" AutomationProperties.Name="思考模式" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="控制模型服务的思考模式，修改后需重启模型" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardReasoningMode" Header="思考模式" Description="修改后需重启模型。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelReasoningToggle" x:Name="ReasoningToggle" AutomationProperties.AutomationId="ReasoningSetting" AutomationProperties.Name="思考模式" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="控制模型服务的思考模式，修改后需重启模型" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="Jinja 模板" Description="用模型自带对话模板，建议保持开启。">
-                                <ToggleSwitch x:Name="JinjaToggle" AutomationProperties.AutomationId="JinjaSetting" AutomationProperties.Name="Jinja 模板" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="用模型自带对话模板，建议保持开启" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardJinjaTemplate" Header="Jinja 模板" Description="用模型自带对话模板，建议保持开启。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelJinjaToggle" x:Name="JinjaToggle" AutomationProperties.AutomationId="JinjaSetting" AutomationProperties.Name="Jinja 模板" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="用模型自带对话模板，建议保持开启" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="模型别名">
-                                <TextBox x:Name="ModelAliasBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="ModelAliasSetting" AutomationProperties.Name="模型别名" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardModelAlias" Header="模型别名">
+                                <TextBox x:Uid="RuntimeSettingsPanelModelAliasBox" x:Name="ModelAliasBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="ModelAliasSetting" AutomationProperties.Name="模型别名" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="服务模型文件路径" Description="当前档案实际启动所用的模型文件；绝对路径或相对项目根。">
-                                <TextBox x:Name="ModelPathBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="ModelPathSetting" AutomationProperties.Name="模型文件" TextWrapping="Wrap" />
-                            </toolkit:SettingsCard>
-
-                            <TextBlock Text="本地服务" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <toolkit:SettingsCard Header="端口" Description="变更后需重启模型。">
-                                <NumberBox x:Name="PortBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="PortSetting" AutomationProperties.Name="端口" Minimum="1024" Maximum="65535" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="固定安全边界" Description="服务监听 127.0.0.1；子进程使用本地模型配置。" />
-                            <toolkit:SettingsCard Header="记忆调用按需启动模型" Description="健康检查和列表查询不会启动。">
-                                <ToggleSwitch x:Name="AutoStartOnDemandToggle" AutomationProperties.AutomationId="AutoStartOnDemandSetting" AutomationProperties.Name="记忆调用按需启动模型" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="MemOS 的 recall 和 remember 在服务停止时可启动共享模型；健康检查和列表查询不会启动" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardServiceModelFilePath" Header="服务模型文件路径" Description="当前档案实际启动所用的模型文件；绝对路径或相对项目根。">
+                                <TextBox x:Uid="RuntimeSettingsPanelModelPathBox" x:Name="ModelPathBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="ModelPathSetting" AutomationProperties.Name="模型文件" TextWrapping="Wrap" />
                             </toolkit:SettingsCard>
 
-                            <TextBlock Text="聊天附件" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。当前文本模型只读文本和 PDF 抽出的文字。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
-                            <toolkit:SettingsCard Header="文本">
-                                <ToggleSwitch x:Name="ChatAttachTextToggle" AutomationProperties.AutomationId="ChatAttachTextSetting" AutomationProperties.Name="文本" OnContent="允许" OffContent="关闭" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockLocalService" Text="本地服务" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardPort" Header="端口" Description="变更后需重启模型。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelPortBox" x:Name="PortBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="PortSetting" AutomationProperties.Name="端口" Minimum="1024" Maximum="65535" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="图片">
-                                <ToggleSwitch x:Name="ChatAttachImageToggle" AutomationProperties.AutomationId="ChatAttachImageSetting" AutomationProperties.Name="图片" OnContent="允许" OffContent="关闭" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFixedSafetyLimit" Header="固定安全边界" Description="服务监听 127.0.0.1；子进程使用本地模型配置。" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMemoryRequestsStartTheModelOn" Header="记忆调用按需启动模型" Description="健康检查和列表查询不会启动。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelAutoStartOnDemandToggle" x:Name="AutoStartOnDemandToggle" AutomationProperties.AutomationId="AutoStartOnDemandSetting" AutomationProperties.Name="记忆调用按需启动模型" OnContent="开启" OffContent="关闭" ToolTipService.ToolTip="MemOS 的 recall 和 remember 在服务停止时可启动共享模型；健康检查和列表查询不会启动" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="音频">
-                                <ToggleSwitch x:Name="ChatAttachAudioToggle" AutomationProperties.AutomationId="ChatAttachAudioSetting" AutomationProperties.Name="音频" OnContent="允许" OffContent="关闭" />
+
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockChatAttachments" Text="聊天附件" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files" Text="即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。当前文本模型只读文本和 PDF 抽出的文字。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardText" Header="文本">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelChatAttachTextToggle" x:Name="ChatAttachTextToggle" AutomationProperties.AutomationId="ChatAttachTextSetting" AutomationProperties.Name="文本" OnContent="允许" OffContent="关闭" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="视频">
-                                <ToggleSwitch x:Name="ChatAttachVideoToggle" AutomationProperties.AutomationId="ChatAttachVideoSetting" AutomationProperties.Name="视频" OnContent="允许" OffContent="关闭" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardImages" Header="图片">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelChatAttachImageToggle" x:Name="ChatAttachImageToggle" AutomationProperties.AutomationId="ChatAttachImageSetting" AutomationProperties.Name="图片" OnContent="允许" OffContent="关闭" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="最多文件数" Description="可调到 9 个。">
-                                <NumberBox x:Name="ChatAttachMaxFilesBox" AutomationProperties.AutomationId="ChatAttachMaxFilesSetting" AutomationProperties.Name="最多文件数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="9" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardAudio" Header="音频">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelChatAttachAudioToggle" x:Name="ChatAttachAudioToggle" AutomationProperties.AutomationId="ChatAttachAudioSetting" AutomationProperties.Name="音频" OnContent="允许" OffContent="关闭" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="单文件上限（KB）" Description="可调到 16 MB。">
-                                <NumberBox x:Name="ChatAttachMaxKbBox" AutomationProperties.AutomationId="ChatAttachMaxKbSetting" AutomationProperties.Name="单文件上限（KB）" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="4" Maximum="16384" SmallChange="64" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardVideo" Header="视频">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelChatAttachVideoToggle" x:Name="ChatAttachVideoToggle" AutomationProperties.AutomationId="ChatAttachVideoSetting" AutomationProperties.Name="视频" OnContent="允许" OffContent="关闭" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="每个文件读取长度" Description="发送给模型的最多字符数。长文仍受当前上下文窗口限制。">
-                                <NumberBox x:Name="ChatAttachMaxCharsBox" AutomationProperties.AutomationId="ChatAttachMaxCharsSetting" AutomationProperties.Name="每个附件读取长度" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1000" Maximum="120000" SmallChange="1000" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumFiles" Header="最多文件数" Description="可调到 9 个。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelChatAttachMaxFilesBox" x:Name="ChatAttachMaxFilesBox" AutomationProperties.AutomationId="ChatAttachMaxFilesSetting" AutomationProperties.Name="最多文件数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="9" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="额外文本扩展名">
-                                <TextBox x:Name="ChatAttachExtraExtensionsBox" AutomationProperties.AutomationId="ChatAttachExtraExtensionsSetting" AutomationProperties.Name="额外文本扩展名" PlaceholderText=".rst, .tex" Style="{StaticResource CompactSettingsTextBoxStyle}" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardPerFileLimitKb" Header="单文件上限（KB）" Description="可调到 16 MB。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelChatAttachMaxKbBox" x:Name="ChatAttachMaxKbBox" AutomationProperties.AutomationId="ChatAttachMaxKbSetting" AutomationProperties.Name="单文件上限（KB）" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="4" Maximum="16384" SmallChange="64" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTextReadPerFile" Header="每个文件读取长度" Description="发送给模型的最多字符数。长文仍受当前上下文窗口限制。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelChatAttachMaxCharsBox" x:Name="ChatAttachMaxCharsBox" AutomationProperties.AutomationId="ChatAttachMaxCharsSetting" AutomationProperties.Name="每个附件读取长度" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1000" Maximum="120000" SmallChange="1000" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardAdditionalTextExtensions" Header="额外文本扩展名">
+                                <TextBox x:Uid="RuntimeSettingsPanelChatAttachExtraExtensionsBox" x:Name="ChatAttachExtraExtensionsBox" AutomationProperties.AutomationId="ChatAttachExtraExtensionsSetting" AutomationProperties.Name="额外文本扩展名" PlaceholderText=".rst, .tex" Style="{StaticResource CompactSettingsTextBoxStyle}" />
                             </toolkit:SettingsCard>
                         </StackPanel>
 
                         <StackPanel x:Name="VideoSettingsSection" Visibility="Collapsed" Spacing="4">
-                            <TextBlock Text="当前视频模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
-                            <toolkit:SettingsCard Header="模型档案" Description="节点映射和能力范围随模型切换。">
-                                <ComboBox x:Name="VideoModelProfileBox" AutomationProperties.AutomationId="VideoModelProfileSetting" AutomationProperties.Name="当前视频模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="VideoModelProfileBox_SelectionChanged" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCurrentVideoModel" Text="当前视频模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardModelProfile2" Header="模型档案" Description="节点映射和能力范围随模型切换。">
+                                <ComboBox x:Uid="RuntimeSettingsPanelVideoModelProfileBox" x:Name="VideoModelProfileBox" AutomationProperties.AutomationId="VideoModelProfileSetting" AutomationProperties.Name="当前视频模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="VideoModelProfileBox_SelectionChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="视频输出目录">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardVideoOutputFolder" Header="视频输出目录">
                                 <toolkit:SettingsCard.Description>
                                     <StackPanel Spacing="3">
                                         <TextBlock x:Name="VideoOutputDirectoryPath" AutomationProperties.AutomationId="VideoOutputDirectoryPathSetting" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                         <TextBlock x:Name="VideoOutputDirectoryFeedback" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Visibility="Collapsed" />
                                     </StackPanel>
                                 </toolkit:SettingsCard.Description>
-                                <Button x:Name="OpenVideoOutputDirectoryButton" AutomationProperties.AutomationId="OpenVideoOutputDirectorySetting" AutomationProperties.Name="打开此档案的视频输出目录"
+                                <Button x:Uid="RuntimeSettingsPanelOpenVideoOutputDirectoryButton" x:Name="OpenVideoOutputDirectoryButton" AutomationProperties.AutomationId="OpenVideoOutputDirectorySetting" AutomationProperties.Name="打开此档案的视频输出目录"
                                         Content="打开目录" Click="OpenVideoOutputDirectory_Click" Style="{StaticResource SecondaryButtonStyle}" />
                             </toolkit:SettingsCard>
-                            <TextBlock Text="生成默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock x:Name="VideoCapabilityHint" Text="保存后用于下一次视频生成；具体范围由当前模型档案决定。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
-                            <toolkit:SettingsCard Header="宽度">
-                                <NumberBox x:Name="VideoWidthBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoWidthSetting" AutomationProperties.Name="宽度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockGenerationDefaults" Text="生成默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelVideoCapabilityHint" x:Name="VideoCapabilityHint" Text="保存后用于下一次视频生成；具体范围由当前模型档案决定。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardWidth" Header="宽度">
+                                <NumberBox x:Uid="RuntimeSettingsPanelVideoWidthBox" x:Name="VideoWidthBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoWidthSetting" AutomationProperties.Name="宽度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="高度">
-                                <NumberBox x:Name="VideoHeightBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoHeightSetting" AutomationProperties.Name="高度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardHeight" Header="高度">
+                                <NumberBox x:Uid="RuntimeSettingsPanelVideoHeightBox" x:Name="VideoHeightBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoHeightSetting" AutomationProperties.Name="高度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="时长（秒）">
-                                <NumberBox x:Name="VideoDurationBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoDurationSetting" AutomationProperties.Name="时长（秒）" Minimum="5" Maximum="15" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDurationSeconds" Header="时长（秒）">
+                                <NumberBox x:Uid="RuntimeSettingsPanelVideoDurationBox" x:Name="VideoDurationBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoDurationSetting" AutomationProperties.Name="时长（秒）" Minimum="5" Maximum="15" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="步数">
-                                <NumberBox x:Name="VideoStepsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoStepsSetting" AutomationProperties.Name="步数" Minimum="10" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardSteps" Header="步数">
+                                <NumberBox x:Uid="RuntimeSettingsPanelVideoStepsBox" x:Name="VideoStepsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoStepsSetting" AutomationProperties.Name="步数" Minimum="10" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="固定种子">
-                                <NumberBox x:Name="VideoSeedBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoSeedSetting" AutomationProperties.Name="固定种子" Minimum="0" Maximum="2147483647" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFixedSeed" Header="固定种子">
+                                <NumberBox x:Uid="RuntimeSettingsPanelVideoSeedBox" x:Name="VideoSeedBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoSeedSetting" AutomationProperties.Name="固定种子" Minimum="0" Maximum="2147483647" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="随机种子" Description="尺寸、时长、步数和帧率限制由当前模型档案提供。">
-                                <ToggleSwitch x:Name="VideoRandomSeedToggle" AutomationProperties.AutomationId="VideoRandomSeedSetting" AutomationProperties.Name="随机种子" OnContent="开启" OffContent="关闭" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardRandomSeed" Header="随机种子" Description="尺寸、时长、步数和帧率限制由当前模型档案提供。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelVideoRandomSeedToggle" x:Name="VideoRandomSeedToggle" AutomationProperties.AutomationId="VideoRandomSeedSetting" AutomationProperties.Name="随机种子" OnContent="开启" OffContent="关闭" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="输出格式">
-                                <ComboBox x:Name="VideoOutputFormatBox" AutomationProperties.AutomationId="VideoOutputFormatSetting" AutomationProperties.Name="输出格式" MinWidth="140">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardOutputFormat" Header="输出格式">
+                                <ComboBox x:Uid="RuntimeSettingsPanelVideoOutputFormatBox" x:Name="VideoOutputFormatBox" AutomationProperties.AutomationId="VideoOutputFormatSetting" AutomationProperties.Name="输出格式" MinWidth="140">
                                     <ComboBoxItem Content="MP4" Tag="mp4" />
-                                    <ComboBoxItem Content="自动" Tag="auto" />
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemAuto" Content="自动" Tag="auto" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="视频编码">
-                                <ComboBox x:Name="VideoCodecBox" AutomationProperties.AutomationId="VideoCodecSetting" AutomationProperties.Name="视频编码" MinWidth="140">
-                                    <ComboBoxItem Content="自动" Tag="auto" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardVideoEncoding" Header="视频编码">
+                                <ComboBox x:Uid="RuntimeSettingsPanelVideoCodecBox" x:Name="VideoCodecBox" AutomationProperties.AutomationId="VideoCodecSetting" AutomationProperties.Name="视频编码" MinWidth="140">
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemAuto2" Content="自动" Tag="auto" />
                                     <ComboBoxItem Content="H.264" Tag="h264" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsExpander x:Name="VideoModelDetailsExpander" AutomationProperties.AutomationId="VideoModelDetailsExpander" AutomationProperties.Name="视频模型档案与操作" Header="档案与模型操作" Description="查看服务信息，或选择和释放本地视频模型。" IsExpanded="False">
+                            <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelVideoModelDetailsExpander" x:Name="VideoModelDetailsExpander" AutomationProperties.AutomationId="VideoModelDetailsExpander" AutomationProperties.Name="视频模型档案与操作" Header="档案与模型操作" Description="查看服务信息，或选择和释放本地视频模型。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
-                                    <toolkit:SettingsCard Header="档案说明" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardProfileDetails2" Header="档案说明" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
-                                            <TextBlock Text="首次开始生成时会按需启动；也可先启动检查服务。" Style="{StaticResource SettingsSectionHintStyle}" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockStartsOnDemandWhenGenerationBegins" Text="首次开始生成时会按需启动；也可先启动检查服务。" Style="{StaticResource SettingsSectionHintStyle}" />
                                             <TextBlock x:Name="VideoModelProfileDetails" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
                                     <Border x:Name="VideoSettingsRecordHost" Background="Transparent" Padding="12,8">
                                         <StackPanel Spacing="4">
-                                            <TextBlock x:Name="VideoModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                                            <TextBlock x:Name="VideoModelSettingsCardSummary" AutomationProperties.AutomationId="VideoModelSettingsCardSummary" Text="分辨率、时长、步数和种子按当前视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardTitle" x:Name="VideoModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardSummary" x:Name="VideoModelSettingsCardSummary" AutomationProperties.AutomationId="VideoModelSettingsCardSummary" Text="分辨率、时长、步数和种子按当前视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </Border>
                                     <TextBlock x:Name="VideoModelOperationStatus" AutomationProperties.AutomationId="VideoModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
-                                    <toolkit:SettingsCard Header="模型目录">
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardModelFolder" Header="模型目录">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="VideoImportButton" MinWidth="120" AutomationProperties.AutomationId="VideoImportButton" AutomationProperties.Name="选择本地视频模型目录" Content="选择本地目录" Click="VideoImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
-                                            <Button x:Name="ReleaseVideoModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseVideoModelButton" AutomationProperties.Name="释放视频模型" Content="释放模型" Click="ReleaseVideoModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button x:Uid="RuntimeSettingsPanelVideoImportButton" x:Name="VideoImportButton" MinWidth="120" AutomationProperties.AutomationId="VideoImportButton" AutomationProperties.Name="选择本地视频模型目录" Content="选择本地目录" Click="VideoImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button x:Uid="RuntimeSettingsPanelReleaseVideoModelButton" x:Name="ReleaseVideoModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseVideoModelButton" AutomationProperties.Name="释放视频模型" Content="释放模型" Click="ReleaseVideoModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
                                 </toolkit:SettingsExpander.Items>
                             </toolkit:SettingsExpander>
 
-                            <Expander x:Name="VideoProfileParametersExpander" AutomationProperties.AutomationId="VideoProfileParametersExpander" Header="模型档案参数（能力范围与工作流）" ExpandDirection="Down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Top">
+                            <Expander x:Uid="RuntimeSettingsPanelVideoProfileParametersExpander" x:Name="VideoProfileParametersExpander" AutomationProperties.AutomationId="VideoProfileParametersExpander" Header="模型档案参数（能力范围与工作流）" ExpandDirection="Down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Top">
                                 <StackPanel Spacing="4" Margin="0,8,0,4">
-                                    <TextBlock Text="默认按档案推荐值填写。保存后提交时覆盖对应节点，不会改写磁盘上的工作流文件。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
-                                    <toolkit:SettingsCard Header="显示名称">
-                                        <TextBox x:Name="VideoProfileDisplayNameBox" AutomationProperties.AutomationId="VideoProfileDisplayNameSetting" AutomationProperties.Name="显示名称" Style="{StaticResource CompactSettingsTextBoxStyle}" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockDefaultsToTheProfileSRecommended" Text="默认按档案推荐值填写。保存后提交时覆盖对应节点，不会改写磁盘上的工作流文件。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDisplayName" Header="显示名称">
+                                        <TextBox x:Uid="RuntimeSettingsPanelVideoProfileDisplayNameBox" x:Name="VideoProfileDisplayNameBox" AutomationProperties.AutomationId="VideoProfileDisplayNameSetting" AutomationProperties.Name="显示名称" Style="{StaticResource CompactSettingsTextBoxStyle}" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="帧率">
-                                        <NumberBox x:Name="VideoProfileFpsBox" AutomationProperties.AutomationId="VideoProfileFpsSetting" AutomationProperties.Name="帧率" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="240" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFrameRate" Header="帧率">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileFpsBox" x:Name="VideoProfileFpsBox" AutomationProperties.AutomationId="VideoProfileFpsSetting" AutomationProperties.Name="帧率" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="240" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="帧对齐倍数">
-                                        <NumberBox x:Name="VideoProfileAlignmentMultipleBox" AutomationProperties.AutomationId="VideoProfileAlignmentMultipleSetting" AutomationProperties.Name="帧对齐倍数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="10000" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFrameAlignmentMultiple" Header="帧对齐倍数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileAlignmentMultipleBox" x:Name="VideoProfileAlignmentMultipleBox" AutomationProperties.AutomationId="VideoProfileAlignmentMultipleSetting" AutomationProperties.Name="帧对齐倍数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="10000" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="帧对齐偏移">
-                                        <NumberBox x:Name="VideoProfileAlignmentOffsetBox" AutomationProperties.AutomationId="VideoProfileAlignmentOffsetSetting" AutomationProperties.Name="帧对齐偏移" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="9999" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFrameAlignmentOffset" Header="帧对齐偏移">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileAlignmentOffsetBox" x:Name="VideoProfileAlignmentOffsetBox" AutomationProperties.AutomationId="VideoProfileAlignmentOffsetSetting" AutomationProperties.Name="帧对齐偏移" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="9999" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="尺寸步进">
-                                        <NumberBox x:Name="VideoProfileDimensionStepBox" AutomationProperties.AutomationId="VideoProfileDimensionStepSetting" AutomationProperties.Name="尺寸步进" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="4096" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDimensionStep" Header="尺寸步进">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileDimensionStepBox" x:Name="VideoProfileDimensionStepBox" AutomationProperties.AutomationId="VideoProfileDimensionStepSetting" AutomationProperties.Name="尺寸步进" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="4096" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最小边长">
-                                        <NumberBox x:Name="VideoProfileMinimumDimensionBox" AutomationProperties.AutomationId="VideoProfileMinimumDimensionSetting" AutomationProperties.Name="最小边长" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="64" Maximum="4096" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMinimumDimension" Header="最小边长">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMinimumDimensionBox" x:Name="VideoProfileMinimumDimensionBox" AutomationProperties.AutomationId="VideoProfileMinimumDimensionSetting" AutomationProperties.Name="最小边长" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="64" Maximum="4096" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最大边长">
-                                        <NumberBox x:Name="VideoProfileMaximumDimensionBox" AutomationProperties.AutomationId="VideoProfileMaximumDimensionSetting" AutomationProperties.Name="最大边长" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="64" Maximum="4096" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumDimension" Header="最大边长">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaximumDimensionBox" x:Name="VideoProfileMaximumDimensionBox" AutomationProperties.AutomationId="VideoProfileMaximumDimensionSetting" AutomationProperties.Name="最大边长" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="64" Maximum="4096" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最大像素数">
-                                        <NumberBox x:Name="VideoProfileMaximumPixelsBox" AutomationProperties.AutomationId="VideoProfileMaximumPixelsSetting" AutomationProperties.Name="最大像素数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="2147483647" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumPixels" Header="最大像素数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaximumPixelsBox" x:Name="VideoProfileMaximumPixelsBox" AutomationProperties.AutomationId="VideoProfileMaximumPixelsSetting" AutomationProperties.Name="最大像素数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="2147483647" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最短时长（秒）">
-                                        <NumberBox x:Name="VideoProfileMinimumDurationBox" AutomationProperties.AutomationId="VideoProfileMinimumDurationSetting" AutomationProperties.Name="最短时长（秒）" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="300" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMinimumDurationSeconds" Header="最短时长（秒）">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMinimumDurationBox" x:Name="VideoProfileMinimumDurationBox" AutomationProperties.AutomationId="VideoProfileMinimumDurationSetting" AutomationProperties.Name="最短时长（秒）" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="300" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最长时长（秒）">
-                                        <NumberBox x:Name="VideoProfileMaximumDurationBox" AutomationProperties.AutomationId="VideoProfileMaximumDurationSetting" AutomationProperties.Name="最长时长（秒）" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="300" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumDurationSeconds" Header="最长时长（秒）">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaximumDurationBox" x:Name="VideoProfileMaximumDurationBox" AutomationProperties.AutomationId="VideoProfileMaximumDurationSetting" AutomationProperties.Name="最长时长（秒）" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="300" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最少步数">
-                                        <NumberBox x:Name="VideoProfileMinimumStepsBox" AutomationProperties.AutomationId="VideoProfileMinimumStepsSetting" AutomationProperties.Name="最少步数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="1000" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMinimumSteps" Header="最少步数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMinimumStepsBox" x:Name="VideoProfileMinimumStepsBox" AutomationProperties.AutomationId="VideoProfileMinimumStepsSetting" AutomationProperties.Name="最少步数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="1000" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最多步数">
-                                        <NumberBox x:Name="VideoProfileMaximumStepsBox" AutomationProperties.AutomationId="VideoProfileMaximumStepsSetting" AutomationProperties.Name="最多步数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="1000" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumSteps" Header="最多步数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaximumStepsBox" x:Name="VideoProfileMaximumStepsBox" AutomationProperties.AutomationId="VideoProfileMaximumStepsSetting" AutomationProperties.Name="最多步数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="1" Maximum="1000" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <TextBlock Text="媒体上限" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,12,0,2" />
-                                    <TextBlock Text="默认参考图 4 张、视频和音频各 1。某一类调到 0 只隐藏那一类。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
-                                    <toolkit:SettingsCard Header="最大参考图张数">
-                                        <NumberBox x:Name="VideoProfileMaxReferenceImagesBox" AutomationProperties.AutomationId="VideoProfileMaxReferenceImagesSetting" AutomationProperties.Name="最大参考图张数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="9" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockMediaLimits" Text="媒体上限" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,12,0,2" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockDefaultsTo4ReferenceImagesAnd" Text="默认参考图 4 张、视频和音频各 1。某一类调到 0 只隐藏那一类。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumReferenceImages" Header="最大参考图张数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaxReferenceImagesBox" x:Name="VideoProfileMaxReferenceImagesBox" AutomationProperties.AutomationId="VideoProfileMaxReferenceImagesSetting" AutomationProperties.Name="最大参考图张数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="9" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="参考图尺寸">
-                                        <ComboBox x:Name="VideoProfileRefImageSizeBox" AutomationProperties.AutomationId="VideoProfileRefImageSizeSetting" AutomationProperties.Name="参考图尺寸" MinWidth="180">
-                                            <ComboBoxItem Content="匹配生成分辨率" Tag="match" />
-                                            <ComboBoxItem Content="最大短边（更吃显存）" Tag="max" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardReferenceImageSize" Header="参考图尺寸">
+                                        <ComboBox x:Uid="RuntimeSettingsPanelVideoProfileRefImageSizeBox" x:Name="VideoProfileRefImageSizeBox" AutomationProperties.AutomationId="VideoProfileRefImageSizeSetting" AutomationProperties.Name="参考图尺寸" MinWidth="180">
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemMatchGenerationResolution" Content="匹配生成分辨率" Tag="match" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemMaximumShortSideUsesMoreVram" Content="最大短边（更吃显存）" Tag="max" />
                                         </ComboBox>
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最大参考视频数">
-                                        <NumberBox x:Name="VideoProfileMaxReferenceVideosBox" AutomationProperties.AutomationId="VideoProfileMaxReferenceVideosSetting" AutomationProperties.Name="最大参考视频数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="3" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumReferenceVideos" Header="最大参考视频数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaxReferenceVideosBox" x:Name="VideoProfileMaxReferenceVideosBox" AutomationProperties.AutomationId="VideoProfileMaxReferenceVideosSetting" AutomationProperties.Name="最大参考视频数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="3" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="最大参考音频数">
-                                        <NumberBox x:Name="VideoProfileMaxReferenceAudiosBox" AutomationProperties.AutomationId="VideoProfileMaxReferenceAudiosSetting" AutomationProperties.Name="最大参考音频数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="3" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMaximumReferenceAudioFiles" Header="最大参考音频数">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileMaxReferenceAudiosBox" x:Name="VideoProfileMaxReferenceAudiosBox" AutomationProperties.AutomationId="VideoProfileMaxReferenceAudiosSetting" AutomationProperties.Name="最大参考音频数" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="3" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="文生视频">
-                                        <ToggleSwitch x:Name="VideoProfileTextToVideoToggle" AutomationProperties.AutomationId="VideoProfileTextToVideoSetting" AutomationProperties.Name="文生视频" OnContent="开启" OffContent="关闭" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTextToVideo" Header="文生视频">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelVideoProfileTextToVideoToggle" x:Name="VideoProfileTextToVideoToggle" AutomationProperties.AutomationId="VideoProfileTextToVideoSetting" AutomationProperties.Name="文生视频" OnContent="开启" OffContent="关闭" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="首帧图生视频">
-                                        <ToggleSwitch x:Name="VideoProfileFirstFrameToggle" AutomationProperties.AutomationId="VideoProfileFirstFrameSetting" AutomationProperties.Name="首帧图生视频" OnContent="开启" OffContent="关闭" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFirstFrameImageToVideo" Header="首帧图生视频">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelVideoProfileFirstFrameToggle" x:Name="VideoProfileFirstFrameToggle" AutomationProperties.AutomationId="VideoProfileFirstFrameSetting" AutomationProperties.Name="首帧图生视频" OnContent="开启" OffContent="关闭" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="首帧 + 尾帧 / 尾帧">
-                                        <ToggleSwitch x:Name="VideoProfileFirstLastFrameToggle" AutomationProperties.AutomationId="VideoProfileFirstLastFrameSetting" AutomationProperties.Name="首帧 + 尾帧 / 尾帧" OnContent="开启" OffContent="关闭" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardFirstFrameLastFrameLastFrame" Header="首帧 + 尾帧 / 尾帧">
+                                        <ToggleSwitch x:Uid="RuntimeSettingsPanelVideoProfileFirstLastFrameToggle" x:Name="VideoProfileFirstLastFrameToggle" AutomationProperties.AutomationId="VideoProfileFirstLastFrameSetting" AutomationProperties.Name="首帧 + 尾帧 / 尾帧" OnContent="开启" OffContent="关闭" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="默认模式">
-                                        <ComboBox x:Name="VideoProfileDefaultModeBox" AutomationProperties.AutomationId="VideoProfileDefaultModeSetting" AutomationProperties.Name="默认模式" MinWidth="180">
-                                            <ComboBoxItem Content="文生视频" Tag="text" />
-                                            <ComboBoxItem Content="首帧图生视频" Tag="first_frame" />
-                                            <ComboBoxItem Content="首帧 + 尾帧" Tag="first_last_frame" />
-                                            <ComboBoxItem Content="尾帧图生视频" Tag="last_frame" />
-                                            <ComboBoxItem Content="参考图" Tag="single_reference_image" />
-                                            <ComboBoxItem Content="参考视频" Tag="reference_video" />
-                                            <ComboBoxItem Content="参考音频" Tag="reference_audio" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDefaultMode" Header="默认模式">
+                                        <ComboBox x:Uid="RuntimeSettingsPanelVideoProfileDefaultModeBox" x:Name="VideoProfileDefaultModeBox" AutomationProperties.AutomationId="VideoProfileDefaultModeSetting" AutomationProperties.Name="默认模式" MinWidth="180">
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemTextToVideo" Content="文生视频" Tag="text" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemFirstFrameImageToVideo" Content="首帧图生视频" Tag="first_frame" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemFirstFrameLastFrame" Content="首帧 + 尾帧" Tag="first_last_frame" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemLastFrameImageToVideo" Content="尾帧图生视频" Tag="last_frame" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemReferenceImage" Content="参考图" Tag="single_reference_image" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemReferenceVideo" Content="参考视频" Tag="reference_video" />
+                                            <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemReferenceAudio" Content="参考音频" Tag="reference_audio" />
                                         </ComboBox>
                                     </toolkit:SettingsCard>
-                                    <TextBlock Text="工作流参数" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,12,0,2" />
-                                    <TextBlock Text="这些值以前写死在工作流模板里。改完后下次提交会写到对应节点。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockWorkflowParameters" Text="工作流参数" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,12,0,2" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockTheseValuesWerePreviouslyHardCoded" Text="这些值以前写死在工作流模板里。改完后下次提交会写到对应节点。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
                                     <toolkit:SettingsCard Header="CFG">
                                         <NumberBox x:Name="VideoProfileCfgBox" AutomationProperties.AutomationId="VideoProfileCfgSetting" AutomationProperties.Name="CFG" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="100" SmallChange="0.1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="去噪">
-                                        <NumberBox x:Name="VideoProfileDenoiseBox" AutomationProperties.AutomationId="VideoProfileDenoiseSetting" AutomationProperties.Name="去噪" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="1" SmallChange="0.05" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDenoise" Header="去噪">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileDenoiseBox" x:Name="VideoProfileDenoiseBox" AutomationProperties.AutomationId="VideoProfileDenoiseSetting" AutomationProperties.Name="去噪" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0" Maximum="1" SmallChange="0.05" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="采样器">
-                                        <ComboBox x:Name="VideoProfileSamplerBox" AutomationProperties.AutomationId="VideoProfileSamplerSetting" AutomationProperties.Name="采样器" MinWidth="180">
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardSampler" Header="采样器">
+                                        <ComboBox x:Uid="RuntimeSettingsPanelVideoProfileSamplerBox" x:Name="VideoProfileSamplerBox" AutomationProperties.AutomationId="VideoProfileSamplerSetting" AutomationProperties.Name="采样器" MinWidth="180">
                                             <ComboBoxItem Content="euler" Tag="euler" />
                                             <ComboBoxItem Content="euler_ancestral" Tag="euler_ancestral" />
                                             <ComboBoxItem Content="dpmpp_2m" Tag="dpmpp_2m" />
@@ -606,8 +625,8 @@
                                             <ComboBoxItem Content="lcm" Tag="lcm" />
                                         </ComboBox>
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="调度器">
-                                        <ComboBox x:Name="VideoProfileSchedulerBox" AutomationProperties.AutomationId="VideoProfileSchedulerSetting" AutomationProperties.Name="调度器" MinWidth="180">
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardScheduler" Header="调度器">
+                                        <ComboBox x:Uid="RuntimeSettingsPanelVideoProfileSchedulerBox" x:Name="VideoProfileSchedulerBox" AutomationProperties.AutomationId="VideoProfileSchedulerSetting" AutomationProperties.Name="调度器" MinWidth="180">
                                             <ComboBoxItem Content="simple" Tag="simple" />
                                             <ComboBoxItem Content="normal" Tag="normal" />
                                             <ComboBoxItem Content="karras" Tag="karras" />
@@ -617,134 +636,134 @@
                                             <ComboBoxItem Content="beta" Tag="beta" />
                                         </ComboBox>
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="视频 shift">
-                                        <NumberBox x:Name="VideoProfileShiftVideoBox" AutomationProperties.AutomationId="VideoProfileShiftVideoSetting" AutomationProperties.Name="视频 shift" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0.01" Maximum="100" SmallChange="0.5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardVideoShift" Header="视频 shift">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileShiftVideoBox" x:Name="VideoProfileShiftVideoBox" AutomationProperties.AutomationId="VideoProfileShiftVideoSetting" AutomationProperties.Name="视频 shift" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0.01" Maximum="100" SmallChange="0.5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="音频 shift">
-                                        <NumberBox x:Name="VideoProfileShiftAudioBox" AutomationProperties.AutomationId="VideoProfileShiftAudioSetting" AutomationProperties.Name="音频 shift" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0.01" Maximum="100" SmallChange="0.5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardAudioShift" Header="音频 shift">
+                                        <NumberBox x:Uid="RuntimeSettingsPanelVideoProfileShiftAudioBox" x:Name="VideoProfileShiftAudioBox" AutomationProperties.AutomationId="VideoProfileShiftAudioSetting" AutomationProperties.Name="音频 shift" Style="{StaticResource CompactSettingsNumberBoxStyle}" Minimum="0.01" Maximum="100" SmallChange="0.5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                                     </toolkit:SettingsCard>
-                                    <toolkit:SettingsCard Header="负面提示词">
-                                        <TextBox x:Name="VideoProfileNegativePromptBox" AutomationProperties.AutomationId="VideoProfileNegativePromptSetting" AutomationProperties.Name="负面提示词" Style="{StaticResource CompactSettingsTextBoxStyle}" />
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardNegativePrompt" Header="负面提示词">
+                                        <TextBox x:Uid="RuntimeSettingsPanelVideoProfileNegativePromptBox" x:Name="VideoProfileNegativePromptBox" AutomationProperties.AutomationId="VideoProfileNegativePromptSetting" AutomationProperties.Name="负面提示词" Style="{StaticResource CompactSettingsTextBoxStyle}" />
                                     </toolkit:SettingsCard>
                                 </StackPanel>
                             </Expander>
 
-                            <Expander x:Name="VideoPromptPhrasesExpander" AutomationProperties.AutomationId="VideoPromptPhrasesExpander" Header="提示词模板" ExpandDirection="Down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Top">
+                            <Expander x:Uid="RuntimeSettingsPanelVideoPromptPhrasesExpander" x:Name="VideoPromptPhrasesExpander" AutomationProperties.AutomationId="VideoPromptPhrasesExpander" Header="提示词模板" ExpandDirection="Down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Top">
                                 <StackPanel Spacing="8" Margin="0,8,0,4">
-                                    <TextBlock Text="生成页四个格子的名字。日常改提示词请在视频页填四格，或点「查看正文」。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockNamesForTheFourCellsOn" Text="生成页四个格子的名字。日常改提示词请在视频页填四格，或点「查看正文」。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
                                     <StackPanel x:Name="VideoPromptPrefixHost" Spacing="8" />
-                                    <Expander Header="高级套话（一般不用改）" ExpandDirection="Down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <Expander x:Uid="RuntimeSettingsPanelExpanderAdvancedBoilerplateRarelyNeeded" Header="高级套话（一般不用改）" ExpandDirection="Down" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                         <StackPanel Spacing="8" Margin="0,8,0,0">
-                                            <TextBlock Text="插入模板时的官方骨架句子。占位符：{id} {pic} {vid} {clauses}。留空则用默认。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockOfficialSkeletonTextInsertedIntoTemplates" Text="插入模板时的官方骨架句子。占位符：{id} {pic} {vid} {clauses}。留空则用默认。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
                                             <StackPanel x:Name="VideoPromptPhraseHost" Spacing="8" />
                                         </StackPanel>
                                     </Expander>
-                                    <Button x:Name="ResetVideoPromptPhrasesButton" AutomationProperties.AutomationId="ResetVideoPromptPhrasesButton" AutomationProperties.Name="恢复模板套话为官方默认" Content="恢复官方套话" MinWidth="120" HorizontalAlignment="Right" Click="ResetVideoPromptPhrasesButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                    <Button x:Uid="RuntimeSettingsPanelResetVideoPromptPhrasesButton" x:Name="ResetVideoPromptPhrasesButton" AutomationProperties.AutomationId="ResetVideoPromptPhrasesButton" AutomationProperties.Name="恢复模板套话为官方默认" Content="恢复官方套话" MinWidth="120" HorizontalAlignment="Right" Click="ResetVideoPromptPhrasesButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                 </StackPanel>
                             </Expander>
                         </StackPanel>
 
                         <StackPanel x:Name="HanhuaSettingsSection" Visibility="Collapsed" Spacing="4">
-                            <TextBlock Text="新任务默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
-                            <TextBlock Text="只预选后续新建任务；当前任务的引擎独立保存。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
-                            <toolkit:SettingsCard Header="新汉化任务默认引擎" Description="只预选新建任务或首次打开的空任务；当前任务的选择独立保存。">
-                                <ComboBox x:Name="HanhuaDefaultEngineBox" AutomationProperties.AutomationId="HanhuaDefaultEngineSetting" AutomationProperties.Name="新汉化任务默认引擎" MinWidth="140">
-                                    <ComboBoxItem Content="本机" Tag="local" />
-                                    <ComboBoxItem Content="云端" Tag="aliyun" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockNewTaskDefaults" Text="新任务默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockOnlyPreselectsFutureNewTasksThe" Text="只预选后续新建任务；当前任务的引擎独立保存。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardDefaultEngineForNewTranslationTasks" Header="新汉化任务默认引擎" Description="只预选新建任务或首次打开的空任务；当前任务的选择独立保存。">
+                                <ComboBox x:Uid="RuntimeSettingsPanelHanhuaDefaultEngineBox" x:Name="HanhuaDefaultEngineBox" AutomationProperties.AutomationId="HanhuaDefaultEngineSetting" AutomationProperties.Name="新汉化任务默认引擎" MinWidth="140">
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemLocal" Content="本机" Tag="local" />
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemCloud" Content="云端" Tag="aliyun" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
-                            <TextBlock Text="本机汉化环境" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="这些路径仅用于汉化任务，不影响聊天和视频模型。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
-                            <toolkit:SettingsCard Header="汉化工具包根目录">
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockLocalTranslationEnvironment" Text="本机汉化环境" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockThesePathsAreUsedOnlyFor" Text="这些路径仅用于汉化任务，不影响聊天和视频模型。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTranslationToolkitRoot" Header="汉化工具包根目录">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="HanhuaPackRootBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaPackRootSetting" AutomationProperties.Name="汉化工具包根目录" PlaceholderText="选择内嵌汉化工具包目录" TextWrapping="Wrap" />
-                                    <Button x:Name="HanhuaPackRootPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaPackRootPickButton" AutomationProperties.Name="浏览汉化工具包目录" Content="浏览" Click="HanhuaPackRootPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
+                                    <TextBox x:Uid="RuntimeSettingsPanelHanhuaPackRootBox" x:Name="HanhuaPackRootBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaPackRootSetting" AutomationProperties.Name="汉化工具包根目录" PlaceholderText="选择内嵌汉化工具包目录" TextWrapping="Wrap" />
+                                    <Button x:Uid="RuntimeSettingsPanelHanhuaPackRootPickButton" x:Name="HanhuaPackRootPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaPackRootPickButton" AutomationProperties.Name="浏览汉化工具包目录" Content="浏览" Click="HanhuaPackRootPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="Python 可执行文件">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardPythonExecutable" Header="Python 可执行文件">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="HanhuaPythonExeBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaPythonExeSetting" AutomationProperties.Name="Python 可执行文件" PlaceholderText="选择 python.exe" TextWrapping="Wrap" />
-                                    <Button x:Name="HanhuaPythonExePickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaPythonExePickButton" AutomationProperties.Name="浏览 Python 可执行文件" Content="浏览" Click="HanhuaPythonExePickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
+                                    <TextBox x:Uid="RuntimeSettingsPanelHanhuaPythonExeBox" x:Name="HanhuaPythonExeBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaPythonExeSetting" AutomationProperties.Name="Python 可执行文件" PlaceholderText="选择 python.exe" TextWrapping="Wrap" />
+                                    <Button x:Uid="RuntimeSettingsPanelHanhuaPythonExePickButton" x:Name="HanhuaPythonExePickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaPythonExePickButton" AutomationProperties.Name="浏览 Python 可执行文件" Content="浏览" Click="HanhuaPythonExePickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="manga-image-translator 根目录">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMangaImageTranslatorRoot" Header="manga-image-translator 根目录">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="HanhuaMitRootBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaMitRootSetting" AutomationProperties.Name="manga-image-translator 根目录" PlaceholderText="选择 MIT 目录" TextWrapping="Wrap" />
-                                    <Button x:Name="HanhuaMitRootPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaMitRootPickButton" AutomationProperties.Name="浏览 MIT 目录" Content="浏览" Click="HanhuaMitRootPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
+                                    <TextBox x:Uid="RuntimeSettingsPanelHanhuaMitRootBox" x:Name="HanhuaMitRootBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaMitRootSetting" AutomationProperties.Name="manga-image-translator 根目录" PlaceholderText="选择 MIT 目录" TextWrapping="Wrap" />
+                                    <Button x:Uid="RuntimeSettingsPanelHanhuaMitRootPickButton" x:Name="HanhuaMitRootPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaMitRootPickButton" AutomationProperties.Name="浏览 MIT 目录" Content="浏览" Click="HanhuaMitRootPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <TextBlock Text="填字模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <toolkit:SettingsCard Header="填字模型档案" Description="改档案和 GGUF 不影响聊天默认档案。">
-                                <ComboBox x:Name="HanhuaFillProfileBox" AutomationProperties.AutomationId="HanhuaFillProfileSetting" AutomationProperties.Name="汉化填字模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="HanhuaFillProfileBox_SelectionChanged" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockTextRenderingModel" Text="填字模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile" Header="填字模型档案" Description="改档案和 GGUF 不影响聊天默认档案。">
+                                <ComboBox x:Uid="RuntimeSettingsPanelHanhuaFillProfileBox" x:Name="HanhuaFillProfileBox" AutomationProperties.AutomationId="HanhuaFillProfileSetting" AutomationProperties.Name="汉化填字模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="HanhuaFillProfileBox_SelectionChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="填字模型文件">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardTextRenderingModelFile" Header="填字模型文件">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="HanhuaFillModelPathBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaFillModelPathSetting" AutomationProperties.Name="填字模型文件" PlaceholderText="选择填字 GGUF" TextWrapping="Wrap" />
-                                    <Button x:Name="HanhuaFillModelPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaFillModelPickButton" AutomationProperties.Name="浏览填字模型文件" Content="浏览" Click="HanhuaFillModelPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
+                                    <TextBox x:Uid="RuntimeSettingsPanelHanhuaFillModelPathBox" x:Name="HanhuaFillModelPathBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaFillModelPathSetting" AutomationProperties.Name="填字模型文件" PlaceholderText="选择填字 GGUF" TextWrapping="Wrap" />
+                                    <Button x:Uid="RuntimeSettingsPanelHanhuaFillModelPickButton" x:Name="HanhuaFillModelPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaFillModelPickButton" AutomationProperties.Name="浏览填字模型文件" Content="浏览" Click="HanhuaFillModelPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <TextBlock Text="云端翻译" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="仅云端引擎读取此配置；密钥由 JSON 文件管理。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
-                            <toolkit:SettingsCard Header="云端配置文件" Description="换线路就换文件。">
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCloudTranslation" Text="云端翻译" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration" Text="仅云端引擎读取此配置；密钥由 JSON 文件管理。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardCloudConfigurationFile" Header="云端配置文件" Description="换线路就换文件。">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBox x:Name="HanhuaCloudConfigBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaCloudConfigSetting" AutomationProperties.Name="云端配置文件" PlaceholderText="选择含 baseUrl / model 的 JSON" TextWrapping="Wrap" />
-                                    <Button x:Name="HanhuaCloudConfigPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaCloudConfigPickButton" AutomationProperties.Name="浏览云端配置文件" Content="浏览" Click="HanhuaCloudConfigPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
+                                    <TextBox x:Uid="RuntimeSettingsPanelHanhuaCloudConfigBox" x:Name="HanhuaCloudConfigBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaCloudConfigSetting" AutomationProperties.Name="云端配置文件" PlaceholderText="选择含 baseUrl / model 的 JSON" TextWrapping="Wrap" />
+                                    <Button x:Uid="RuntimeSettingsPanelHanhuaCloudConfigPickButton" x:Name="HanhuaCloudConfigPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaCloudConfigPickButton" AutomationProperties.Name="浏览云端配置文件" Content="浏览" Click="HanhuaCloudConfigPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
                         </StackPanel>
 
                         <StackPanel x:Name="ReadingSettingsSection" Visibility="Collapsed" Spacing="4">
-                            <TextBlock Text="各项自动保存。字号单位为 Windows 逻辑像素（DIP）。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,6" />
-                            <TextBlock Text="全局阅读显示" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
-                            <TextBlock Text="以下五项同时影响对话、视频和汉化。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
-                            <toolkit:SettingsCard Header="正文字号">
-                                <NumberBox x:Name="ReadingBodyFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingBodyFontSizeSetting" AutomationProperties.Name="正文字号" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockAllSettingsSaveAutomaticallyFontSizes" Text="各项自动保存。字号单位为 Windows 逻辑像素（DIP）。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,6" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockGlobalReadingDisplay" Text="全局阅读显示" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockTheFollowingFiveSettingsAffectChat" Text="以下五项同时影响对话、视频和汉化。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardBodyFontSize" Header="正文字号">
+                                <NumberBox x:Uid="RuntimeSettingsPanelReadingBodyFontSizeBox" x:Name="ReadingBodyFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingBodyFontSizeSetting" AutomationProperties.Name="正文字号" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="输入字号">
-                                <NumberBox x:Name="ReadingInputFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingInputFontSizeSetting" AutomationProperties.Name="输入文字大小" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardInputFontSize" Header="输入字号">
+                                <NumberBox x:Uid="RuntimeSettingsPanelReadingInputFontSizeBox" x:Name="ReadingInputFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingInputFontSizeSetting" AutomationProperties.Name="输入文字大小" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="界面字号">
-                                <NumberBox x:Name="ReadingUiFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingUiFontSizeSetting" AutomationProperties.Name="界面文字大小" Minimum="12" Maximum="22" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardInterfaceFontSize" Header="界面字号">
+                                <NumberBox x:Uid="RuntimeSettingsPanelReadingUiFontSizeBox" x:Name="ReadingUiFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingUiFontSizeSetting" AutomationProperties.Name="界面文字大小" Minimum="12" Maximum="22" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="正文行距" Description="影响聊天、视频和汉化的正文行距。">
-                                <NumberBox x:Name="ReadingLineSpacingBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingLineSpacingSetting" AutomationProperties.Name="正文行距百分比" Minimum="85" Maximum="135" SmallChange="5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingLineSpacingBox_ValueChanged" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardBodyLineSpacing" Header="正文行距" Description="影响聊天、视频和汉化的正文行距。">
+                                <NumberBox x:Uid="RuntimeSettingsPanelReadingLineSpacingBox" x:Name="ReadingLineSpacingBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingLineSpacingSetting" AutomationProperties.Name="正文行距百分比" Minimum="85" Maximum="135" SmallChange="5" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingLineSpacingBox_ValueChanged" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="紧凑密度" Description="收紧辅助间距。">
-                                <ToggleSwitch x:Name="CompactDensityToggle" AutomationProperties.AutomationId="CompactDensitySetting" AutomationProperties.Name="紧凑界面密度" OnContent="紧凑" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardCompactDensity" Header="紧凑密度" Description="收紧辅助间距。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelCompactDensityToggle" x:Name="CompactDensityToggle" AutomationProperties.AutomationId="CompactDensitySetting" AutomationProperties.Name="紧凑界面密度" OnContent="紧凑" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
                             </toolkit:SettingsCard>
-                            <TextBlock Text="聊天阅读" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <toolkit:SettingsCard Header="聊天阅读宽度">
-                                <ComboBox x:Name="ChatReadingWidthBox" AutomationProperties.AutomationId="ChatReadingWidthSetting" AutomationProperties.Name="聊天阅读宽度" SelectionChanged="ChatReadingWidthBox_SelectionChanged" MinWidth="180">
-                                    <ComboBoxItem Content="标准（720）" Tag="720" />
-                                    <ComboBoxItem Content="宽阅读（1040）" Tag="1040" />
-                                    <ComboBoxItem Content="不限制" Tag="0" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockChatReading" Text="聊天阅读" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardChatReadingWidth" Header="聊天阅读宽度">
+                                <ComboBox x:Uid="RuntimeSettingsPanelChatReadingWidthBox" x:Name="ChatReadingWidthBox" AutomationProperties.AutomationId="ChatReadingWidthSetting" AutomationProperties.Name="聊天阅读宽度" SelectionChanged="ChatReadingWidthBox_SelectionChanged" MinWidth="180">
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemStandard720" Content="标准（720）" Tag="720" />
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemWide1040" Content="宽阅读（1040）" Tag="1040" />
+                                    <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemUnlimited" Content="不限制" Tag="0" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="代码自动换行">
-                                <ToggleSwitch x:Name="WrapCodeToggle" AutomationProperties.AutomationId="WrapCodeSetting" AutomationProperties.Name="代码自动换行" OnContent="换行" OffContent="横向滚动" Toggled="ReadingLayoutToggle_Toggled" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardWrapCode" Header="代码自动换行">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelWrapCodeToggle" x:Name="WrapCodeToggle" AutomationProperties.AutomationId="WrapCodeSetting" AutomationProperties.Name="代码自动换行" OnContent="换行" OffContent="横向滚动" Toggled="ReadingLayoutToggle_Toggled" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="设置页宽幅布局" Description="仅在窗口足够宽时展开设置内容列。">
-                                <ToggleSwitch x:Name="WideSettingsToggle" AutomationProperties.AutomationId="WideSettingsSetting" AutomationProperties.Name="设置页宽阅读" OnContent="宽" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardWideSettingsLayout" Header="设置页宽幅布局" Description="仅在窗口足够宽时展开设置内容列。">
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelWideSettingsToggle" x:Name="WideSettingsToggle" AutomationProperties.AutomationId="WideSettingsSetting" AutomationProperties.Name="设置页宽阅读" OnContent="宽" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
                             </toolkit:SettingsCard>
-                            <TextBlock Text="三页共同布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <toolkit:SettingsCard Header="输入卡高度" Description="可在任一工作区拖动；对话、视频创作和游戏汉化共用。">
-                                <Button x:Name="RestoreAutomaticInputHeightButton" AutomationProperties.AutomationId="RestoreAutomaticInputHeightButton" AutomationProperties.Name="三页恢复自动高度" Content="恢复自动高度" Click="RestoreAutomaticInputHeightButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockSharedLayoutForThreeWorkspaces" Text="三页共同布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardComposerHeight" Header="输入卡高度" Description="可在任一工作区拖动；对话、视频创作和游戏汉化共用。">
+                                <Button x:Uid="RuntimeSettingsPanelRestoreAutomaticInputHeightButton" x:Name="RestoreAutomaticInputHeightButton" AutomationProperties.AutomationId="RestoreAutomaticInputHeightButton" AutomationProperties.Name="三页恢复自动高度" Content="恢复自动高度" Click="RestoreAutomaticInputHeightButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                             </toolkit:SettingsCard>
                             <TextBlock x:Name="ReadingLayoutStatusText" AutomationProperties.AutomationId="ReadingLayoutStatus" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
-                            <TextBlock Text="按页恢复" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <toolkit:SettingsCard Header="重置页面布局" Description="只恢复所选页的专属布局。选对话、视频或汉化时，三页共用输入卡高度也会恢复自动。">
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockRestoreByPage" Text="按页恢复" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardResetPageLayout" Header="重置页面布局" Description="只恢复所选页的专属布局。选对话、视频或汉化时，三页共用输入卡高度也会恢复自动。">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <ComboBox x:Name="LayoutWorkspaceBox" AutomationProperties.AutomationId="LayoutWorkspaceSetting" AutomationProperties.Name="要重置的页面布局" SelectionChanged="LayoutWorkspaceBox_SelectionChanged" MinWidth="140">
-                                        <ComboBoxItem Content="聊天" Tag="chat" />
-                                        <ComboBoxItem Content="视频" Tag="video" />
-                                        <ComboBoxItem Content="汉化" Tag="hanhua" />
-                                        <ComboBoxItem Content="设置" Tag="settings" />
+                                    <ComboBox x:Uid="RuntimeSettingsPanelLayoutWorkspaceBox" x:Name="LayoutWorkspaceBox" AutomationProperties.AutomationId="LayoutWorkspaceSetting" AutomationProperties.Name="要重置的页面布局" SelectionChanged="LayoutWorkspaceBox_SelectionChanged" MinWidth="140">
+                                        <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemChat2" Content="聊天" Tag="chat" />
+                                        <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemVideo2" Content="视频" Tag="video" />
+                                        <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemTranslation2" Content="汉化" Tag="hanhua" />
+                                        <ComboBoxItem x:Uid="RuntimeSettingsPanelComboBoxItemSettings" Content="设置" Tag="settings" />
                                     </ComboBox>
-                                    <Button x:Name="ResetWorkspaceLayoutButton" AutomationProperties.AutomationId="ResetWorkspaceLayoutButton" AutomationProperties.Name="重置所选页面布局" Content="重置所选页" Click="ResetWorkspaceLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                    <Button x:Uid="RuntimeSettingsPanelResetWorkspaceLayoutButton" x:Name="ResetWorkspaceLayoutButton" AutomationProperties.AutomationId="ResetWorkspaceLayoutButton" AutomationProperties.Name="重置所选页面布局" Content="重置所选页" Click="ResetWorkspaceLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="恢复阅读与布局默认值" Description="恢复字号、密度、聊天阅读、设置宽度及其他布局偏好。不影响工作区显示、最近项目和提交键。">
-                                <Button x:Name="ResetReadingLayoutButton" AutomationProperties.AutomationId="ResetReadingLayoutButton" AutomationProperties.Name="恢复阅读与布局默认值" Content="恢复全部布局默认" Click="ResetReadingLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardRestoreReadingLayoutDefaults" Header="恢复阅读与布局默认值" Description="恢复字号、密度、聊天阅读、设置宽度及其他布局偏好。不影响工作区显示、最近项目和提交键。">
+                                <Button x:Uid="RuntimeSettingsPanelResetReadingLayoutButton" x:Name="ResetReadingLayoutButton" AutomationProperties.AutomationId="ResetReadingLayoutButton" AutomationProperties.Name="恢复阅读与布局默认值" Content="恢复全部布局默认" Click="ResetReadingLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                             </toolkit:SettingsCard>
                         </StackPanel>
 
@@ -755,10 +774,10 @@
 
                         <Grid MinHeight="44">
                             <Grid x:Name="FooterActionsBar">
-                                <toolkit:SettingsCard Header="写入设置" Description="恢复默认值只重填表单，要再点保存才写入。">
+                                <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardSaveSettings" Header="写入设置" Description="恢复默认值只重填表单，要再点保存才写入。">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="ResetSettingsButton" MinWidth="120" AutomationProperties.AutomationId="ResetSettingsButton" AutomationProperties.Name="恢复默认值" Content="恢复默认值" Click="ResetButton_Click" Style="{StaticResource SecondaryButtonStyle}" ToolTipService.ToolTip="仅重填表单默认值，需再点保存才会写入" />
-                                        <Button MinWidth="120" AutomationProperties.AutomationId="SaveSettingsButton" AutomationProperties.Name="保存设置" Content="保存" Click="SaveButton_Click" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button x:Uid="RuntimeSettingsPanelResetSettingsButton" x:Name="ResetSettingsButton" MinWidth="120" AutomationProperties.AutomationId="ResetSettingsButton" AutomationProperties.Name="恢复默认值" Content="恢复默认值" Click="ResetButton_Click" Style="{StaticResource SecondaryButtonStyle}" ToolTipService.ToolTip="仅重填表单默认值，需再点保存才会写入" />
+                                        <Button x:Uid="RuntimeSettingsPanelSaveSettingsButton" MinWidth="120" AutomationProperties.AutomationId="SaveSettingsButton" AutomationProperties.Name="保存设置" Content="保存" Click="SaveButton_Click" Style="{StaticResource PrimaryButtonStyle}" />
                                     </StackPanel>
                                 </toolkit:SettingsCard>
                             </Grid>
@@ -769,9 +788,9 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="有未保存的修改，关闭将丢弃本次改动。" FontFamily="Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}" />
-                                    <Button x:Name="KeepEditingButton" Grid.Column="1" AutomationProperties.AutomationId="KeepEditingSettingsButton" AutomationProperties.Name="继续编辑设置" Content="继续编辑" Click="KeepEditingButton_Click" Style="{StaticResource SecondaryButtonStyle}" MinWidth="96" IsEnabled="False" />
-                                    <Button x:Name="DiscardAndCloseButton" Grid.Column="2" AutomationProperties.AutomationId="DiscardSettingsButton" AutomationProperties.Name="放弃并关闭设置" Content="放弃并关闭" Click="DiscardAndCloseButton_Click" Style="{StaticResource SecondaryButtonStyle}" MinWidth="112" IsEnabled="False" />
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockThereAreUnsavedChangesClosingWill" Text="有未保存的修改，关闭将丢弃本次改动。" FontFamily="Microsoft YaHei UI" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <Button x:Uid="RuntimeSettingsPanelKeepEditingButton" x:Name="KeepEditingButton" Grid.Column="1" AutomationProperties.AutomationId="KeepEditingSettingsButton" AutomationProperties.Name="继续编辑设置" Content="继续编辑" Click="KeepEditingButton_Click" Style="{StaticResource SecondaryButtonStyle}" MinWidth="96" IsEnabled="False" />
+                                    <Button x:Uid="RuntimeSettingsPanelDiscardAndCloseButton" x:Name="DiscardAndCloseButton" Grid.Column="2" AutomationProperties.AutomationId="DiscardSettingsButton" AutomationProperties.Name="放弃并关闭设置" Content="放弃并关闭" Click="DiscardAndCloseButton_Click" Style="{StaticResource SecondaryButtonStyle}" MinWidth="112" IsEnabled="False" />
                                 </Grid>
                             </Border>
                         </Grid>

@@ -57,7 +57,7 @@ public sealed partial class HanhuaPanel : UserControl
     private readonly Dictionary<string, List<string>> _sessionLogs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _sessionStatus = new(StringComparer.Ordinal);
     private string? _runningSessionId;
-    private string _idleStatus = "就绪";
+    private string _idleStatus = UiLanguage.Pick("就绪", "Ready");
     private readonly HashSet<string> _launchedUnityGames = new(StringComparer.OrdinalIgnoreCase);
 
     public HanhuaPanel()
@@ -101,7 +101,7 @@ public sealed partial class HanhuaPanel : UserControl
         if (!ViewingRunning && DisplayedJob() is null
             && (string.IsNullOrWhiteSpace(HanhuaStatusBox.Text)
                 || string.Equals(HanhuaStatusBox.Text, previous, StringComparison.Ordinal)
-                || string.Equals(HanhuaStatusBox.Text, "等待开始", StringComparison.Ordinal)))
+                || string.Equals(HanhuaStatusBox.Text, UiLanguage.Pick("等待开始", "Waiting to start"), StringComparison.Ordinal)))
         {
             HanhuaStatusBox.Text = _idleStatus;
             HanhuaStatusBox.Visibility = string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
@@ -177,15 +177,19 @@ public sealed partial class HanhuaPanel : UserControl
     private void UpdateDirectoryPickerChrome()
     {
         if (HanhuaPickFolderSurface is null) return;
-        var kind = SelectedKind == HanhuaKind.Image ? "图片" : "游戏";
+        var kind = SelectedKind == HanhuaKind.Image
+            ? UiLanguage.Pick("图片", "image")
+            : UiLanguage.Pick("游戏", "game");
         var hasSource = !string.IsNullOrWhiteSpace(SourcePath);
-        var action = hasSource ? $"更换{kind}目录" : $"选择{kind}目录";
+        var action = hasSource
+            ? UiLanguage.IsEnglish ? $"Change {kind} folder" : $"更换{kind}目录"
+            : UiLanguage.IsEnglish ? $"Choose {kind} folder" : $"选择{kind}目录";
         HanhuaPickFolderLabel.Text = action;
         SourcePathText.Visibility = hasSource ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(HanhuaPickFolderSurface,
-            hasSource ? $"{action}，当前目录 {SourcePath}" : action);
+            hasSource ? UiLanguage.IsEnglish ? $"{action}. Current folder: {SourcePath}" : $"{action}，当前目录 {SourcePath}" : action);
         ToolTipService.SetToolTip(HanhuaPickFolderSurface,
-            hasSource ? $"{action}\n{SourcePath}" : $"从本机选择待汉化{kind}文件夹");
+            hasSource ? $"{action}\n{SourcePath}" : UiLanguage.IsEnglish ? $"Choose a local {kind} folder to translate" : $"从本机选择待汉化{kind}文件夹");
     }
 
     private void ApplyInputRatio()
@@ -249,8 +253,8 @@ public sealed partial class HanhuaPanel : UserControl
         if (freshInterrupt is not null)
         {
             HasInterruptedWork = true;
-            InterruptedWorkSummary = "有未完成的汉化任务。打开汉化页后可继续，不会自动开始。";
-            restoredStatus = freshInterrupt.Message ?? "上次汉化未完成。";
+            InterruptedWorkSummary = UiLanguage.Pick("有未完成的汉化任务。打开汉化页后可继续，不会自动开始。", "A translation job was interrupted. Open Translation to continue. It will not start automatically.");
+            restoredStatus = freshInterrupt.Message ?? UiLanguage.Pick("上次汉化未完成。", "The previous translation was not completed.");
             _job = freshInterrupt;
         }
         else
@@ -263,7 +267,7 @@ public sealed partial class HanhuaPanel : UserControl
                 .FirstOrDefault();
             if (parked is not null)
             {
-                restoredStatus = "上次汉化未完成。点「开始汉化」可从当前步骤继续。";
+                restoredStatus = UiLanguage.Pick("上次汉化未完成。点「开始汉化」可从当前步骤继续。", "The previous translation was not completed. Select Start translation to continue from the current step.");
                 _job = parked;
             }
             else
@@ -275,8 +279,8 @@ public sealed partial class HanhuaPanel : UserControl
                     restoredStatus = HanhuaCompletion.RestoredMessage(
                         catchUp,
                         catchUp.Kind == HanhuaKind.Image
-                            ? "上次图片汉化可点补翻译，或点开始汉化选择接着上次/全新。"
-                            : "点「开始汉化」可更新游戏的预译资源和启动器。");
+                            ? UiLanguage.Pick("上次图片汉化可点补翻译，或点开始汉化选择接着上次/全新。", "For the previous image translation, choose Catch up or Start translation to continue or start fresh.")
+                            : UiLanguage.Pick("点「开始汉化」可更新游戏的预译资源和启动器。", "Select Start translation to update the game's pretranslated assets and launcher."));
                 }
             }
         }
@@ -324,13 +328,13 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (ViewingRunning)
         {
-            blocked = "先取消正在运行的汉化，再删除这个任务。";
+            blocked = UiLanguage.Pick("先取消正在运行的汉化，再删除这个任务。", "Cancel the running translation before deleting this task.");
             return false;
         }
         var active = _sessions.Active;
         if (!_sessions.Delete(active.Id))
         {
-            blocked = "至少保留一个汉化任务。";
+            blocked = UiLanguage.Pick("至少保留一个汉化任务。", "Keep at least one translation task.");
             return false;
         }
         _queue.Remove(active.Id);
@@ -435,7 +439,9 @@ public sealed partial class HanhuaPanel : UserControl
     private static void ValidateGlossaryLength(string glossary)
     {
         if (glossary.Length > MaxGlossaryCharacters)
-            throw new ArgumentException($"术语表最多 {MaxGlossaryCharacters:N0} 个字符，避免超过 Windows 进程环境限制。请拆分后再导入。");
+            throw new ArgumentException(UiLanguage.IsEnglish
+                ? $"The glossary supports at most {MaxGlossaryCharacters:N0} characters to stay within the Windows process-environment limit. Split it before importing."
+                : $"术语表最多 {MaxGlossaryCharacters:N0} 个字符，避免超过 Windows 进程环境限制。请拆分后再导入。");
     }
 
     private void HanhuaGlossaryButton_Click(object sender, RoutedEventArgs e)
@@ -471,7 +477,9 @@ public sealed partial class HanhuaPanel : UserControl
         var glossary = ActiveGlossary;
         if (glossary.Length > MaxGlossaryCharacters)
         {
-            SetIdleStatus($"术语表最多 {MaxGlossaryCharacters:N0} 个字符，当前内容未保存。请拆分后再导入。");
+            SetIdleStatus(UiLanguage.IsEnglish
+                ? $"The glossary supports at most {MaxGlossaryCharacters:N0} characters. The current text was not saved. Split it before importing."
+                : $"术语表最多 {MaxGlossaryCharacters:N0} 个字符，当前内容未保存。请拆分后再导入。");
             return;
         }
         _sessions.Remember(_sessions.Active with { Glossary = glossary });
@@ -498,7 +506,7 @@ public sealed partial class HanhuaPanel : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException or ArgumentException)
         {
-            SetIdleStatus($"读取术语表失败：{error.Message}");
+            SetIdleStatus(UiLanguage.IsEnglish ? $"Could not read glossary: {error.Message}" : $"读取术语表失败：{error.Message}");
         }
     }
 
@@ -513,7 +521,9 @@ public sealed partial class HanhuaPanel : UserControl
     private async void PickFolderButton_Click(object sender, RoutedEventArgs e)
     {
         if (_pickFolder is null || IsBusy) return;
-        var path = await _pickFolder(SelectedKind == HanhuaKind.Image ? "选择图片目录" : "选择游戏目录");
+        var path = await _pickFolder(SelectedKind == HanhuaKind.Image
+            ? UiLanguage.Pick("选择图片目录", "Choose image folder")
+            : UiLanguage.Pick("选择游戏目录", "Choose game folder"));
         if (string.IsNullOrWhiteSpace(path)) return;
         HideDuplicateConfirm();
         SetSourcePath(path);
@@ -620,7 +630,7 @@ public sealed partial class HanhuaPanel : UserControl
         }
         catch (Exception error)
         {
-            SetIdleStatus($"无法打开结果：{error.Message}");
+            SetIdleStatus(UiLanguage.IsEnglish ? $"Could not open result: {error.Message}" : $"无法打开结果：{error.Message}");
         }
     }
 
@@ -635,7 +645,7 @@ public sealed partial class HanhuaPanel : UserControl
             var blocked = HanhuaArbitration.RefuseHanhua(_chatBusy?.Invoke() == true, _videoBusy?.Invoke() == true);
             if (blocked is not null || IsBusy)
             {
-                SetIdleStatus(blocked ?? "另一项汉化正在使用模型，结束后即可启动游戏。");
+                SetIdleStatus(blocked ?? UiLanguage.Pick("另一项汉化正在使用模型，结束后即可启动游戏。", "Another translation is using the model. Start the game when it has finished."));
                 return;
             }
         }
@@ -645,7 +655,7 @@ public sealed partial class HanhuaPanel : UserControl
         {
             if (engine == HanhuaEngine.LocalQwen)
             {
-                SetIdleStatus("正在准备游玩补译使用的本机模型。");
+                SetIdleStatus(UiLanguage.Pick("正在准备游玩补译使用的本机模型。", "Preparing the local model used for in-game catch-up translation."));
                 await _prepareGpu(HanhuaGpuNeed.GalTransl, CancellationToken.None);
             }
             var launch = HanhuaCommand.UnityPlay(settings, engine, output, FillModel(settings), FillPort());
@@ -657,15 +667,17 @@ public sealed partial class HanhuaPanel : UserControl
             };
             foreach (var arg in launch.Arguments) start.ArgumentList.Add(arg);
             foreach (var pair in launch.Environment) start.Environment[pair.Key] = pair.Value;
-            using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动游戏汉化服务。");
-            if (session == _sessions.Active.Id) SetIdleStatus("正在启动汉化版。新出现的文字会自动补译。");
+            using var process = Process.Start(start) ?? throw new InvalidOperationException(UiLanguage.Pick("无法启动游戏汉化服务。", "Could not start the translated game."));
+            if (session == _sessions.Active.Id) SetIdleStatus(UiLanguage.Pick("正在启动汉化版。新出现的文字会自动补译。", "Starting the translated game. Newly encountered text will be translated automatically."));
             await process.WaitForExitAsync();
             if (process.ExitCode != 0 && session == _sessions.Active.Id && !ViewingRunning)
-                SetIdleStatus($"游戏或启动器已退出（代码 {process.ExitCode}）。可在游戏目录检查汉化运行日志。");
+                SetIdleStatus(UiLanguage.IsEnglish
+                    ? $"The game or launcher exited with code {process.ExitCode}. Check the translation runtime log in the game folder."
+                    : $"游戏或启动器已退出（代码 {process.ExitCode}）。可在游戏目录检查汉化运行日志。");
         }
         catch (Exception error)
         {
-            if (session == _sessions.Active.Id && !ViewingRunning) SetIdleStatus($"无法启动汉化版：{error.Message}");
+            if (session == _sessions.Active.Id && !ViewingRunning) SetIdleStatus(UiLanguage.IsEnglish ? $"Could not start translated game: {error.Message}" : $"无法启动汉化版：{error.Message}");
         }
         finally
         {
@@ -680,7 +692,7 @@ public sealed partial class HanhuaPanel : UserControl
         lock (_detail)
             data.SetText(_detail.ToString());
         Clipboard.SetContent(data);
-        SetIdleStatus("已复制错误详情，任务日志在下方。");
+        SetIdleStatus(UiLanguage.Pick("已复制错误详情，任务日志在下方。", "Error details copied. The task log is below."));
     }
 
     private HanhuaJob? CatchUpTarget()
@@ -751,7 +763,7 @@ public sealed partial class HanhuaPanel : UserControl
             var target = CatchUpTarget();
             if (target is null)
             {
-                SetIdleStatus("没有可补的汉化任务。漫画请先完成一次；Unity 请选已装过汉化插件的游戏目录。");
+                SetIdleStatus(UiLanguage.Pick("没有可补的汉化任务。漫画请先完成一次；Unity 请选已装过汉化插件的游戏目录。", "There is no translation task to catch up. Complete one image translation first, or select a Unity game folder with the translation plug-in installed."));
                 return;
             }
             source = target.SourcePath;
@@ -759,7 +771,7 @@ public sealed partial class HanhuaPanel : UserControl
             engine = target.Engine;
             if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
             {
-                SetIdleStatus("源目录不在了，无法补翻译。");
+                SetIdleStatus(UiLanguage.Pick("源目录不在了，无法补翻译。", "The source folder is unavailable, so catch-up translation cannot run."));
                 return;
             }
             var missingCatchUp = HanhuaCommand.Validate(settings, kind);
@@ -773,7 +785,7 @@ public sealed partial class HanhuaPanel : UserControl
         {
             if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
             {
-                SetIdleStatus("请先选择有效的源目录。");
+                SetIdleStatus(UiLanguage.Pick("请先选择有效的源目录。", "Choose a valid source folder first."));
                 return;
             }
             var missing = HanhuaCommand.Validate(settings, kind);
@@ -791,7 +803,7 @@ public sealed partial class HanhuaPanel : UserControl
                 && HanhuaCatchUp.SameSource(current.SourcePath, source)
                 && current.Kind == kind;
             job = queued || resume
-                ? current! with { Status = HanhuaJobStatus.Running, Engine = engine, Error = null, Message = "开始汉化", UpdatedUtc = DateTimeOffset.UtcNow }
+                ? current! with { Status = HanhuaJobStatus.Running, Engine = engine, Error = null, Message = UiLanguage.Pick("开始汉化", "Starting translation"), UpdatedUtc = DateTimeOffset.UtcNow }
                 : new HanhuaJob(
                     Guid.NewGuid().ToString("N")[..12],
                     kind,
@@ -800,7 +812,7 @@ public sealed partial class HanhuaPanel : UserControl
                     HanhuaJobStatus.Running,
                     source,
                     kind == HanhuaKind.Image ? HanhuaCommand.ImageWorkPath(settings.HanhuaPackRoot, Guid.NewGuid().ToString("N")[..12]) : null,
-                    null, 0, 0, "开始汉化", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+                    null, 0, 0, UiLanguage.Pick("开始汉化", "Starting translation"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         }
         _job = job;
         _store.Upsert(job);
@@ -827,8 +839,8 @@ public sealed partial class HanhuaPanel : UserControl
         var unityJob = kind == HanhuaKind.Game && HanhuaCommand.LooksLikeUnity(source);
         AppendLog(catchUp
             ? unityJob
-                ? "补翻译：收 unmatched 并填未译句子，不重装插件。"
-                : "补翻译：只填未译句子，缺页才抽字，改动页才嵌字。"
+                ? UiLanguage.Pick("补翻译：收 unmatched 并填未译句子，不重装插件。", "Catch-up: collect unmatched strings and fill untranslated text without reinstalling the plug-in.")
+                : UiLanguage.Pick("补翻译：只填未译句子，缺页才抽字，改动页才嵌字。", "Catch-up: fill untranslated text only. Extract text only for missing pages and typeset only changed pages.")
             : HanhuaProgressStatus.StartBanner(kind, unityJob));
         StartElapsedTicker();
         ApplyProgressUi();
@@ -865,7 +877,7 @@ public sealed partial class HanhuaPanel : UserControl
             }
             catch (Exception error)
             {
-                Finish(HanhuaJobStatus.Failed, _job.Phase, $"已停止汉化，释放填字模型失败：{error.Message}");
+                Finish(HanhuaJobStatus.Failed, _job.Phase, UiLanguage.IsEnglish ? $"Translation stopped, but releasing the typesetting model failed: {error.Message}" : $"已停止汉化，释放填字模型失败：{error.Message}");
             }
         }
         catch (Exception error)
@@ -890,7 +902,7 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
         {
-            SetIdleStatus("请先选择有效的源目录。");
+            SetIdleStatus(UiLanguage.Pick("请先选择有效的源目录。", "Choose a valid source folder first."));
             return;
         }
         var active = _sessions.Active;
@@ -1279,10 +1291,14 @@ public sealed partial class HanhuaPanel : UserControl
     {
         var busy = ViewingRunning;
         CancelHanhuaButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        var primaryAction = busy ? "取消" : "开始汉化";
+        var primaryAction = busy
+            ? UiLanguage.Pick("取消", "Cancel")
+            : UiLanguage.Pick("开始汉化", "Start translation");
         ComposerStartButton.Content = primaryAction;
         ComposerStartButton.IsEnabled = busy || (!IsBusy && !string.IsNullOrWhiteSpace(SourcePath));
-        AutomationProperties.SetName(ComposerStartButton, busy ? "取消汉化" : "开始汉化");
+        AutomationProperties.SetName(ComposerStartButton, busy
+            ? UiLanguage.Pick("取消汉化", "Cancel translation")
+            : UiLanguage.Pick("开始汉化", "Start translation"));
         KindBox.IsEnabled = !busy;
         EngineBox.IsEnabled = !busy;
         HanhuaPickFolderSurface.IsEnabled = !IsBusy;
@@ -1292,8 +1308,12 @@ public sealed partial class HanhuaPanel : UserControl
             && !_launchedUnityGames.Contains(outputPath);
         if (OpenHanhuaOutputButton is not null)
         {
-            OpenHanhuaOutputButton.Content = play ? "启动汉化版" : "打开结果";
-            AutomationProperties.SetName(OpenHanhuaOutputButton, play ? "启动汉化版" : "打开汉化结果");
+            OpenHanhuaOutputButton.Content = play
+                ? UiLanguage.Pick("启动汉化版", "Launch translated game")
+                : UiLanguage.Pick("打开结果", "Open result");
+            AutomationProperties.SetName(OpenHanhuaOutputButton, play
+                ? UiLanguage.Pick("启动汉化版", "Launch translated game")
+                : UiLanguage.Pick("打开汉化结果", "Open translation result"));
             OpenHanhuaOutputButton.IsEnabled = canOpenOutput;
         }
         if (CatchUpHanhuaButton is not null)

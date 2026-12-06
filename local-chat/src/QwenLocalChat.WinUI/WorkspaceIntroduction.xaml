@@ -39,8 +39,8 @@
                 <TextBlock x:Name="SectionLabel" TextTrimming="CharacterEllipsis" Text="CONVERSATION" Style="{StaticResource WorkspaceLandingKickerTextStyle}" />
             </StackPanel>
             <StackPanel Spacing="3">
-                <TextBlock x:Name="ChapterTitle" Text="今天想聊些什么？" Style="{StaticResource WorkspaceLandingTitleStyle}" Foreground="{StaticResource ChapterInkBrush}" AutomationProperties.HeadingLevel="Level1"/>
-                <TextBlock x:Name="ChapterSubtitle" MaxLines="2" TextTrimming="CharacterEllipsis" Text="从一个问题开始，也可以带上一份文件。" Style="{StaticResource WorkspaceLandingDescriptionStyle}" />
+                <TextBlock x:Uid="WorkspaceIntroductionChapterTitle" x:Name="ChapterTitle" Text="今天想聊些什么？" Style="{StaticResource WorkspaceLandingTitleStyle}" Foreground="{StaticResource ChapterInkBrush}" AutomationProperties.HeadingLevel="Level1"/>
+                <TextBlock x:Uid="WorkspaceIntroductionChapterSubtitle" x:Name="ChapterSubtitle" MaxLines="2" TextTrimming="CharacterEllipsis" Text="从一个问题开始，也可以带上一份文件。" Style="{StaticResource WorkspaceLandingDescriptionStyle}" />
             </StackPanel>
         </StackPanel>
     </Grid>

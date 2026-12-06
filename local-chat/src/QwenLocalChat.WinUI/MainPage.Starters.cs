@@ -42,13 +42,16 @@ public sealed partial class MainPage
             };
             AutomationProperties.SetName(button, item.Name);
             AutomationProperties.SetAutomationId(button, "StarterModule_" + item.Id);
-            ToolTipService.SetToolTip(button, $"填入「{item.Name}」提示词");
+            ToolTipService.SetToolTip(button, UiLanguage.IsEnglish
+                ? $"Insert the prompt from “{item.Name}”"
+                : $"填入「{item.Name}」提示词");
             button.Click += StarterPrompt_Click;
             _shortcuts.Add((button, MeasuredWidth(button)));
         }
         _moreShortcuts = new Button
         {
-            Content = "更多模块", Style = (Style)Resources["StarterStyle"], Padding = new Thickness(10, 3, 10, 3)
+            Content = UiLanguage.Pick("更多模块", "More modules"),
+            Style = (Style)Resources["StarterStyle"], Padding = new Thickness(10, 3, 10, 3)
         };
         AutomationProperties.SetAutomationId(_moreShortcuts, "MoreStarterModules");
         UpdateChatLandingLayout();

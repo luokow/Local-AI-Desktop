@@ -23,7 +23,9 @@ public sealed partial class WorkspaceResizeBar : UserControl
             var prefix = id.EndsWith("Bar", StringComparison.Ordinal) ? id[..^3] : id;
             AutomationProperties.SetAutomationId(GripHandle, prefix + "Handle");
             AutomationProperties.SetName(GripHandle, name);
-            AutomationProperties.SetHelpText(GripHandle, "上下键调整三页卡片高度，Home 让三页恢复自动布局");
+            AutomationProperties.SetHelpText(GripHandle, UiLanguage.Pick(
+                "上下键调整三页卡片高度，Home 让三页恢复自动布局",
+                "Use Up and Down to resize the three workspace cards; Home restores automatic layout."));
             AutomationProperties.SetAutomationId(ResetButton, prefix + "Reset");
         };
     }

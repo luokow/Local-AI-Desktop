@@ -155,7 +155,7 @@ public sealed class MarkdownPresenter : Grid
             SmallChange = 24,
             LargeChange = 160,
         };
-        AutomationProperties.SetName(topScrollbar, "表格横向滚动");
+        AutomationProperties.SetName(topScrollbar, UiLanguage.Pick("表格横向滚动", "Scroll table horizontally"));
 
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         host.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -354,7 +354,7 @@ public sealed class MarkdownPresenter : Grid
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        AutomationProperties.SetName(viewport, WrapCode ? "可换行代码块" : "可横向滚动代码块");
+        AutomationProperties.SetName(viewport, WrapCode ? UiLanguage.Pick("可换行代码块", "Wrapped code block") : UiLanguage.Pick("可横向滚动代码块", "Horizontally scrollable code block"));
 
         var paragraph = new Paragraph { Margin = new Thickness(12, 4, 0, 8) };
         paragraph.Inlines.Add(new InlineUIContainer { Child = viewport });

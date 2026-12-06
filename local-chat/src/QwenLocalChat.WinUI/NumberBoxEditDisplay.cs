@@ -107,8 +107,8 @@ internal static class NumberBoxEditDisplay
         {
             var direction = button.Name switch
             {
-                "UpSpinButton" or "PopupUpSpinButton" => "增大",
-                "DownSpinButton" or "PopupDownSpinButton" => "减小",
+                "UpSpinButton" or "PopupUpSpinButton" => UiLanguage.Pick("增大", "Increase "),
+                "DownSpinButton" or "PopupDownSpinButton" => UiLanguage.Pick("减小", "Decrease "),
                 _ => null
             };
             if (direction is null || HasToolTip(button)) continue;
@@ -133,7 +133,7 @@ internal static class NumberBoxEditDisplay
         var accessibilityName = AutomationProperties.GetName(box);
         if (!string.IsNullOrWhiteSpace(accessibilityName)) return accessibilityName.Trim();
         if (box.Header is string header && !string.IsNullOrWhiteSpace(header)) return header.Trim();
-        return "数值";
+        return UiLanguage.Pick("数值", "Value");
     }
 
     private static void Input_TextChanged(object sender, TextChangedEventArgs e)

@@ -107,6 +107,7 @@ public sealed class ConversationSessionStore(string path)
     {
         Id = session.Id,
         Title = session.Title,
+        IsDefaultTitle = session.IsDefaultTitle,
         CreatedAt = session.CreatedAt,
         UpdatedAt = session.UpdatedAt,
         MemosSessionId = session.MemosSessionId,
@@ -141,10 +142,25 @@ public sealed class ConversationSessionStore(string path)
             : dto.MemosSessionId.Trim();
         var created = dto.CreatedAt == default ? DateTimeOffset.Now : dto.CreatedAt;
         var updated = dto.UpdatedAt == default ? created : dto.UpdatedAt;
+        var history = (dto.History ?? [])
+            .Where(m => !string.IsNullOrWhiteSpace(m.Role))
+            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty))
+            .ToList();
+        var transcript = (dto.Transcript ?? [])
+            .Where(t => !string.IsNullOrWhiteSpace(t.Label) && !string.IsNullOrWhiteSpace(t.Text))
+            .Select(t => new ConversationTurn(t.Label!.Trim(), t.Text!))
+            .ToList();
+        var title = string.IsNullOrWhiteSpace(dto.Title) ? ConversationSession.DefaultTitle : dto.Title.Trim();
+        // Old files have no provenance flag. An untouched empty legacy session is
+        // the only safe backward-compatible default; a titled session with content
+        // remains literal user/session data even when it says "新会话".
+        var isDefaultTitle = dto.IsDefaultTitle
+            ?? (title == ConversationSession.DefaultTitle && history.Count == 0 && transcript.Count == 0);
         return new ConversationSession
         {
             Id = id,
-            Title = string.IsNullOrWhiteSpace(dto.Title) ? "新会话" : dto.Title.Trim(),
+            Title = title,
+            IsDefaultTitle = isDefaultTitle,
             CreatedAt = created,
             UpdatedAt = updated,
             MemosSessionId = memos,
@@ -154,14 +170,8 @@ public sealed class ConversationSessionStore(string path)
             DraftAttachmentPaths = (dto.DraftAttachmentPaths ?? [])
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .ToList(),
-            History = (dto.History ?? [])
-                .Where(m => !string.IsNullOrWhiteSpace(m.Role))
-                .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty))
-                .ToList(),
-            Transcript = (dto.Transcript ?? [])
-                .Where(t => !string.IsNullOrWhiteSpace(t.Label) && !string.IsNullOrWhiteSpace(t.Text))
-                .Select(t => new ConversationTurn(t.Label!.Trim(), t.Text!))
-                .ToList(),
+            History = history,
+            Transcript = transcript,
             LongFormPlan = dto.LongForm is null
                     || string.IsNullOrWhiteSpace(dto.LongForm.OriginalUserPrompt)
                     || dto.LongForm.TotalSegments < 2
@@ -201,6 +211,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("title")]
         public string? Title { get; set; }
+
+        [JsonPropertyName("isDefaultTitle")]
+        public bool? IsDefaultTitle { get; set; }
 
         [JsonPropertyName("createdAt")]
         public DateTimeOffset CreatedAt { get; set; }

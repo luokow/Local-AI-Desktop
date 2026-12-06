@@ -12,7 +12,7 @@ namespace QwenLocalChat_WinUI;
 internal static class AppearanceController
 {
     private static AppearanceStore? _store;
-    private static AppearanceStore Store => _store ?? throw new InvalidOperationException("外观设置尚未加载。");
+    private static AppearanceStore Store => _store ?? throw new InvalidOperationException(UiLanguage.Pick("外观设置尚未加载。", "Appearance settings have not loaded."));
 
     public static AppearancePreferences Current { get; private set; } = new();
     public static event Action? Changed;
@@ -112,7 +112,7 @@ internal static class AppearanceController
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            Warning = "图片无法读取，请重新上传。";
+            Warning = UiLanguage.Pick("图片无法读取，请重新上传。", "Could not read the image. Import it again.");
             return null;
         }
     }
@@ -135,7 +135,7 @@ internal static class AppearanceController
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            Warning = "标识无法读取，请重新上传。";
+            Warning = UiLanguage.Pick("标识无法读取，请重新上传。", "Could not read the icon. Import it again.");
             return null;
         }
     }
@@ -225,7 +225,7 @@ internal static class AppearanceController
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            throw new InvalidDataException("无法解码这张图片，请选择有效的 PNG、JPEG、BMP 或系统支持的 WebP。", ex);
+            throw new InvalidDataException(UiLanguage.Pick("无法解码这张图片，请选择有效的 PNG、JPEG、BMP 或系统支持的 WebP。", "Choose a valid PNG, JPEG, BMP or supported WebP image."), ex);
         }
     }
 }

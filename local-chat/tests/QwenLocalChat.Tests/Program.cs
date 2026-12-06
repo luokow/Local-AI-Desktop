@@ -492,6 +492,14 @@ static void ConversationSessionWorkspaceTests()
     var workspace = new ConversationSessionWorkspace();
     var first = workspace.EnsureBootstrap();
     Equal("新会话", first.Title, "bootstrap session starts empty-titled");
+    var sameTitle = ConversationSession.Create();
+    sameTitle.Title = ConversationSession.DefaultTitle;
+    sameTitle.SuggestTitleWhenDefault();
+    Equal(false, sameTitle.IsDefaultTitle, "keep an explicitly named chat even when it matches the translated default");
+    var firstMessage = ConversationSession.Create();
+    firstMessage.History.Add(new ChatMessage("user", ConversationSession.DefaultTitle));
+    firstMessage.SuggestTitleWhenDefault();
+    Equal(false, firstMessage.IsDefaultTitle, "a title taken from a user message stays literal across languages");
     Equal(1, workspace.Sessions.Count, "bootstrap creates exactly one session");
 
     first.Capture(

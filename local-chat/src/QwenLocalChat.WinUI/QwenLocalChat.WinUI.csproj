@@ -8,6 +8,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <AssemblyTitle>Local AI</AssemblyTitle>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
     <Product>Local AI</Product>
     <Description>Local AI chat, video and translation workspace</Description>
     <Platforms>x86;x64;ARM64</Platforms>

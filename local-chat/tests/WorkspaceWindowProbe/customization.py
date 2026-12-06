@@ -284,16 +284,16 @@ def main(exe, out):
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
     try:
         seeds = {"reading_scope": reading_scope.seed, "toggle_theme": toggle_theme.seed_custom_palette}
-        for section in ("navigation", "reading_scope", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme"):
+        for section in ("navigation", "reading_scope", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme", "interface_language"):
             with tempfile.TemporaryDirectory(prefix="localai-options-") as temp:
                 root = Path(temp)
-                client = run.Client(exe, root, False, history=section != "workspace_copy", desktop=(name, desktop))
+                client = run.Client(exe, root, False, history=section not in ("workspace_copy", "interface_language"), desktop=(name, desktop))
                 try:
                     client.start(configure=seeds.get(section))
                     wait_for_workspace(client)
                     client.resize(960, 740)
                     fn = navigation if section == "navigation" else importlib.import_module(section).verify
-                    receipt["checks"][section] = fn(client, root, out) if section == "toggle_theme" else fn(client, root)
+                    receipt["checks"][section] = fn(client, root, out) if section in ("toggle_theme", "interface_language") else fn(client, root)
                 except Exception:
                     receipt["checks"][section] = {"failure": traceback.format_exc(),
                                                   "context": failure_context(client, root, section)}

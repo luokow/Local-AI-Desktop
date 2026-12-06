@@ -92,6 +92,8 @@ if (!$Python) {
 }
 & $Python -c 'import win32service, win32process, win32gui; from PIL import Image'
 if ($LASTEXITCODE -ne 0) { throw 'Use -Python with pywin32 and Pillow installed.' }
+& $Python -B (Join-Path $probe 'test_interface_resources.py')
+if ($LASTEXITCODE -ne 0) { throw 'WinUI language resource coverage failed.' }
 & $Python -B (Join-Path $probe 'test_reply.py')
 if ($LASTEXITCODE -ne 0) { throw 'Window probe reply-file regression failed.' }
 

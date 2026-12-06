@@ -71,7 +71,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             CurrentRailSwatch.Background = Brush(preferences.Colors.Rail);
             CurrentCanvasSwatch.Background = Brush(preferences.Colors.Canvas);
             CurrentAccentSwatch.Background = Brush(preferences.Colors.Accent);
-            CurrentAppearanceText.Text = $"当前：{preferences.PaletteName}";
+            CurrentAppearanceText.Text = UiLanguage.Pick($"当前：{preferences.PaletteName}", $"Current: {UiStyleNames.Palette(preferences)}");
             AppearanceFeedbackText.Text = feedback ?? AppearanceController.Warning ?? string.Empty;
             if (CanKeepDraft(preferences)) SetPickerColors(_draftColors!);
             else SetPickerColors(preferences.Colors, preferences.PaletteId);
@@ -88,7 +88,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         }
         catch (Exception error)
         {
-            AppearanceFeedbackText.Text = $"无法读取外观：{error.Message}";
+            AppearanceFeedbackText.Text = UiLanguage.Pick($"无法读取外观：{error.Message}", $"Could not load appearance: {error.Message}");
         }
         finally
         {
@@ -111,12 +111,12 @@ public sealed partial class AppearanceSettingsView : UserControl
                 Tag = preset.Id,
                 Style = (Style)Resources["AppearancePresetCardStyle"],
                 ContentTemplate = (DataTemplate)Resources["ThemeCardTemplate"],
-                Content = new ThemeCard(preset.Name, preset.Description, preview, Brush(preset.Colors.Rail), Brush(preset.Colors.Canvas), Brush(preset.Colors.Accent)),
+                Content = new ThemeCard(UiStyleNames.Name(preset), UiStyleNames.Description(preset), preview, Brush(preset.Colors.Rail), Brush(preset.Colors.Canvas), Brush(preset.Colors.Accent)),
                 BorderBrush = new SolidColorBrush(ColorFromHex(preferences.Colors.Accent)) { Opacity = preferences.PaletteId == preset.Id ? 1 : 0.34 },
                 BorderThickness = new Thickness(preferences.PaletteId == preset.Id ? 2 : 1)
             };
             AutomationProperties.SetAutomationId(button, "AppearancePreset" + char.ToUpperInvariant(preset.Id[0]) + preset.Id[1..]);
-            AutomationProperties.SetName(button, $"应用{preset.Name}外观");
+            AutomationProperties.SetName(button, UiLanguage.Pick($"应用{preset.Name}外观", $"Apply {UiStyleNames.Name(preset)} appearance"));
             button.Click += PresetButton_Click;
             PresetGrid.Children.Add(button);
         }
@@ -139,31 +139,35 @@ public sealed partial class AppearanceSettingsView : UserControl
                 swatches.Children.Add(new Border { Width = 10, Height = 24, CornerRadius = new CornerRadius(3), Background = Brush(color) });
             var label = new TextBlock
             {
-                Text = style.IsHidden ? $"{style.Name} · 已隐藏" : style.Name,
+                Text = style.IsHidden ? UiLanguage.Pick($"{style.Name} · 已隐藏", $"{UiStyleNames.Name(style)} · hidden") : UiStyleNames.Name(style),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             AutomationProperties.SetAutomationId(label, $"AppearanceManagedStyle_{style.Id}");
-            AutomationProperties.SetName(label, style.IsHidden ? $"已隐藏的风格 {style.Name}" : $"风格 {style.Name}");
-            var edit = new Button { Content = "编辑", Tag = style, Style = ToolbarButtonStyle(), IsEnabled = !style.IsHidden };
+            AutomationProperties.SetName(label, style.IsHidden
+                ? UiLanguage.Pick($"已隐藏的风格 {style.Name}", $"Hidden style {UiStyleNames.Name(style)}")
+                : UiLanguage.Pick($"风格 {style.Name}", $"Style {UiStyleNames.Name(style)}"));
+            var edit = new Button { Content = UiLanguage.Pick("编辑", "Edit"), Tag = style, Style = ToolbarButtonStyle(), IsEnabled = !style.IsHidden };
             AutomationProperties.SetAutomationId(edit, $"AppearanceEditStyle_{style.Id}");
-            AutomationProperties.SetName(edit, $"编辑风格 {style.Name}");
+            AutomationProperties.SetName(edit, UiLanguage.Pick($"编辑风格 {style.Name}", $"Edit style {UiStyleNames.Name(style)}"));
             edit.Click += ManagedStyleEdit_Click;
             if (style.IsBuiltIn && style.IsOverridden && !style.IsHidden)
             {
-                var restore = new Button { Content = "恢复默认", Tag = style, Style = ToolbarButtonStyle() };
+                var restore = new Button { Content = UiLanguage.Pick("恢复默认", "Restore default"), Tag = style, Style = ToolbarButtonStyle() };
                 AutomationProperties.SetAutomationId(restore, $"AppearanceRestoreStyle_{style.Id}");
-                AutomationProperties.SetName(restore, $"恢复内置风格 {style.Name} 的默认搭配");
+                AutomationProperties.SetName(restore, UiLanguage.Pick($"恢复内置风格 {style.Name} 的默认搭配", $"Restore default built-in style {UiStyleNames.Name(style)}"));
                 restore.Click += ManagedStyleRestoreDefault_Click;
                 Grid.SetColumn(restore, 3);
                 row.Children.Add(restore);
             }
-            var actionText = style.IsHidden ? "恢复" : style.IsBuiltIn ? "隐藏" : "删除";
+            var actionText = style.IsHidden ? UiLanguage.Pick("恢复", "Restore") : style.IsBuiltIn ? UiLanguage.Pick("隐藏", "Hide") : UiLanguage.Pick("删除", "Delete");
             var action = new Button { Content = actionText, Tag = style, Style = ToolbarButtonStyle() };
             AutomationProperties.SetAutomationId(action, style.IsHidden
                 ? $"AppearanceRestoreStyle_{style.Id}"
                 : $"AppearanceRemoveStyle_{style.Id}");
-            AutomationProperties.SetName(action, style.IsHidden ? $"恢复内置风格 {style.Name}" : $"{actionText}风格 {style.Name}");
+            AutomationProperties.SetName(action, style.IsHidden
+                ? UiLanguage.Pick($"恢复内置风格 {style.Name}", $"Restore built-in style {UiStyleNames.Name(style)}")
+                : UiLanguage.Pick($"{actionText}风格 {style.Name}", $"{actionText} style {UiStyleNames.Name(style)}"));
             action.Click += ManagedStyleRemoveOrRestore_Click;
             row.Children.Add(swatches);
             Grid.SetColumn(label, 1); row.Children.Add(label);
@@ -203,9 +207,9 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         ArtworkPicker.Items.Clear();
         foreach (var artwork in AppearanceCatalog.Artworks)
-            ArtworkPicker.Items.Add(new ComboBoxItem { Content = artwork.Name, Tag = artwork.Id });
+            ArtworkPicker.Items.Add(new ComboBoxItem { Content = UiStyleNames.Artwork(artwork.Id, artwork.Name), Tag = artwork.Id });
         foreach (var artwork in preferences.Library)
-            ArtworkPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {artwork.Name}", Tag = artwork.Id });
+            ArtworkPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"本地 · {artwork.Name}", $"Local · {artwork.Name}"), Tag = artwork.Id });
         ArtworkPicker.SelectedItem = ArtworkPicker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => string.Equals(item.Tag as string, preferences.ArtworkId, StringComparison.Ordinal));
     }
@@ -213,15 +217,17 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void PresetButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string id }) return;
-        var name = AppearanceController.Current.ManageableAppearances.FirstOrDefault(preset => preset.Id == id)?.Name ?? id;
-        TryApply(() => AppearanceController.SelectPreset(id), $"已应用「{name}」。");
+        var preset = AppearanceController.Current.ManageableAppearances.FirstOrDefault(candidate => candidate.Id == id);
+        var name = preset?.Name ?? id;
+        var translatedName = preset is null ? id : UiStyleNames.Name(preset);
+        TryApply(() => AppearanceController.SelectPreset(id), UiLanguage.Pick($"已应用「{name}」。", $"Applied “{translatedName}”."));
     }
 
     private void NewStyleButton_Click(object sender, RoutedEventArgs e)
     {
         var current = AppearanceController.Current;
         _editingStyleId = null;
-        StyleEditorTitle.Text = "新建风格";
+        StyleEditorTitle.Text = UiLanguage.Pick("新建风格", "New style");
         StyleNameBox.Text = string.Empty;
         SetStyleEditorColors(current.Colors);
         PopulateStyleEditorChoices(current, current.ArtworkId, current.Placement, current.IconId);
@@ -234,7 +240,9 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         if (sender is not Button { Tag: AppearanceOption style }) return;
         _editingStyleId = style.Id;
-        StyleEditorTitle.Text = style.IsBuiltIn ? $"编辑内置风格「{style.Name}」" : $"编辑「{style.Name}」";
+        StyleEditorTitle.Text = style.IsBuiltIn
+            ? UiLanguage.Pick($"编辑内置风格「{style.Name}」", $"Edit built-in style “{UiStyleNames.Name(style)}”")
+            : UiLanguage.Pick($"编辑「{style.Name}」", $"Edit “{UiStyleNames.Name(style)}”");
         StyleNameBox.Text = style.EditableName;
         SetStyleEditorColors(style.Colors);
         PopulateStyleEditorChoices(AppearanceController.Current, style.ArtworkId, style.Placement, style.IconId);
@@ -248,29 +256,33 @@ public sealed partial class AppearanceSettingsView : UserControl
         if (sender is not Button { Tag: AppearanceOption style }) return;
         if (style.IsHidden)
         {
-            TryApply(() => AppearanceController.RestoreBuiltIn(style.Id), $"已恢复内置风格「{style.Name}」。");
+            TryApply(() => AppearanceController.RestoreBuiltIn(style.Id), UiLanguage.Pick($"已恢复内置风格「{style.Name}」。", $"Restored built-in style “{UiStyleNames.Name(style)}”."));
             return;
         }
 
-        var title = style.IsBuiltIn ? $"隐藏「{style.Name}」？" : $"删除「{style.Name}」？";
+        var title = style.IsBuiltIn ? UiLanguage.Pick($"隐藏「{style.Name}」？", $"Hide “{UiStyleNames.Name(style)}”?")
+            : UiLanguage.Pick($"删除「{style.Name}」？", $"Delete “{UiStyleNames.Name(style)}”?");
         var message = style.IsBuiltIn
-            ? "隐藏会移除这套风格及其当前自定义覆盖。它仍会保留在此处，可随时恢复为默认搭配。"
-            : "删除后无法从风格列表恢复。";
-        if (!await ConfirmStyleRemovalAsync(title, message, style.IsBuiltIn ? "隐藏风格" : "删除风格"))
+            ? UiLanguage.Pick("隐藏会移除这套风格及其当前自定义覆盖。它仍会保留在此处，可随时恢复为默认搭配。",
+                "Hiding removes this style and its current overrides. It remains here and can be restored to its default pairing.")
+            : UiLanguage.Pick("删除后无法从风格列表恢复。", "A deleted style cannot be restored from the style list.");
+        if (!await ConfirmStyleRemovalAsync(title, message, style.IsBuiltIn ? UiLanguage.Pick("隐藏风格", "Hide style") : UiLanguage.Pick("删除风格", "Delete style")))
             return;
         TryApply(() => AppearanceController.RemoveCombination(style.Id), style.IsBuiltIn
-            ? $"已隐藏内置风格「{style.Name}」，可在这里恢复。"
-            : $"已删除「{style.Name}」。");
+            ? UiLanguage.Pick($"已隐藏内置风格「{style.Name}」，可在这里恢复。", $"Built-in style “{UiStyleNames.Name(style)}” is hidden and can be restored here.")
+            : UiLanguage.Pick($"已删除「{style.Name}」。", $"Deleted “{UiStyleNames.Name(style)}”."));
     }
 
     private async void ManagedStyleRestoreDefault_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: AppearanceOption style }) return;
-        if (!await ConfirmStyleRemovalAsync($"恢复「{style.Name}」默认风格？",
-                "你对这套内置风格的名称、配色、图片位置和标识修改会被移除，随后恢复为应用提供的默认搭配。",
-                "恢复默认"))
+        if (!await ConfirmStyleRemovalAsync(
+                UiLanguage.Pick($"恢复「{style.Name}」默认风格？", $"Restore default style for “{UiStyleNames.Name(style)}”?"),
+                UiLanguage.Pick("你对这套内置风格的名称、配色、图片位置和标识修改会被移除，随后恢复为应用提供的默认搭配。",
+                    "Your changes to this built-in style's name, colors, image placement, and icon will be removed."),
+                UiLanguage.Pick("恢复默认", "Restore default")))
             return;
-        TryApply(() => AppearanceController.RestoreBuiltIn(style.Id), $"已恢复「{style.Name}」的默认风格。");
+        TryApply(() => AppearanceController.RestoreBuiltIn(style.Id), UiLanguage.Pick($"已恢复「{style.Name}」的默认风格。", $"Restored the default style for “{UiStyleNames.Name(style)}”."));
     }
 
     private async Task<bool> ConfirmStyleRemovalAsync(string title, string message, string confirmLabel)
@@ -282,7 +294,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             Title = title,
             Content = message,
             PrimaryButtonText = confirmLabel,
-            CloseButtonText = "取消",
+            CloseButtonText = UiLanguage.Pick("取消", "Cancel"),
             DefaultButton = ContentDialogButton.Close
         };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
@@ -300,14 +312,14 @@ public sealed partial class AppearanceSettingsView : UserControl
         var name = StyleNameBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            StyleEditorHint.Text = "请先填写风格名称。";
+            StyleEditorHint.Text = UiLanguage.Pick("请先填写风格名称。", "Enter a style name first.");
             return;
         }
         if (StyleArtworkPicker.SelectedItem is not ComboBoxItem { Tag: string artworkId } ||
             StyleIconPicker.SelectedItem is not ComboBoxItem { Tag: string iconId } ||
             StylePlacementBox.SelectedItem is not RadioButton { Tag: string placement })
         {
-            StyleEditorHint.Text = "请补齐背景图片、呈现位置和左上角标识。";
+            StyleEditorHint.Text = UiLanguage.Pick("请补齐背景图片、呈现位置和左上角标识。", "Choose a background image, placement, and top-left icon.");
             return;
         }
         try
@@ -315,31 +327,33 @@ public sealed partial class AppearanceSettingsView : UserControl
             var colors = new AppearanceColors(StyleRailColorBox.Text ?? string.Empty, StyleCanvasColorBox.Text ?? string.Empty, StyleAccentColorBox.Text ?? string.Empty).Normalize();
             var id = _editingStyleId;
             AppearanceController.UpsertCombination(id, name, colors, artworkId, placement, iconId);
-            Refresh(id is null ? $"已新建并应用「{name}」。" : $"已保存并应用「{name}」。");
+            Refresh(id is null
+                ? UiLanguage.Pick($"已新建并应用「{name}」。", $"Created and applied “{name}”.")
+                : UiLanguage.Pick($"已保存并应用「{name}」。", $"Saved and applied “{name}”."));
             _editingStyleId = null;
             StyleEditor.Visibility = Visibility.Collapsed;
         }
         catch (Exception error)
         {
-            StyleEditorHint.Text = $"无法保存：{error.Message}";
+            StyleEditorHint.Text = UiLanguage.Pick($"无法保存：{error.Message}", $"Could not save: {error.Message}");
         }
     }
 
     private void PopulateStyleEditorChoices(AppearancePreferences preferences, string artworkId, string placement, string iconId)
     {
         StyleArtworkPicker.Items.Clear();
-        StyleArtworkPicker.Items.Add(new ComboBoxItem { Content = "不显示", Tag = "none" });
+        StyleArtworkPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick("不显示", "Do not show"), Tag = "none" });
         foreach (var artwork in AppearanceCatalog.Artworks)
-            StyleArtworkPicker.Items.Add(new ComboBoxItem { Content = artwork.Name, Tag = artwork.Id });
+            StyleArtworkPicker.Items.Add(new ComboBoxItem { Content = UiStyleNames.Artwork(artwork.Id, artwork.Name), Tag = artwork.Id });
         foreach (var artwork in preferences.Library)
-            StyleArtworkPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {artwork.Name}", Tag = artwork.Id });
+            StyleArtworkPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"本地 · {artwork.Name}", $"Local · {artwork.Name}"), Tag = artwork.Id });
         StyleArtworkPicker.SelectedItem = StyleArtworkPicker.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, artworkId));
 
         StyleIconPicker.Items.Clear();
         foreach (var icon in AppearanceCatalog.BrandIcons)
-            StyleIconPicker.Items.Add(new ComboBoxItem { Content = $"主题 · {icon.Name}", Tag = icon.Id });
+            StyleIconPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"主题 · {icon.Name}", $"Theme · {UiStyleNames.Icon(icon.Id, icon.Name)}"), Tag = icon.Id });
         foreach (var icon in preferences.IconLibrary)
-            StyleIconPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {icon.Name}", Tag = icon.Id });
+            StyleIconPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"本地 · {icon.Name}", $"Local · {icon.Name}"), Tag = icon.Id });
         StyleIconPicker.SelectedItem = StyleIconPicker.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, iconId));
         StylePlacementBox.SelectedItem = StylePlacementBox.Items.OfType<RadioButton>().FirstOrDefault(item => Equals(item.Tag, placement));
     }
@@ -354,7 +368,7 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void ArtworkPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing || ArtworkPicker.SelectedItem is not ComboBoxItem { Tag: string id }) return;
-        ApplyDirectAppearanceSelection(() => AppearanceController.SelectArtwork(id), "已更换背景图片。",
+        ApplyDirectAppearanceSelection(() => AppearanceController.SelectArtwork(id), UiLanguage.Pick("已更换背景图片。", "Background image changed."),
             (previous, current) =>
             {
                 UpdateArtworkPresentation(current);
@@ -366,9 +380,9 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         IconPicker.Items.Clear();
         foreach (var icon in AppearanceCatalog.BrandIcons)
-            IconPicker.Items.Add(new ComboBoxItem { Content = $"主题 · {icon.Name}", Tag = icon.Id });
+            IconPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"主题 · {icon.Name}", $"Theme · {UiStyleNames.Icon(icon.Id, icon.Name)}"), Tag = icon.Id });
         foreach (var icon in preferences.IconLibrary)
-            IconPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {icon.Name}", Tag = icon.Id });
+            IconPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"本地 · {icon.Name}", $"Local · {icon.Name}"), Tag = icon.Id });
         IconPicker.SelectedItem = IconPicker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => string.Equals(item.Tag as string, preferences.IconId, StringComparison.Ordinal));
         UpdateIconPresentation(preferences);
@@ -378,14 +392,14 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         IconPreview.Source = AppearanceController.IconBitmap(preferences.IconId, 128);
         IconStatusText.Text = string.IsNullOrWhiteSpace(preferences.IconFile)
-            ? $"当前标识：{IconName(preferences, preferences.IconId)}"
-            : "当前标识：已导入本地图片（保持原始比例与透明区域）。";
+            ? UiLanguage.Pick($"当前标识：{IconName(preferences, preferences.IconId)}", $"Current icon: {IconName(preferences, preferences.IconId)}")
+            : UiLanguage.Pick("当前标识：已导入本地图片（保持原始比例与透明区域）。", "Current icon: imported local image, preserving aspect ratio and transparency.");
     }
 
     private void IconPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing || IconPicker.SelectedItem is not ComboBoxItem { Tag: string id }) return;
-        ApplyDirectAppearanceSelection(() => AppearanceController.SelectIcon(id), "已更换应用标识，背景保持不变。",
+        ApplyDirectAppearanceSelection(() => AppearanceController.SelectIcon(id), UiLanguage.Pick("已更换应用标识，背景保持不变。", "Application icon changed. Background is unchanged."),
             (_, current) => UpdateIconPresentation(current), RestoreIconSelection);
     }
 
@@ -393,55 +407,57 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         try
         {
-            if (XamlRoot is null) throw new InvalidOperationException("外观面板尚未准备好。");
-            AppearanceFeedbackText.Text = "正在选择本地标识…";
-            _pendingFeedback = "已上传并应用本地标识，背景保持不变。";
+            if (XamlRoot is null) throw new InvalidOperationException(UiLanguage.Pick("外观面板尚未准备好。", "Appearance panel is not ready."));
+            AppearanceFeedbackText.Text = UiLanguage.Pick("正在选择本地标识…", "Choosing a local icon…");
+            _pendingFeedback = UiLanguage.Pick("已上传并应用本地标识，背景保持不变。", "Uploaded and applied a local icon. Background is unchanged.");
             bool applied = await AppearanceController.PickLocalIconAsync(XamlRoot);
             if (!applied)
             {
                 _pendingFeedback = null;
-                AppearanceFeedbackText.Text = "未更换应用标识。";
+                AppearanceFeedbackText.Text = UiLanguage.Pick("未更换应用标识。", "Application icon was not changed.");
             }
         }
         catch (Exception error)
         {
             _pendingFeedback = null;
-            AppearanceFeedbackText.Text = $"导入标识失败：{error.Message}";
+            AppearanceFeedbackText.Text = UiLanguage.Pick($"导入标识失败：{error.Message}", $"Could not import icon: {error.Message}");
         }
     }
 
     private void FollowThemeIconButton_Click(object sender, RoutedEventArgs e)
-        => TryApply(AppearanceController.FollowThemeIcon, "已恢复为当前主题的配套标识，背景保持不变。");
+        => TryApply(AppearanceController.FollowThemeIcon, UiLanguage.Pick("已恢复为当前主题的配套标识，背景保持不变。", "Restored the current theme icon. Background is unchanged."));
 
     private async void ImportArtworkButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            if (XamlRoot is null) throw new InvalidOperationException("外观面板尚未准备好。");
-            AppearanceFeedbackText.Text = "正在选择本地图片…";
-            _pendingFeedback = "已上传并应用本地背景图片。";
+            if (XamlRoot is null) throw new InvalidOperationException(UiLanguage.Pick("外观面板尚未准备好。", "Appearance panel is not ready."));
+            AppearanceFeedbackText.Text = UiLanguage.Pick("正在选择本地图片…", "Choosing a local image…");
+            _pendingFeedback = UiLanguage.Pick("已上传并应用本地背景图片。", "Uploaded and applied a local background image.");
             bool applied = await AppearanceController.PickLocalArtworkAsync(XamlRoot);
             if (!applied)
             {
                 _pendingFeedback = null;
-                AppearanceFeedbackText.Text = "未更换背景图片。";
+                AppearanceFeedbackText.Text = UiLanguage.Pick("未更换背景图片。", "Background image was not changed.");
             }
         }
         catch (Exception error)
         {
             _pendingFeedback = null;
-            AppearanceFeedbackText.Text = $"导入背景图片失败：{error.Message}";
+            AppearanceFeedbackText.Text = UiLanguage.Pick($"导入背景图片失败：{error.Message}", $"Could not import background image: {error.Message}");
         }
     }
 
     private void NoArtworkButton_Click(object sender, RoutedEventArgs e)
-        => TryApply(() => AppearanceController.SelectArtwork("none"), "已隐藏背景图片。");
+        => TryApply(() => AppearanceController.SelectArtwork("none"), UiLanguage.Pick("已隐藏背景图片。", "Background image hidden."));
 
     private void ArtworkPlacementBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing || ArtworkPlacementBox.SelectedItem is not RadioButton { Tag: string placement }) return;
         ApplyDirectAppearanceSelection(() => AppearanceController.SetPlacement(placement),
-            placement == "background" ? "背景图片已作为淡化工作区背景。" : "背景图片已显示为首页题图。",
+            placement == "background"
+                ? UiLanguage.Pick("背景图片已作为淡化工作区背景。", "Background image is shown as a faded workspace background.")
+                : UiLanguage.Pick("背景图片已显示为首页题图。", "Background image is shown as the home-page artwork."),
             (previous, current) =>
             {
                 UpdateArtworkPresentation(current);
@@ -456,8 +472,8 @@ public sealed partial class AppearanceSettingsView : UserControl
             new ImageBrush { ImageSource = currentImage, Stretch = Stretch.UniformToFill };
         UpdatePresetLayout(AppearanceRoot.ActualWidth);
         ArtworkStatusText.Text = string.IsNullOrWhiteSpace(preferences.ImageFile)
-            ? $"当前背景图片：{ArtworkName(preferences, preferences.ArtworkId)}"
-            : "当前背景图片：已导入本地图片";
+            ? UiLanguage.Pick($"当前背景图片：{ArtworkName(preferences, preferences.ArtworkId)}", $"Current background image: {ArtworkName(preferences, preferences.ArtworkId)}")
+            : UiLanguage.Pick("当前背景图片：已导入本地图片", "Current background image: imported local image");
     }
 
     private void RestoreArtworkSelection(AppearancePreferences preferences)
@@ -494,11 +510,11 @@ public sealed partial class AppearanceSettingsView : UserControl
         PageTextWorkspace.SelectedItem ??= PageTextWorkspace.Items[0];
         PopulatePageText(preferences);
         WorkspaceArtworkPicker.Items.Clear();
-        WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = "不显示", Tag = "none" });
+        WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick("不显示", "Do not show"), Tag = "none" });
         foreach (var artwork in AppearanceCatalog.Artworks)
-            WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = artwork.Name, Tag = artwork.Id });
+            WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = UiStyleNames.Artwork(artwork.Id, artwork.Name), Tag = artwork.Id });
         foreach (var artwork in preferences.Library)
-            WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {artwork.Name}", Tag = artwork.Id });
+            WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"本地 · {artwork.Name}", $"Local · {artwork.Name}"), Tag = artwork.Id });
         RestoreWorkspaceArtworkDraft(CurrentWorkspaceArtworkDraft());
     }
 
@@ -560,10 +576,10 @@ public sealed partial class AppearanceSettingsView : UserControl
         WorkspaceArtworkOpacity.Value = opacity;
         WorkspaceArtworkOpacityText.Text = $"{opacity:0}%";
         WorkspaceArtworkStatusText.Text = draft is not null
-            ? "此工作区有尚未应用的图片设置。"
+            ? UiLanguage.Pick("此工作区有尚未应用的图片设置。", "This workspace has unapplied image settings.")
             : AppearanceController.Current.WorkspaceArtworkOverrides.ContainsKey(workspace)
-                ? "此工作区正在使用单独的图片设置。"
-                : "此工作区跟随全局背景。";
+                ? UiLanguage.Pick("此工作区正在使用单独的图片设置。", "This workspace uses its own image settings.")
+                : UiLanguage.Pick("此工作区跟随全局背景。", "This workspace follows the global background.");
     }
 
     private string PageTextWorkspaceId => (PageTextWorkspace.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
@@ -571,7 +587,7 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void PopulatePageText(AppearancePreferences preferences)
     {
         _pageTextWorkspace = PageTextWorkspaceId;
-        var text = CurrentPageTextDraft() ?? preferences.PageTextFor(PageTextWorkspaceId);
+        var text = CurrentPageTextDraft() ?? UiWorkspaceText.For(preferences, PageTextWorkspaceId);
         PageTextSection.Text = text.Section;
         PageTextHeading.Text = text.Heading;
         PageTextDescription.Text = text.Description;
@@ -591,7 +607,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         // Keep exactly what the person typed while they move between workspaces.
         // Normalization belongs to the explicit save path, not a draft restore.
         var draft = new WorkspacePageText(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text);
-        if (draft == AppearanceController.Current.PageTextFor(_pageTextWorkspace))
+        if (draft == UiWorkspaceText.For(AppearanceController.Current, _pageTextWorkspace))
         {
             _pageTextDrafts.Remove(_pageTextWorkspace);
             return;
@@ -629,8 +645,12 @@ public sealed partial class AppearanceSettingsView : UserControl
         var workspace = PageTextWorkspaceId;
         var draft = CurrentPageTextDraft();
         _pageTextDrafts.Remove(workspace);
-        if (!TryApply(() => AppearanceController.SetPageText(workspace,
-                new(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text)), "首页文字已保存。")
+        var text = new WorkspacePageText(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text);
+        var current = AppearanceController.Current;
+        WorkspacePageText? value = !current.PageTextOverrides.ContainsKey(workspace)
+            && text.Normalize() == UiWorkspaceText.For(current, workspace).Normalize() ? null : text;
+        if (!TryApply(() => AppearanceController.SetPageText(workspace, value),
+            UiLanguage.Pick("首页文字已保存。", "Home-page text saved."))
             && draft is not null)
             _pageTextDrafts[workspace] = draft;
     }
@@ -640,7 +660,8 @@ public sealed partial class AppearanceSettingsView : UserControl
         var workspace = PageTextWorkspaceId;
         var draft = CurrentPageTextDraft();
         _pageTextDrafts.Remove(workspace);
-        if (!TryApply(() => AppearanceController.SetPageText(workspace, null), "此工作区已恢复默认文字。")
+        if (!TryApply(() => AppearanceController.SetPageText(workspace, null),
+                UiLanguage.Pick("此工作区已恢复默认文字。", "Default text restored for this workspace."))
             && draft is not null)
             _pageTextDrafts[workspace] = draft;
     }
@@ -670,7 +691,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         var draft = CurrentWorkspaceArtworkDraft();
         _workspaceArtworkDrafts.Remove(workspace);
         if (!TryApply(() => AppearanceController.SetWorkspaceArtwork(workspace, artworkId, placement, WorkspaceArtworkOpacity.Value / 100d),
-                "已保存此工作区的图片设置。") && draft is not null)
+                UiLanguage.Pick("已保存此工作区的图片设置。", "Saved this workspace's image settings.")) && draft is not null)
             _workspaceArtworkDrafts[workspace] = draft;
     }
 
@@ -679,18 +700,19 @@ public sealed partial class AppearanceSettingsView : UserControl
         if (WorkspaceArtworkWorkspacePicker.SelectedItem is not ComboBoxItem { Tag: string workspace }) return;
         var draft = CurrentWorkspaceArtworkDraft();
         _workspaceArtworkDrafts.Remove(workspace);
-        if (!TryApply(() => AppearanceController.ClearWorkspaceArtwork(workspace), "已恢复工作区跟随全局背景。")
+        if (!TryApply(() => AppearanceController.ClearWorkspaceArtwork(workspace),
+                UiLanguage.Pick("已恢复工作区跟随全局背景。", "This workspace now follows the global background."))
             && draft is not null)
             _workspaceArtworkDrafts[workspace] = draft;
     }
     private void ApplyCustomColorsButton_Click(object sender, RoutedEventArgs e)
     {
         var colors = new AppearanceColors(Hex(RailColorPicker.Color), Hex(CanvasColorPicker.Color), Hex(AccentColorPicker.Color));
-        TryApply(() => AppearanceController.SetCustomColors(colors), "已应用并保存自定义颜色。");
+        TryApply(() => AppearanceController.SetCustomColors(colors), UiLanguage.Pick("已应用并保存自定义颜色。", "Custom colors applied and saved."));
     }
 
     private void RestoreCustomColorsButton_Click(object sender, RoutedEventArgs e)
-        => TryApply(() => AppearanceController.SelectPreset("custom"), "已恢复上次自定义颜色。");
+        => TryApply(() => AppearanceController.SelectPreset("custom"), UiLanguage.Pick("已恢复上次自定义颜色。", "Previous custom colors restored."));
 
     private void ColorPicker_ColorChanged(ColorPicker sender, ColorChangedEventArgs args)
     {
@@ -704,7 +726,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         ImportedArtworkHost.Children.Clear();
         if (preferences.Library.Count == 0)
         {
-            ImportedArtworkHost.Children.Add(new TextBlock { Text = "还没有上传图片。", Style = (Style)Application.Current.Resources["SettingsSectionHintStyle"] });
+            ImportedArtworkHost.Children.Add(new TextBlock { Text = UiLanguage.Pick("还没有上传图片。", "No images have been uploaded."), Style = (Style)Application.Current.Resources["SettingsSectionHintStyle"] });
             return;
         }
         foreach (var artwork in preferences.Library)
@@ -724,11 +746,11 @@ public sealed partial class AppearanceSettingsView : UserControl
                 Tag = artwork, HorizontalContentAlignment = HorizontalAlignment.Left, Style = ToolbarButtonStyle(),
             };
             AutomationProperties.SetAutomationId(select, $"AppearanceArtwork_{artwork.Id}");
-            AutomationProperties.SetName(select, $"使用本地背景图片 {artwork.Name}");
+            AutomationProperties.SetName(select, UiLanguage.Pick($"使用本地背景图片 {artwork.Name}", $"Use local background image {artwork.Name}"));
             select.Click += ImportedArtworkSelect_Click;
-            var remove = new Button { Content = "移除", Tag = artwork, Style = ToolbarButtonStyle() };
+            var remove = new Button { Content = UiLanguage.Pick("移除", "Remove"), Tag = artwork, Style = ToolbarButtonStyle() };
             AutomationProperties.SetAutomationId(remove, $"AppearanceRemoveArtwork_{artwork.Id}");
-            AutomationProperties.SetName(remove, $"移除本地背景图片 {artwork.Name}");
+            AutomationProperties.SetName(remove, UiLanguage.Pick($"移除本地背景图片 {artwork.Name}", $"Remove local background image {artwork.Name}"));
             remove.Click += ImportedArtworkRemove_Click;
             row.Children.Add(thumbnail);
             Grid.SetColumn(select, 1);
@@ -744,7 +766,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         ImportedIconHost.Children.Clear();
         if (preferences.IconLibrary.Count == 0)
         {
-            ImportedIconHost.Children.Add(new TextBlock { Text = "还没有上传标识。", Style = (Style)Application.Current.Resources["SettingsSectionHintStyle"] });
+            ImportedIconHost.Children.Add(new TextBlock { Text = UiLanguage.Pick("还没有上传标识。", "No icons have been uploaded."), Style = (Style)Application.Current.Resources["SettingsSectionHintStyle"] });
             return;
         }
         foreach (var icon in preferences.IconLibrary)
@@ -756,11 +778,11 @@ public sealed partial class AppearanceSettingsView : UserControl
             row.Children.Add(new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform, Source = AppearanceController.IconBitmap(icon.Id, 64) });
             var select = new Button { Content = new TextBlock { Text = icon.Name, TextTrimming = TextTrimming.CharacterEllipsis }, Tag = icon, HorizontalContentAlignment = HorizontalAlignment.Left, Style = ToolbarButtonStyle() };
             AutomationProperties.SetAutomationId(select, $"AppearanceIcon_{icon.Id}");
-            AutomationProperties.SetName(select, $"使用本地应用标识 {icon.Name}");
+            AutomationProperties.SetName(select, UiLanguage.Pick($"使用本地应用标识 {icon.Name}", $"Use local application icon {icon.Name}"));
             select.Click += ImportedIconSelect_Click;
-            var remove = new Button { Content = "移除", Tag = icon, Style = ToolbarButtonStyle() };
+            var remove = new Button { Content = UiLanguage.Pick("移除", "Remove"), Tag = icon, Style = ToolbarButtonStyle() };
             AutomationProperties.SetAutomationId(remove, $"AppearanceRemoveIcon_{icon.Id}");
-            AutomationProperties.SetName(remove, $"移除本地应用标识 {icon.Name}");
+            AutomationProperties.SetName(remove, UiLanguage.Pick($"移除本地应用标识 {icon.Name}", $"Remove local application icon {icon.Name}"));
             remove.Click += ImportedIconRemove_Click;
             Grid.SetColumn(select, 1);
             Grid.SetColumn(remove, 2);
@@ -773,25 +795,29 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void ImportedArtworkSelect_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ImportedArtwork artwork })
-            TryApply(() => AppearanceController.SelectArtwork(artwork.Id), $"已应用背景图片「{artwork.Name}」。");
+            TryApply(() => AppearanceController.SelectArtwork(artwork.Id),
+                UiLanguage.Pick($"已应用背景图片「{artwork.Name}」。", $"Applied background image “{artwork.Name}”."));
     }
 
     private void ImportedArtworkRemove_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ImportedArtwork artwork })
-            TryApply(() => AppearanceController.RemoveArtwork(artwork.Id), $"已移除背景图片「{artwork.Name}」。");
+            TryApply(() => AppearanceController.RemoveArtwork(artwork.Id),
+                UiLanguage.Pick($"已移除背景图片「{artwork.Name}」。", $"Removed background image “{artwork.Name}”."));
     }
 
     private void ImportedIconSelect_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ImportedBrandIcon icon })
-            TryApply(() => AppearanceController.SelectIcon(icon.Id), $"已应用本地标识「{icon.Name}」。");
+            TryApply(() => AppearanceController.SelectIcon(icon.Id),
+                UiLanguage.Pick($"已应用本地标识「{icon.Name}」。", $"Applied local icon “{icon.Name}”."));
     }
 
     private void ImportedIconRemove_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ImportedBrandIcon icon })
-            TryApply(() => AppearanceController.RemoveIcon(icon.Id), $"已移除本地标识「{icon.Name}」。");
+            TryApply(() => AppearanceController.RemoveIcon(icon.Id),
+                UiLanguage.Pick($"已移除本地标识「{icon.Name}」。", $"Removed local icon “{icon.Name}”."));
     }
 
     private void ApplyDirectAppearanceSelection(
@@ -813,8 +839,8 @@ public sealed partial class AppearanceSettingsView : UserControl
         {
             RestoreDirectSelectionAfterDispatch(revision, restoreSelection);
             AppearanceFeedbackText.Text = Equals(previous, AppearanceController.Current)
-                ? $"外观未能应用：{error.Message}"
-                : $"外观已保存，但显示未能刷新：{error.Message}";
+                ? UiLanguage.Pick($"外观未能应用：{error.Message}", $"Appearance could not be applied: {error.Message}")
+                : UiLanguage.Pick($"外观已保存，但显示未能刷新：{error.Message}", $"Appearance was saved but the display could not refresh: {error.Message}");
         }
         finally
         {
@@ -852,20 +878,26 @@ public sealed partial class AppearanceSettingsView : UserControl
         }
         catch (Exception error)
         {
-            AppearanceFeedbackText.Text = $"外观未能应用：{error.Message}";
+            AppearanceFeedbackText.Text = UiLanguage.Pick($"外观未能应用：{error.Message}", $"Appearance could not be applied: {error.Message}");
             return false;
         }
     }
 
     private static string ArtworkName(AppearancePreferences preferences, string id)
-        => AppearanceCatalog.Artworks.FirstOrDefault(artwork => artwork.Id == id)?.Name
-            ?? preferences.Library.FirstOrDefault(artwork => artwork.Id == id)?.Name
-            ?? (id == "none" ? "不显示" : "本地图片");
+    {
+        var artwork = AppearanceCatalog.Artworks.FirstOrDefault(item => item.Id == id);
+        return artwork is not null ? UiStyleNames.Artwork(artwork.Id, artwork.Name)
+            : preferences.Library.FirstOrDefault(item => item.Id == id)?.Name
+                ?? (id == "none" ? UiLanguage.Pick("不显示", "Do not show") : UiLanguage.Pick("本地图片", "Local image"));
+    }
 
     private static string IconName(AppearancePreferences preferences, string id)
-        => AppearanceCatalog.BrandIcons.FirstOrDefault(icon => icon.Id == id)?.Name
-            ?? preferences.IconLibrary.FirstOrDefault(icon => icon.Id == id)?.Name
-            ?? "本地标识";
+    {
+        var icon = AppearanceCatalog.BrandIcons.FirstOrDefault(item => item.Id == id);
+        return icon is not null ? UiStyleNames.Icon(icon.Id, icon.Name)
+            : preferences.IconLibrary.FirstOrDefault(item => item.Id == id)?.Name
+                ?? UiLanguage.Pick("本地标识", "Local icon");
+    }
 
     private void SelectPlacement(string placement)
         => ArtworkPlacementBox.SelectedItem = ArtworkPlacementBox.Items.OfType<RadioButton>()
@@ -919,7 +951,7 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         var hex = value.Trim().TrimStart('#');
         if (hex.Length != 6 || !uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var rgb))
-            throw new ArgumentException("颜色必须是六位十六进制值，例如 #24624F。", nameof(value));
+            throw new ArgumentException(UiLanguage.Pick("颜色必须是六位十六进制值，例如 #24624F。", "Colors must use six hexadecimal digits, for example #24624F."), nameof(value));
         return Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
     }
 }

@@ -56,7 +56,8 @@ public sealed partial class MainPage
         var width = _reading.ChatReadingWidth == 0 ? double.PositiveInfinity : _reading.ChatReadingWidth;
         ChatTranscriptReadingColumn.MaxWidth = width;
         ChatInputReadingColumn.MaxWidth = width;
-        ChatSendKeyHint.Text = ChatInteractionPolicy.EnterHint(_reading.Workspaces.ChatCtrlEnter, "发送");
+        ChatSendKeyHint.Text = ChatInteractionPolicy.EnterHint(_reading.Workspaces.ChatCtrlEnter,
+            UiLanguage.Pick("发送", "send"), UiLanguage.Pick("换行", "new line"));
         UpdateRailLayout();
         if (_videoProfiles is not null) ApplyWorkspaceVisibility(CurrentWorkspaceKey);
         ChatComposerHost.Padding = WorkspaceLayoutMetrics.ComposerPadding(_reading.CompactDensity);
@@ -79,7 +80,7 @@ public sealed partial class MainPage
         try { _readingStore?.Save(_reading); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            SetNotice($"阅读布局保存失败：{error.Message}", ErrorText);
+            SetNotice(UiLanguage.Pick($"阅读布局保存失败：{error.Message}", $"Could not save reading layout: {error.Message}"), ErrorText);
         }
     }
 

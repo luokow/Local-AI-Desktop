@@ -14,8 +14,23 @@ public enum SessionSortMode
 /// </summary>
 public sealed class ConversationSession
 {
+    public const string DefaultTitle = "新会话";
     public required string Id { get; init; }
-    public string Title { get; set; } = "新会话";
+    private string _title = DefaultTitle;
+    public string Title
+    {
+        get => _title;
+        set
+        {
+            _title = value;
+            IsDefaultTitle = false;
+        }
+    }
+    /// <summary>
+    /// True only while <see cref="Title"/> is the product-owned empty-session title.
+    /// This separates it from a person's deliberate title that happens to use the same text.
+    /// </summary>
+    public bool IsDefaultTitle { get; set; } = true;
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
     public string MemosSessionId { get; init; } = $"qwen-local-chat-{Guid.NewGuid():N}";
@@ -38,7 +53,8 @@ public sealed class ConversationSession
         return new ConversationSession
         {
             Id = id,
-            Title = string.IsNullOrWhiteSpace(title) ? "新会话" : title.Trim(),
+            Title = string.IsNullOrWhiteSpace(title) ? DefaultTitle : title.Trim(),
+            IsDefaultTitle = string.IsNullOrWhiteSpace(title),
             MemosSessionId = $"qwen-local-chat-{id}",
         };
     }
@@ -46,7 +62,7 @@ public sealed class ConversationSession
     public static string SuggestTitle(IReadOnlyList<ChatMessage> history, int maxChars = 18)
     {
         var firstUser = history.FirstOrDefault(m => m.Role == "user")?.Content?.Trim();
-        if (string.IsNullOrWhiteSpace(firstUser)) return "新会话";
+        if (string.IsNullOrWhiteSpace(firstUser)) return DefaultTitle;
         var oneLine = firstUser.Replace("\r", " ", StringComparison.Ordinal)
             .Replace("\n", " ", StringComparison.Ordinal)
             .Trim();
@@ -71,8 +87,29 @@ public sealed class ConversationSession
         if (draftAttachmentPaths is not null)
             DraftAttachmentPaths = draftAttachmentPaths.Where(path => !string.IsNullOrWhiteSpace(path)).ToList();
         UpdatedAt = DateTimeOffset.Now;
-        if (Title is "新会话" or "")
-            Title = SuggestTitle(History);
+        SuggestTitleWhenDefault();
+    }
+
+    public void ResetToDefaultTitle()
+    {
+        Title = DefaultTitle;
+        IsDefaultTitle = true;
+    }
+
+    public void SuggestTitleWhenDefault()
+    {
+        if (!IsDefaultTitle && !string.IsNullOrWhiteSpace(Title)) return;
+        var firstUser = History.FirstOrDefault(message => message.Role == "user")?.Content?.Trim();
+        if (string.IsNullOrWhiteSpace(firstUser))
+        {
+            ResetToDefaultTitle();
+            return;
+        }
+
+        // A user's first message may itself be "新会话". It is no longer the
+        // product default once it has been derived from non-empty content.
+        Title = SuggestTitle(History);
+        IsDefaultTitle = false;
     }
 }
 

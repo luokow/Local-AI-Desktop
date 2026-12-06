@@ -5,8 +5,11 @@ namespace QwenLocalChat_WinUI;
 internal static class StarterController
 {
     private static StarterModuleStore? _store;
-    private static StarterModuleStore Store => _store ?? throw new InvalidOperationException("快捷模块还未加载。");
-    public static IReadOnlyList<StarterModule> Items { get; private set; } = StarterCatalog.Defaults;
+    private static StarterModuleStore Store => _store ?? throw new InvalidOperationException(UiLanguage.Pick("快捷模块还未加载。", "Shortcuts have not loaded."));
+    public static IReadOnlyList<StarterModule> Defaults => StarterCatalog.Defaults.Select(Display).ToArray();
+    public static StarterModule? DefaultFor(string id) => StarterCatalog.Find(id) is { } item ? Display(item) : null;
+    private static IReadOnlyList<StarterModule> _stored = StarterCatalog.Defaults;
+    public static IReadOnlyList<StarterModule> Items { get; private set; } = Defaults;
     public static string? Warning { get; private set; }
     public static event Action? Changed;
 
@@ -18,16 +21,40 @@ internal static class StarterController
 
     private static void Reload()
     {
-        Items = Store.Load(out var warning);
+        _stored = Store.Load(out var warning);
+        Items = _stored.Select(Display).ToArray();
         Warning = warning;
         Changed?.Invoke();
     }
 
     public static StarterModule Save(string? id, string name, string prompt)
     {
+        if (UiLanguage.IsEnglish && StarterCatalog.Find(id) is { } original
+            && _stored.FirstOrDefault(item => item.Id == id) is { } stored)
+        {
+            var displayed = Display(stored);
+            if (name == displayed.Name && stored.Name == original.Name) name = original.Name;
+            if (prompt == displayed.Prompt && stored.Prompt == original.Prompt) prompt = original.Prompt;
+        }
         var result = Store.Save(id, name, prompt);
         Reload();
-        return result;
+        return Display(result);
+    }
+
+    // Apply translations only to the untouched fields of shipped shortcuts.
+    // User prompts, including prompts with the same name on a custom ID, are data.
+    private static StarterModule Display(StarterModule item)
+    {
+        if (!UiLanguage.IsEnglish || StarterCatalog.Find(item.Id) is not { } original) return item;
+        var (name, prompt) = item.Id switch
+        {
+            "organize" => ("Organize notes", "Organize these notes using only the source. Put each point under either Key points or Action items. Use Key points for discussions, proposals and progress, even when a person or team is mentioned. Use Action items only for explicit assignments, requests or next steps. Preserve the original action and its object. Include a date or owner only when explicitly linked to that action. Omit missing details."),
+            "polish" => ("Polish draft", "Polish the draft while preserving its meaning and tone. Make only necessary changes to wording and sentence order. Keep who asked or replied to whom, along with all dates, numbers, conditions and degrees of certainty. Do not invent owners, deadlines, reasons or promises, or present plans and requests as decisions or completed actions. Return only the revised text."),
+            "compare" => ("Compare options", "Compare these options concisely. Start with a table using their original names as headings. Preserve stated dates and formats. Enter only facts given for that option and mark missing details as ‘Not stated’. Do not fill gaps with assumptions or figures from another option, or treat a partial cost as a total. Then give one sentence per option explaining when to consider it, using only its stated features. Avoid rankings where evidence is missing."),
+            _ => (original.Name, original.Prompt)
+        };
+        return item with { Name = item.Name == original.Name ? name : item.Name,
+                           Prompt = item.Prompt == original.Prompt ? prompt : item.Prompt };
     }
 
     public static void Remove(string id) { Store.Remove(id); Reload(); }
