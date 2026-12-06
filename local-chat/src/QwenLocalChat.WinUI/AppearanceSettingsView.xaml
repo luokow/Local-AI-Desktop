@@ -46,6 +46,117 @@
             <TextBlock x:Name="CurrentAppearanceText" Grid.Column="3" VerticalAlignment="Center" Style="{StaticResource SettingsSectionHintStyle}" />
         </Grid>
 
+        <TextBlock Text="主题与全局素材" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,18,0,2" />
+        <Grid x:Name="PresetGrid" RowSpacing="8" ColumnSpacing="8" />
+
+        <toolkit:SettingsCard Header="全局背景图片" Description="上传的图片保存在本机，默认应用到所有工作区，可与任意配色搭配。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Border Grid.Column="1" x:Name="ArtworkSample" CornerRadius="8" Margin="20,0,0,0"
+                        VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+            <StackPanel Spacing="8">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <ComboBox x:Name="ArtworkPicker" Grid.Row="0" HorizontalAlignment="Stretch" MinWidth="0" SelectionChanged="ArtworkPicker_SelectionChanged" AutomationProperties.AutomationId="AppearanceArtworkPicker" AutomationProperties.Name="背景图片" />
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+                        <Button Content="上传图片" Click="ImportArtworkButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceImportArtworkButton" AutomationProperties.Name="上传本地题图" />
+                        <Button Content="不显示" Click="NoArtworkButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceNoArtworkButton" AutomationProperties.Name="不显示背景图片" />
+                    </StackPanel>
+                </Grid>
+                <RadioButtons x:Name="ArtworkPlacementBox" Header="呈现位置" SelectionChanged="ArtworkPlacementBox_SelectionChanged" AutomationProperties.AutomationId="AppearanceArtworkPlacement" AutomationProperties.Name="背景图片呈现位置">
+                    <RadioButton Content="首页题图" Tag="header" />
+                    <RadioButton Content="工作区背景（自动淡化）" Tag="background" />
+                </RadioButtons>
+                <TextBlock x:Name="ArtworkStatusText" Style="{StaticResource SettingsSectionHintStyle}" AutomationProperties.AutomationId="AppearanceArtworkStatus" />
+            </StackPanel>
+            </Grid>
+        </toolkit:SettingsCard>
+
+        <toolkit:SettingsCard Header="应用标识" Description="标识显示在左上角和 AI 回复旁。可以使用主题配图，也可以上传自己的图片。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border x:Name="IconPreviewSurface" Width="52" Height="52" CornerRadius="14" VerticalAlignment="Top">
+                    <Image x:Name="IconPreview" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw"/>
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="8">
+                    <ComboBox x:Name="IconPicker" HorizontalAlignment="Stretch" MinWidth="0" SelectionChanged="IconPicker_SelectionChanged" AutomationProperties.AutomationId="AppearanceIconPicker" AutomationProperties.Name="应用标识" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="上传标识" Click="ImportIconButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceImportIconButton" AutomationProperties.Name="上传本地应用标识" />
+                        <Button Content="跟随主题" Click="FollowThemeIconButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceFollowThemeIconButton" AutomationProperties.Name="应用当前主题标识" />
+                    </StackPanel>
+                    <TextBlock x:Name="IconStatusText" Style="{StaticResource SettingsSectionHintStyle}" AutomationProperties.AutomationId="AppearanceIconStatus" />
+                </StackPanel>
+            </Grid>
+        </toolkit:SettingsCard>
+
+        <toolkit:SettingsCard Header="工作区题图与背景" Description="默认跟随上面的全局背景。为对话、视频或汉化单独选择后，只影响该页面。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="8">
+                <ComboBox x:Name="WorkspaceArtworkWorkspacePicker" Header="工作区" SelectionChanged="WorkspaceArtworkWorkspacePicker_SelectionChanged" AutomationProperties.AutomationId="WorkspaceArtworkWorkspacePicker" AutomationProperties.Name="选择要自定义题图的工作区">
+                    <ComboBoxItem Content="对话" Tag="chat" />
+                    <ComboBoxItem Content="视频" Tag="video" />
+                    <ComboBoxItem Content="汉化" Tag="hanhua" />
+                </ComboBox>
+                <ComboBox x:Name="WorkspaceArtworkPicker" Header="背景图片" SelectionChanged="WorkspaceArtworkDraft_Changed" AutomationProperties.AutomationId="WorkspaceArtworkPicker" AutomationProperties.Name="工作区背景图片" />
+                <RadioButtons x:Name="WorkspaceArtworkPlacement" Header="呈现位置" SelectionChanged="WorkspaceArtworkDraft_Changed" AutomationProperties.AutomationId="WorkspaceArtworkPlacement" AutomationProperties.Name="工作区图片呈现位置">
+                    <RadioButton Content="首页题图" Tag="header" AutomationProperties.AutomationId="WorkspaceArtworkPlacementHeader" />
+                    <RadioButton Content="工作区背景" Tag="background" AutomationProperties.AutomationId="WorkspaceArtworkPlacementBackground" />
+                </RadioButtons>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <Slider x:Name="WorkspaceArtworkOpacity" Header="背景浓淡" Minimum="2" Maximum="60" StepFrequency="2" ValueChanged="WorkspaceArtworkOpacity_ValueChanged" AutomationProperties.AutomationId="WorkspaceArtworkOpacity" AutomationProperties.Name="工作区背景浓淡百分比" />
+                    <TextBlock x:Name="WorkspaceArtworkOpacityText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SettingsSectionHintStyle}" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="应用到此工作区" Click="ApplyWorkspaceArtwork_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="ApplyWorkspaceArtwork" />
+                    <Button Content="恢复跟随全局" Click="ClearWorkspaceArtworkButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="ClearWorkspaceArtworkButton" AutomationProperties.Name="恢复工作区跟随全局背景" />
+                    <TextBlock x:Name="WorkspaceArtworkStatusText" Style="{StaticResource SettingsSectionHintStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+            </StackPanel>
+        </toolkit:SettingsCard>
+
+        <toolkit:SettingsCard Header="首页文字" Description="分别设置每个工作区的文字。留空可隐藏该项。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="10">
+                <ComboBox x:Name="PageTextWorkspace" Header="工作区" SelectionChanged="PageTextWorkspace_SelectionChanged" AutomationProperties.AutomationId="PageTextWorkspace">
+                    <ComboBoxItem Content="对话" Tag="chat" />
+                    <ComboBoxItem Content="视频" Tag="video" />
+                    <ComboBoxItem Content="汉化" Tag="hanhua" />
+                </ComboBox>
+                <TextBox x:Name="PageTextSection" Header="栏目名" TextChanged="PageTextDraft_Changed" MaxLength="48" AutomationProperties.AutomationId="PageTextSection" />
+                <TextBox x:Name="PageTextHeading" Header="标题" TextChanged="PageTextDraft_Changed" MaxLength="100" AutomationProperties.AutomationId="PageTextHeading" />
+                <TextBox x:Name="PageTextDescription" Header="说明" TextChanged="PageTextDraft_Changed" TextWrapping="Wrap" MaxLength="240" AutomationProperties.AutomationId="PageTextDescription" />
+                <TextBox x:Name="PageTextIdle" Header="空闲提示" TextChanged="PageTextDraft_Changed" MaxLength="120" AutomationProperties.AutomationId="PageTextIdle" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="保存文字" Click="SavePageText_Click" AutomationProperties.AutomationId="SavePageText" Style="{StaticResource SecondaryButtonStyle}" />
+                    <Button Content="恢复默认" Click="ResetPageText_Click" AutomationProperties.AutomationId="ResetPageText" Style="{StaticResource SecondaryButtonStyle}" />
+                </StackPanel>
+            </StackPanel>
+        </toolkit:SettingsCard>
+
+        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="自定义颜色" ExpandDirection="Down" AutomationProperties.AutomationId="AppearanceCustomColorsExpander" AutomationProperties.Name="自定义外观颜色">
+            <StackPanel Spacing="8" Margin="0,8,0,4">
+                <TextBlock Text="点色块选颜色，也可以输入 HEX 色值。调好后点击应用。" Style="{StaticResource SettingsSectionHintStyle}" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Button x:Name="RailColorButton" Grid.Column="0" HorizontalContentAlignment="Stretch" Padding="8,7" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="选择侧栏颜色">
+                        <Button.Flyout><Flyout Placement="Bottom"><StackPanel Width="280" Spacing="8"><TextBlock Text="侧栏颜色" Style="{StaticResource ComposerTitleTextStyle}" /><ColorPicker x:Name="RailColorPicker" ColorChanged="ColorPicker_ColorChanged" IsMoreButtonVisible="False" IsColorSliderVisible="True" IsColorChannelTextInputVisible="True" IsHexInputVisible="True" IsAlphaEnabled="False" IsAlphaSliderVisible="False" IsAlphaTextInputVisible="False" AutomationProperties.AutomationId="AppearanceRailColorPicker" AutomationProperties.Name="自定义侧栏颜色" /></StackPanel></Flyout></Button.Flyout>
+                        <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border x:Name="RailDraftSwatch" Width="18" Height="18" CornerRadius="5" /><StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="侧栏" FontWeight="SemiBold" /><TextBlock x:Name="RailColorHexText" Style="{StaticResource SettingsSectionHintStyle}" TextTrimming="CharacterEllipsis" /></StackPanel></Grid>
+                    </Button>
+                    <Button x:Name="CanvasColorButton" Grid.Column="1" HorizontalContentAlignment="Stretch" Padding="8,7" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="选择纸面颜色">
+                        <Button.Flyout><Flyout Placement="Bottom"><StackPanel Width="280" Spacing="8"><TextBlock Text="纸面颜色" Style="{StaticResource ComposerTitleTextStyle}" /><ColorPicker x:Name="CanvasColorPicker" ColorChanged="ColorPicker_ColorChanged" IsMoreButtonVisible="False" IsColorSliderVisible="True" IsColorChannelTextInputVisible="True" IsHexInputVisible="True" IsAlphaEnabled="False" IsAlphaSliderVisible="False" IsAlphaTextInputVisible="False" AutomationProperties.AutomationId="AppearanceCanvasColorPicker" AutomationProperties.Name="自定义纸面颜色" /></StackPanel></Flyout></Button.Flyout>
+                        <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border x:Name="CanvasDraftSwatch" Width="18" Height="18" CornerRadius="5" /><StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="纸面" FontWeight="SemiBold" /><TextBlock x:Name="CanvasColorHexText" Style="{StaticResource SettingsSectionHintStyle}" TextTrimming="CharacterEllipsis" /></StackPanel></Grid>
+                    </Button>
+                    <Button x:Name="AccentColorButton" Grid.Column="2" HorizontalContentAlignment="Stretch" Padding="8,7" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="选择主色">
+                        <Button.Flyout><Flyout Placement="Bottom"><StackPanel Width="280" Spacing="8"><TextBlock Text="主色" Style="{StaticResource ComposerTitleTextStyle}" /><ColorPicker x:Name="AccentColorPicker" ColorChanged="ColorPicker_ColorChanged" IsMoreButtonVisible="False" IsColorSliderVisible="True" IsColorChannelTextInputVisible="True" IsHexInputVisible="True" IsAlphaEnabled="False" IsAlphaSliderVisible="False" IsAlphaTextInputVisible="False" AutomationProperties.AutomationId="AppearanceAccentColorPicker" AutomationProperties.Name="自定义主色" /></StackPanel></Flyout></Button.Flyout>
+                        <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border x:Name="AccentDraftSwatch" Width="18" Height="18" CornerRadius="5" /><StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="主色" FontWeight="SemiBold" /><TextBlock x:Name="AccentColorHexText" Style="{StaticResource SettingsSectionHintStyle}" TextTrimming="CharacterEllipsis" /></StackPanel></Grid>
+                    </Button>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="应用自定义颜色" Click="ApplyCustomColorsButton_Click" Style="{StaticResource PrimaryButtonStyle}" AutomationProperties.AutomationId="AppearanceApplyCustomColorsButton" AutomationProperties.Name="应用并保存自定义颜色" />
+                    <Button x:Name="RestoreCustomColorsButton" Content="恢复上次自定义" Click="RestoreCustomColorsButton_Click" Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="AppearanceRestoreCustomColorsButton" AutomationProperties.Name="恢复上次自定义颜色" />
+                </StackPanel>
+                <TextBlock Text="需要保存为一套可切换的风格时，请使用下方的「风格管理」。" Style="{StaticResource SettingsSectionHintStyle}" />
+            </StackPanel>
+        </Expander>
         <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="风格管理" ExpandDirection="Down"
                   AutomationProperties.AutomationId="AppearanceStyleManagerExpander" AutomationProperties.Name="新建、编辑或删除风格">
             <StackPanel Spacing="10" Margin="0,8,0,4">
@@ -85,117 +196,6 @@
                     </StackPanel>
                 </Border>
                 <StackPanel x:Name="ManagedStylesHost" Spacing="4" AutomationProperties.AutomationId="AppearanceManagedStyles" />
-            </StackPanel>
-        </Expander>
-
-        <Grid x:Name="PresetGrid" RowSpacing="8" ColumnSpacing="8" />
-
-        <toolkit:SettingsCard Header="全局背景图片" Description="上传的图片保存在本机，默认应用到所有工作区，可与任意配色搭配。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-            <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Border Grid.Column="1" x:Name="ArtworkSample" CornerRadius="8" Margin="20,0,0,0"
-                        VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
-            <StackPanel Spacing="8">
-                <Grid RowSpacing="8">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                    <ComboBox x:Name="ArtworkPicker" Grid.Row="0" HorizontalAlignment="Stretch" MinWidth="0" SelectionChanged="ArtworkPicker_SelectionChanged" AutomationProperties.AutomationId="AppearanceArtworkPicker" AutomationProperties.Name="背景图片" />
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
-                        <Button Content="上传图片" Click="ImportArtworkButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceImportArtworkButton" AutomationProperties.Name="上传本地题图" />
-                        <Button Content="不显示" Click="NoArtworkButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceNoArtworkButton" AutomationProperties.Name="不显示背景图片" />
-                    </StackPanel>
-                </Grid>
-                <RadioButtons x:Name="ArtworkPlacementBox" Header="呈现位置" SelectionChanged="ArtworkPlacementBox_SelectionChanged" AutomationProperties.AutomationId="AppearanceArtworkPlacement" AutomationProperties.Name="背景图片呈现位置">
-                    <RadioButton Content="首页题图" Tag="header" />
-                    <RadioButton Content="工作区背景（自动淡化）" Tag="background" />
-                </RadioButtons>
-                <TextBlock x:Name="ArtworkStatusText" Style="{StaticResource SettingsSectionHintStyle}" AutomationProperties.AutomationId="AppearanceArtworkStatus" />
-            </StackPanel>
-            </Grid>
-        </toolkit:SettingsCard>
-
-        <toolkit:SettingsCard Header="工作区题图与背景" Description="默认跟随上面的全局背景。为对话、视频或汉化单独选择后，只影响该页面。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-            <StackPanel Spacing="8">
-                <ComboBox x:Name="WorkspaceArtworkWorkspacePicker" Header="工作区" SelectionChanged="WorkspaceArtworkWorkspacePicker_SelectionChanged" AutomationProperties.AutomationId="WorkspaceArtworkWorkspacePicker" AutomationProperties.Name="选择要自定义题图的工作区">
-                    <ComboBoxItem Content="对话" Tag="chat" />
-                    <ComboBoxItem Content="视频" Tag="video" />
-                    <ComboBoxItem Content="汉化" Tag="hanhua" />
-                </ComboBox>
-                <ComboBox x:Name="WorkspaceArtworkPicker" Header="背景图片" AutomationProperties.AutomationId="WorkspaceArtworkPicker" AutomationProperties.Name="工作区背景图片" />
-                <RadioButtons x:Name="WorkspaceArtworkPlacement" Header="呈现位置" AutomationProperties.AutomationId="WorkspaceArtworkPlacement" AutomationProperties.Name="工作区图片呈现位置">
-                    <RadioButton Content="首页题图" Tag="header" AutomationProperties.AutomationId="WorkspaceArtworkPlacementHeader" />
-                    <RadioButton Content="工作区背景" Tag="background" AutomationProperties.AutomationId="WorkspaceArtworkPlacementBackground" />
-                </RadioButtons>
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <Slider x:Name="WorkspaceArtworkOpacity" Header="背景浓淡" Minimum="2" Maximum="60" StepFrequency="2" ValueChanged="WorkspaceArtworkOpacity_ValueChanged" AutomationProperties.AutomationId="WorkspaceArtworkOpacity" AutomationProperties.Name="工作区背景浓淡百分比" />
-                    <TextBlock x:Name="WorkspaceArtworkOpacityText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SettingsSectionHintStyle}" />
-                </Grid>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="应用到此工作区" Click="ApplyWorkspaceArtwork_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="ApplyWorkspaceArtwork" />
-                    <Button Content="恢复跟随全局" Click="ClearWorkspaceArtworkButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="ClearWorkspaceArtworkButton" AutomationProperties.Name="恢复工作区跟随全局背景" />
-                    <TextBlock x:Name="WorkspaceArtworkStatusText" Style="{StaticResource SettingsSectionHintStyle}" VerticalAlignment="Center" />
-                </StackPanel>
-            </StackPanel>
-        </toolkit:SettingsCard>
-
-        <toolkit:SettingsCard Header="首页文字" Description="分别设置每个工作区的文字。留空可隐藏该项。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-            <StackPanel Spacing="10">
-                <ComboBox x:Name="PageTextWorkspace" Header="工作区" SelectionChanged="PageTextWorkspace_SelectionChanged" AutomationProperties.AutomationId="PageTextWorkspace">
-                    <ComboBoxItem Content="对话" Tag="chat" />
-                    <ComboBoxItem Content="视频" Tag="video" />
-                    <ComboBoxItem Content="汉化" Tag="hanhua" />
-                </ComboBox>
-                <TextBox x:Name="PageTextSection" Header="栏目名" MaxLength="48" AutomationProperties.AutomationId="PageTextSection" />
-                <TextBox x:Name="PageTextHeading" Header="标题" MaxLength="100" AutomationProperties.AutomationId="PageTextHeading" />
-                <TextBox x:Name="PageTextDescription" Header="说明" TextWrapping="Wrap" MaxLength="240" AutomationProperties.AutomationId="PageTextDescription" />
-                <TextBox x:Name="PageTextIdle" Header="空闲提示" MaxLength="120" AutomationProperties.AutomationId="PageTextIdle" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="保存文字" Click="SavePageText_Click" AutomationProperties.AutomationId="SavePageText" Style="{StaticResource SecondaryButtonStyle}" />
-                    <Button Content="恢复默认" Click="ResetPageText_Click" AutomationProperties.AutomationId="ResetPageText" Style="{StaticResource SecondaryButtonStyle}" />
-                </StackPanel>
-            </StackPanel>
-        </toolkit:SettingsCard>
-
-        <toolkit:SettingsCard Header="应用标识" Description="标识显示在左上角和 AI 回复旁。可以使用主题配图，也可以上传自己的图片。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Border x:Name="IconPreviewSurface" Width="52" Height="52" CornerRadius="14" VerticalAlignment="Top">
-                    <Image x:Name="IconPreview" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw"/>
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="8">
-                    <ComboBox x:Name="IconPicker" HorizontalAlignment="Stretch" MinWidth="0" SelectionChanged="IconPicker_SelectionChanged" AutomationProperties.AutomationId="AppearanceIconPicker" AutomationProperties.Name="应用标识" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="上传标识" Click="ImportIconButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceImportIconButton" AutomationProperties.Name="上传本地应用标识" />
-                        <Button Content="跟随主题" Click="FollowThemeIconButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="AppearanceFollowThemeIconButton" AutomationProperties.Name="应用当前主题标识" />
-                    </StackPanel>
-                    <TextBlock x:Name="IconStatusText" Style="{StaticResource SettingsSectionHintStyle}" AutomationProperties.AutomationId="AppearanceIconStatus" />
-                </StackPanel>
-            </Grid>
-        </toolkit:SettingsCard>
-
-        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="自定义颜色" ExpandDirection="Down" AutomationProperties.AutomationId="AppearanceCustomColorsExpander" AutomationProperties.Name="自定义外观颜色">
-            <StackPanel Spacing="8" Margin="0,8,0,4">
-                <TextBlock Text="点色块选颜色，也可以输入 HEX 色值。调好后点击应用。" Style="{StaticResource SettingsSectionHintStyle}" />
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                    <Button x:Name="RailColorButton" Grid.Column="0" HorizontalContentAlignment="Stretch" Padding="8,7" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="选择侧栏颜色">
-                        <Button.Flyout><Flyout Placement="Bottom"><StackPanel Width="280" Spacing="8"><TextBlock Text="侧栏颜色" Style="{StaticResource ComposerTitleTextStyle}" /><ColorPicker x:Name="RailColorPicker" ColorChanged="ColorPicker_ColorChanged" IsMoreButtonVisible="False" IsColorSliderVisible="True" IsColorChannelTextInputVisible="True" IsHexInputVisible="True" IsAlphaEnabled="False" IsAlphaSliderVisible="False" IsAlphaTextInputVisible="False" AutomationProperties.AutomationId="AppearanceRailColorPicker" AutomationProperties.Name="自定义侧栏颜色" /></StackPanel></Flyout></Button.Flyout>
-                        <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border x:Name="RailDraftSwatch" Width="18" Height="18" CornerRadius="5" /><StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="侧栏" FontWeight="SemiBold" /><TextBlock x:Name="RailColorHexText" Style="{StaticResource SettingsSectionHintStyle}" TextTrimming="CharacterEllipsis" /></StackPanel></Grid>
-                    </Button>
-                    <Button x:Name="CanvasColorButton" Grid.Column="1" HorizontalContentAlignment="Stretch" Padding="8,7" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="选择纸面颜色">
-                        <Button.Flyout><Flyout Placement="Bottom"><StackPanel Width="280" Spacing="8"><TextBlock Text="纸面颜色" Style="{StaticResource ComposerTitleTextStyle}" /><ColorPicker x:Name="CanvasColorPicker" ColorChanged="ColorPicker_ColorChanged" IsMoreButtonVisible="False" IsColorSliderVisible="True" IsColorChannelTextInputVisible="True" IsHexInputVisible="True" IsAlphaEnabled="False" IsAlphaSliderVisible="False" IsAlphaTextInputVisible="False" AutomationProperties.AutomationId="AppearanceCanvasColorPicker" AutomationProperties.Name="自定义纸面颜色" /></StackPanel></Flyout></Button.Flyout>
-                        <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border x:Name="CanvasDraftSwatch" Width="18" Height="18" CornerRadius="5" /><StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="纸面" FontWeight="SemiBold" /><TextBlock x:Name="CanvasColorHexText" Style="{StaticResource SettingsSectionHintStyle}" TextTrimming="CharacterEllipsis" /></StackPanel></Grid>
-                    </Button>
-                    <Button x:Name="AccentColorButton" Grid.Column="2" HorizontalContentAlignment="Stretch" Padding="8,7" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.Name="选择主色">
-                        <Button.Flyout><Flyout Placement="Bottom"><StackPanel Width="280" Spacing="8"><TextBlock Text="主色" Style="{StaticResource ComposerTitleTextStyle}" /><ColorPicker x:Name="AccentColorPicker" ColorChanged="ColorPicker_ColorChanged" IsMoreButtonVisible="False" IsColorSliderVisible="True" IsColorChannelTextInputVisible="True" IsHexInputVisible="True" IsAlphaEnabled="False" IsAlphaSliderVisible="False" IsAlphaTextInputVisible="False" AutomationProperties.AutomationId="AppearanceAccentColorPicker" AutomationProperties.Name="自定义主色" /></StackPanel></Flyout></Button.Flyout>
-                        <Grid ColumnSpacing="7"><Grid.ColumnDefinitions><ColumnDefinition Width="18" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Border x:Name="AccentDraftSwatch" Width="18" Height="18" CornerRadius="5" /><StackPanel Grid.Column="1" Spacing="1"><TextBlock Text="主色" FontWeight="SemiBold" /><TextBlock x:Name="AccentColorHexText" Style="{StaticResource SettingsSectionHintStyle}" TextTrimming="CharacterEllipsis" /></StackPanel></Grid>
-                    </Button>
-                </Grid>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="应用自定义颜色" Click="ApplyCustomColorsButton_Click" Style="{StaticResource PrimaryButtonStyle}" AutomationProperties.AutomationId="AppearanceApplyCustomColorsButton" AutomationProperties.Name="应用并保存自定义颜色" />
-                    <Button x:Name="RestoreCustomColorsButton" Content="恢复上次自定义" Click="RestoreCustomColorsButton_Click" Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed" AutomationProperties.AutomationId="AppearanceRestoreCustomColorsButton" AutomationProperties.Name="恢复上次自定义颜色" />
-                </StackPanel>
-                <TextBlock Text="需要保存为一套可切换的风格时，请使用上方的「风格管理」。" Style="{StaticResource SettingsSectionHintStyle}" />
             </StackPanel>
         </Expander>
         <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="图库管理" ExpandDirection="Down" AutomationProperties.AutomationId="AppearanceLibraryExpander" AutomationProperties.Name="管理上传的背景图片">

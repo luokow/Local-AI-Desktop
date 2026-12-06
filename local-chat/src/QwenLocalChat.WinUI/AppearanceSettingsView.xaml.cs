@@ -12,12 +12,20 @@ public sealed record ThemeCard(string Name, string Description, ImageBrush Artwo
 
 public sealed partial class AppearanceSettingsView : UserControl
 {
+    // Null fields deliberately follow the latest effective (global or persisted
+    // workspace) value. Drafts therefore survive an unrelated theme change.
+    private sealed record WorkspaceArtworkDraft(string Workspace, string? ArtworkId, string? Placement, double? Opacity);
+
     private bool _refreshing = true;
     private AppearanceColors? _draftColors;
     private AppearanceColors? _draftBaseColors;
     private string? _draftPaletteId;
     private string? _pendingFeedback;
     private string? _editingStyleId;
+    private readonly Dictionary<string, WorkspaceArtworkDraft> _workspaceArtworkDrafts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WorkspacePageText> _pageTextDrafts = new(StringComparer.Ordinal);
+    private string _workspaceArtworkWorkspace = "chat";
+    private string _pageTextWorkspace = "chat";
     // A ComboBox or RadioButtons selection is still being dispatched when its
     // handler commits the new appearance. Rebuilding that same native control
     // from the synchronous Changed event corrupts the active selection session.
@@ -129,11 +137,14 @@ public sealed partial class AppearanceSettingsView : UserControl
             var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
             foreach (var color in new[] { style.Colors.Rail, style.Colors.Canvas, style.Colors.Accent })
                 swatches.Children.Add(new Border { Width = 10, Height = 24, CornerRadius = new CornerRadius(3), Background = Brush(color) });
-            var label = style.IsHidden ? $"{style.Name} · 已隐藏" : style.Name;
-            var apply = new Button { Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis }, Tag = style, HorizontalContentAlignment = HorizontalAlignment.Left, Style = ToolbarButtonStyle(), IsEnabled = !style.IsHidden };
-            AutomationProperties.SetAutomationId(apply, $"AppearanceManageStyle_{style.Id}");
-            AutomationProperties.SetName(apply, $"应用风格 {style.Name}");
-            apply.Click += ManagedStyleApply_Click;
+            var label = new TextBlock
+            {
+                Text = style.IsHidden ? $"{style.Name} · 已隐藏" : style.Name,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            AutomationProperties.SetAutomationId(label, $"AppearanceManagedStyle_{style.Id}");
+            AutomationProperties.SetName(label, style.IsHidden ? $"已隐藏的风格 {style.Name}" : $"风格 {style.Name}");
             var edit = new Button { Content = "编辑", Tag = style, Style = ToolbarButtonStyle(), IsEnabled = !style.IsHidden };
             AutomationProperties.SetAutomationId(edit, $"AppearanceEditStyle_{style.Id}");
             AutomationProperties.SetName(edit, $"编辑风格 {style.Name}");
@@ -155,7 +166,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             AutomationProperties.SetName(action, style.IsHidden ? $"恢复内置风格 {style.Name}" : $"{actionText}风格 {style.Name}");
             action.Click += ManagedStyleRemoveOrRestore_Click;
             row.Children.Add(swatches);
-            Grid.SetColumn(apply, 1); row.Children.Add(apply);
+            Grid.SetColumn(label, 1); row.Children.Add(label);
             Grid.SetColumn(edit, 2); row.Children.Add(edit);
             Grid.SetColumn(action, style.IsBuiltIn && style.IsOverridden && !style.IsHidden ? 4 : 3); row.Children.Add(action);
             ManagedStylesHost.Children.Add(row);
@@ -217,12 +228,6 @@ public sealed partial class AppearanceSettingsView : UserControl
         StyleEditorHint.Text = string.Empty;
         StyleEditor.Visibility = Visibility.Visible;
         StyleNameBox.Focus(FocusState.Programmatic);
-    }
-
-    private void ManagedStyleApply_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: AppearanceOption style })
-            TryApply(() => AppearanceController.SelectPreset(style.Id), $"已应用「{style.Name}」。");
     }
 
     private void ManagedStyleEdit_Click(object sender, RoutedEventArgs e)
@@ -473,67 +478,178 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void UpdateFollowingWorkspaceArtwork(AppearancePreferences previous, AppearancePreferences current)
     {
         var workspace = (WorkspaceArtworkWorkspacePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+        _workspaceArtworkWorkspace = workspace;
         if (current.WorkspaceArtworkOverrides.ContainsKey(workspace)) return;
-        var priorArtwork = previous.ArtworkFor(workspace);
-        if ((WorkspaceArtworkPicker.SelectedItem as ComboBoxItem)?.Tag as string != priorArtwork.ArtworkId
-            || (WorkspaceArtworkPlacement.SelectedItem as RadioButton)?.Tag as string != priorArtwork.Placement) return;
-        var currentArtwork = current.ArtworkFor(workspace);
-        WorkspaceArtworkPicker.SelectedItem = WorkspaceArtworkPicker.Items.OfType<ComboBoxItem>()
-            .FirstOrDefault(item => Equals(item.Tag, currentArtwork.ArtworkId));
-        WorkspaceArtworkPlacement.SelectedItem = WorkspaceArtworkPlacement.Items.OfType<RadioButton>()
-            .FirstOrDefault(item => Equals(item.Tag, currentArtwork.Placement));
-        WorkspaceArtworkStatusText.Text = "此工作区跟随全局背景。";
+        var wasRefreshing = _refreshing;
+        _refreshing = true;
+        try { RestoreWorkspaceArtworkDraft(CurrentWorkspaceArtworkDraft()); }
+        finally { _refreshing = wasRefreshing; }
     }
 
     private void PopulateWorkspaceArtwork(AppearancePreferences preferences)
     {
         WorkspaceArtworkWorkspacePicker.SelectedItem ??= WorkspaceArtworkWorkspacePicker.Items.OfType<ComboBoxItem>().FirstOrDefault();
         var workspace = (WorkspaceArtworkWorkspacePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+        _workspaceArtworkWorkspace = workspace;
         PageTextWorkspace.SelectedItem ??= PageTextWorkspace.Items[0];
         PopulatePageText(preferences);
-        var value = preferences.ArtworkFor(workspace);
         WorkspaceArtworkPicker.Items.Clear();
         WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = "不显示", Tag = "none" });
         foreach (var artwork in AppearanceCatalog.Artworks)
             WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = artwork.Name, Tag = artwork.Id });
         foreach (var artwork in preferences.Library)
             WorkspaceArtworkPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {artwork.Name}", Tag = artwork.Id });
-        WorkspaceArtworkPicker.SelectedItem = WorkspaceArtworkPicker.Items.OfType<ComboBoxItem>()
-            .FirstOrDefault(item => Equals(item.Tag, value.ArtworkId));
+        RestoreWorkspaceArtworkDraft(CurrentWorkspaceArtworkDraft());
+    }
+
+    private WorkspaceArtworkDraft? CurrentWorkspaceArtworkDraft()
+    {
+        var workspace = (WorkspaceArtworkWorkspacePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+        return _workspaceArtworkDrafts.TryGetValue(workspace, out var draft) ? draft : null;
+    }
+
+    private void StoreWorkspaceArtworkDraft()
+    {
+        if (_refreshing
+            || WorkspaceArtworkPicker.SelectedItem is not ComboBoxItem { Tag: string artworkId }
+            || WorkspaceArtworkPlacement.SelectedItem is not RadioButton { Tag: string placement })
+            return;
+        var saved = AppearanceController.Current.ArtworkFor(_workspaceArtworkWorkspace);
+        var opacity = WorkspaceArtworkOpacity.Value;
+        var draft = new WorkspaceArtworkDraft(_workspaceArtworkWorkspace,
+            artworkId == saved.ArtworkId ? null : artworkId,
+            placement == saved.Placement ? null : placement,
+            opacity == Math.Round(saved.Opacity * 100, MidpointRounding.AwayFromZero) ? null : opacity);
+        if (draft.ArtworkId is null && draft.Placement is null && draft.Opacity is null)
+        {
+            _workspaceArtworkDrafts.Remove(_workspaceArtworkWorkspace);
+            return;
+        }
+        _workspaceArtworkDrafts[_workspaceArtworkWorkspace] = draft;
+    }
+
+    private void RestoreWorkspaceArtworkDraft(WorkspaceArtworkDraft? draft)
+    {
+        if (WorkspaceArtworkWorkspacePicker.SelectedItem is not ComboBoxItem { Tag: string workspace }
+            || (draft is not null && !string.Equals(workspace, draft.Workspace, StringComparison.Ordinal)))
+            return;
+        var saved = AppearanceController.Current.ArtworkFor(workspace);
+        var artworkId = draft?.ArtworkId ?? saved.ArtworkId;
+        var placement = draft?.Placement ?? saved.Placement;
+        var opacity = draft?.Opacity ?? Math.Round(saved.Opacity * 100, MidpointRounding.AwayFromZero);
+        var artwork = WorkspaceArtworkPicker.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, artworkId, StringComparison.Ordinal));
+        if (artwork is null && draft?.ArtworkId is not null)
+        {
+            // An imported image can be removed while this editor still has a draft.
+            // Do not leave an empty selector and imply that a missing image is applicable.
+            draft = draft with { ArtworkId = null };
+            if (draft.Placement is null && draft.Opacity is null)
+            {
+                _workspaceArtworkDrafts.Remove(draft.Workspace);
+                draft = null;
+            }
+            else
+                _workspaceArtworkDrafts[draft.Workspace] = draft;
+            artwork = WorkspaceArtworkPicker.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => Equals(item.Tag, saved.ArtworkId));
+        }
+        WorkspaceArtworkPicker.SelectedItem = artwork;
         WorkspaceArtworkPlacement.SelectedItem = WorkspaceArtworkPlacement.Items.OfType<RadioButton>()
-            .FirstOrDefault(item => Equals(item.Tag, value.Placement));
-        WorkspaceArtworkOpacity.Value = Math.Round(value.Opacity * 100, MidpointRounding.AwayFromZero);
-        WorkspaceArtworkOpacityText.Text = $"{WorkspaceArtworkOpacity.Value:0}%";
-        WorkspaceArtworkStatusText.Text = preferences.WorkspaceArtworkOverrides.ContainsKey(workspace)
-            ? "此工作区正在使用单独的图片设置。" : "此工作区跟随全局背景。";
+            .FirstOrDefault(item => string.Equals(item.Tag as string, placement, StringComparison.Ordinal));
+        WorkspaceArtworkOpacity.Value = opacity;
+        WorkspaceArtworkOpacityText.Text = $"{opacity:0}%";
+        WorkspaceArtworkStatusText.Text = draft is not null
+            ? "此工作区有尚未应用的图片设置。"
+            : AppearanceController.Current.WorkspaceArtworkOverrides.ContainsKey(workspace)
+                ? "此工作区正在使用单独的图片设置。"
+                : "此工作区跟随全局背景。";
     }
 
     private string PageTextWorkspaceId => (PageTextWorkspace.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
 
     private void PopulatePageText(AppearancePreferences preferences)
     {
-        var text = preferences.PageTextFor(PageTextWorkspaceId);
+        _pageTextWorkspace = PageTextWorkspaceId;
+        var text = CurrentPageTextDraft() ?? preferences.PageTextFor(PageTextWorkspaceId);
         PageTextSection.Text = text.Section;
         PageTextHeading.Text = text.Heading;
         PageTextDescription.Text = text.Description;
         PageTextIdle.Text = text.Idle;
     }
 
+    private WorkspacePageText? CurrentPageTextDraft()
+    {
+        var workspace = PageTextWorkspaceId;
+        return _pageTextDrafts.TryGetValue(workspace, out var text)
+            ? text : null;
+    }
+
+    private void StorePageTextDraft()
+    {
+        if (_refreshing) return;
+        // Keep exactly what the person typed while they move between workspaces.
+        // Normalization belongs to the explicit save path, not a draft restore.
+        var draft = new WorkspacePageText(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text);
+        if (draft == AppearanceController.Current.PageTextFor(_pageTextWorkspace))
+        {
+            _pageTextDrafts.Remove(_pageTextWorkspace);
+            return;
+        }
+        _pageTextDrafts[_pageTextWorkspace] = draft;
+    }
+
+    private void WorkspaceArtworkDraft_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        StoreWorkspaceArtworkDraft();
+    }
+
+    private void PageTextDraft_Changed(object sender, TextChangedEventArgs e)
+    {
+        StorePageTextDraft();
+    }
+
     private void PageTextWorkspace_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_refreshing) PopulatePageText(AppearanceController.Current);
+        if (_refreshing) return;
+        StorePageTextDraft();
+        _refreshing = true;
+        try
+        {
+            PopulatePageText(AppearanceController.Current);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
     }
 
     private void SavePageText_Click(object sender, RoutedEventArgs e)
-        => TryApply(() => AppearanceController.SetPageText(PageTextWorkspaceId,
-            new(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text)), "首页文字已保存。");
+    {
+        var workspace = PageTextWorkspaceId;
+        var draft = CurrentPageTextDraft();
+        _pageTextDrafts.Remove(workspace);
+        if (!TryApply(() => AppearanceController.SetPageText(workspace,
+                new(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text)), "首页文字已保存。")
+            && draft is not null)
+            _pageTextDrafts[workspace] = draft;
+    }
 
     private void ResetPageText_Click(object sender, RoutedEventArgs e)
-        => TryApply(() => AppearanceController.SetPageText(PageTextWorkspaceId, null), "此工作区已恢复默认文字。");
+    {
+        var workspace = PageTextWorkspaceId;
+        var draft = CurrentPageTextDraft();
+        _pageTextDrafts.Remove(workspace);
+        if (!TryApply(() => AppearanceController.SetPageText(workspace, null), "此工作区已恢复默认文字。")
+            && draft is not null)
+            _pageTextDrafts[workspace] = draft;
+    }
 
     private void WorkspaceArtworkWorkspacePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_refreshing) Refresh();
+        if (_refreshing) return;
+        StoreWorkspaceArtworkDraft();
+        Refresh();
     }
 
     private void ApplyWorkspaceArtwork_Click(object sender, RoutedEventArgs e) => SaveWorkspaceArtwork();
@@ -542,6 +658,7 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         if (_refreshing) return;
         WorkspaceArtworkOpacityText.Text = $"{args.NewValue:0}%";
+        StoreWorkspaceArtworkDraft();
     }
 
     private void SaveWorkspaceArtwork()
@@ -550,14 +667,21 @@ public sealed partial class AppearanceSettingsView : UserControl
             || WorkspaceArtworkWorkspacePicker.SelectedItem is not ComboBoxItem { Tag: string workspace }
             || WorkspaceArtworkPicker.SelectedItem is not ComboBoxItem { Tag: string artworkId }
             || WorkspaceArtworkPlacement.SelectedItem is not RadioButton { Tag: string placement }) return;
-        TryApply(() => AppearanceController.SetWorkspaceArtwork(workspace, artworkId, placement, WorkspaceArtworkOpacity.Value / 100d),
-            "已保存此工作区的图片设置。");
+        var draft = CurrentWorkspaceArtworkDraft();
+        _workspaceArtworkDrafts.Remove(workspace);
+        if (!TryApply(() => AppearanceController.SetWorkspaceArtwork(workspace, artworkId, placement, WorkspaceArtworkOpacity.Value / 100d),
+                "已保存此工作区的图片设置。") && draft is not null)
+            _workspaceArtworkDrafts[workspace] = draft;
     }
 
     private void ClearWorkspaceArtworkButton_Click(object sender, RoutedEventArgs e)
     {
         if (WorkspaceArtworkWorkspacePicker.SelectedItem is not ComboBoxItem { Tag: string workspace }) return;
-        TryApply(() => AppearanceController.ClearWorkspaceArtwork(workspace), "已恢复工作区跟随全局背景。");
+        var draft = CurrentWorkspaceArtworkDraft();
+        _workspaceArtworkDrafts.Remove(workspace);
+        if (!TryApply(() => AppearanceController.ClearWorkspaceArtwork(workspace), "已恢复工作区跟随全局背景。")
+            && draft is not null)
+            _workspaceArtworkDrafts[workspace] = draft;
     }
     private void ApplyCustomColorsButton_Click(object sender, RoutedEventArgs e)
     {
@@ -710,7 +834,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         });
     }
 
-    private void TryApply(Action apply, string success)
+    private bool TryApply(Action apply, string success)
     {
         try
         {
@@ -724,10 +848,12 @@ public sealed partial class AppearanceSettingsView : UserControl
                 _pendingFeedback = null;
                 Refresh(feedback);
             }
+            return true;
         }
         catch (Exception error)
         {
             AppearanceFeedbackText.Text = $"外观未能应用：{error.Message}";
+            return false;
         }
     }
 

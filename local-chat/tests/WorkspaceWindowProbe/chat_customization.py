@@ -20,6 +20,15 @@ def _wait(predicate, seconds=5):
     raise AssertionError("chat customisation control did not settle")
 
 
+def _normalized_lines(value):
+    """Compare TextBox content by text, not the platform's line-ending form."""
+    return (value or "").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _starter_prompt(client):
+    return _normalized_lines(client.req("value", "StarterModulePromptSetting")["value"])
+
+
 def _open_instruction(client):
     if "ChatInstructionButton" in client.req("rects")["bounds"]:
         client.click("ChatInstructionButton")
@@ -90,6 +99,41 @@ def verify(client, root):
     client.toggle("StarterPinnedSetting")
     _wait(lambda: next(item["Pinned"] for item in run.get(starters_path)["Custom"] if item["Id"] == custom_id))
 
+    # Selection and creation must leave an unsaved starter draft intact. Use the
+    # ordinary popup route for the selection attempt, because direct assignment
+    # would skip the control's normal SelectionChanged protection.
+    saved_prompt = "把这段内容整理成三点。"
+    draft_prompt = saved_prompt + "\n并保留未确定事项。"
+    client.set_value("StarterModulePromptSetting", draft_prompt)
+    client.click("NewStarterModuleButton")
+    assert client.req("value", "StarterModuleSelectionFeedback")["value"] == (
+        "当前编辑稿尚未保存。请先保存或放弃编辑后再新建模块。")
+    actual_draft_prompt = _starter_prompt(client)
+    assert actual_draft_prompt == draft_prompt, (
+        "Blocked new starter creation changed the draft prompt. "
+        f"expected={draft_prompt!r}, actual={actual_draft_prompt!r}")
+    client.popup_select("StarterModulePicker", "organize")
+    assert client.req("value", "StarterModuleSelectionFeedback")["value"] == (
+        "当前编辑稿尚未保存。请先保存或放弃编辑后再切换模块。")
+    actual_draft_prompt = _starter_prompt(client)
+    assert actual_draft_prompt == draft_prompt, (
+        "Blocked starter selection changed the draft prompt. "
+        f"expected={draft_prompt!r}, actual={actual_draft_prompt!r}")
+
+    # Immediate pinning is allowed while the text draft remains unsaved. The
+    # refreshed saved snapshot must retain that pin state when the text draft
+    # is discarded, rather than restoring the value from before the toggle.
+    client.toggle("StarterPinnedSetting")
+    _wait(lambda: not next(item["Pinned"] for item in run.get(starters_path)["Custom"] if item["Id"] == custom_id))
+    client.click("DiscardStarterModuleButton")
+    custom = next(item for item in run.get(starters_path)["Custom"] if item["Id"] == custom_id)
+    assert not client.toggle_state("StarterPinnedSetting")["isOn"] and not custom["Pinned"], (
+        "Discarding a text draft restored an earlier pin state")
+    assert client.req("value", "StarterModulePromptSetting")["value"] == saved_prompt == custom["Prompt"], (
+        "Discarding a text draft changed the saved shortcut prompt")
+    client.toggle("StarterPinnedSetting")
+    _wait(lambda: next(item["Pinned"] for item in run.get(starters_path)["Custom"] if item["Id"] == custom_id))
+
     client.click("TextSettingsSectionItem")
     client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
     client.set_value("ChatAttachMaxCharsSetting", "15001")
@@ -132,6 +176,12 @@ def verify(client, root):
             "stored": {item["id"]: item.get("systemInstruction", "") for item in run.get(sessions_path)["sessions"]},
             "displayed": client.req("value", "ChatInstructionSetting")["value"],
         },
-        "starterOrdering": {"customId": custom_id, "pinnedFirstNarrow": True, "restart": True},
+        "starterOrdering": {
+            "customId": custom_id,
+            "pinnedFirstNarrow": True,
+            "draftKeepsPromptOnBlockedNewAndSwitch": True,
+            "discardKeepsImmediatePinState": True,
+            "restart": True,
+        },
         "attachmentLength": {"value": 15001, "restart": True},
     }

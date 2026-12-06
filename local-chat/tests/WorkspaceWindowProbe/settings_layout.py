@@ -38,6 +38,7 @@ GENERAL_ONLY_CONTROLS = (
     "ShowVideoWorkspace",
     "ShowHanhuaWorkspace",
     "WorkspaceRecentCount",
+    "SessionSortModeSetting",
     "ChatCtrlEnterSetting",
     "VideoCtrlEnterSetting",
 )
@@ -204,6 +205,39 @@ def verify_tab_interaction(client, label, errors):
     }
 
 
+def verify_settings_order(client, label, errors, *, screenshots=None):
+    # Measure each freshly opened tab before scrolling to any individual field.
+    # The ordinary 1.0.7 window put both the prompt editor and Save below the
+    # viewport, and put the whole-page reset beside the unrelated height action.
+    order = {
+        "Reading": ("ReadingBodyFontSizeSetting", "RestoreAutomaticInputHeightButton",
+                    "ResetWorkspaceLayoutButton", "ResetReadingLayoutButton"),
+        "Appearance": ("AppearancePresetPine", "AppearanceArtworkPicker", "AppearanceIconPicker",
+                       "WorkspaceArtworkWorkspacePicker", "AppearanceStyleManagerExpander"),
+        "Starter": ("StarterModulePicker", "StarterModulePromptSetting", "SaveStarterModuleButton",
+                    "StarterPinnedSetting", "StarterOrderList"),
+    }
+    positions = {}
+    for page, controls in order.items():
+        client.click(page + "SettingsSectionItem")
+        first = controls[0]
+        wait_for_settled_bounds(client, first)
+        bounds = client.req("rects")["bounds"]
+        viewport = settings_layout(client)["contentViewport"]
+        measured = {key: require_rect(bounds.get(key), key) for key in controls}
+        for earlier, later in zip(controls, controls[1:]):
+            if measured[earlier]["y"] + measured[earlier]["h"] > measured[later]["y"] + LAYOUT_TOLERANCE:
+                errors.append(f"{label}/{page}: {earlier} must precede {later}")
+        if page == "Starter" and label == "ordinary":
+            for control in ("StarterModulePromptSetting", "SaveStarterModuleButton"):
+                if not contains(viewport, measured[control]):
+                    errors.append(f"{label}/{page}: {control} is not on the opening screen")
+        positions[page] = {"controls": measured, "viewport": viewport}
+        if screenshots is not None:
+            client.shot(screenshots / f"ordinary-{page.lower()}-settings.png")
+    return positions
+
+
 def verify_tab_density(client, label, expected, errors):
     layout = settings_layout(client)
     labels = layout.get("tabLabels") or {}
@@ -241,6 +275,7 @@ def inspect(exe, out, receipt):
                 open_settings(client)
                 set_wide_reading(client, False)
                 receipt["states"]["ordinary"] = sample_pages(client, "ordinary", out, errors)
+                receipt["states"]["ordinarySettingsOrder"] = verify_settings_order(client, "ordinary", errors, screenshots=out)
                 receipt["states"]["ordinaryTabInteraction"] = verify_tab_interaction(client, "ordinary", errors)
 
                 # Windows system maximize is a distinct state from an artificially large
@@ -284,6 +319,7 @@ def inspect(exe, out, receipt):
                 set_wide_reading(client, False)
                 receipt["states"]["narrow"] = sample_pages(client, "narrow", out, errors)
                 receipt["states"]["narrowTabInteraction"] = verify_tab_interaction(client, "narrow", errors)
+                receipt["states"]["narrowSettingsOrder"] = verify_settings_order(client, "narrow", errors)
                 receipt["narrowCompactLabels"] = verify_tab_density(client, "narrow", {
                     "GeneralSettingsSectionItem": "通用",
                     "TextSettingsSectionItem": "文本",

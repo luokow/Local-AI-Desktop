@@ -38,6 +38,11 @@ public sealed partial class StarterSettingsView : UserControl
             var selected = items.FirstOrDefault(item => item.Id == _selectedId) ?? items.FirstOrDefault();
             if (CanKeepDraft(selected))
             {
+                if (_selectedId is not null)
+                {
+                    _saved = selected;
+                    StarterPinnedToggle.IsOn = selected?.Pinned ?? false;
+                }
                 StarterModulePicker.SelectedItem = StarterModulePicker.Items.OfType<ComboBoxItem>()
                     .FirstOrDefault(item => (item.Tag as StarterModule)?.Id == _selectedId);
                 UpdateDraftStatus();
@@ -67,7 +72,7 @@ public sealed partial class StarterSettingsView : UserControl
             StarterModulePicker.SelectedItem = StarterModulePicker.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => (item.Tag as StarterModule)?.Id == _selectedId);
             _refreshing = false;
-            StarterModuleFeedbackText.Text = "当前编辑稿尚未保存。请先保存、放弃编辑或新建模块。";
+            SetSelectionFeedback("当前编辑稿尚未保存。请先保存或放弃编辑后再切换模块。");
             return;
         }
         SetSelected(selected);
@@ -77,7 +82,7 @@ public sealed partial class StarterSettingsView : UserControl
     {
         if (HasDraftChanges())
         {
-            StarterModuleFeedbackText.Text = "当前编辑稿尚未保存。请先保存或放弃编辑。";
+            SetSelectionFeedback("当前编辑稿尚未保存。请先保存或放弃编辑后再新建模块。");
             return;
         }
         _selectedId = null;
@@ -88,6 +93,7 @@ public sealed partial class StarterSettingsView : UserControl
         StarterModulePromptBox.Text = string.Empty;
         _refreshing = false;
         HideDeleteConfirm();
+        ClearSelectionFeedback();
         UpdateDraftStatus();
         StarterModuleNameBox.Focus(FocusState.Keyboard);
     }
@@ -228,6 +234,7 @@ public sealed partial class StarterSettingsView : UserControl
         _refreshing = false;
         HideDeleteConfirm();
         HideRestoreConfirm();
+        ClearSelectionFeedback();
         UpdateDraftStatus();
     }
 
@@ -250,6 +257,18 @@ public sealed partial class StarterSettingsView : UserControl
     {
         _pendingRestoreId = null;
         StarterRestoreConfirm.Visibility = Visibility.Collapsed;
+    }
+
+    private void SetSelectionFeedback(string message)
+    {
+        StarterSelectionFeedbackText.Text = message;
+        StarterSelectionFeedbackText.Visibility = Visibility.Visible;
+    }
+
+    private void ClearSelectionFeedback()
+    {
+        StarterSelectionFeedbackText.Text = string.Empty;
+        StarterSelectionFeedbackText.Visibility = Visibility.Collapsed;
     }
 
     private void StarterPinnedToggle_Toggled(object sender, RoutedEventArgs e)

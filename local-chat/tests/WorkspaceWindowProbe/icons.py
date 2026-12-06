@@ -157,7 +157,9 @@ def inspect(exe, out, receipt, root):
         saved = run.get(config)['Saved'][-1]
         assert saved['IconId'] == icon['Id'], saved
         client.click('AppearancePresetPine')
-        client.click('AppearanceManageStyle_' + saved['Id'])
+        preset_id = 'AppearancePreset' + saved['Id'][:1].upper() + saved['Id'][1:]
+        client.req('scroll-into-view', preset_id, 'center')
+        client.click(preset_id)
         assert run.get(config)['IconId'] == icon['Id']
         take_home('reapplied-icon-home.png',custom,list(assets.values()))
         steps.append('named-save-and-restore')

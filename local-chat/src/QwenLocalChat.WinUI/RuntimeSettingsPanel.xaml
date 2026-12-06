@@ -264,6 +264,12 @@
                             <toolkit:SettingsCard Header="最近项目数" Description="置顶项目始终单独保留。自动保存。">
                                 <NumberBox x:Name="WorkspaceRecentCount" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="WorkspaceRecentCount" AutomationProperties.Name="最近项目数" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValueChanged="WorkspaceRecentCount_Changed"/>
                             </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="对话列表排序" Description="即时生效，无需重启模型。">
+                                <ComboBox x:Name="SessionSortModeBox" AutomationProperties.AutomationId="SessionSortModeSetting" AutomationProperties.Name="对话列表排序" MinWidth="220" SelectedIndex="0" ToolTipService.ToolTip="创建时间：新建在上且聊天时不跳位；最近更新：刚聊过的会话排到最前">
+                                    <ComboBoxItem Content="按创建时间（新会话在上）" Tag="created" />
+                                    <ComboBoxItem Content="按最近更新（刚聊过的在上）" Tag="updated" />
+                                </ComboBox>
+                            </toolkit:SettingsCard>
                             <toolkit:SettingsCard Header="对话发送键" Description="自动保存。">
                                 <ToggleSwitch x:Name="ChatCtrlEnterSetting" AutomationProperties.AutomationId="ChatCtrlEnterSetting" OffContent="Enter 发送" OnContent="Ctrl+Enter 发送" Toggled="WorkspaceSendKey_Toggled"/>
                             </toolkit:SettingsCard>
@@ -345,14 +351,6 @@
                                     </toolkit:SettingsCard>
                                 </toolkit:SettingsExpander.Items>
                             </toolkit:SettingsExpander>
-
-                            <TextBlock Text="会话" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <toolkit:SettingsCard Header="列表排序" Description="即时生效，无需重启模型。">
-                                <ComboBox x:Name="SessionSortModeBox" AutomationProperties.AutomationId="SessionSortModeSetting" AutomationProperties.Name="列表排序" MinWidth="220" SelectedIndex="0" ToolTipService.ToolTip="创建时间：新建在上且聊天时不跳位；最近更新：刚聊过的会话排到最前">
-                                    <ComboBoxItem Content="按创建时间（新会话在上）" Tag="created" />
-                                    <ComboBoxItem Content="按最近更新（刚聊过的在上）" Tag="updated" />
-                                </ComboBox>
-                            </toolkit:SettingsCard>
 
                             <TextBlock Text="上下文与记忆" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
                             <TextBlock Text="上下文窗口需重启模型；历史轮数、召回、记忆和日志即时生效。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
@@ -696,8 +694,9 @@
                         </StackPanel>
 
                         <StackPanel x:Name="ReadingSettingsSection" Visibility="Collapsed" Spacing="4">
-                            <TextBlock Text="阅读与布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
-                            <TextBlock Text="字号与间距全局生效，调整后自动保存。字号单位为 Windows 逻辑像素（DIP）。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <TextBlock Text="各项自动保存。字号单位为 Windows 逻辑像素（DIP）。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,6" />
+                            <TextBlock Text="全局阅读显示" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
+                            <TextBlock Text="以下五项同时影响对话、视频和汉化。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
                             <toolkit:SettingsCard Header="正文字号">
                                 <NumberBox x:Name="ReadingBodyFontSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ReadingBodyFontSizeSetting" AutomationProperties.Name="正文字号" Minimum="12" Maximum="24" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="ReadingFontSize_ValueChanged" />
                             </toolkit:SettingsCard>
@@ -713,7 +712,7 @@
                             <toolkit:SettingsCard Header="紧凑密度" Description="收紧辅助间距。">
                                 <ToggleSwitch x:Name="CompactDensityToggle" AutomationProperties.AutomationId="CompactDensitySetting" AutomationProperties.Name="紧凑界面密度" OnContent="紧凑" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
                             </toolkit:SettingsCard>
-                            <TextBlock Text="各页布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,18,0,2" />
+                            <TextBlock Text="聊天阅读" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
                             <toolkit:SettingsCard Header="聊天阅读宽度">
                                 <ComboBox x:Name="ChatReadingWidthBox" AutomationProperties.AutomationId="ChatReadingWidthSetting" AutomationProperties.Name="聊天阅读宽度" SelectionChanged="ChatReadingWidthBox_SelectionChanged" MinWidth="180">
                                     <ComboBoxItem Content="标准（720）" Tag="720" />
@@ -724,16 +723,16 @@
                             <toolkit:SettingsCard Header="代码自动换行">
                                 <ToggleSwitch x:Name="WrapCodeToggle" AutomationProperties.AutomationId="WrapCodeSetting" AutomationProperties.Name="代码自动换行" OnContent="换行" OffContent="横向滚动" Toggled="ReadingLayoutToggle_Toggled" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="设置页宽幅布局">
+                            <toolkit:SettingsCard Header="设置页宽幅布局" Description="仅在窗口足够宽时展开设置内容列。">
                                 <ToggleSwitch x:Name="WideSettingsToggle" AutomationProperties.AutomationId="WideSettingsSetting" AutomationProperties.Name="设置页宽阅读" OnContent="宽" OffContent="标准" Toggled="ReadingLayoutToggle_Toggled" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="任务卡片高度" Description="对话、视频创作和游戏汉化共用手动高度。恢复后，各页按内容自动调整。">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="RestoreAutomaticInputHeightButton" AutomationProperties.AutomationId="RestoreAutomaticInputHeightButton" AutomationProperties.Name="三页恢复自动高度" Content="恢复自动高度" Click="RestoreAutomaticInputHeightButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
-                                    <Button x:Name="ResetReadingLayoutButton" AutomationProperties.AutomationId="ResetReadingLayoutButton" AutomationProperties.Name="恢复阅读与布局默认值" Content="恢复默认" Click="ResetReadingLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
-                                </StackPanel>
+                            <TextBlock Text="三页共同布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard Header="输入卡高度" Description="可在任一工作区拖动；对话、视频创作和游戏汉化共用。">
+                                <Button x:Name="RestoreAutomaticInputHeightButton" AutomationProperties.AutomationId="RestoreAutomaticInputHeightButton" AutomationProperties.Name="三页恢复自动高度" Content="恢复自动高度" Click="RestoreAutomaticInputHeightButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="重置页面布局" Description="重置所选页的专属布局。选对话、视频或汉化时，三页卡片也一起恢复自动高度。">
+                            <TextBlock x:Name="ReadingLayoutStatusText" AutomationProperties.AutomationId="ReadingLayoutStatus" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
+                            <TextBlock Text="按页恢复" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <toolkit:SettingsCard Header="重置页面布局" Description="只恢复所选页的专属布局。选对话、视频或汉化时，三页共用输入卡高度也会恢复自动。">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <ComboBox x:Name="LayoutWorkspaceBox" AutomationProperties.AutomationId="LayoutWorkspaceSetting" AutomationProperties.Name="要重置的页面布局" SelectionChanged="LayoutWorkspaceBox_SelectionChanged" MinWidth="140">
                                         <ComboBoxItem Content="聊天" Tag="chat" />
@@ -744,7 +743,9 @@
                                     <Button x:Name="ResetWorkspaceLayoutButton" AutomationProperties.AutomationId="ResetWorkspaceLayoutButton" AutomationProperties.Name="重置所选页面布局" Content="重置所选页" Click="ResetWorkspaceLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
-                            <TextBlock x:Name="ReadingLayoutStatusText" AutomationProperties.AutomationId="ReadingLayoutStatus" Style="{StaticResource SettingsSectionHintStyle}" />
+                            <toolkit:SettingsCard Header="恢复阅读与布局默认值" Description="恢复字号、密度、聊天阅读、设置宽度及其他布局偏好。不影响工作区显示、最近项目和提交键。">
+                                <Button x:Name="ResetReadingLayoutButton" AutomationProperties.AutomationId="ResetReadingLayoutButton" AutomationProperties.Name="恢复阅读与布局默认值" Content="恢复全部布局默认" Click="ResetReadingLayoutButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                            </toolkit:SettingsCard>
                         </StackPanel>
 
                         <local:AppearanceSettingsView x:Name="AppearanceSettingsSection" Visibility="Collapsed" />

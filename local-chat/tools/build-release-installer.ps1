@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '1.0.7',
+    [string]$Version = '1.0.8',
     [string]$BackendDirectory,
     [string]$Dotnet = 'dotnet',
     [string]$Iscc,

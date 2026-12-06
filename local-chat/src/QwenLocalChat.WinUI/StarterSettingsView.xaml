@@ -12,51 +12,35 @@
             Description="选择一个已有模块继续编辑，或创建一个新模块。"
             ContentAlignment="Vertical"
             HorizontalContentAlignment="Stretch">
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <ComboBox x:Name="StarterModulePicker"
-                          MinWidth="0"
-                          SelectionChanged="StarterModulePicker_SelectionChanged"
-                          AutomationProperties.AutomationId="StarterModulePicker"
-                          AutomationProperties.Name="当前快捷模块" />
-                <Button Grid.Column="1"
-                        Content="新建"
-                        Click="NewStarterModuleButton_Click"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        AutomationProperties.AutomationId="NewStarterModuleButton"
-                        AutomationProperties.Name="新建快捷模块" />
-            </Grid>
-        </toolkit:SettingsCard>
-
-        <toolkit:SettingsCard xmlns:toolkit="using:CommunityToolkit.WinUI.Controls" Header="拖动排序" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Description="置顶模块排在前面。可以在同组内拖动调整顺序。">
-            <ListView x:Name="StarterOrderList" CanReorderItems="True" AllowDrop="True" DragItemsCompleted="StarterOrderList_DragItemsCompleted" MaxHeight="180" AutomationProperties.AutomationId="StarterOrderList" AutomationProperties.Name="拖动排序快捷模块">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding Name}" Padding="4" />
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
-        </toolkit:SettingsCard>
-
-        <toolkit:SettingsCard
-            xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
-            Header="当前模块的首页顺序" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch"
-            Description="置顶模块会优先显示在聊天首页，窄窗口也会优先保留。">
-            <StackPanel Spacing="8">
-                <ToggleSwitch x:Name="StarterPinnedToggle" HorizontalAlignment="Left" OffContent="未置顶" OnContent="已置顶" Toggled="StarterPinnedToggle_Toggled" AutomationProperties.AutomationId="StarterPinnedSetting" AutomationProperties.Name="快捷模块置顶" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="上移" Click="MoveStarterModuleUpButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleUpButton" />
-                    <Button Content="下移" Click="MoveStarterModuleDownButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleDownButton" />
-                </StackPanel>
+            <StackPanel Spacing="6">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="StarterModulePicker"
+                              MinWidth="0"
+                              SelectionChanged="StarterModulePicker_SelectionChanged"
+                              AutomationProperties.AutomationId="StarterModulePicker"
+                              AutomationProperties.Name="当前快捷模块" />
+                    <Button Grid.Column="1"
+                            Content="新建"
+                            Click="NewStarterModuleButton_Click"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            AutomationProperties.AutomationId="NewStarterModuleButton"
+                            AutomationProperties.Name="新建快捷模块" />
+                </Grid>
+                <TextBlock x:Name="StarterSelectionFeedbackText"
+                           Visibility="Collapsed"
+                           Style="{StaticResource SettingsSectionHintStyle}"
+                           AutomationProperties.AutomationId="StarterModuleSelectionFeedback"
+                           AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </toolkit:SettingsCard>
 
         <toolkit:SettingsCard
             xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
-            Header="模块内容"
+            Header="编辑模块"
             Description="名称显示在聊天首页。提示词会原样填入输入框，发送前仍可修改。"
             ContentAlignment="Vertical"
             HorizontalContentAlignment="Stretch">
@@ -126,6 +110,31 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
+        </toolkit:SettingsCard>
+
+        <toolkit:SettingsCard
+            xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+            Header="首页显示顺序"
+            Description="置顶模块会优先显示在聊天首页，窄窗口也会优先保留。"
+            ContentAlignment="Vertical"
+            HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="8">
+                <ToggleSwitch x:Name="StarterPinnedToggle" HorizontalAlignment="Left" OffContent="未置顶" OnContent="已置顶" Toggled="StarterPinnedToggle_Toggled" AutomationProperties.AutomationId="StarterPinnedSetting" AutomationProperties.Name="快捷模块置顶" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="上移" Click="MoveStarterModuleUpButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleUpButton" />
+                    <Button Content="下移" Click="MoveStarterModuleDownButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleDownButton" />
+                </StackPanel>
+            </StackPanel>
+        </toolkit:SettingsCard>
+
+        <toolkit:SettingsCard xmlns:toolkit="using:CommunityToolkit.WinUI.Controls" Header="拖动排序" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch" Description="拖动只调整顺序。保存时置顶模块始终排在普通模块之前，跨组拖动不会改变置顶状态。">
+            <ListView x:Name="StarterOrderList" CanReorderItems="True" AllowDrop="True" SelectionMode="None" DragItemsCompleted="StarterOrderList_DragItemsCompleted" MaxHeight="180" AutomationProperties.AutomationId="StarterOrderList" AutomationProperties.Name="拖动排序快捷模块">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Name}" Padding="4" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
         </toolkit:SettingsCard>
 
         <toolkit:SettingsCard

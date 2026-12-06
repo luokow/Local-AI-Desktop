@@ -54,6 +54,9 @@ def capture_style(client, path, colors, artwork_ground):
 def inspect(client, config, out, receipt, open_appearance):
     def manage():
         client.expand("AppearanceStyleManagerExpander")
+        bounds = client.req("rects")["bounds"]
+        assert any(key.startswith("AppearanceEditStyle_") for key in bounds)
+        assert not any(key.startswith("AppearanceManageStyle_") for key in bounds), "Style manager duplicates the gallery's Apply action"
 
     def field(id, text):
         client.set_value("AppearanceStyle" + id, text)
@@ -115,7 +118,9 @@ def inspect(client, config, out, receipt, open_appearance):
     assert (edited["Name"], edited["Colors"], edited["ArtworkId"], edited["IconId"], edited["Placement"]) == (
         "晚间校色", colors, "folio", "cinema", "background")
     client.click("AppearancePresetCoast")
-    client.click("AppearanceManageStyle_" + key)
+    preset_id = "AppearancePreset" + key[:1].upper() + key[1:]
+    client.req("scroll-into-view", preset_id, "center")
+    client.click(preset_id)
     assert run.get(config)["IconId"] == "cinema" and run.get(config)["Placement"] == "background"
     client.select("AppearanceIconPicker", "orbit")
     assert run.get(config)["PaletteId"] == key

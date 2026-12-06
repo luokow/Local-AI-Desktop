@@ -9,6 +9,7 @@ import traceback
 from PIL import Image
 
 import run
+import reading_scope
 import toggle_theme
 from footer_actions import open_settings, wait_until
 from operations import wait_for_workspace
@@ -104,6 +105,7 @@ def navigation(client, root):
     client.click("ChatModeItem")
     open_settings(client, "GeneralSettingsSectionItem", "StartupSettingsExpander")
     workspace_checkbox_glyphs = _assert_workspace_checkbox_glyphs(client)
+    client.select("SessionSortModeSetting", "updated")
     client.expand("StartupSettingsExpander")
     client.select("StartupPageSetting", "video")
     client.click("TextSettingsSectionItem")
@@ -117,6 +119,7 @@ def navigation(client, root):
     client.expand("StartupSettingsExpander")
     assert client.req("selected", "StartupPageSetting")["id"] == "video", (
         "Changing settings sections or text profiles discarded the unsaved general startup draft")
+    assert client.req("selected", "SessionSortModeSetting")["id"] == "updated"
     client.click("TextSettingsSectionItem")
     client.select("TextModelProfileSetting", "qwen-local")
     client.click("GeneralSettingsSectionItem")
@@ -132,6 +135,7 @@ def navigation(client, root):
         "General reset did not restore the startup model default")
     assert client.toggle_state("ModelExclusivitySetting")["isOn"], (
         "General reset did not restore model exclusivity")
+    assert client.req("selected", "SessionSortModeSetting")["id"] == "updated", "Startup reset changed the list order"
     assert client.toggle_state("VideoCtrlEnterSetting")["isOn"], (
         "General reset reset an immediate workspace preference")
     client.toggle("VideoCtrlEnterSetting")
@@ -167,6 +171,7 @@ def navigation(client, root):
     client.req("scroll-into-view", "SaveSettingsButton", "center")
     client.click("SaveSettingsButton")
     wait_until(client, lambda: run.get(settings_path).get("startup_page") == "video")
+    assert run.get(settings_path)["session_sort_mode"] == "updated"
     client.stop()
     client.history = False
     client.start(preserve_settings=True)
@@ -176,7 +181,11 @@ def navigation(client, root):
     client.expand("StartupSettingsExpander")
     assert client.req("selected", "StartupPageSetting")["id"] == "video", (
         "Saved General startup setting did not reload after restart")
-    client.click("CloseSettingsButton")
+    assert client.req("selected", "SessionSortModeSetting")["id"] == "updated"
+    client.select("SessionSortModeSetting", "created")
+    client.click("SaveSettingsButton")
+    wait_until(client, lambda: run.get(settings_path).get("session_sort_mode") == "created")
+    wait_until(client, lambda: "CloseSettingsButton" not in client.req("rects")["bounds"])
 
     # The remaining exercise starts from chat and intentionally leaves the
     # saved startup setting in the private probe root only.
@@ -274,12 +283,13 @@ def main(exe, out):
     name = "LocalAICustom" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
     try:
-        for section in ("navigation", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme"):
+        seeds = {"reading_scope": reading_scope.seed, "toggle_theme": toggle_theme.seed_custom_palette}
+        for section in ("navigation", "reading_scope", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme"):
             with tempfile.TemporaryDirectory(prefix="localai-options-") as temp:
                 root = Path(temp)
                 client = run.Client(exe, root, False, history=section != "workspace_copy", desktop=(name, desktop))
                 try:
-                    client.start(configure=toggle_theme.seed_custom_palette if section == "toggle_theme" else None)
+                    client.start(configure=seeds.get(section))
                     wait_for_workspace(client)
                     client.resize(960, 740)
                     fn = navigation if section == "navigation" else importlib.import_module(section).verify

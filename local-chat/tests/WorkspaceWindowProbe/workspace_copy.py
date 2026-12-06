@@ -55,6 +55,31 @@ def verify(client, root):
     client.resize(944, 732)
     client.click("CloseSettingsButton")
     open_settings(client, "AppearanceSettingsSectionItem", "PageTextWorkspace")
+    client.select("PageTextWorkspace", "chat")
+    original_chat = read(client, "PageTextHeading")
+    draft_heading = "尚未保存的对话标题 "
+    client.set_value("PageTextHeading", draft_heading)
+    client.select("WorkspaceArtworkWorkspacePicker", "video")
+    assert read(client, "PageTextHeading") == draft_heading, "Changing artwork target discarded the text draft"
+    client.select("WorkspaceArtworkPicker", "cinema")
+    client.select("WorkspaceArtworkWorkspacePicker", "chat")
+    client.select("PageTextWorkspace", "hanhua")
+    client.click("AppearancePresetCoast")
+    assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "coast", "A visited but unedited workspace stopped following the theme"
+    client.set_value("WorkspaceArtworkOpacity", "32")
+    client.popup_select("AppearanceArtworkPicker", "folio")
+    assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "folio"
+    client.select("WorkspaceArtworkWorkspacePicker", "hanhua")
+    client.select("WorkspaceArtworkWorkspacePicker", "chat")
+    assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "folio"
+    assert float(read(client, "WorkspaceArtworkOpacity")) == 32, "Following a new global image discarded the opacity edit"
+    client.select("WorkspaceArtworkWorkspacePicker", "video")
+    client.select("PageTextWorkspace", "chat")
+    assert read(client, "PageTextHeading") == draft_heading
+    assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "cinema"
+    client.click("ResetPageText")
+    assert read(client, "PageTextHeading") == original_chat
+    assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "cinema", "Resetting text replaced the artwork draft"
     original = {}
     for key in PAGES:
         client.select("PageTextWorkspace", key)

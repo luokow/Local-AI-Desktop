@@ -584,6 +584,7 @@ public static class StartupHook
     private static string? SelectionKey(object item) => item switch
     {
         FrameworkElement { Tag: string tag } => tag,
+        FrameworkElement { Tag: { } tag } => tag.GetType().GetProperty("Id")?.GetValue(tag)?.ToString(),
         string key => key,
         _ => item.GetType().GetProperty("Id")?.GetValue(item)?.ToString()
     };
