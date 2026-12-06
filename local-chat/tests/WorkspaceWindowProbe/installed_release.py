@@ -150,7 +150,7 @@ def verify_window_icon(icon_script, executable, client):
         f"  $_ | Out-String | Set-Content -LiteralPath {powershell_literal(error_path)} -Encoding UTF8\n"
         "  exit 1\n"
         "}\n",
-        encoding="utf-8")
+        encoding="utf-8-sig")  # Windows PowerShell 5 reads scripts without a BOM in the system code page.
     startup = proc.STARTUPINFO()
     startup.lpDesktop = client.dname
     powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
@@ -169,7 +169,7 @@ def verify_window_icon(icon_script, executable, client):
         thread.Close()
         process.Close()
     if exit_code:
-        message = error_path.read_text(encoding="utf-8") if error_path.exists() else f"exit code {exit_code}"
+        message = error_path.read_text(encoding="utf-8-sig") if error_path.exists() else f"exit code {exit_code}"
         raise RuntimeError(f"Installed window icon verification failed: {message.strip()}")
     result = json.loads(result_path.read_text(encoding="utf-8-sig"))
     window = result.get("Window") or {}
