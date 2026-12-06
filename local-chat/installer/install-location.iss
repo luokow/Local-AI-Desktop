@@ -2,6 +2,12 @@
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7E1A7C6-424E-498B-A53E-0137CE1C5920}_is1';
   ProgramName = '{#AppExe}';
+  FileShareRead = 1;
+  FileShareWrite = 2;
+  FileShareDelete = 4;
+  OpenExisting = 3;
+  FileFlagBackupSemantics = $02000000;
+  InvalidHandleValue = -1;
 
 var
   PreviousDir, OldUninstaller: String;
@@ -10,9 +16,70 @@ var
 function DriveType(const Root: String): Cardinal;
   external 'GetDriveTypeW@kernel32.dll stdcall';
 
+function CreateFileForDirectory(const FileName: String; DesiredAccess, ShareMode: Cardinal;
+  SecurityAttributes: Integer; CreationDisposition, FlagsAndAttributes: Cardinal;
+  TemplateFile: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+
+function GetFinalPathNameByHandle(Handle: THandle; FilePath: String;
+  FilePathLength, Flags: Cardinal): Cardinal;
+  external 'GetFinalPathNameByHandleW@kernel32.dll stdcall';
+
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
 function NormalDir(const Path: String): String;
 begin
   Result := RemoveBackslashUnlessRoot(ExpandFileName(Path));
+end;
+
+function FinalExistingDirectory(const ExistingDirectory: String): String;
+var
+  Handle: THandle;
+  Buffer: String;
+  Size: Cardinal;
+begin
+  Result := '';
+  Handle := CreateFileForDirectory(ExistingDirectory, 0,
+    FileShareRead or FileShareWrite or FileShareDelete, 0, OpenExisting,
+    FileFlagBackupSemantics, 0);
+  if Handle = InvalidHandleValue then
+    exit;
+  try
+    SetLength(Buffer, 32768);
+    Size := GetFinalPathNameByHandle(Handle, Buffer, Length(Buffer), 0);
+  finally
+    CloseHandle(Handle);
+  end;
+  if (Size = 0) or (Size >= Length(Buffer)) then
+    exit;
+  SetLength(Buffer, Size);
+  if Copy(Buffer, 1, 8) = '\\?\UNC\' then
+    Buffer := '\\' + Copy(Buffer, 9, Length(Buffer))
+  else if Copy(Buffer, 1, 4) = '\\?\' then
+    Buffer := Copy(Buffer, 5, Length(Buffer));
+  Result := RemoveBackslashUnlessRoot(Buffer);
+end;
+
+function PhysicalDirectory(const Path: String): String;
+var
+  Candidate, Tail, Segment: String;
+begin
+  Result := '';
+  Candidate := NormalDir(Path);
+  Tail := '';
+  while not DirExists(Candidate) do begin
+    Segment := ExtractFileName(Candidate);
+    Candidate := ExtractFileDir(Candidate);
+    if (Segment = '') or (Candidate = '') then
+      exit;
+    Tail := Segment + '\' + Tail;
+  end;
+  Result := FinalExistingDirectory(Candidate);
+  if Result = '' then
+    exit;
+  if Tail <> '' then
+    Result := NormalDir(AddBackslash(Result) + Tail);
 end;
 
 function WritableDirectory(const Path: String): Boolean;
@@ -52,13 +119,21 @@ begin
 end;
 
 function LocationError(const Target: String): String;
+var
+  PhysicalPrevious, PhysicalTarget: String;
 begin
   Result := '';
   if (ExtractFileDir(Target) = Target) or InsideOrEqual(Target, NormalDir(ExpandConstant('{win}'))) then
     Result := '请选择普通安装文件夹，不能选择磁盘根目录或 Windows 系统目录。'
-  else if (PreviousDir <> '') and (CompareText(PreviousDir, Target) <> 0) and
-      (InsideOrEqual(Target, PreviousDir) or InsideOrEqual(PreviousDir, Target)) then
-    Result := '新旧安装目录不能互相包含。请选择独立文件夹。';
+  else if (PreviousDir <> '') and (CompareText(PreviousDir, Target) <> 0) then begin
+    PhysicalPrevious := PhysicalDirectory(PreviousDir);
+    PhysicalTarget := PhysicalDirectory(Target);
+    if (PhysicalPrevious = '') or (PhysicalTarget = '') then
+      Result := '无法验证新旧安装目录是否独立。请使用原安装目录升级，或选择本机其他普通文件夹。'
+    else if InsideOrEqual(PhysicalTarget, PhysicalPrevious) or
+        InsideOrEqual(PhysicalPrevious, PhysicalTarget) then
+      Result := '新旧安装目录不能互相包含或指向同一位置。请选择独立文件夹。';
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

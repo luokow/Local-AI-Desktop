@@ -141,7 +141,8 @@ def verify(installer, expected, output, install):
     win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
     process = None
     try:
-        cmd = subprocess.list2cmdline([str(installer), "/CURRENTUSER", "/SP-", "/NORESTART"])
+        cmd = subprocess.list2cmdline([str(installer), "/CURRENTUSER", "/SP-", "/NORESTART",
+                                      "/LOG=" + str((output / "setup.log").resolve())])
         environment = dict(os.environ, LOCAL_AI_USER_ROOT=str(output / "isolated-user-data")) if install else None
         process, thread, _, _ = win32process.CreateProcess(str(installer), cmd, None, None,
             False, con.CREATE_SUSPENDED, environment, str(installer.parent), info)
@@ -179,8 +180,13 @@ def verify(installer, expected, output, install):
             screenshot(window, output / "ready.png")
             if install:
                 click(window, "安装")
-                wait_for(lambda: any("Local AI 已安装" == caption(c) for c in controls(window)),
-                         "Chinese completion page", timeout=180)
+                def finished():
+                    dialog = window_by_class("TTaskDialogForm") or window_by_class("#32770")
+                    if dialog:
+                        raise AssertionError("Setup reported: " + ascii([caption(c) for c in controls(dialog)
+                                                                      if caption(c)]))
+                    return any("Local AI 已安装" == caption(c) for c in controls(window))
+                wait_for(finished, "Chinese completion page", timeout=180)
                 screenshot(window, output / "finished.png")
                 # The only post-install task is Launch Local AI; clear its native checkbox.
                 launch = next(c for c in controls(window) if gui.GetClassName(c) == "TNewCheckListBox")

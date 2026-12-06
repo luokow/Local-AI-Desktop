@@ -68,6 +68,47 @@ function Ensure-WorkspacePointer([string] $LegacyWorkspace) {
     return [ordered]@{ Action = 'Created'; Pointer = $pointer; Workspace = $LegacyWorkspace }
 }
 
+function Resolve-ExistingFilePath([string] $Path) {
+    if (-not ('LocalAiMigrationPathIdentity' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public static class LocalAiMigrationPathIdentity
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern uint GetFinalPathNameByHandle(
+        SafeFileHandle file, StringBuilder path, uint capacity, uint flags);
+}
+'@
+    }
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    try {
+        $buffer = New-Object Text.StringBuilder 32768
+        $length = [LocalAiMigrationPathIdentity]::GetFinalPathNameByHandle($stream.SafeFileHandle, $buffer, $buffer.Capacity, 0)
+        if ($length -eq 0 -or $length -ge $buffer.Capacity) {
+            throw "Cannot resolve the installed executable path: $Path"
+        }
+        return $buffer.ToString()
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
+function Same-ExistingFile([string] $First, [string] $Second) {
+    if (!(Test-Path -LiteralPath $First -PathType Leaf) -or !(Test-Path -LiteralPath $Second -PathType Leaf)) {
+        return $false
+    }
+    if ([string]::Equals([IO.Path]::GetFullPath($First), [IO.Path]::GetFullPath($Second), [StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+    return [string]::Equals((Resolve-ExistingFilePath $First), (Resolve-ExistingFilePath $Second), [StringComparison]::OrdinalIgnoreCase)
+}
+
 function Assert-NewApplicationEntry {
     if (!(Test-Path -LiteralPath $NewExecutablePath -PathType Leaf)) {
         throw "The new Local AI executable was not installed: $NewExecutablePath"
@@ -77,7 +118,7 @@ function Assert-NewApplicationEntry {
     }
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($StartShortcutPath)
-    if ([IO.Path]::GetFullPath($shortcut.TargetPath) -ne [IO.Path]::GetFullPath($NewExecutablePath)) {
+    if (!(Same-ExistingFile $shortcut.TargetPath $NewExecutablePath)) {
         throw 'The new Local AI Start menu shortcut does not target the installed executable.'
     }
 }
@@ -114,7 +155,7 @@ function Update-LegacyDesktopShortcut {
     $shortcut.Save()
 
     $updated = $shell.CreateShortcut($DesktopShortcutPath)
-    if ([IO.Path]::GetFullPath($updated.TargetPath) -ine [IO.Path]::GetFullPath($NewExecutablePath) -or
+    if (!(Same-ExistingFile $updated.TargetPath $NewExecutablePath) -or
         ![string]::IsNullOrEmpty($updated.Arguments)) {
         throw 'The legacy desktop shortcut did not update to the installed Local AI executable.'
     }

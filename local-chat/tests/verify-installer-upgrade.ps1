@@ -54,6 +54,22 @@ if ((Split-Path $defaultUninstaller) -ne $defaultDirectory -or
     (Split-Path $defaultUninstaller -Leaf) -notmatch '^unins\d{3}\.exe$' -or !(Test-Path -LiteralPath $defaultUninstaller -PathType Leaf)) {
     throw 'A fresh install did not register its uninstaller inside the default directory.'
 }
+# A different name for the installed directory must never trigger a relocation
+# that uninstalls the files just written. Exercise a not-yet-created child too.
+$alias = Join-Path $env:RUNNER_TEMP 'LocalAI-program-directory-junction'
+$junction = New-Item -ItemType Junction -Path $alias -Target $defaultDirectory -ErrorAction Stop
+try {
+    foreach ($unsafeDirectory in @($alias, (Join-Path $alias 'Nested'))) {
+        $blocked = Start-Process -FilePath $Installer -ArgumentList @('/CURRENTUSER', '/VERYSILENT',
+            '/SUPPRESSMSGBOXES', '/NORESTART', ('/DIR="' + $unsafeDirectory + '"')) -Wait -PassThru -WindowStyle Hidden
+        if ($blocked.ExitCode -eq 0 -or (Get-LocalAiInstalledRelease).InstallLocation -ne $defaultDirectory -or
+            !(Test-Path -LiteralPath $defaultExecutable -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $alias 'Nested'))) {
+            throw 'Relocation through an alias of the installed directory was not safely rejected.'
+        }
+    }
+} finally {
+    if ($junction.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($junction.FullName) }
+}
 $removeDefault = Start-Process -FilePath $defaultUninstaller -ArgumentList @(
     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="' + (Join-Path $env:RUNNER_TEMP 'LocalAI-default-uninstall.log') + '"')
 ) -WindowStyle Hidden -Wait -PassThru

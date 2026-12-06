@@ -60,6 +60,33 @@ try {
     if ((Get-Content -LiteralPath $pointer -Raw -Encoding utf8).Trim() -ne $expectedRoot) { throw 'Legacy workspace pointer was not created.' }
     if (!(Test-Path -LiteralPath (Join-Path $expectedRoot 'data\sessions.json'))) { throw 'Legacy sessions were changed.' }
 
+    $programDir = Join-Path $normal.Case 'new'
+    $exe = Join-Path $programDir 'QwenLocalChat.WinUI.exe'
+    $shortcut = Join-Path $programDir 'Local AI.lnk'
+    $alias = Join-Path $normal.Case 'linked-program-directory'
+    $shellFileSystem = New-Object -ComObject Scripting.FileSystemObject
+    $shortName = $shellFileSystem.GetFile($exe).ShortPath
+    $other = Join-Path $programDir 'other.exe'
+    [IO.File]::WriteAllBytes($other, [byte[]](2))
+    $junction = New-Item -ItemType Junction -Path $alias -Target $programDir -ErrorAction Stop
+    try {
+        $cases = @(
+            @{ Path = (Join-Path $alias 'QwenLocalChat.WinUI.exe'); Status = 'WouldRemove' }
+            @{ Path = $other; Status = 'Blocked' }
+        )
+        if ($shortName -and $shortName -ne $exe) {
+            $cases += @{ Path = $shortName; Status = 'WouldRemove' }
+        }
+        foreach ($sample in $cases) {
+            $result = Join-Path $normal.Case 'path-result.json'
+            & $migration -ResultPath $result -UserDataRoot (Join-Path $normal.Case 'user') -NewExecutablePath $sample.Path -StartShortcutPath $shortcut -PackageJson (Join-Path $normal.Case 'package.json') -Simulate
+            $response = Get-Content -LiteralPath $result -Raw -Encoding utf8 | ConvertFrom-Json
+            if ($response.Status -ne $sample.Status) { throw "Unexpected executable identity at $($sample.Path): $($response.Status)" }
+        }
+    } finally {
+        if ($junction.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($junction.FullName) }
+    }
+
     $videoOnly = Invoke-Fixture 'video-only' { param($case) New-PackageFixture $case -WorkspaceFiles @('video-sessions.json') } 'WouldRemove'
     if (!(Test-Path -LiteralPath (Join-Path $videoOnly.Case 'user\workspace.txt'))) {
         throw 'Video-only legacy data did not create a workspace pointer.'
