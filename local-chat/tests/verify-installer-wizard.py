@@ -185,7 +185,7 @@ def verify(installer, expected, output, install):
                     if dialog:
                         raise AssertionError("Setup reported: " + ascii([caption(c) for c in controls(dialog)
                                                                       if caption(c)]))
-                    return any("Local AI 已安装" == caption(c) for c in controls(window))
+                    return any(caption(c).strip() == "Local AI 已安装" for c in controls(window))
                 wait_for(finished, "Chinese completion page", timeout=180)
                 screenshot(window, output / "finished.png")
                 # The only post-install task is Launch Local AI; clear its native checkbox.
