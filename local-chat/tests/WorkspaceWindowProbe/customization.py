@@ -3,12 +3,81 @@ import argparse
 import importlib
 from pathlib import Path
 import tempfile
+import time
 import traceback
+
+from PIL import Image
 
 import run
 import toggle_theme
 from footer_actions import open_settings, wait_until
 from operations import wait_for_workspace
+
+
+def _workspace_checkbox_mark(client, identifier):
+    """Measure the rendered checkbox mark, not just its ToggleState.
+
+    The square itself is 20 DIP and vertically centered in each 32-DIP
+    CheckBox. Sampling only its inner area avoids treating the border or the
+    adjacent label as a mark. A usable check has a multi-row mark; the
+    previously observed horizontal bar was one physical-pixel row.
+    """
+    bounds = client.req("rects")["bounds"]
+    rect = bounds[identifier]
+    layout = client.req("settings-layout")
+    capture = client.dir / f"checkbox-{identifier}.png"
+    client.shot(capture)
+    image = Image.open(capture).convert("RGB")
+    scale = image.width / layout["window"]["w"]
+    square = round(20 * scale)
+    x = round(rect["x"] * scale)
+    y = round((rect["y"] + (rect["h"] - 20) / 2) * scale)
+    pixels = image.crop((x, y, x + square, y + square))
+    # Four DIP excludes the checked/unchecked outline itself. The visual
+    # contract concerns the interior tick, so an empty outlined box is blank.
+    inset = max(1, round(4 * scale))
+    inner = pixels.crop((inset, inset, square - inset, square - inset))
+    colors = inner.getcolors(maxcolors=inner.width * inner.height)
+    fill = max(colors, key=lambda entry: entry[0])[1]
+    mark = []
+    for row in range(inset, square - inset):
+        for column in range(inset, square - inset):
+            color = pixels.getpixel((column, row))
+            if sum(abs(channel - base) for channel, base in zip(color, fill)) > 70:
+                mark.append((column, row))
+    if not mark:
+        return {"count": 0, "width": 0, "height": 0, "widthDip": 0, "heightDip": 0, "scale": scale}
+    xs, ys = zip(*mark)
+    return {
+        "count": len(mark),
+        "width": max(xs) - min(xs) + 1,
+        "height": max(ys) - min(ys) + 1,
+        "widthDip": (max(xs) - min(xs) + 1) / scale,
+        "heightDip": (max(ys) - min(ys) + 1) / scale,
+        "scale": scale,
+    }
+
+
+def _assert_workspace_checkbox_glyphs(client):
+    checked = {}
+    for identifier in ("ShowChatWorkspace", "ShowVideoWorkspace", "ShowHanhuaWorkspace"):
+        assert client.toggle_state(identifier)["isOn"], f"{identifier} must start checked"
+        mark = _workspace_checkbox_mark(client, identifier)
+        # A tick occupies several rows. The observed one-row horizontal bar
+        # must not pass merely because IsChecked is true.
+        assert mark["widthDip"] >= 5 and mark["heightDip"] >= 4, (
+            f"{identifier} checked mark is not a visible tick: {mark}")
+        checked[identifier] = mark
+
+    client.toggle("ShowChatWorkspace")
+    time.sleep(.35)
+    assert not client.toggle_state("ShowChatWorkspace")["isOn"]
+    unchecked = _workspace_checkbox_mark(client, "ShowChatWorkspace")
+    assert unchecked["count"] == 0, (
+        f"Unchecked workspace checkbox retained a visible mark: {unchecked}")
+    client.toggle("ShowChatWorkspace")
+    time.sleep(.35)
+    return {"checked": checked, "unchecked": unchecked}
 
 
 def navigation(client, root):
@@ -34,6 +103,7 @@ def navigation(client, root):
     # preferences, which are intentionally outside the general reset scope.
     client.click("ChatModeItem")
     open_settings(client, "GeneralSettingsSectionItem", "StartupSettingsExpander")
+    workspace_checkbox_glyphs = _assert_workspace_checkbox_glyphs(client)
     client.expand("StartupSettingsExpander")
     client.select("StartupPageSetting", "video")
     client.click("TextSettingsSectionItem")
@@ -171,6 +241,7 @@ def navigation(client, root):
                 unsavedGeneralDraftSurvivesTabChange=True, generalResetIsScoped=True,
                 generalResetPreservesVideoProfileDraft=True,
                 secondTextProfileRoundTrip=True,
+                workspaceCheckboxGlyphs=workspace_checkbox_glyphs,
                 generalSaveReloadsAfterRestart=True, pinById=True, compactHistory=True,
                 independentKeys={"chat": chat_hint, "video": video_hint})
 

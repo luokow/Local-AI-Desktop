@@ -22,6 +22,159 @@
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         </Style>
+        <!--
+            The platform CheckBox template normally renders its mark through AnimatedIcon.
+            These three controls only store a Boolean workspace preference; use the
+            platform fallback FontIcon locally so a checked value always has the stable
+            U+E73E tick, while retaining the native CheckBox control, state resources,
+            system focus visuals, and HighContrast theme lookup.
+        -->
+        <Style x:Key="WorkspaceVisibilityCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid x:Name="RootGrid"
+                              Background="{TemplateBinding Background}"
+                              BorderBrush="{TemplateBinding BorderBrush}"
+                              BorderThickness="{TemplateBinding BorderThickness}"
+                              CornerRadius="{TemplateBinding CornerRadius}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CombinedStates">
+                                    <VisualState x:Name="UncheckedNormal" />
+                                    <VisualState x:Name="UncheckedPointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundUncheckedPointerOver}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundUncheckedPointerOver}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushUncheckedPointerOver}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeUncheckedPointerOver}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillUncheckedPointerOver}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="UncheckedPressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundUncheckedPressed}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundUncheckedPressed}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushUncheckedPressed}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeUncheckedPressed}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillUncheckedPressed}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="UncheckedDisabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundUncheckedDisabled}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundUncheckedDisabled}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushUncheckedDisabled}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeUncheckedDisabled}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillUncheckedDisabled}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedNormal">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundChecked}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundChecked}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushChecked}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeChecked}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillChecked}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundChecked}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedPointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundCheckedPointerOver}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundCheckedPointerOver}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushCheckedPointerOver}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeCheckedPointerOver}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillCheckedPointerOver}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundCheckedPointerOver}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedPressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundCheckedPressed}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundCheckedPressed}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushCheckedPressed}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeCheckedPressed}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillCheckedPressed}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundCheckedPressed}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="CheckedDisabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundCheckedDisabled}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundCheckedDisabled}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushCheckedDisabled}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeCheckedDisabled}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillCheckedDisabled}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundCheckedDisabled}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="IndeterminateNormal">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundIndeterminate}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundIndeterminate}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushIndeterminate}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeIndeterminate}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillIndeterminate}" />
+                                            <Setter Target="CheckGlyph.Glyph" Value="{StaticResource CheckBoxIndeterminateGlyph}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundIndeterminate}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="IndeterminatePointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundIndeterminatePointerOver}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundIndeterminatePointerOver}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushIndeterminatePointerOver}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeIndeterminatePointerOver}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillIndeterminatePointerOver}" />
+                                            <Setter Target="CheckGlyph.Glyph" Value="{StaticResource CheckBoxIndeterminateGlyph}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundIndeterminatePointerOver}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="IndeterminatePressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundIndeterminatePressed}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundIndeterminatePressed}" />
+                                            <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource CheckBoxBorderBrushIndeterminatePressed}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeIndeterminatePressed}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillIndeterminatePressed}" />
+                                            <Setter Target="CheckGlyph.Glyph" Value="{StaticResource CheckBoxIndeterminateGlyph}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundIndeterminatePressed}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="IndeterminateDisabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource CheckBoxForegroundIndeterminateDisabled}" />
+                                            <Setter Target="RootGrid.Background" Value="{ThemeResource CheckBoxBackgroundIndeterminateDisabled}" />
+                                            <Setter Target="CheckBackground.Stroke" Value="{ThemeResource CheckBoxCheckBackgroundStrokeIndeterminateDisabled}" />
+                                            <Setter Target="CheckBackground.Fill" Value="{ThemeResource CheckBoxCheckBackgroundFillIndeterminateDisabled}" />
+                                            <Setter Target="CheckGlyph.Glyph" Value="{StaticResource CheckBoxIndeterminateGlyph}" />
+                                            <Setter Target="CheckGlyph.Foreground" Value="{ThemeResource CheckBoxCheckGlyphForegroundIndeterminateDisabled}" />
+                                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0" VerticalAlignment="Center" Height="{StaticResource CheckBoxSize}" Width="{StaticResource CheckBoxSize}">
+                                <Rectangle x:Name="CheckBackground" Fill="{ThemeResource CheckBoxCheckBackgroundFillUnchecked}" Stroke="{ThemeResource CheckBoxCheckBackgroundStrokeUnchecked}" StrokeThickness="{StaticResource CheckBoxBorderThickness}" UseLayoutRounding="False" Height="{StaticResource CheckBoxSize}" Width="{StaticResource CheckBoxSize}" RadiusX="{Binding CornerRadius, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource TopLeftCornerRadiusDoubleValueConverter}}" RadiusY="{Binding CornerRadius, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource BottomRightCornerRadiusDoubleValueConverter}}" />
+                                <FontIcon x:Name="CheckGlyph" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="{StaticResource CheckBoxCheckedGlyph}" FontSize="{StaticResource CheckBoxGlyphSize}" Foreground="{ThemeResource CheckBoxCheckGlyphForegroundUnchecked}" Opacity="0" Margin="0,1,0,-1" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                            </Grid>
+                            <ContentPresenter x:Name="ContentPresenter" Grid.Column="1" ContentTemplate="{TemplateBinding ContentTemplate}" ContentTransitions="{TemplateBinding ContentTransitions}" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" AutomationProperties.AccessibilityView="Raw" TextWrapping="Wrap" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="toolkit:SettingsCard">
             <Setter Property="Padding" Value="16,10" />
             <Setter Property="Margin" Value="0,0,0,2" />
@@ -103,9 +256,9 @@
                             <TextBlock Text="显示和快捷操作自动保存，立即更新侧栏和页面入口。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard Header="工作区显示" Description="勾选要显示的工作区。全部关闭时，启动后直接打开这里恢复。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <CheckBox x:Name="ShowChatWorkspace" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                    <CheckBox x:Name="ShowVideoWorkspace" AutomationProperties.AutomationId="ShowVideoWorkspace" Content="视频" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                    <CheckBox x:Name="ShowHanhuaWorkspace" AutomationProperties.AutomationId="ShowHanhuaWorkspace" Content="汉化" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Name="ShowChatWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Name="ShowVideoWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowVideoWorkspace" Content="视频" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Name="ShowHanhuaWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowHanhuaWorkspace" Content="汉化" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
                                 </StackPanel>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard Header="最近项目数" Description="置顶项目始终单独保留。自动保存。">
