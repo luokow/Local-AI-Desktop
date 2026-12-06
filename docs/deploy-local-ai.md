@@ -1,4 +1,6 @@
-# 在本机部署 Local AI 客户端
+# 从源码部署 Local AI 客户端
+
+使用 Windows 安装包，请先看[安装版说明](../local-chat/docs/windows-installer.md)。下面的硬件和工具要求用于从源码构建当前分支的客户端。
 
 这份说明给第一次克隆仓库的人。做完后应能打开 WinUI 客户端、加载本机 GGUF、在回环地址上聊天。  
 GGUF 权重、`llama-server` 和运行数据不入库，必须按下面步骤放到仓库旁边的固定目录。
@@ -37,7 +39,7 @@ GGUF 权重、`llama-server` 和运行数据不入库，必须按下面步骤放
 建议布局：
 
 ```
-memos-local-codex/
+Local-AI-Desktop/
   local-chat/          ← 源码与 deploy-winui.ps1
   llama/bin/           ← 解压 llama.cpp CUDA 包，这里要有 llama-server.exe
   models/              ← GGUF
@@ -49,8 +51,8 @@ memos-local-codex/
 ## 3. 克隆并生成配置
 
 ```powershell
-git clone https://github.com/luokow/memos-local-codex.git
-cd memos-local-codex
+git clone https://github.com/luokow/Local-AI-Desktop.git
+cd Local-AI-Desktop
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap-local-ai.ps1
 ```
 
@@ -192,7 +194,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\create-desktop-short
 
 **汉化页**使用设置中的汉化工具包和 Python 3.12。选择 Unity 游戏文件夹，点「开始汉化」预读本地资源，再点「启动汉化版」。选用本机引擎时，页面会启动填字模型。游玩期间，支持的文字组件自动将新句送到本机补译进程，并保存译文供下次使用。升级旧游戏时，先关闭游戏，再点一次「开始汉化」。
 
-**MemOS / Codex MCP（可选）**：按[仓库 README](../README.md) 的 MemOS 一节运行 `npm ci`，安装依赖需要联网。
+**MemOS 与 Codex**。要让 Codex 跨会话检索和保存记忆，可在已配置本地记忆库、向量模型的工作区中接入 MemOS。使用 Node.js 22，在仓库根目录运行以下命令。首次安装依赖需要联网。
+
+```powershell
+npm ci
+npm test
+.\scripts\start-codex-with-memos.ps1
+```
+
+`memos_recall` 检索记忆，`memos_remember` 保存记忆。其余工具用于健康检查和列出最近记忆。持久化 MCP 配置见 [Codex 配置片段](../codex-mcp-fragment.toml)，共享服务与数据访问约束见[安全说明](../SECURITY_REVIEW.md)。
 
 ## 9. 常见失败
 

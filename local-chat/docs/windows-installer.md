@@ -1,6 +1,6 @@
 # Local AI Windows 安装版
 
-在 [GitHub Releases](https://github.com/luokow/memos-local-codex/releases/latest) 下载最新版的 `LocalAI-Setup-*.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。安装程序按当前 Windows 用户安装，不会请求管理员权限。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
+在 [GitHub Releases](https://github.com/luokow/Local-AI-Desktop/releases/latest) 下载最新版的 `LocalAI-Setup-*.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。安装程序按当前 Windows 用户安装，不会请求管理员权限。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
 
 ## 第一次使用
 
@@ -33,7 +33,7 @@
 
 ```powershell
 .\local-chat\tools\verify-release-candidate.ps1 `
-  -Repository luokow/memos-local-codex `
+  -Repository luokow/Local-AI-Desktop `
   -CommitSha <已确认的完整提交 SHA> `
   -RunId <成功的 Windows installer 运行 ID> `
   -CandidateDirectory .\artifacts\releases\<版本号>

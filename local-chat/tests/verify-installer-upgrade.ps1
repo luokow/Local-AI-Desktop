@@ -27,7 +27,7 @@ function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TAS
     }
 }
 $prior = Join-Path $env:RUNNER_TEMP 'LocalAI-Setup-1.0.0.exe'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/luokow/memos-local-codex/releases/download/v1.0.0/LocalAI-Setup-1.0.0.exe' -OutFile $prior
+Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/luokow/Local-AI-Desktop/releases/download/v1.0.0/LocalAI-Setup-1.0.0.exe' -OutFile $prior
 if ((Get-FileHash $prior).Hash -ne '365c57c98f0c94e9cfc7e78e442ca83b060c536404f495bc082c3d2b5bcba7be') {
     throw 'The regression input differs from the published 1.0.0 installer.'
 }

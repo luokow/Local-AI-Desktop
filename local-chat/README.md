@@ -1,15 +1,16 @@
 # Local AI 本地客户端
 
+对话、视频和汉化的界面截图见[项目首页](../README.md)。首次安装、模型准备和升级步骤见[安装版使用说明](docs/windows-installer.md)。
+
 从零安装（llama.cpp、GGUF、配置、编译）：仓库根目录 [`docs/deploy-local-ai.md`](../docs/deploy-local-ai.md)。
 
-双击桌面的 `Local AI.lnk` 即可打开 WinUI 3 客户端。顶部可切换“聊天”“视频”和“汉化”。聊天模型来自 `runtime\model-profiles.json`，视频模型来自 `runtime\video-model-profiles.json`。聊天、视频和本机填字请求使用回环地址。选择云端汉化引擎时，请求会发到所选云端配置中的服务。
+双击桌面的 `Local AI.lnk` 即可打开 WinUI 3 客户端。在导航栏可以切换对话、视频创作和游戏汉化。聊天模型来自 `runtime\model-profiles.json`，视频模型来自 `runtime\video-model-profiles.json`。聊天、视频和本机填字请求使用回环地址。选择云端汉化引擎时，请求会发到所选云端配置中的服务。
 
 客户端已打开时，再次双击桌面图标会回到同一个窗口；最小化的窗口会还原，草稿和正在生成的回复留在原会话。游戏文本选择云端汉化后，顶栏显示“云端翻译”，可直接从任务卡开始汉化。
 
 ## 界面
 
-- 固定使用黑白深色主题，背景包含静态柔光、星点和星图连线。
-- 应用图标为通用的黑白对话气泡，不包含模型或厂商品牌标记。
+- 在“设置 → 外观”选择内置风格，或单独调整背景图片、应用标识及各工作区的题图。
 - 界面使用 WinUI 3/XAML，不加载联网图片、字体或第三方 UI 组件。
 
 ## 使用方式
@@ -29,7 +30,7 @@
 
 ## Windows 安装版
 
-[下载 Local AI 安装包](https://github.com/luokow/memos-local-codex/releases) · [运行要求、数据位置和构建方法](docs/windows-installer.md)
+[下载 Local AI 安装包](https://github.com/luokow/Local-AI-Desktop/releases) · [运行要求、数据位置和构建方法](docs/windows-installer.md)
 
 ## 自定义工作区
 
