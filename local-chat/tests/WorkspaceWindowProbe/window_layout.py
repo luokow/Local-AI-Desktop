@@ -106,6 +106,19 @@ def measure(exe, out):
         expected_size = HEADER_INTERFACE_ROLE_SIZE * ui_font_size / DEFAULT_UI_FONT_SIZE
         check(all(isinstance(size, (int, float)) and abs(size - expected_size) <= .01 for size in sizes),
               f"{label} header font sizes {sizes} differ from the {ui_font_size}-point UI setting")
+        title, selection = typography["title"], typography["selection"]
+        title_weight, selection_weight = title.get("weight"), selection.get("weight")
+        check(isinstance(title_weight, int) and isinstance(selection_weight, int),
+              f"{label} did not report resolved title and selection font weights")
+        if isinstance(title_weight, int) and isinstance(selection_weight, int):
+            check(selection_weight == title_weight,
+                  f"{label} closed session selection weight {selection_weight} differs from title weight {title_weight}")
+        title_foreground, selection_foreground = title.get("foreground"), selection.get("foreground")
+        check(isinstance(title_foreground, str) and isinstance(selection_foreground, str),
+              f"{label} did not report resolved title and selection foregrounds")
+        if isinstance(title_foreground, str) and isinstance(selection_foreground, str):
+            check(selection_foreground.casefold() == title_foreground.casefold(),
+                  f"{label} closed session selection foreground {selection_foreground} differs from title foreground {title_foreground}")
 
     def check_landing_width(label, sample):
         host = sample["workspace"]

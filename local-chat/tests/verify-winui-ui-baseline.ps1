@@ -514,6 +514,8 @@ if ($null -eq $workspaceSessionPickerStyle) { throw 'Shared workspace session pi
 Require-Equal 'ComboBox' $workspaceSessionPickerStyle.TargetType 'Shared workspace session picker style must preserve the native ComboBox.'
 Require-Equal '{StaticResource ProductInterfaceFontFamily}' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='FontFamily']", $pageNs).Value 'Workspace session picker style must use the shared product interface font.'
 Require-Equal '16' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='local:ReadingTypography.InterfaceSize']", $pageNs).Value 'Workspace session picker style must use the shared 16-DIP UI role.'
+Require-Equal 'SemiBold' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='FontWeight']", $pageNs).Value 'Workspace session picker must match the breadcrumb emphasis in its closed state.'
+Require-Equal '{StaticResource TextPrimaryBrush}' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='Foreground']", $pageNs).Value 'Workspace session picker must match the breadcrumb foreground in its closed state.'
 Require-Equal 'Center' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='VerticalAlignment']", $pageNs).Value 'Workspace session picker style must vertically center its native control.'
 Require-Equal 'Center' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='VerticalContentAlignment']", $pageNs).Value 'Workspace session picker style must vertically center its selected text.'
 Require-Equal '12,6,0,6' $workspaceSessionPickerStyle.SelectSingleNode("xaml:Setter[@Property='Padding']", $pageNs).Value 'Workspace session picker style must use symmetric vertical padding.'
@@ -1167,6 +1169,18 @@ if ($null -eq $closeStop -or $null -eq $closeKeep -or $null -eq $closeCancel -or
 Require-Equal $baseline.interaction.exitPrompt.primaryAction $closeStop.Content 'The primary exit action must explicitly close model services.'
 Require-Equal $baseline.interaction.exitPrompt.secondaryAction $closeKeep.Content 'The secondary exit action must keep model services running.'
 Require-Equal $baseline.interaction.exitPrompt.cancelAction $closeCancel.Content 'The exit prompt must retain cancel.'
+if ($mainWindowSource -notmatch 'SetNativeCaptionOverlayLayers\(int layerCount\)' -or
+    $mainWindowSource -notmatch 'ApplyModalScrim' -or
+    $mainWindowSource -notmatch 'titleBar\.ButtonBackgroundColor\s*=\s*Tint\(_titleBarBackground\)' -or
+    $mainWindowSource -notmatch 'titleBar\.ButtonHoverBackgroundColor\s*=\s*Tint\(_titleBarAccent\)' -or
+    $mainWindowSource -notmatch 'titleBar\.ButtonInactiveBackgroundColor\s*=\s*_nativeCaptionOverlayLayerCount\s*>\s*0\s*\?\s*Tint\(_titleBarBackground\)\s*:\s*null') {
+    throw 'Native caption buttons must use the shared modal scrim while a page-owned overlay is visible.'
+}
+if ($mainPageSource -notmatch 'RefreshNativeCaptionOverlay\(\)' -or
+    $mainPageSource -notmatch 'ClosePromptOverlay\.IsHitTestVisible\s*\?\s*1\s*:\s*0' -or
+    $mainPageSource -notmatch 'ExpandedEditorOverlay\.IsHitTestVisible\s*\?\s*1\s*:\s*0') {
+    throw 'The exit prompt and expanded editor must share the native caption overlay state.'
+}
 # Workspace actions select a specific output. The profile folder belongs in video settings.
 $revealSource = Get-Content -Raw -LiteralPath (Join-Path $root 'src\QwenLocalChat.Core\WindowsFileReveal.cs')
 if ($videoPanelSource -notmatch 'WindowsFileReveal\.CreateExplorerSelectStartInfo' -or $videoPanelSource -match 'Launcher\.LaunchFileAsync') {

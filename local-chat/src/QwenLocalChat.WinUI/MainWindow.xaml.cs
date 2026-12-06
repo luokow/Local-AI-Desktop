@@ -35,6 +35,10 @@ public sealed partial class MainWindow : Window
     private nint _smallIcon;
     private nint _largeIcon;
     private uint _iconDpi;
+    private Windows.UI.Color _titleBarForeground = Windows.UI.Color.FromArgb(255, 0, 0, 0);
+    private Windows.UI.Color _titleBarBackground = Windows.UI.Color.FromArgb(255, 255, 255, 255);
+    private Windows.UI.Color _titleBarAccent = Windows.UI.Color.FromArgb(255, 0, 0, 0);
+    private int _nativeCaptionOverlayLayerCount;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
@@ -302,13 +306,59 @@ public sealed partial class MainWindow : Window
     {
         if (Content is FrameworkElement root && root.RequestedTheme != theme)
             root.RequestedTheme = theme;
+
+        _titleBarForeground = foreground;
+        _titleBarBackground = background;
+        _titleBarAccent = accent;
+        ApplyTitleBarColors();
+    }
+
+    /// <summary>
+    /// Page-owned modal layers cannot cover the native caption buttons. Mirror the
+    /// shared XAML scrim onto the native pixels so every modal reads as one surface.
+    /// </summary>
+    internal void SetNativeCaptionOverlayLayers(int layerCount)
+    {
+        layerCount = Math.Max(0, layerCount);
+        if (_nativeCaptionOverlayLayerCount == layerCount) return;
+        _nativeCaptionOverlayLayerCount = layerCount;
+        ApplyTitleBarColors();
+    }
+
+    private void ApplyTitleBarColors()
+    {
         var titleBar = _appWindow.TitleBar;
-        titleBar.BackgroundColor = background;
-        titleBar.ForegroundColor = foreground;
-        titleBar.ButtonBackgroundColor = background;
-        titleBar.ButtonForegroundColor = foreground;
-        titleBar.ButtonHoverBackgroundColor = accent;
-        titleBar.ButtonHoverForegroundColor = AppearanceTheme.Color("PrimaryActionTextBrush");
+        Windows.UI.Color Tint(Windows.UI.Color color) =>
+            _nativeCaptionOverlayLayerCount == 0 ? color : ApplyModalScrim(color);
+
+        titleBar.BackgroundColor = Tint(_titleBarBackground);
+        titleBar.ForegroundColor = Tint(_titleBarForeground);
+        titleBar.ButtonBackgroundColor = Tint(_titleBarBackground);
+        titleBar.ButtonForegroundColor = Tint(_titleBarForeground);
+        titleBar.ButtonHoverBackgroundColor = Tint(_titleBarAccent);
+        titleBar.ButtonHoverForegroundColor = Tint(AppearanceTheme.Color("PrimaryActionTextBrush"));
+        titleBar.InactiveBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarBackground) : null;
+        titleBar.InactiveForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarForeground) : null;
+        titleBar.ButtonPressedBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarAccent) : null;
+        titleBar.ButtonPressedForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(AppearanceTheme.Color("PrimaryActionTextBrush")) : null;
+        titleBar.ButtonInactiveBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarBackground) : null;
+        titleBar.ButtonInactiveForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarForeground) : null;
+    }
+
+    private Windows.UI.Color ApplyModalScrim(Windows.UI.Color color)
+    {
+        var result = color;
+        var scrim = AppearanceTheme.Color("ModalScrimBrush");
+        var transparent = 255 - scrim.A;
+        for (var layer = 0; layer < _nativeCaptionOverlayLayerCount; layer++)
+        {
+            result = Windows.UI.Color.FromArgb(
+                255,
+                (byte)((result.R * transparent + scrim.R * scrim.A + 127) / 255),
+                (byte)((result.G * transparent + scrim.G * scrim.A + 127) / 255),
+                (byte)((result.B * transparent + scrim.B * scrim.A + 127) / 255));
+        }
+        return result;
     }
 
     private void InitializeTitleBarAfterLayout(object? sender, object e)

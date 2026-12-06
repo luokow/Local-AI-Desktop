@@ -450,6 +450,7 @@ public sealed partial class MainPage : Page
         CloseStopModelHint.Text = presentation.Hint;
         ClosePromptOverlay.Visibility = Visibility.Visible;
         ClosePromptOverlay.IsHitTestVisible = true;
+        RefreshNativeCaptionOverlay();
         CloseStopModelButton.Focus(FocusState.Programmatic);
         return _closeDecisionTcs.Task;
     }
@@ -467,9 +468,18 @@ public sealed partial class MainPage : Page
     {
         ClosePromptOverlay.Visibility = Visibility.Collapsed;
         ClosePromptOverlay.IsHitTestVisible = false;
+        RefreshNativeCaptionOverlay();
         var tcs = _closeDecisionTcs;
         _closeDecisionTcs = null;
         tcs?.TrySetResult(decision);
+    }
+
+    private void RefreshNativeCaptionOverlay()
+    {
+        if (App.Window is MainWindow window)
+            window.SetNativeCaptionOverlayLayers(
+                (ClosePromptOverlay.IsHitTestVisible ? 1 : 0) +
+                (ExpandedEditorOverlay.IsHitTestVisible ? 1 : 0));
     }
 
     public async Task ShutdownAsync(bool stopOwnedModel = false)
@@ -1567,6 +1577,7 @@ public sealed partial class MainPage : Page
         HideExpandedMentions();
         ExpandedEditorOverlay.Visibility = Visibility.Visible;
         ExpandedEditorOverlay.IsHitTestVisible = true;
+        RefreshNativeCaptionOverlay();
         DispatcherQueue.TryEnqueue(() =>
         {
             ExpandedEditorText.SelectionStart = ExpandedEditorText.Text.Length;
@@ -1587,6 +1598,7 @@ public sealed partial class MainPage : Page
         HideExpandedMentions();
         ExpandedEditorOverlay.Visibility = Visibility.Collapsed;
         ExpandedEditorOverlay.IsHitTestVisible = false;
+        RefreshNativeCaptionOverlay();
         if (_expandedEditorMode == ExpandedEditorMode.Chat) InputBox.Focus(FocusState.Programmatic);
     }
 

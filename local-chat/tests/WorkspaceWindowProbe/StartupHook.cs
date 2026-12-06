@@ -278,9 +278,15 @@ public static class StartupHook
                             var origin = text.TransformToVisual(root).TransformPoint(new Point(0, 0));
                             return origin.Y + text.BaselineOffset;
                         }
+                        string? Foreground(Microsoft.UI.Xaml.Controls.TextBlock text)
+                            => text.Foreground is SolidColorBrush brush
+                                ? $"#{brush.Color.R:X2}{brush.Color.G:X2}{brush.Color.B:X2}{brush.Color.A:X2}"
+                                : null;
                         object Typography(Microsoft.UI.Xaml.Controls.TextBlock text) => new {
                             family = text.FontFamily.Source,
-                            size = text.FontSize
+                            size = text.FontSize,
+                            weight = text.FontWeight.Weight,
+                            foreground = Foreground(text)
                         };
                         reply.SetResult(new {
                             title = Baseline(title),
@@ -302,7 +308,7 @@ public static class StartupHook
                             bounds.TryAdd(name, new { x = p.X, y = p.Y, w = e.ActualWidth, h = e.ActualHeight });
                         }
                         reply.SetResult(new { scale = root.XamlRoot.RasterizationScale, width = root.ActualWidth,
-                            height = root.ActualHeight, bounds });
+                            height = root.ActualHeight, titleBarRightInset = window?.AppWindow.TitleBar.RightInset, bounds });
                     }
                     else if (action == "settings-layout") {
                         // The production surface deliberately has no test-only IDs for

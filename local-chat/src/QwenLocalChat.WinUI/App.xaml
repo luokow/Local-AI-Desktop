@@ -34,6 +34,7 @@
             <SolidColorBrush x:Key="RaisedBrush" Color="#FDFBF5" />
             <SolidColorBrush x:Key="BorderBrush" Color="#D9DED2" />
             <SolidColorBrush x:Key="StrongBorderBrush" Color="#B8C5B8" />
+            <SolidColorBrush x:Key="ModalScrimBrush" Color="#CC000000" />
             <SolidColorBrush x:Key="TextPrimaryBrush" Color="#243A32" />
             <SolidColorBrush x:Key="TextSecondaryBrush" Color="#53665C" />
             <SolidColorBrush x:Key="TextMutedBrush" Color="#617267" />

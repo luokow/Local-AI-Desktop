@@ -131,6 +131,7 @@ try {
     $geometry = Join-Path $evidenceRoot 'window-layout'
     $settingsLayout = Join-Path $evidenceRoot 'settings-layout'
     $themeIcons = Join-Path $evidenceRoot 'theme-icons'
+    $closePrompt = Join-Path $evidenceRoot 'close-prompt'
     & $Python (Join-Path $probe 'customization.py') --exe $exe --out $customization
     if ($LASTEXITCODE -ne 0) { throw "Installed customization probe failed: $customization\receipt.json" }
     & $Python (Join-Path $probe 'installed_release.py') --exe $exe --out $firstStart --icon-script (Join-Path $PSScriptRoot 'verify-winui-shell-icon.ps1')
@@ -141,6 +142,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Installed window layout or reopen failed: $geometry\receipt.json" }
     & $Python (Join-Path $probe 'settings_layout.py') --exe $exe --out $settingsLayout
     if ($LASTEXITCODE -ne 0) { throw "Installed settings layout probe failed: $settingsLayout\receipt.json" }
+    & $Python (Join-Path $probe 'close_prompt.py') --exe $exe --out $closePrompt
+    if ($LASTEXITCODE -ne 0) { throw "Installed close-prompt native caption probe failed: $closePrompt\receipt.json" }
 }
 finally { Pop-Location }
 
@@ -149,7 +152,8 @@ $firstStartReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'first-st
 $themeIconsReceipt = Get-Content -LiteralPath (Join-Path $themeIcons 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $geometryReceipt = Get-Content -LiteralPath (Join-Path $geometry 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $settingsLayoutReceipt = Get-Content -LiteralPath (Join-Path $settingsLayout 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS' -or $themeIconsReceipt.status -ne 'PASS' -or $geometryReceipt.status -ne 'PASS' -or $settingsLayoutReceipt.status -ne 'PASS') {
+$closePromptReceipt = Get-Content -LiteralPath (Join-Path $closePrompt 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS' -or $themeIconsReceipt.status -ne 'PASS' -or $geometryReceipt.status -ne 'PASS' -or $settingsLayoutReceipt.status -ne 'PASS' -or $closePromptReceipt.status -ne 'PASS') {
     throw "Installed release receipt is not PASS: $evidenceRoot"
 }
 $report = [ordered]@{
@@ -161,6 +165,7 @@ $report = [ordered]@{
     ThemeIconsReceipt = (Join-Path $themeIcons 'receipt.json')
     WindowLayoutReceipt = (Join-Path $geometry 'receipt.json')
     SettingsLayoutReceipt = (Join-Path $settingsLayout 'receipt.json')
+    ClosePromptReceipt = (Join-Path $closePrompt 'receipt.json')
     ShellRegistration = $shellRegistration
     Isolation = 'All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.'
 }
