@@ -1,5 +1,7 @@
 # Local AI
 
+**简体中文** · [English](README.en.md)
+
 Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电脑上处理的用户，也适合制作短片或翻译游戏的创作者。你可以让本地模型梳理 PDF 的要点，按分镜描述生成短片，或在翻译 RPG Maker 和 Unity 游戏时，用术语表统一角色和道具的译名。
 
 **[下载 Windows 安装包](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [安装、升级与数据位置](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.7/local-chat/docs/windows-installer.md) · [发行记录](https://github.com/luokow/Local-AI-Desktop/releases)
