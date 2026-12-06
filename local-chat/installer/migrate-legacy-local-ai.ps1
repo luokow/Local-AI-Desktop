@@ -109,6 +109,25 @@ function Same-ExistingFile([string] $First, [string] $Second) {
     return [string]::Equals((Resolve-ExistingFilePath $First), (Resolve-ExistingFilePath $Second), [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Get-ShellLinkObject([string] $ShortcutPath) {
+    $directory = Split-Path -Parent $ShortcutPath
+    $name = Split-Path -Leaf $ShortcutPath
+    $shell = New-Object -ComObject Shell.Application
+    $folder = $shell.NameSpace($directory)
+    if ($null -eq $folder) { throw "Cannot open the shortcut directory: $directory" }
+    $item = $folder.ParseName($name)
+    if ($null -eq $item) { throw "Cannot open the shortcut: $ShortcutPath" }
+    $link = $item.GetLink
+    if ($null -eq $link) { throw "Cannot read the shortcut target: $ShortcutPath" }
+    return $link
+}
+
+function Get-ShellLinkIconLocation($Shortcut) {
+    $iconPath = ''
+    $iconIndex = $Shortcut.GetIconLocation([ref] $iconPath)
+    return [ordered]@{ Path = $iconPath; Index = $iconIndex }
+}
+
 function Assert-NewApplicationEntry {
     if (!(Test-Path -LiteralPath $NewExecutablePath -PathType Leaf)) {
         throw "The new Local AI executable was not installed: $NewExecutablePath"
@@ -116,9 +135,8 @@ function Assert-NewApplicationEntry {
     if (!(Test-Path -LiteralPath $StartShortcutPath -PathType Leaf)) {
         throw "The new Local AI Start menu shortcut was not created: $StartShortcutPath"
     }
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($StartShortcutPath)
-    if (!(Same-ExistingFile $shortcut.TargetPath $NewExecutablePath)) {
+    $shortcut = Get-ShellLinkObject $StartShortcutPath
+    if (!(Same-ExistingFile $shortcut.Path $NewExecutablePath)) {
         throw 'The new Local AI Start menu shortcut does not target the installed executable.'
     }
 }
@@ -137,29 +155,30 @@ function Update-LegacyDesktopShortcut {
         return [ordered]@{ Action = 'NotPresent' }
     }
 
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($DesktopShortcutPath)
+    $shortcut = Get-ShellLinkObject $DesktopShortcutPath
     $expectedArguments = "shell:AppsFolder\$legacyFamily!App"
     $explorer = [IO.Path]::GetFullPath((Join-Path $env:WINDIR 'explorer.exe'))
-    if ([IO.Path]::GetFullPath($shortcut.TargetPath) -ine $explorer -or $shortcut.Arguments -ne $expectedArguments) {
-        return [ordered]@{ Action = 'PreservedNonLegacy'; Icon = $shortcut.IconLocation }
+    if ([IO.Path]::GetFullPath($shortcut.Path) -ine $explorer -or $shortcut.Arguments -ne $expectedArguments) {
+        $icon = Get-ShellLinkIconLocation $shortcut
+        return [ordered]@{ Action = 'PreservedNonLegacy'; Icon = "$($icon.Path),$($icon.Index)" }
     }
 
-    $oldIcon = $shortcut.IconLocation
-    $oldIconPath = ($oldIcon -split ',')[0].Trim('"')
+    $oldIcon = Get-ShellLinkIconLocation $shortcut
+    $oldIconPath = $oldIcon.Path.Trim('"')
     $managedIcon = $oldIconPath -match '(?i)\\local-chat\\data\\shortcut\\LocalAI-[0-9a-f]{16}\.ico$'
-    $shortcut.TargetPath = $NewExecutablePath
+    $shortcut.Path = $NewExecutablePath
     $shortcut.Arguments = ''
     $shortcut.WorkingDirectory = Split-Path -Parent $NewExecutablePath
-    if ($managedIcon) { $shortcut.IconLocation = "$NewExecutablePath,0" }
+    if ($managedIcon) { $shortcut.SetIconLocation($NewExecutablePath, 0) }
     $shortcut.Save()
 
-    $updated = $shell.CreateShortcut($DesktopShortcutPath)
-    if (!(Same-ExistingFile $updated.TargetPath $NewExecutablePath) -or
+    $updated = Get-ShellLinkObject $DesktopShortcutPath
+    if (!(Same-ExistingFile $updated.Path $NewExecutablePath) -or
         ![string]::IsNullOrEmpty($updated.Arguments)) {
         throw 'The legacy desktop shortcut did not update to the installed Local AI executable.'
     }
-    return [ordered]@{ Action = 'Updated'; OldIcon = $oldIcon; NewIcon = $updated.IconLocation }
+    $newIcon = Get-ShellLinkIconLocation $updated
+    return [ordered]@{ Action = 'Updated'; OldIcon = "$($oldIcon.Path),$($oldIcon.Index)"; NewIcon = "$($newIcon.Path),$($newIcon.Index)" }
 }
 
 try {

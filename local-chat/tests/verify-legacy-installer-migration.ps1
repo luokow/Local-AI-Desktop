@@ -7,6 +7,24 @@ $migration = Join-Path $root 'installer\migrate-legacy-local-ai.ps1'
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('local-ai-legacy-migration-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($temp) | Out-Null
 
+function New-TestShortcut([string] $ShortcutPath, [string] $TargetPath, [string] $Arguments = '', [string] $Description = '', [string] $IconPath = '', [int] $IconIndex = 0) {
+    $bootstrap = New-Object -ComObject WScript.Shell
+    $bootstrapLink = $bootstrap.CreateShortcut($ShortcutPath)
+    $bootstrapLink.TargetPath = (Join-Path $env:WINDIR 'explorer.exe')
+    $bootstrapLink.Save()
+    $link = Get-TestShellLink $ShortcutPath
+    $link.Path = $TargetPath
+    $link.Arguments = $Arguments
+    $link.Description = $Description
+    if ($IconPath) { $link.SetIconLocation($IconPath, $IconIndex) }
+    $link.Save()
+}
+
+function Get-TestShellLink([string] $ShortcutPath) {
+    $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path -Parent $ShortcutPath))
+    return $folder.ParseName((Split-Path -Leaf $ShortcutPath)).GetLink
+}
+
 function New-PackageFixture([string] $Case, [switch] $WrongFamily, [switch] $MissingExecutable, [switch] $NoWorkspace,
     [string[]] $WorkspaceFiles = @('settings.json', 'sessions.json')) {
     $install = Join-Path $Case 'source\local-chat\src\QwenLocalChat.WinUI\bin\Verified\A'
@@ -42,10 +60,7 @@ function Invoke-Fixture([string] $Name, [scriptblock] $Arrange, [string] $Expect
     [IO.Directory]::CreateDirectory((Split-Path $new)) | Out-Null
     [IO.File]::WriteAllBytes($new, [byte[]](1))
     $shortcut = Join-Path $case 'new\Local AI.lnk'
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($shortcut)
-    $link.TargetPath = $new
-    $link.Save()
+    New-TestShortcut $shortcut $new
     & $migration -ResultPath $result -UserDataRoot (Join-Path $case 'user') -NewExecutablePath $new -StartShortcutPath $shortcut -PackageJson $fixture -Simulate
     if ($LASTEXITCODE -ne $ExpectedCode) { throw "$Name exited $LASTEXITCODE instead of $ExpectedCode." }
     $value = Get-Content -LiteralPath $result -Raw -Encoding utf8 | ConvertFrom-Json
@@ -54,6 +69,23 @@ function Invoke-Fixture([string] $Name, [scriptblock] $Arrange, [string] $Expect
 }
 
 try {
+    $unicodeCase = Join-Path $temp 'unicode-start-entry'
+    [IO.Directory]::CreateDirectory($unicodeCase) | Out-Null
+    $unicodeFixture = New-PackageFixture $unicodeCase
+    $unicodeSegment = 'Local AI ' + [char]0x76ee + [char]0x5f55 + [char]::ConvertFromUtf32(0x1F600)
+    $unicodeNew = Join-Path $unicodeCase ($unicodeSegment + '\QwenLocalChat.WinUI.exe')
+    [IO.Directory]::CreateDirectory((Split-Path $unicodeNew)) | Out-Null
+    [IO.File]::WriteAllBytes($unicodeNew, [byte[]](1))
+    $unicodeShortcut = Join-Path $unicodeCase 'Local AI.lnk'
+    New-TestShortcut $unicodeShortcut $unicodeNew
+    $unicodeResult = Join-Path $unicodeCase 'result.json'
+    & $migration -ResultPath $unicodeResult -UserDataRoot (Join-Path $unicodeCase 'user') -NewExecutablePath $unicodeNew -StartShortcutPath $unicodeShortcut -PackageJson $unicodeFixture -Simulate
+    $unicodeStatus = Get-Content -LiteralPath $unicodeResult -Raw -Encoding utf8 | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $unicodeStatus.Status -ne 'WouldRemove' -or
+        !(Test-Path -LiteralPath (Join-Path $unicodeCase 'user\workspace.txt'))) {
+        throw 'A Unicode Start-menu shortcut target was not accepted for migration.'
+    }
+
     $normal = Invoke-Fixture 'normal' { param($case) New-PackageFixture $case } 'WouldRemove'
     $expectedRoot = Join-Path $normal.Case 'source\local-chat'
     $pointer = Join-Path $normal.Case 'user\workspace.txt'
@@ -127,10 +159,7 @@ try {
     [IO.Directory]::CreateDirectory((Split-Path $existingNew)) | Out-Null
     [IO.File]::WriteAllBytes($existingNew, [byte[]](1))
     $existingShortcut = Join-Path $existingCase 'new\Local AI.lnk'
-    $existingShell = New-Object -ComObject WScript.Shell
-    $existingLink = $existingShell.CreateShortcut($existingShortcut)
-    $existingLink.TargetPath = $existingNew
-    $existingLink.Save()
+    New-TestShortcut $existingShortcut $existingNew
     & $migration -ResultPath (Join-Path $existingCase 'existing.json') -UserDataRoot (Join-Path $existingCase 'user') -NewExecutablePath $existingNew -StartShortcutPath $existingShortcut -PackageJson $existingFixture -Simulate
     $existing = Get-Content -LiteralPath (Join-Path $existingCase 'existing.json') -Raw -Encoding utf8 | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $existing.Status -ne 'WouldRemove' -or $existing.WorkspacePointer.Action -ne 'SkippedExistingUserData' -or (Test-Path -LiteralPath (Join-Path $existingCase 'user\workspace.txt'))) {
@@ -157,58 +186,46 @@ try {
     [IO.Directory]::CreateDirectory((Split-Path $desktopNew)) | Out-Null
     [IO.File]::WriteAllBytes($desktopNew, [byte[]](1))
     $desktopStart = Join-Path $desktopCase 'new\Local AI.lnk'
-    $desktopShell = New-Object -ComObject WScript.Shell
-    $desktopStartLink = $desktopShell.CreateShortcut($desktopStart)
-    $desktopStartLink.TargetPath = $desktopNew
-    $desktopStartLink.Save()
+    New-TestShortcut $desktopStart $desktopNew
     $managedIcon = Join-Path $desktopCase 'source\local-chat\data\shortcut\LocalAI-0000000000000000.ico'
     [IO.Directory]::CreateDirectory((Split-Path $managedIcon)) | Out-Null
     [IO.File]::WriteAllBytes($managedIcon, [byte[]](1, 2, 3))
     $desktopLinkPath = Join-Path $desktopCase 'Desktop\Local AI.lnk'
     [IO.Directory]::CreateDirectory((Split-Path $desktopLinkPath)) | Out-Null
-    $desktopLink = $desktopShell.CreateShortcut($desktopLinkPath)
-    $desktopLink.TargetPath = (Join-Path $env:WINDIR 'explorer.exe')
-    $desktopLink.Arguments = 'shell:AppsFolder\7D1F07DC-0090-4570-868B-B0D5D40CFB40_1z32rh13vfry6!App'
-    $desktopLink.IconLocation = "$managedIcon,0"
-    $desktopLink.Description = 'keep this desktop description'
-    $desktopLink.Save()
+    New-TestShortcut $desktopLinkPath (Join-Path $env:WINDIR 'explorer.exe') 'shell:AppsFolder\7D1F07DC-0090-4570-868B-B0D5D40CFB40_1z32rh13vfry6!App' 'keep this desktop description' $managedIcon
     & $migration -ResultPath (Join-Path $desktopCase 'desktop.json') -UserDataRoot (Join-Path $desktopCase 'user') -NewExecutablePath $desktopNew -StartShortcutPath $desktopStart -DesktopShortcutPath $desktopLinkPath -PackageJson $desktopFixture -Simulate
     $desktopResult = Get-Content -LiteralPath (Join-Path $desktopCase 'desktop.json') -Raw -Encoding utf8 | ConvertFrom-Json
-    $desktopAfter = $desktopShell.CreateShortcut($desktopLinkPath)
+    $desktopAfter = Get-TestShellLink $desktopLinkPath
+    $desktopIcon = ''
+    $desktopIconIndex = $desktopAfter.GetIconLocation([ref] $desktopIcon)
     if ($LASTEXITCODE -ne 0 -or $desktopResult.DesktopShortcut.Action -ne 'Updated' -or
-        $desktopAfter.TargetPath -ne $desktopNew -or $desktopAfter.Arguments -ne '' -or
-        $desktopAfter.IconLocation -ne "$desktopNew,0" -or $desktopAfter.Description -ne 'keep this desktop description') {
+        $desktopAfter.Path -ne $desktopNew -or $desktopAfter.Arguments -ne '' -or
+        $desktopIcon -ne $desktopNew -or $desktopIconIndex -ne 0 -or $desktopAfter.Description -ne 'keep this desktop description') {
         throw 'Managed legacy desktop shortcut was not migrated safely.'
     }
 
     $customDesktop = Join-Path $desktopCase 'Desktop\Custom Local AI.lnk'
-    $customDesktopLink = $desktopShell.CreateShortcut($customDesktop)
-    $customDesktopLink.TargetPath = (Join-Path $env:WINDIR 'explorer.exe')
-    $customDesktopLink.Arguments = 'shell:AppsFolder\7D1F07DC-0090-4570-868B-B0D5D40CFB40_1z32rh13vfry6!App'
-    $customDesktopLink.IconLocation = (Join-Path $desktopCase 'user.ico') + ',0'
-    $customDesktopLink.Description = 'preserve custom icon'
-    $customDesktopLink.Save()
+    $customIcon = Join-Path $desktopCase 'user.ico'
+    New-TestShortcut $customDesktop (Join-Path $env:WINDIR 'explorer.exe') 'shell:AppsFolder\7D1F07DC-0090-4570-868B-B0D5D40CFB40_1z32rh13vfry6!App' 'preserve custom icon' $customIcon
     & $migration -ResultPath (Join-Path $desktopCase 'custom-desktop.json') -UserDataRoot (Join-Path $desktopCase 'user') -NewExecutablePath $desktopNew -StartShortcutPath $desktopStart -DesktopShortcutPath $customDesktop -PackageJson $desktopFixture -Simulate
-    $customDesktopAfter = $desktopShell.CreateShortcut($customDesktop)
-    if ($LASTEXITCODE -ne 0 -or $customDesktopAfter.TargetPath -ne $desktopNew -or
-        $customDesktopAfter.IconLocation -ne (Join-Path $desktopCase 'user.ico') + ',0' -or
+    $customDesktopAfter = Get-TestShellLink $customDesktop
+    $customIconAfter = ''
+    $customIconIndex = $customDesktopAfter.GetIconLocation([ref] $customIconAfter)
+    if ($LASTEXITCODE -ne 0 -or $customDesktopAfter.Path -ne $desktopNew -or
+        $customIconAfter -ne $customIcon -or $customIconIndex -ne 0 -or
         $customDesktopAfter.Description -ne 'preserve custom icon') {
         throw 'A custom legacy desktop icon was not preserved.'
     }
 
     $orphanDesktop = Join-Path $desktopCase 'Desktop\Orphaned Local AI.lnk'
-    $orphanLink = $desktopShell.CreateShortcut($orphanDesktop)
-    $orphanLink.TargetPath = (Join-Path $env:WINDIR 'explorer.exe')
-    $orphanLink.Arguments = 'shell:AppsFolder\7D1F07DC-0090-4570-868B-B0D5D40CFB40_1z32rh13vfry6!App'
-    $orphanLink.IconLocation = "$managedIcon,0"
-    $orphanLink.Save()
+    New-TestShortcut $orphanDesktop (Join-Path $env:WINDIR 'explorer.exe') 'shell:AppsFolder\7D1F07DC-0090-4570-868B-B0D5D40CFB40_1z32rh13vfry6!App' '' $managedIcon
     $noPackage = Join-Path $desktopCase 'no-package.json'
     [IO.File]::WriteAllText($noPackage, '[]', [Text.UTF8Encoding]::new($false))
     & $migration -ResultPath (Join-Path $desktopCase 'orphan.json') -UserDataRoot (Join-Path $desktopCase 'user') -NewExecutablePath $desktopNew -StartShortcutPath $desktopStart -DesktopShortcutPath $orphanDesktop -PackageJson $noPackage -Simulate
     $orphanResult = Get-Content -LiteralPath (Join-Path $desktopCase 'orphan.json') -Raw -Encoding utf8 | ConvertFrom-Json
-    $orphanAfter = $desktopShell.CreateShortcut($orphanDesktop)
+    $orphanAfter = Get-TestShellLink $orphanDesktop
     if ($LASTEXITCODE -ne 0 -or $orphanResult.Status -ne 'NotPresent' -or $orphanResult.DesktopShortcut.Action -ne 'Updated' -or
-        $orphanAfter.TargetPath -ne $desktopNew -or $orphanAfter.Arguments -ne '') {
+        $orphanAfter.Path -ne $desktopNew -or $orphanAfter.Arguments -ne '') {
         throw 'An orphaned legacy desktop shortcut was not repaired.'
     }
     'PASS legacy-installer-migration'

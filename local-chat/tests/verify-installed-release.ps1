@@ -29,6 +29,29 @@ if (!$OutputDirectory) { $OutputDirectory = Join-Path ([IO.Path]::GetTempPath())
 $evidenceRoot = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) ('installed-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($evidenceRoot) | Out-Null
 
+function Get-InstalledShortcut([string]$Path) {
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    if (!(Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+        throw "Shortcut is missing: $fullPath"
+    }
+    # WScript.Shell.CreateShortcut reads a target through the system ANSI code
+    # page, which corrupts otherwise valid Unicode install paths. Shell Folder
+    # items expose the link through the Unicode shell namespace instead.
+    $directory = Split-Path -Parent $fullPath
+    $name = Split-Path -Leaf $fullPath
+    $shell = New-Object -ComObject Shell.Application
+    $folder = $shell.NameSpace($directory)
+    if ($null -eq $folder) { throw "Cannot open the shortcut directory: $directory" }
+    $item = $folder.ParseName($name)
+    if ($null -eq $item) { throw "Cannot resolve the shortcut in its directory: $fullPath" }
+    $link = $item.GetLink
+    if ($null -eq $link) { throw "The shell did not expose a link target: $fullPath" }
+    [pscustomobject]@{
+        Path = [string]$link.Path
+        Arguments = [string]$link.Arguments
+    }
+}
+
 $shellRegistration = $null
 if (!$SkipShellRegistration) {
     $expectedExe = (Get-Item -LiteralPath $exe).FullName
@@ -46,13 +69,9 @@ if (!$SkipShellRegistration) {
     if ($entries[0].AppID -ine $expectedExe) {
         throw "Start-menu Local AI points to '$($entries[0].AppID)', expected '$expectedExe'."
     }
-    $shell = New-Object -ComObject WScript.Shell
     $startShortcutPath = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local AI.lnk'
-    if (!(Test-Path -LiteralPath $startShortcutPath -PathType Leaf)) {
-        throw "Installed Local AI Start-menu shortcut is missing: $startShortcutPath"
-    }
-    $startShortcut = $shell.CreateShortcut($startShortcutPath)
-    if ($startShortcut.TargetPath -ine $expectedExe -or -not [string]::IsNullOrEmpty($startShortcut.Arguments)) {
+    $startShortcut = Get-InstalledShortcut $startShortcutPath
+    if ($startShortcut.Path -ine $expectedExe -or -not [string]::IsNullOrEmpty($startShortcut.Arguments)) {
         throw 'Installed Local AI Start-menu shortcut does not directly target the expected executable.'
     }
     $desktopShortcutPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local AI.lnk'
@@ -61,8 +80,8 @@ if (!$SkipShellRegistration) {
         throw "Installed Local AI desktop shortcut is missing: $desktopShortcutPath"
     }
     if (Test-Path -LiteralPath $desktopShortcutPath -PathType Leaf) {
-        $desktopShortcut = $shell.CreateShortcut($desktopShortcutPath)
-        if ($desktopShortcut.TargetPath -ine $expectedExe -or -not [string]::IsNullOrEmpty($desktopShortcut.Arguments)) {
+        $desktopShortcut = Get-InstalledShortcut $desktopShortcutPath
+        if ($desktopShortcut.Path -ine $expectedExe -or -not [string]::IsNullOrEmpty($desktopShortcut.Arguments)) {
             throw 'Local AI desktop shortcut does not directly target the expected executable.'
         }
     }

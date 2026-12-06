@@ -153,7 +153,7 @@ if ($original.Source -ne 'InnoUninstallKey' -or $original.Executable -ne $instal
 }
 $userFile = Join-Path $original.InstallLocation 'user-note.txt'
 [IO.File]::WriteAllText($userFile, 'Keep this file during relocation.')
-$customDirectory = Join-Path $fixture 'Custom Programs\Local AI'
+$customDirectory = Join-Path $fixture ('Custom Programs ' + [char]0x76ee + [char]0x5f55 + '\Local AI')
 Install-LocalAI $Installer 'LocalAI-change-location.log' '/MERGETASKS=!desktopicon' $customDirectory
 $relocated = Get-LocalAiInstalledRelease
 if ($relocated.Source -ne 'InnoUninstallKey' -or $relocated.InstallLocation -ne $customDirectory) {
@@ -166,9 +166,12 @@ if ((Test-Path -LiteralPath $installed) -or
 }
 Install-LocalAI $Installer 'LocalAI-repeat-custom-directory.log'
 $retained = Get-LocalAiInstalledRelease
-$linkAfterMove = $wsh.CreateShortcut($deskLink)
-if ($retained.InstallLocation -ne $customDirectory -or $linkAfterMove.TargetPath -ne $retained.Executable -or
-    $linkAfterMove.IconLocation -ne "$customIcon,0" -or $linkAfterMove.Description -ne 'Existing Local AI shortcut' -or
+$explorer = New-Object -ComObject Shell.Application
+$linkAfterMove = $explorer.NameSpace((Split-Path $deskLink)).ParseName((Split-Path $deskLink -Leaf)).GetLink
+$iconAfterMove = ''
+$indexAfterMove = $linkAfterMove.GetIconLocation([ref]$iconAfterMove)
+if ($retained.InstallLocation -ne $customDirectory -or $linkAfterMove.Path -ne $retained.Executable -or
+    $iconAfterMove -ne $customIcon -or $indexAfterMove -ne 0 -or $linkAfterMove.Description -ne 'Existing Local AI shortcut' -or
     [IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
     throw 'Upgrading in the custom directory changed user data, shortcut preferences, or location.'
 }

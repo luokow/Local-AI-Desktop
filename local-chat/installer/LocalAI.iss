@@ -58,6 +58,7 @@ Source: "{#SourceDir}\*"; Excludes: "\release-manifest.json"; DestDir: "{app}"; 
 Source: "{#SourceDir}\release-manifest.json"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: RetireMovedInstall
 
 Source: "migrate-legacy-local-ai.ps1"; Flags: dontcopy
+Source: "relocate-shortcut.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"

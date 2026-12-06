@@ -201,25 +201,26 @@ end;
 
 procedure SaveLinkForMove(const Path, Kind: String);
 var
-  Shell, Link: Variant;
-  Icon, Working: String;
+  Code: Integer;
+  Parameters: String;
 begin
   if not FileExists(Path) then exit;
   if not CopyFile(Path, SavedLink(Kind), False) then RaiseException('未能备份现有快捷方式。');
-  Shell := CreateOleObject('WScript.Shell');
-  Link := Shell.CreateShortcut(SavedLink(Kind));
-  if CompareText(Link.TargetPath, PreviousDir + '\' + ProgramName) <> 0 then begin
+  if not FileExists(ExpandConstant('{tmp}\relocate-shortcut.ps1')) then
+    ExtractTemporaryFile('relocate-shortcut.ps1');
+  Parameters := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' +
+    AddQuotes(ExpandConstant('{tmp}\relocate-shortcut.ps1')) + ' ' +
+    AddQuotes(SavedLink(Kind)) + ' ' + AddQuotes(PreviousDir) + ' ' +
+    AddQuotes(ExpandConstant('{app}')) + ' ' + AddQuotes(ProgramName);
+  if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'), Parameters,
+      '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    RaiseException('未能更新备份的快捷方式。');
+  if Code = 10 then begin
     DeleteFile(SavedLink(Kind));
     exit;
   end;
-  Link.TargetPath := ExpandConstant('{app}\') + ProgramName;
-  Working := Link.WorkingDirectory;
-  if CompareText(Working, PreviousDir) = 0 then Link.WorkingDirectory := ExpandConstant('{app}');
-  Icon := Link.IconLocation;
-  if (Pos(Lowercase(PreviousDir + '\' + ProgramName + ','), Lowercase(Icon)) = 1) or
-     (Pos(Lowercase(PreviousDir + '\Assets\AppIcon.ico,'), Lowercase(Icon)) = 1) then
-    Link.IconLocation := ExpandConstant('{app}') + Copy(Icon, Length(PreviousDir) + 1, Length(Icon));
-  Link.Save;
+  if Code <> 0 then
+    RaiseException('未能更新备份的快捷方式。');
 end;
 
 // Called after the new payload has been written and before [Icons] and the
