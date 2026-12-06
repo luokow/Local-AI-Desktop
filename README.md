@@ -8,6 +8,8 @@ Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电�
 
 [![Local AI 对话窗口，可添加文件、设置会话指令和发送消息](docs/screenshots/chat.png)](docs/screenshots/chat.png)
 
+要使用英文界面，请在 1.0.9 或更高版本打开 **设置 → 通用 → 界面语言**，选择 **English**，然后关闭并重新打开 Local AI。
+
 ## 开始第一次对话
 
 1. 在 **Windows 11 24H2 或更高版本的 x64 电脑**上，从发行页下载 `LocalAI-Setup-*.exe`。运行安装程序后，从开始菜单打开 **Local AI**。
