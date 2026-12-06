@@ -39,7 +39,7 @@ function Assert-InteractiveInstallDirectory([string]$ExpectedDirectory, [string]
     if ($LASTEXITCODE -ne 0) {
         throw "The interactive installer did not retain '$ExpectedDirectory' as its directory."
     }
-    $receipt = Get-Content -LiteralPath (Join-Path $receiptRoot 'receipt.json') -Raw | ConvertFrom-Json
+    $receipt = Get-Content -LiteralPath (Join-Path $receiptRoot 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($receipt.status -ne 'PASS' -or $receipt.suggestedDirectory -ne $ExpectedDirectory) {
         throw "The interactive installer suggested '$($receipt.suggestedDirectory)', expected '$ExpectedDirectory'."
     }
@@ -50,7 +50,7 @@ function Assert-InteractiveInstallDirectory([string]$ExpectedDirectory, [string]
 # with no Local AI state, then removes this one-off install before replaying the
 # old 1.0.0 upgrade path below.
 . (Join-Path $root 'tools\get-installed-release.ps1')
-$wizard = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'LocalAI-wizard\receipt.json') -Raw | ConvertFrom-Json
+$wizard = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'LocalAI-wizard\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $defaultDirectory = $wizard.suggestedDirectory
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7E1A7C6-424E-498B-A53E-0137CE1C5920}_is1'
 $allowedDefaults = @(Split-Path $installed -Parent)
