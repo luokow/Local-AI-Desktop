@@ -2,9 +2,9 @@
 
 [简体中文](README.md) · **English**
 
-Local AI is a Windows desktop app for people who want to work with documents on their own computer, make short videos, or translate games into Chinese. You can ask a local model to summarize a PDF and follow up on a passage, turn a scene description into a video, or keep character and item names consistent with a glossary when translating an RPG Maker or Unity game.
+Local AI is a Windows desktop app for people who want to work with documents on their own computer, make short videos, or translate games into Chinese. You can pin a favorite prompt for reading PDFs with a local model or turn a scene description into a video. When translating RPG Maker and Unity games, you can reuse earlier translations and keep character and item names consistent with a glossary.
 
-**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Installation, upgrades, and data locations (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
+**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Workspace customization](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Installation and upgrades (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
 
 [![Local AI chat window with controls for attachments, conversation instructions, and sending a message](docs/screenshots/en/chat.png)](docs/screenshots/en/chat.png)
 
@@ -15,14 +15,32 @@ Local AI is a Windows desktop app for people who want to work with documents on 
 3. Download a GGUF model compatible with llama.cpp and select it under **Settings → Text models**. The installer includes the CPU inference engine. Model weights are a separate download.
 4. Open **Chat** and send a message. Local AI starts the model on demand. Use **Attachments** to add a text file or PDF, or **Instructions** to set preferences for the rest of the conversation.
 
+## Customize your workspaces
+
+- **Pin a favorite prompt to the chat home screen.** Create a shortcut called “Read a paper,” give it the prompt “List the research question, methods, and limitations,” and pin it. For instructions that should apply to follow-up messages in a chat, save a conversation instruction preset.
+- **Give each workspace its own look.** Keep the Paper and Ink palette and change just the video workspace’s artwork and title. You can hide a workspace until you need it again. Its tasks and history are still there when you bring it back.
+- **Reuse video settings.** Save the frame size, duration, sampling steps, and seed as a preset, then use it in other sessions with the same video model. If GPU memory is tight, the default setting releases the chat model before video generation starts.
+
+[Workspace settings and presets (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/README.md#自定义工作区)
+
 ## Video creation and game translation
 
 | Video creation | Game translation |
 | --- | --- |
 | [![Video workspace with generation mode, frame size, and duration controls](docs/screenshots/en/video.png)](docs/screenshots/en/video.png) | [![Game translation workspace with a directory picker and translation engine selector](docs/screenshots/en/hanhua.png)](docs/screenshots/en/hanhua.png) |
-| Describe a shot, choose the frame size and duration, then preview the finished video in the app. The installer includes a MiniMax H3 workflow. To run it, set up ComfyUI, the required nodes, and a compatible video model. | Choose an RPG Maker or Unity game folder and add recurring terms to the project's glossary. The localization tools require Python. If you select a cloud translation service, the app sends the text to that service. |
+| Describe a shot, choose the frame size and duration, then preview the finished video in the app. The installer includes a MiniMax H3 workflow. To run it, set up ComfyUI, the required nodes, and a compatible video model. | Select a game folder and choose a local or cloud translation engine for the task. The localization tools require Python. If you select a cloud translation service, the app sends the text to that service. |
 
 These screenshots show the **Paper and Ink** (纸墨) theme in the Windows 1.0.9 release. Click any screenshot to view it at full size.
+
+### Reuse translations and fill gaps
+
+- **Resume an RPG Maker MV/MZ project.** Start from the original game folder and Local AI creates a Chinese-language copy. It writes translations to that copy and matches saved translations by source text on later runs, so you can pick up after an interruption. This workflow supports MV/MZ games with unencrypted text data.
+- **Reuse Chinese dialogue already shipped with a Unity game.** During preparation, Local AI reads supported scenes, story assets, and language tables. It reuses Simplified Chinese entries with matching IDs. For supported Naninovel story assets, it preserves rich-text tags and line-break markers when extracting Japanese dialogue.
+- **Translate new Unity dialogue as you play.** Launch the translated game from the app. New lines that XUnity can capture go to your chosen translation engine and are saved for reuse. When a translation appears on screen depends on the game’s text controls.
+- **Keep a separate glossary for each task.** Edit character, place, and item names directly, or import a TXT, two-column CSV, or JSON file. Each queued task keeps the glossary it had when you submitted it, so different games can use different translations for the same term.
+- **Update translated images page by page.** With manga-image-translator configured, an image task can recognize text, translate it, and typeset the result. When you add pages or fill gaps, it runs OCR only where recognition results are missing and re-typesets pages whose translations changed.
+
+[Game translation tools and Unity compatibility notes (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/hanhua/README.md)
 
 ## Source and optional integrations
 
