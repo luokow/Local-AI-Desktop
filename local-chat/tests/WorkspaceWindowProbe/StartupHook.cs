@@ -458,11 +458,37 @@ public static class StartupHook
                     else if (action is "expand" or "collapse") {
                         var item = visible.First(e => Id(e) == target);
                         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
-                        if (peer?.GetPattern(PatternInterface.ExpandCollapse) is not IExpandCollapseProvider provider)
-                            throw new InvalidOperationException($"No expand/collapse pattern for {target}");
-                        if (action == "expand") provider.Expand();
-                        else provider.Collapse();
-                        reply.SetResult(true);
+                        if (peer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider provider)
+                        {
+                            if (action == "expand") provider.Expand();
+                            else provider.Collapse();
+                            reply.SetResult(new { route = "uia-expand-collapse" });
+                        }
+                        else if (item.GetType().FullName == "CommunityToolkit.WinUI.Controls.SettingsExpander")
+                        {
+                            // The toolkit names the outer SettingsExpander but puts
+                            // its user-clickable native Expander below it. Prefer that
+                            // descendant's UIA action, just as a real header click
+                            // does; some private-desktop templates publish no peer at
+                            // all, in which case record the narrow state fallback.
+                            var nested = Enumerate(item).Skip(1)
+                                .Select(child => FrameworkElementAutomationPeer.CreatePeerForElement(child)
+                                    ?.GetPattern(PatternInterface.ExpandCollapse) as IExpandCollapseProvider)
+                                .FirstOrDefault(candidate => candidate is not null);
+                            if (nested is not null)
+                            {
+                                if (action == "expand") nested.Expand();
+                                else nested.Collapse();
+                                reply.SetResult(new { route = "uia-settings-expander-descendant" });
+                            }
+                            else if (item.GetType().GetProperty("IsExpanded") is PropertyInfo isExpanded)
+                            {
+                                isExpanded.SetValue(item, action == "expand");
+                                reply.SetResult(new { route = "settings-expander-public-state-fallback" });
+                            }
+                            else throw new InvalidOperationException($"No expand/collapse pattern for {target}");
+                        }
+                        else throw new InvalidOperationException($"No expand/collapse pattern for {target}");
                     }
                     else if (action == "contains") {
                         reply.SetResult(new {

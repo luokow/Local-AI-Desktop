@@ -13,10 +13,108 @@ from operations import wait_for_workspace
 
 def navigation(client, root):
     layout = root / "local-chat/data/reading-layout.json"
+    settings_path = root / "local-chat/data/settings.json"
+
+    # The rail is deliberately mode-local on entry, while shared preferences
+    # have one owner.  Keep both facts observable instead of relying on the
+    # visual order of the selector tabs.
+    for workspace, expected_tab, representative in (
+        ("ChatModeItem", "TextSettingsSectionItem", "TextModelProfileSetting"),
+        ("VideoModeItem", "VideoSettingsSectionItem", "VideoModelProfileSetting"),
+        ("HanhuaModeItem", "HanhuaSettingsSectionItem", "HanhuaDefaultEngineSetting"),
+    ):
+        client.click(workspace)
+        client.click("SettingsButton")
+        wait_until(client, lambda: client.req("settings-layout").get("selectedTab") == expected_tab)
+        client.req("scroll-into-view", representative, "center")
+        client.click("CloseSettingsButton")
+
+    # General-only state must survive tab navigation before it is saved.  The
+    # reset action must not leak into module drafts or immediate workspace
+    # preferences, which are intentionally outside the general reset scope.
+    client.click("ChatModeItem")
+    open_settings(client, "GeneralSettingsSectionItem", "StartupSettingsExpander")
+    client.expand("StartupSettingsExpander")
+    client.select("StartupPageSetting", "video")
+    client.click("TextSettingsSectionItem")
+    client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
+    client.set_value("ChatAttachMaxCharsSetting", "15001")
+    # The private fixture provides two text profiles. Switch through the real
+    # selector while General has an unsaved startup draft, then restore the
+    # normal profile before the remaining checks.
+    client.select("TextModelProfileSetting", "sakura-galtransl-7b-v3-7")
+    client.click("GeneralSettingsSectionItem")
+    client.expand("StartupSettingsExpander")
+    assert client.req("selected", "StartupPageSetting")["id"] == "video", (
+        "Changing settings sections or text profiles discarded the unsaved general startup draft")
+    client.click("TextSettingsSectionItem")
+    client.select("TextModelProfileSetting", "qwen-local")
+    client.click("GeneralSettingsSectionItem")
+
+    # Workspace preferences save immediately; make their value observable
+    # through a General reset, together with the text draft above.
+    client.toggle("VideoCtrlEnterSetting")
+    assert client.toggle_state("VideoCtrlEnterSetting")["isOn"]
+    client.click("ResetSettingsButton")
+    assert client.req("selected", "StartupPageSetting")["id"] == "chat", (
+        "General reset did not restore the startup page default")
+    assert client.req("selected", "StartupModelSetting")["id"] == "text", (
+        "General reset did not restore the startup model default")
+    assert client.toggle_state("ModelExclusivitySetting")["isOn"], (
+        "General reset did not restore model exclusivity")
+    assert client.toggle_state("VideoCtrlEnterSetting")["isOn"], (
+        "General reset reset an immediate workspace preference")
+    client.toggle("VideoCtrlEnterSetting")
+    assert not client.toggle_state("VideoCtrlEnterSetting")["isOn"]
+
+    # Populate must not erase a module's profile editor merely because a
+    # General-only reset runs. Restore the field before the later normal save
+    # so this probe remains a non-persistent draft regression.
+    client.click("VideoSettingsSectionItem")
+    client.req("scroll-into-view", "VideoProfileDisplayNameSetting", "center")
+    original_video_name = client.req("value", "VideoProfileDisplayNameSetting")["value"]
+    edited_video_name = original_video_name + " 验收草稿"
+    client.set_value("VideoProfileDisplayNameSetting", edited_video_name)
+    client.click("GeneralSettingsSectionItem")
+    client.click("ResetSettingsButton")
+    client.click("VideoSettingsSectionItem")
+    client.req("scroll-into-view", "VideoProfileDisplayNameSetting", "center")
+    assert client.req("value", "VideoProfileDisplayNameSetting")["value"] == edited_video_name, (
+        "General reset discarded an unsaved video profile draft")
+    client.set_value("VideoProfileDisplayNameSetting", original_video_name)
+
+    client.click("TextSettingsSectionItem")
+    client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
+    assert client.req("value", "ChatAttachMaxCharsSetting")["value"] == "15001", (
+        "General reset discarded an unsaved text-module draft")
+
+    # Save a non-default General value and read it through a fresh process.
+    # This catches a selector-only move that forgets to retain the existing
+    # settings serialization contract.
+    client.click("GeneralSettingsSectionItem")
+    client.expand("StartupSettingsExpander")
+    client.select("StartupPageSetting", "video")
+    client.req("scroll-into-view", "SaveSettingsButton", "center")
+    client.click("SaveSettingsButton")
+    wait_until(client, lambda: run.get(settings_path).get("startup_page") == "video")
+    client.stop()
+    client.history = False
+    client.start(preserve_settings=True)
+    wait_for_workspace(client)
+    client.click("SettingsButton")
+    client.click("GeneralSettingsSectionItem")
+    client.expand("StartupSettingsExpander")
+    assert client.req("selected", "StartupPageSetting")["id"] == "video", (
+        "Saved General startup setting did not reload after restart")
+    client.click("CloseSettingsButton")
+
+    # The remaining exercise starts from chat and intentionally leaves the
+    # saved startup setting in the private probe root only.
+    client.click("ChatModeItem")
     client.select("SessionPicker", "chat-same-title")
     client.click("PinCurrentWorkspaceItem")
     wait_until(client, lambda: "chat/chat-same-title" in run.get(layout)["Workspaces"]["Pins"])
-    open_settings(client, "ReadingSettingsSectionItem", "WorkspaceRecentCount")
+    open_settings(client, "GeneralSettingsSectionItem", "WorkspaceRecentCount")
     client.set_value("WorkspaceRecentCount", "0")
     client.toggle("VideoCtrlEnterSetting")
     client.click("CloseSettingsButton")
@@ -27,14 +125,14 @@ def navigation(client, root):
     client.click("CompactHistory_Chat_chat-same-title")
     assert client.req("selected", "SessionPicker")["id"] == "chat-same-title"
     client.resize(960, 740)
-    open_settings(client, "ReadingSettingsSectionItem", "ShowChatWorkspace")
+    open_settings(client, "GeneralSettingsSectionItem", "ShowChatWorkspace")
     client.toggle("ShowChatWorkspace")
     client.toggle("ShowVideoWorkspace")
     client.click("CloseSettingsButton")
     bounds = client.req("rects")["bounds"]
     assert "HanhuaModeItem" in bounds and "ChatModeItem" not in bounds and "VideoModeItem" not in bounds
     assert "HanhuaSessionPicker" in bounds
-    open_settings(client, "ReadingSettingsSectionItem", "ShowHanhuaWorkspace")
+    open_settings(client, "GeneralSettingsSectionItem", "ShowHanhuaWorkspace")
     client.toggle("ShowHanhuaWorkspace")
     assert not client.info("CloseSettingsButton")["enabled"]
     client.stop()
@@ -43,6 +141,8 @@ def navigation(client, root):
     client.start(preserve_settings=True)
     wait_for_workspace(client)
     wait_until(client, lambda: not client.info("CloseSettingsButton")["enabled"])
+    assert client.req("settings-layout").get("selectedTab") == "GeneralSettingsSectionItem", (
+        "All-hidden startup did not route directly to the General settings page")
     assert all(not client.toggle_state(w)["isOn"] for w in ("ShowChatWorkspace", "ShowVideoWorkspace", "ShowHanhuaWorkspace"))
     assert client.toggle_state("VideoCtrlEnterSetting")["isOn"] and not client.toggle_state("ChatCtrlEnterSetting")["isOn"]
     client.toggle("ShowHanhuaWorkspace")
@@ -52,7 +152,7 @@ def navigation(client, root):
     client.start(preserve_settings=True)
     wait_for_workspace(client)
     assert "HanhuaSessionPicker" in client.req("rects")["bounds"]
-    open_settings(client, "ReadingSettingsSectionItem", "ShowChatWorkspace")
+    open_settings(client, "GeneralSettingsSectionItem", "ShowChatWorkspace")
     client.toggle("ShowChatWorkspace")
     client.toggle("ShowVideoWorkspace")
     client.click("CloseSettingsButton")
@@ -67,7 +167,11 @@ def navigation(client, root):
     client.click("VideoComposerInfoButton")
     video_hint = client.req("value", "VideoSendKeyHint")["value"]
     assert video_hint.startswith("Ctrl+Enter 生成") and "Enter 换行" in video_hint
-    return dict(allHiddenRecovery=True, hiddenStartupFallback=True, pinById=True, compactHistory=True,
+    return dict(allHiddenRecovery=True, hiddenStartupFallback=True, generalSettingsOwner=True,
+                unsavedGeneralDraftSurvivesTabChange=True, generalResetIsScoped=True,
+                generalResetPreservesVideoProfileDraft=True,
+                secondTextProfileRoundTrip=True,
+                generalSaveReloadsAfterRestart=True, pinById=True, compactHistory=True,
                 independentKeys={"chat": chat_hint, "video": video_hint})
 
 

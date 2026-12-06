@@ -46,6 +46,7 @@ $changeLedger = Get-Content -Raw -Encoding UTF8 -LiteralPath $changeLedgerPath |
 [xml]$videoPanel = Get-Content -Raw -Encoding UTF8 -LiteralPath $videoPanelPath
 [xml]$hanhuaPanel = Get-Content -Raw -Encoding UTF8 -LiteralPath $hanhuaPanelPath
 [xml]$settingsPanel = Get-Content -Raw -Encoding UTF8 -LiteralPath $settingsPanelPath
+$settingsPanelMarkup = Get-Content -Raw -Encoding UTF8 -LiteralPath $settingsPanelPath
 [xml]$appearanceSettingsView = Get-Content -Raw -Encoding UTF8 -LiteralPath $appearanceSettingsViewPath
 [xml]$starterSettingsView = Get-Content -Raw -Encoding UTF8 -LiteralPath $starterSettingsViewPath
 [xml]$workspaceIntroduction = Get-Content -Raw -Encoding UTF8 -LiteralPath $workspaceIntroductionPath
@@ -912,8 +913,10 @@ if ($mainPageSource -notmatch 'StartupPageSelection\.Resolve' -or
 if ($mainPageSource -match 'HasInterruptedWork\)\s*\{[^}]*ModeSelector') {
     throw 'Interrupted hanhua or video work must not replace the saved startup page.'
 }
-if ($settingsPanelSource -notmatch 'StartupPage\s*=\s*_original\.StartupPage') {
-    throw 'Resetting text settings must keep the saved startup page.'
+if ($settingsPanelSource -notmatch 'StartupPage\s*=\s*preservedVideo\.StartupPage' -or
+    $settingsPanelSource -notmatch 'StartupModel\s*=\s*preservedVideo\.StartupModel' -or
+    $settingsPanelSource -notmatch 'EnforceTextVideoModelExclusivity\s*=\s*preservedVideo\.EnforceTextVideoModelExclusivity') {
+    throw 'Resetting a text module must retain the current General startup and residency draft.'
 }
 foreach ($summaryName in @('TextModelSummaryText', 'VideoModelSummaryText')) {
     $summary = $mainPage.SelectSingleNode("//xaml:TextBlock[@x:Name='$summaryName']", $pageNs)
@@ -1210,6 +1213,11 @@ $settingsContentScroll = $settingsPanel.SelectSingleNode("//xaml:ScrollViewer[@x
 if ($null -eq $settingsContentScroll) { throw 'Settings content must expose a named scroll owner so each section can reopen at the top.' }
 $videoProfileExpander = $settingsPanel.SelectSingleNode("//xaml:Expander[@x:Name='VideoProfileParametersExpander']", $settingsNs)
 Require-Equal 'Down' $videoProfileExpander.ExpandDirection 'Video profile parameters must expand downward inside the settings drawer.'
+$videoDefaultsIndex = $settingsPanelMarkup.IndexOf('x:Name="VideoWidthBox"'.Replace('\', ''), [StringComparison]::Ordinal)
+$videoWorkflowIndex = $settingsPanelMarkup.IndexOf('x:Name="VideoProfileParametersExpander"'.Replace('\', ''), [StringComparison]::Ordinal)
+if ($videoDefaultsIndex -lt 0 -or $videoWorkflowIndex -lt 0 -or $videoDefaultsIndex -gt $videoWorkflowIndex) {
+    throw 'Video generation defaults must precede the long workflow/profile expander in the rendered settings order.'
+}
 if ($settingsPanelSource -notmatch 'SettingsContentScrollViewer\.ChangeView' -or $settingsPanelSource -notmatch 'VideoProfileParametersExpander\.IsExpanded\s*=\s*kind == SettingsSectionKind\.Video') {
     throw 'Opening or switching settings must return to the top and reveal video profile capability editing.'
 }
@@ -1273,9 +1281,34 @@ if ($null -eq $settingsPanel.SelectSingleNode("//xaml:SelectorBarItem[@x:Name='H
 if ($settingsPanelSource -notmatch 'SettingsSectionSelector_SelectionChanged' -or $settingsPanelSource -notmatch 'VideoSettingsSection\.Visibility' -or $settingsPanelSource -notmatch 'HanhuaSettingsSection\.Visibility') {
     throw 'Settings selector must actually toggle text, video, and hanhua section visibility.'
 }
+$generalSelector = $settingsPanel.SelectSingleNode("//xaml:SelectorBarItem[@x:Name='GeneralSettingsSectionItem']", $settingsNs)
+if ($null -eq $generalSelector) { throw 'Settings selector must include the General item.' }
+Require-Equal '通用' $generalSelector.Text 'General settings selector label drifted.'
+$generalSection = $settingsPanel.SelectSingleNode("//xaml:StackPanel[@x:Name='GeneralSettingsSection']", $settingsNs)
+if ($null -eq $generalSection) { throw 'Settings drawer must isolate General settings.' }
+Require-Equal 'Collapsed' $generalSection.Visibility 'General settings must not render under another section.'
+if ($settingsStoreSource -notmatch 'public const string General = "general"' -or
+    $settingsPanelSource -notmatch 'SettingsSectionKind\.General' -or
+    $settingsPanelSource -notmatch 'GeneralSettingsSection\.Visibility') {
+    throw 'General settings must have a persisted selector kind and its own visibility route.'
+}
+foreach ($automationId in @('StartupSettingsExpander', 'StartupPageSetting', 'StartupModelSetting', 'ModelExclusivitySetting',
+                             'ShowChatWorkspace', 'ShowVideoWorkspace', 'ShowHanhuaWorkspace', 'WorkspaceRecentCount',
+                             'ChatCtrlEnterSetting', 'VideoCtrlEnterSetting')) {
+    $matches = @($settingsPanel.SelectNodes("//*[@AutomationProperties.AutomationId='$automationId']", $settingsNs))
+    if ($matches.Count -ne 1) { throw "General setting '$automationId' must have exactly one automation control." }
+    $owned = @($generalSection.SelectNodes(".//*[@AutomationProperties.AutomationId='$automationId']", $settingsNs))
+    if ($owned.Count -ne 1) { throw "General setting '$automationId' must be owned only by GeneralSettingsSection." }
+}
+if ($settingsPanelSource -notmatch 'CurrentSection == SettingsSectionKind\.General') {
+    throw 'General settings must have a distinct reset/save ownership path.'
+}
 if ($mainPageSource -notmatch 'OpenSettings\(SettingsSectionKind\.ForWorkspace\(' -or
     $mainPageSource -notmatch 'SelectedWorkspace == HanhuaModeItem') {
     throw 'The shared rail settings button must open the current workspace settings section.'
+}
+if ($mainPageSource -notmatch 'SelectedWorkspace is null\) OpenSettings\(SettingsSectionKind\.General\)') {
+    throw 'When every workspace is hidden, settings must reopen on General rather than a module page.'
 }
 foreach ($automationId in @('HanhuaPackRootPickButton', 'HanhuaPythonExePickButton', 'HanhuaMitRootPickButton', 'HanhuaFillModelPickButton', 'HanhuaFillModelPathSetting', 'HanhuaCloudConfigPickButton', 'HanhuaCloudConfigSetting')) {
     if ($null -eq $settingsPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $settingsNs)) {

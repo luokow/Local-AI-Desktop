@@ -90,7 +90,7 @@
 
         <Grid x:Name="PresetGrid" RowSpacing="8" ColumnSpacing="8" />
 
-        <toolkit:SettingsCard Header="背景图片" Description="上传的图片保存在本机，可与任意配色搭配。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+        <toolkit:SettingsCard Header="全局背景图片" Description="上传的图片保存在本机，默认应用到所有工作区，可与任意配色搭配。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Border Grid.Column="1" x:Name="ArtworkSample" CornerRadius="8" Margin="20,0,0,0"

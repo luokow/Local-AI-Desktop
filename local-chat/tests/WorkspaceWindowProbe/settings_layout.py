@@ -18,10 +18,11 @@ from operations import wait_for_workspace
 
 
 PAGES = (
+    ("general", "GeneralSettingsSectionItem", "StartupSettingsExpander"),
     ("text", "TextSettingsSectionItem", "TextModelProfileSetting"),
     ("video", "VideoSettingsSectionItem", "VideoModelProfileSetting"),
     ("hanhua", "HanhuaSettingsSectionItem", "HanhuaDefaultEngineSetting"),
-    ("reading", "ReadingSettingsSectionItem", "WorkspaceRecentCount"),
+    ("reading", "ReadingSettingsSectionItem", "ReadingBodyFontSizeSetting"),
     ("appearance", "AppearanceSettingsSectionItem", "CurrentAppearancePreview"),
     ("starter", "StarterSettingsSectionItem", "StarterModulePicker"),
 )
@@ -31,6 +32,15 @@ NARROW_VIEWPORT = (500, 720)
 LAYOUT_TOLERANCE = 5
 WIDE_READING_DELTA = 120
 STANDARD_WIDE_DELTA = 240
+GENERAL_ONLY_CONTROLS = (
+    "StartupSettingsExpander",
+    "ShowChatWorkspace",
+    "ShowVideoWorkspace",
+    "ShowHanhuaWorkspace",
+    "WorkspaceRecentCount",
+    "ChatCtrlEnterSetting",
+    "VideoCtrlEnterSetting",
+)
 
 
 def right(rect):
@@ -73,6 +83,29 @@ def select_page(client, selector, representative):
     raise AssertionError(f"{representative} did not become visible")
 
 
+def wait_for_settled_bounds(client, identifier):
+    """Avoid capturing a XAML transition frame after expanding General."""
+    deadline = time.monotonic() + 4
+    previous = None
+    stable_samples = 0
+    while time.monotonic() < deadline:
+        rect = client.req("rects")["bounds"].get(identifier)
+        if rect is None:
+            stable_samples = 0
+        elif rect == previous:
+            stable_samples += 1
+            if stable_samples >= 3:
+                # Layout equality alone can arrive one compositor frame before
+                # glyph painting; cross that frame before RenderTargetBitmap.
+                time.sleep(.35)
+                return rect
+        else:
+            previous = rect
+            stable_samples = 0
+        time.sleep(.12)
+    raise AssertionError(f"{identifier} did not settle after expansion")
+
+
 def layout_snapshot(client, section, representative):
     bounds = select_page(client, section, representative)
     layout = settings_layout(client)
@@ -84,6 +117,7 @@ def layout_snapshot(client, section, representative):
         "layout": items,
         "tab": tab,
         "representative": item,
+        "generalOnlyVisible": {identifier: identifier in bounds for identifier in GENERAL_ONLY_CONTROLS},
     }
 
 
@@ -105,6 +139,15 @@ def assert_snapshot(label, page, sample, errors):
     check(contains(header, tabs), "section tabs leave header")
     check(contains(tabs, tab), "selected section tab leaves tab strip")
     check(contains(viewport, representative), "visible representative setting leaves content viewport")
+
+    # This is intentionally measured from the live window, not just the XAML
+    # tree: the v1.0.6 defect rendered the startup expander in text/video/
+    # hanhua despite it being one logical preference group.
+    general_only = sample["generalOnlyVisible"]
+    for identifier, visible in general_only.items():
+        expected = page == "general"
+        check(visible == expected,
+              f"{identifier} visibility is {visible}; General-only expected {expected}")
 
     # `SettingsCardStack` is vertically larger than its viewport, so its vertical
     # bounds are intentionally not compared.  Its horizontal span is the actual
@@ -131,6 +174,13 @@ def sample_pages(client, label, out, errors, *, capture_video=False):
         sample = layout_snapshot(client, section, representative)
         assert_snapshot(label, page, sample, errors)
         result[page] = sample
+        if label == "ordinary" and page == "general":
+            # Keep an ordinary-window visual witness for the one shared page;
+            # geometry remains measured before expansion so every page uses the
+            # same representative-item contract.
+            client.expand("StartupSettingsExpander")
+            wait_for_settled_bounds(client, "StartupPageSetting")
+            client.shot(out / "ordinary-general-settings.png")
         if capture_video and page == "video":
             client.shot(out / "maximized-video-settings.png")
     return result
@@ -235,6 +285,7 @@ def inspect(exe, out, receipt):
                 receipt["states"]["narrow"] = sample_pages(client, "narrow", out, errors)
                 receipt["states"]["narrowTabInteraction"] = verify_tab_interaction(client, "narrow", errors)
                 receipt["narrowCompactLabels"] = verify_tab_density(client, "narrow", {
+                    "GeneralSettingsSectionItem": "通用",
                     "TextSettingsSectionItem": "文本",
                     "VideoSettingsSectionItem": "视频",
                     "HanhuaSettingsSectionItem": "汉化",

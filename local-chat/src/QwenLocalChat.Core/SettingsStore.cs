@@ -182,6 +182,7 @@ public static class StartupPageSelection
 
 public static class SettingsSectionKind
 {
+    public const string General = "general";
     public const string Text = "text";
     public const string Video = "video";
     public const string Hanhua = "hanhua";
@@ -193,7 +194,7 @@ public static class SettingsSectionKind
         => hanhuaSelected ? Hanhua : videoSelected ? Video : Text;
 
     public static string Normalize(string? value)
-        => value is Video or Hanhua or Reading or Appearance or Starter ? value : Text;
+        => value is General or Video or Hanhua or Reading or Appearance or Starter ? value : Text;
 }
 
 public static class HanhuaSettingsPathKind

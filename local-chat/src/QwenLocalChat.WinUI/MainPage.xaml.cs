@@ -50,6 +50,7 @@ public sealed partial class MainPage : Page
     private ChatInstructionPresetStore? _instructionPresetStore;
     private IReadOnlyList<ChatInstructionPreset> _instructionPresets = [];
     private bool _syncingInstructionEditor;
+    private bool _applyingSettings;
     private QwenServiceManager? _modelManager;
     private QwenServiceManager? _hanhuaFillManager;
     private QwenChatClient? _chatClient;
@@ -752,7 +753,7 @@ public sealed partial class MainPage : Page
 
     private void OpenSettings(string section)
     {
-        if (_modelProfiles is null || _videoProfiles is null) return;
+        if (_applyingSettings || _modelProfiles is null || _videoProfiles is null) return;
         var kind = SettingsSectionKind.Normalize(section);
         SettingsPanel.SetReadingLayout(_reading);
         SettingsPanel.SelectLayoutWorkspace(SelectedWorkspace == VideoModeItem ? "video" :
@@ -762,29 +763,49 @@ public sealed partial class MainPage : Page
 
     private async void SettingsPanel_SaveRequested(object? sender, SettingsSaveRequestedEventArgs e)
     {
-        DismissSettingsPanel();
-        await ApplyRuntimeSettingsAsync(e.Settings, e.EditedVideoProfile, e.EditedHanhuaFillProfile);
+        if (_applyingSettings) return;
+        _applyingSettings = true;
+        SettingsPanel.SetSaving(true);
+        var panelClosed = false;
+        try
+        {
+            var failure = await ApplyRuntimeSettingsAsync(e.Settings, e.EditedVideoProfile, e.EditedHanhuaFillProfile);
+            if (failure is not null)
+            {
+                SettingsPanel.ShowSaveFailure(failure);
+                return;
+            }
+            SettingsPanel.ConfirmSaved(e.Settings, e.EditedVideoProfile, e.EditedHanhuaFillProfile);
+            panelClosed = DismissSettingsPanel();
+        }
+        finally
+        {
+            if (!panelClosed) SettingsPanel.SetSaving(false);
+            _applyingSettings = false;
+        }
     }
 
     private void SettingsPanel_CloseRequested(object? sender, EventArgs e)
         => DismissSettingsPanel();
 
-    private void DismissSettingsPanel()
+    private bool DismissSettingsPanel()
     {
         // Keep focus on the panel content until Closed; transferring focus early freezes the slide.
-        if (_reading.Workspaces.Resolve(null) is not null) SettingsPanel.Close();
+        if (_reading.Workspaces.Resolve(null) is null) return false;
+        SettingsPanel.Close();
+        return true;
     }
 
-    private async Task ApplyRuntimeSettingsAsync(
+    private async Task<string?> ApplyRuntimeSettingsAsync(
         LocalChatSettings candidate,
         VideoModelProfile editedVideoProfile,
         TextModelProfile? editedHanhuaFillProfile = null)
     {
-        if (_settingsStore is null) return;
+        if (_settingsStore is null) return "设置存储尚未初始化。";
         if (VideoPanel.IsGenerating)
         {
             SetNotice("视频仍在生成，暂不能重启聊天模型；请等待完成或先取消视频任务。", WarningText);
-            return;
+            return "视频仍在生成，请等待完成或先取消任务后重试。";
         }
 
         var previous = _settings;
@@ -846,7 +867,7 @@ public sealed partial class MainPage : Page
                 if (previous.ResolveSessionSortMode() != candidate.ResolveSessionSortMode())
                     notice = $"{notice} 会话列表：{SessionSortModes.DisplayName(candidate.ResolveSessionSortMode())}。";
                 SetNotice(notice, MutedText);
-                return;
+                return null;
             }
 
             if (_modelManager is { OwnsModel: true })
@@ -907,6 +928,7 @@ public sealed partial class MainPage : Page
             {
                 SetNotice(candidate.DescribeSaveResult(previous, modelOwnedByWindow: false), WarningText);
             }
+            return null;
         }
         catch (Exception error)
         {
@@ -934,9 +956,10 @@ public sealed partial class MainPage : Page
                     ? "已恢复原设置和原模型运行状态"
                     : "已恢复磁盘设置，模型运行状态仍需处理";
                 SetNotice($"设置应用失败；{rollbackStatus}：{restartError.ApplyError.Message}", ErrorText);
-                return;
+                return $"设置应用失败；{rollbackStatus}：{restartError.ApplyError.Message}";
             }
             SetNotice($"设置应用失败，已恢复原参数：{error.Message}", ErrorText);
+            return $"设置应用失败，已恢复原参数：{error.Message}";
         }
     }
 
@@ -979,7 +1002,7 @@ public sealed partial class MainPage : Page
             HanhuaPanel.HasInterruptedWork,
             VideoPanel.HasInterruptedWork);
         ApplyWorkspaceVisibility(page);
-        if (SelectedWorkspace is null) OpenSettings(SettingsSectionKind.Reading);
+        if (SelectedWorkspace is null) OpenSettings(SettingsSectionKind.General);
     }
 
     private async Task ApplyStartupModelSelectionAsync()

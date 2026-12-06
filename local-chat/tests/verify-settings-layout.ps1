@@ -179,8 +179,16 @@ $collapsedElements = Get-SettingsElements
 $collapsedStartupCombo = @($collapsedElements | Where-Object {
     $_.automationId -eq 'StartupPageSetting' -and -not $_.isOffscreen -and $_.width -gt 0
 })
-if ($collapsedStartupCombo.Count -gt 0) { throw 'Shared startup settings must be collapsed on open.' }
-$startupGroup = Find-Element $collapsedElements 'StartupSettingsExpander'
+if ($collapsedStartupCombo.Count -gt 0) { throw 'Startup settings must remain collapsed until General is selected and expanded.' }
+$generalItem = Find-Element $collapsedElements 'GeneralSettingsSectionItem'
+Invoke-WinAppJson -Arguments @('ui', 'invoke', ([string]$generalItem.selector), '-w', $hwnd, '--json') | Out-Null
+Start-Sleep -Milliseconds 300
+$generalElements = Get-SettingsElements
+$generalStartupCombo = @($generalElements | Where-Object {
+    $_.automationId -eq 'StartupPageSetting' -and -not $_.isOffscreen -and $_.width -gt 0
+})
+if ($generalStartupCombo.Count -gt 0) { throw 'General startup settings must be collapsed until the General expander is opened.' }
+$startupGroup = Find-Element $generalElements 'StartupSettingsExpander'
 $startupToggle = @($startupGroup.children | Where-Object { $_.expandState -eq 'collapsed' }) | Select-Object -First 1
 if (-not $startupToggle) { throw 'Shared startup settings expander button was not available.' }
 Invoke-WinAppJson -Arguments @('ui', 'invoke', ([string]$startupToggle.selector), '-w', $hwnd, '--json') | Out-Null
@@ -197,8 +205,13 @@ foreach ($comboId in @('StartupPageSetting', 'StartupModelSetting')) {
     Write-Output "$comboId WidthDip=$($comboWidth.WidthDip) Ratio=$($comboWidth.Ratio)"
 }
 
-$startupCombo = Find-Element $openElements 'StartupPageSetting'
-$columnRight = [int]$startupCombo.x + [int]$startupCombo.width
+# General owns compact startup controls but is not the geometry reference for
+# model pages.  Use the text profile column, then compare video and hanhua to
+# that module-owned column.
+Invoke-WinAppJson -Arguments @('ui', 'invoke', 'TextSettingsSectionItem', '-w', $hwnd, '--json') | Out-Null
+Start-Sleep -Milliseconds 300
+$textProfile = Find-Element (Get-SettingsElements) 'TextModelProfileSetting'
+$columnRight = [int]$textProfile.x + [int]$textProfile.width
 
 function Get-ControlRight([string]$Id) {
     Invoke-WinAppJson -Arguments @('ui', 'scroll-into-view', $Id, '-w', $hwnd, '--json') | Out-Null
@@ -220,6 +233,22 @@ function Assert-SameSettingsColumn([string]$SectionItem, [string]$Id) {
 }
 
 Assert-SameSettingsColumn 'VideoSettingsSectionItem' 'VideoModelProfileSetting'
+
+function Assert-GeneralOnly([string]$SectionItem) {
+    Invoke-WinAppJson -Arguments @('ui', 'invoke', $SectionItem, '-w', $hwnd, '--json') | Out-Null
+    Start-Sleep -Milliseconds 250
+    $elements = Get-SettingsElements
+    foreach ($id in @('StartupSettingsExpander', 'StartupPageSetting', 'StartupModelSetting', 'ModelExclusivitySetting',
+                       'ShowChatWorkspace', 'ShowVideoWorkspace', 'ShowHanhuaWorkspace', 'WorkspaceRecentCount',
+                       'ChatCtrlEnterSetting', 'VideoCtrlEnterSetting')) {
+        $visible = @($elements | Where-Object { $_.automationId -eq $id -and -not $_.isOffscreen -and $_.width -gt 0 -and $_.height -gt 0 })
+        if ($visible.Count -gt 0) { throw "$id leaked into module section $SectionItem; General must be its only visible owner." }
+    }
+}
+foreach ($section in @('TextSettingsSectionItem', 'VideoSettingsSectionItem', 'HanhuaSettingsSectionItem',
+                        'ReadingSettingsSectionItem', 'AppearanceSettingsSectionItem', 'StarterSettingsSectionItem')) {
+    Assert-GeneralOnly $section
+}
 
 function Get-ControlBounds([string]$Id) {
     Invoke-WinAppJson -Arguments @('ui', 'scroll-into-view', $Id, '-w', $hwnd, '--json') | Out-Null

@@ -5504,6 +5504,7 @@ static void SettingsSectionFollowsWorkspace()
     Equal(SettingsSectionKind.Video, SettingsSectionKind.ForWorkspace(videoSelected: true, hanhuaSelected: false), "video page settings stay on video");
     Equal(SettingsSectionKind.Text, SettingsSectionKind.ForWorkspace(videoSelected: false, hanhuaSelected: false), "chat page settings stay on text");
     Equal(SettingsSectionKind.Hanhua, SettingsSectionKind.Normalize("hanhua"), "hanhua section id must round-trip");
+    Equal(SettingsSectionKind.General, SettingsSectionKind.Normalize("general"), "general section id must round-trip");
     Equal(SettingsSectionKind.Reading, SettingsSectionKind.Normalize("reading"), "reading section id must round-trip");
     Equal(SettingsSectionKind.Text, SettingsSectionKind.Normalize("nope"), "unknown section falls back to text");
 }

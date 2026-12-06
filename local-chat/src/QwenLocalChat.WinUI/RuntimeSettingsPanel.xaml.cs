@@ -139,6 +139,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         var kind = SettingsSectionKind.Normalize(section);
         SettingsSectionSelector.SelectedItem = kind switch
         {
+            SettingsSectionKind.General => GeneralSettingsSectionItem,
             SettingsSectionKind.Video => VideoSettingsSectionItem,
             SettingsSectionKind.Hanhua => HanhuaSettingsSectionItem,
             SettingsSectionKind.Reading => ReadingSettingsSectionItem,
@@ -239,7 +240,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         => ApplySectionVisibility(CurrentSection);
 
     private string CurrentSection
-        => SettingsSectionSelector.SelectedItem == StarterSettingsSectionItem ? SettingsSectionKind.Starter
+        => SettingsSectionSelector.SelectedItem == GeneralSettingsSectionItem ? SettingsSectionKind.General
+            : SettingsSectionSelector.SelectedItem == StarterSettingsSectionItem ? SettingsSectionKind.Starter
             : SettingsSectionSelector.SelectedItem == AppearanceSettingsSectionItem ? SettingsSectionKind.Appearance
             : SettingsSectionSelector.SelectedItem == ReadingSettingsSectionItem ? SettingsSectionKind.Reading
             : SettingsSectionSelector.SelectedItem == HanhuaSettingsSectionItem ? SettingsSectionKind.Hanhua
@@ -248,9 +250,10 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void ApplySectionVisibility(string section)
     {
-        if (TextSettingsSection is null || TextSettingsAdvancedSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null || AppearanceSettingsSection is null || StarterSettingsSection is null)
+        if (GeneralSettingsSection is null || TextSettingsSection is null || TextSettingsAdvancedSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null || AppearanceSettingsSection is null || StarterSettingsSection is null)
             return;
         var kind = SettingsSectionKind.Normalize(section);
+        GeneralSettingsSection.Visibility = kind == SettingsSectionKind.General ? Visibility.Visible : Visibility.Collapsed;
         TextSettingsSection.Visibility = kind == SettingsSectionKind.Text ? Visibility.Visible : Visibility.Collapsed;
         TextSettingsAdvancedSection.Visibility = kind == SettingsSectionKind.Text ? Visibility.Visible : Visibility.Collapsed;
         VideoSettingsSection.Visibility = kind == SettingsSectionKind.Video ? Visibility.Visible : Visibility.Collapsed;
@@ -261,7 +264,12 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         if (kind == SettingsSectionKind.Appearance) AppearanceSettingsSection.Refresh();
         if (kind == SettingsSectionKind.Starter) StarterSettingsSection.Refresh();
         if (FooterActionsBar is not null) FooterActionsBar.Visibility = kind is SettingsSectionKind.Reading or SettingsSectionKind.Appearance or SettingsSectionKind.Starter ? Visibility.Collapsed : Visibility.Visible;
-        if (StartupSettingsExpander is not null) StartupSettingsExpander.Visibility = kind is SettingsSectionKind.Reading or SettingsSectionKind.Appearance or SettingsSectionKind.Starter ? Visibility.Collapsed : Visibility.Visible;
+        if (ResetSettingsButton is not null)
+        {
+            var general = kind == SettingsSectionKind.General;
+            ResetSettingsButton.Content = general ? "恢复启动默认值" : "恢复默认值";
+            AutomationProperties.SetName(ResetSettingsButton, general ? "恢复启动默认值" : "恢复默认值");
+        }
         if (VideoProfileParametersExpander is not null)
             VideoProfileParametersExpander.IsExpanded = kind == SettingsSectionKind.Video;
         ResetSettingsScroll();
@@ -1313,6 +1321,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
             return;
         }
+        if (CurrentSection == SettingsSectionKind.General)
+        {
+            var defaults = LocalChatSettings.ResetToDefaults();
+            SelectStartupModel(defaults.StartupModel);
+            SelectStartupPage(defaults.StartupPage);
+            ModelExclusivityToggle.IsOn = defaults.EnforceTextVideoModelExclusivity;
+            return;
+        }
         var preservedVideo = BuildDraft();
         var reset = LocalChatSettings.ResetToDefaults() with
         {
@@ -1329,8 +1345,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             StartupTimeoutSeconds = _original.StartupTimeoutSeconds,
             AutoStartOnDemand = _original.AutoStartOnDemand,
             SelectedTextProfileId = _original.SelectedTextProfileId,
-            StartupModel = _original.StartupModel,
-            StartupPage = _original.StartupPage,
+            EnforceTextVideoModelExclusivity = preservedVideo.EnforceTextVideoModelExclusivity,
+            StartupModel = preservedVideo.StartupModel,
+            StartupPage = preservedVideo.StartupPage,
             SelectedVideoProfileId = preservedVideo.SelectedVideoProfileId,
             VideoGeneration = BuildDraft().VideoGeneration,
             VideoPromptPhrases = preservedVideo.VideoPromptPhrases,
@@ -1419,6 +1436,35 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             return;
         }
         SaveRequested?.Invoke(this, new SettingsSaveRequestedEventArgs(candidate, editedVideoProfile, BuildEditedHanhuaFillProfile()));
+    }
+
+    /// <summary>
+    /// Advances the dirty-state baseline only after the owner has completed its
+    /// persistence and runtime transaction. The supplied snapshot deliberately
+    /// remains the baseline if the user continued editing during that await.
+    /// </summary>
+    public void ConfirmSaved(
+        LocalChatSettings saved,
+        VideoModelProfile savedVideoProfile,
+        TextModelProfile? savedHanhuaFillProfile)
+    {
+        _original = saved;
+        _openedDraft = saved;
+        _openedVideoProfile = savedVideoProfile;
+        _openedHanhuaFillProfile = savedHanhuaFillProfile;
+    }
+
+    public void SetSaving(bool saving)
+    {
+        IsEnabled = !saving;
+        IsHitTestVisible = !saving;
+        if (saving) ValidationInfo.IsOpen = false;
+    }
+
+    public void ShowSaveFailure(string message)
+    {
+        ValidationInfo.Message = message;
+        ValidationInfo.IsOpen = true;
     }
 
     private void OpenLogsButton_Click(object sender, RoutedEventArgs e)

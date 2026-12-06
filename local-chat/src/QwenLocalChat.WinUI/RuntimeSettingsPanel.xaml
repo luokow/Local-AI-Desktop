@@ -61,6 +61,7 @@
                         <Button x:Name="CloseSettingsButton" Grid.Column="1" AutomationProperties.AutomationId="CloseSettingsButton" AutomationProperties.Name="关闭设置" Content="关闭" Click="CloseButton_Click" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="关闭面板；若有未保存修改会先确认" VerticalAlignment="Top" />
                         <Border Grid.Row="1" Grid.ColumnSpan="2" Padding="0,4,0,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" SizeChanged="SectionWidthChanged">
                             <SelectorBar x:Name="SettingsSectionSelector" AutomationProperties.AutomationId="SettingsSectionSelector" SelectionChanged="SettingsSectionSelector_SelectionChanged">
+                                    <SelectorBarItem x:Name="GeneralSettingsSectionItem" AutomationProperties.AutomationId="GeneralSettingsSectionItem" AutomationProperties.Name="通用" Text="通用" />
                                     <SelectorBarItem x:Name="TextSettingsSectionItem" Text="文本模型" />
                                     <SelectorBarItem x:Name="VideoSettingsSectionItem" Text="视频模型" />
                                     <SelectorBarItem x:Name="HanhuaSettingsSectionItem" Text="汉化" />
@@ -74,6 +75,50 @@
 
                 <ScrollViewer x:Name="SettingsContentScrollViewer" Grid.Row="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="SettingsCardStack" HorizontalAlignment="Stretch" Padding="0,12,0,24" Spacing="16">
+                        <StackPanel x:Name="GeneralSettingsSection" Visibility="Collapsed" Spacing="6">
+                            <toolkit:SettingsExpander x:Name="StartupSettingsExpander" AutomationProperties.AutomationId="StartupSettingsExpander"
+                                                      Header="启动与驻留" Description="选择启动页面、自动启动的模型和显存互斥策略，点下方「保存」生效。" IsExpanded="False">
+                                <toolkit:SettingsExpander.Items>
+                                    <toolkit:SettingsCard Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
+                                        <ComboBox x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
+                                            <ComboBoxItem Content="聊天" Tag="chat" />
+                                            <ComboBoxItem Content="视频" Tag="video" />
+                                            <ComboBoxItem Content="汉化" Tag="hanhua" />
+                                        </ComboBox>
+                                    </toolkit:SettingsCard>
+                                    <toolkit:SettingsCard Header="打开应用时启动模型">
+                                        <ComboBox x:Name="StartupModelBox" AutomationProperties.AutomationId="StartupModelSetting" AutomationProperties.Name="打开应用后启动的模型" MinWidth="160">
+                                            <ComboBoxItem Content="文本模型" Tag="text" />
+                                            <ComboBoxItem Content="视频模型" Tag="video" />
+                                            <ComboBoxItem Content="不自动启动" Tag="none" />
+                                        </ComboBox>
+                                    </toolkit:SettingsCard>
+                                    <toolkit:SettingsCard Header="聊天、视频与汉化显存互斥">
+                                        <ToggleSwitch x:Name="ModelExclusivityToggle" AutomationProperties.AutomationId="ModelExclusivitySetting" AutomationProperties.Name="聊天、视频与汉化显存互斥" OnContent="开启" OffContent="关闭" />
+                                    </toolkit:SettingsCard>
+                                </toolkit:SettingsExpander.Items>
+                            </toolkit:SettingsExpander>
+
+                            <TextBlock Text="工作区与操作" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock Text="显示和快捷操作自动保存，立即更新侧栏和页面入口。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <toolkit:SettingsCard Header="工作区显示" Description="勾选要显示的工作区。全部关闭时，启动后直接打开这里恢复。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <CheckBox x:Name="ShowChatWorkspace" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Name="ShowVideoWorkspace" AutomationProperties.AutomationId="ShowVideoWorkspace" Content="视频" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                    <CheckBox x:Name="ShowHanhuaWorkspace" AutomationProperties.AutomationId="ShowHanhuaWorkspace" Content="汉化" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
+                                </StackPanel>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="最近项目数" Description="置顶项目始终单独保留。自动保存。">
+                                <NumberBox x:Name="WorkspaceRecentCount" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="WorkspaceRecentCount" AutomationProperties.Name="最近项目数" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValueChanged="WorkspaceRecentCount_Changed"/>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="对话发送键" Description="自动保存。">
+                                <ToggleSwitch x:Name="ChatCtrlEnterSetting" AutomationProperties.AutomationId="ChatCtrlEnterSetting" OffContent="Enter 发送" OnContent="Ctrl+Enter 发送" Toggled="WorkspaceSendKey_Toggled"/>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="视频生成键" Description="自动保存。">
+                                <ToggleSwitch x:Name="VideoCtrlEnterSetting" AutomationProperties.AutomationId="VideoCtrlEnterSetting" OffContent="Enter 生成" OnContent="Ctrl+Enter 生成" Toggled="WorkspaceSendKey_Toggled"/>
+                            </toolkit:SettingsCard>
+                        </StackPanel>
+
                         <StackPanel x:Name="TextSettingsSection" Spacing="6">
                             <TextBlock Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,4,0,2" />
                             <toolkit:SettingsCard Header="模型档案" Description="名称、API model 和启动参数均来自档案。">
@@ -95,31 +140,8 @@
                             </toolkit:SettingsCard>
                         </StackPanel>
 
-                        <toolkit:SettingsExpander x:Name="StartupSettingsExpander" AutomationProperties.AutomationId="StartupSettingsExpander"
-                                                  Header="启动与驻留" Description="打开应用后的页面、自动启动与显存互斥。" IsExpanded="False">
-                            <toolkit:SettingsExpander.Items>
-                                <toolkit:SettingsCard Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
-                                    <ComboBox x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
-                                        <ComboBoxItem Content="聊天" Tag="chat" />
-                                        <ComboBoxItem Content="视频" Tag="video" />
-                                        <ComboBoxItem Content="汉化" Tag="hanhua" />
-                                    </ComboBox>
-                                </toolkit:SettingsCard>
-                                <toolkit:SettingsCard Header="打开应用时启动模型">
-                                    <ComboBox x:Name="StartupModelBox" AutomationProperties.AutomationId="StartupModelSetting" AutomationProperties.Name="打开应用后启动的模型" MinWidth="160">
-                                        <ComboBoxItem Content="文本模型" Tag="text" />
-                                        <ComboBoxItem Content="视频模型" Tag="video" />
-                                        <ComboBoxItem Content="不自动启动" Tag="none" />
-                                    </ComboBox>
-                                </toolkit:SettingsCard>
-                                <toolkit:SettingsCard Header="聊天、视频与汉化显存互斥">
-                                    <ToggleSwitch x:Name="ModelExclusivityToggle" AutomationProperties.AutomationId="ModelExclusivitySetting" AutomationProperties.Name="聊天、视频与汉化显存互斥" OnContent="开启" OffContent="关闭" />
-                                </toolkit:SettingsCard>
-                            </toolkit:SettingsExpander.Items>
-                        </toolkit:SettingsExpander>
-
                         <StackPanel x:Name="TextSettingsAdvancedSection" Spacing="4">
-                            <toolkit:SettingsExpander x:Name="TextModelDetailsExpander" AutomationProperties.AutomationId="TextModelDetailsExpander" AutomationProperties.Name="文本模型档案与操作" Header="档案与模型操作" Description="查看当前档案的服务信息，或选择和释放本地模型。" IsExpanded="False">
+                            <toolkit:SettingsExpander x:Name="TextModelDetailsExpander" AutomationProperties.AutomationId="TextModelDetailsExpander" AutomationProperties.Name="文本模型档案与操作" Header="档案、模型文件与服务" Description="模型目录用于导入或更换；服务模型文件路径在下方单独保存。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
                                     <toolkit:SettingsCard Header="档案说明" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
@@ -134,9 +156,9 @@
                                         </StackPanel>
                                     </Border>
                                     <TextBlock x:Name="TextModelOperationStatus" AutomationProperties.AutomationId="TextModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
-                                    <toolkit:SettingsCard Header="模型文件">
+                                    <toolkit:SettingsCard Header="导入或更换模型目录" Description="选择包含唯一 GGUF 的本地目录，会创建档案并切换当前文本模型。">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="TextImportButton" MinWidth="120" AutomationProperties.AutomationId="TextImportButton" AutomationProperties.Name="选择本地文本模型目录" Content="选择本地目录" Click="TextImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                            <Button x:Name="TextImportButton" MinWidth="120" AutomationProperties.AutomationId="TextImportButton" AutomationProperties.Name="选择本地文本模型目录" Content="选择或更换目录" Click="TextImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                             <Button x:Name="ReleaseTextModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseTextModelButton" AutomationProperties.Name="释放文本模型" Content="释放模型" Click="ReleaseTextModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
@@ -180,7 +202,7 @@
                             </toolkit:SettingsCard>
 
                             <TextBlock Text="上下文与记忆" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="窗口和 GPU 相关需重启；轮数与召回即时。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <TextBlock Text="上下文窗口需重启模型；历史轮数、召回、记忆和日志即时生效。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard Header="上下文窗口" Description="修改后需重启模型。">
                                 <NumberBox x:Name="ContextSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ContextSizeSetting" AutomationProperties.Name="上下文窗口" Minimum="2048" Maximum="32768" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="模型服务的上下文容量，修改后需重启模型" />
                             </toolkit:SettingsCard>
@@ -205,7 +227,7 @@
                                 </StackPanel>
                             </toolkit:SettingsCard>
 
-                            <TextBlock Text="模型启动" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock Text="推理后端与启动" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
                             <TextBlock Text="需停止模型后重开。并发大于 1 时用共享上下文池。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard Header="GPU 层">
                                 <NumberBox x:Name="GpuLayersBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="GpuLayersSetting" AutomationProperties.Name="GPU 层" Minimum="0" Maximum="999" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
@@ -225,7 +247,7 @@
                             <toolkit:SettingsCard Header="模型别名">
                                 <TextBox x:Name="ModelAliasBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="ModelAliasSetting" AutomationProperties.Name="模型别名" />
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="模型文件" Description="绝对路径或相对项目根。">
+                            <toolkit:SettingsCard Header="服务模型文件路径" Description="当前档案实际启动所用的模型文件；绝对路径或相对项目根。">
                                 <TextBox x:Name="ModelPathBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="ModelPathSetting" AutomationProperties.Name="模型文件" TextWrapping="Wrap" />
                             </toolkit:SettingsCard>
 
@@ -280,6 +302,38 @@
                                 </toolkit:SettingsCard.Description>
                                 <Button x:Name="OpenVideoOutputDirectoryButton" AutomationProperties.AutomationId="OpenVideoOutputDirectorySetting" AutomationProperties.Name="打开此档案的视频输出目录"
                                         Content="打开目录" Click="OpenVideoOutputDirectory_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                            </toolkit:SettingsCard>
+                            <TextBlock Text="生成默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock x:Name="VideoCapabilityHint" Text="保存后用于下一次视频生成；具体范围由当前模型档案决定。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                            <toolkit:SettingsCard Header="宽度">
+                                <NumberBox x:Name="VideoWidthBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoWidthSetting" AutomationProperties.Name="宽度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="高度">
+                                <NumberBox x:Name="VideoHeightBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoHeightSetting" AutomationProperties.Name="高度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="时长（秒）">
+                                <NumberBox x:Name="VideoDurationBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoDurationSetting" AutomationProperties.Name="时长（秒）" Minimum="5" Maximum="15" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="步数">
+                                <NumberBox x:Name="VideoStepsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoStepsSetting" AutomationProperties.Name="步数" Minimum="10" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="固定种子">
+                                <NumberBox x:Name="VideoSeedBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoSeedSetting" AutomationProperties.Name="固定种子" Minimum="0" Maximum="2147483647" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="随机种子" Description="尺寸、时长、步数和帧率限制由当前模型档案提供。">
+                                <ToggleSwitch x:Name="VideoRandomSeedToggle" AutomationProperties.AutomationId="VideoRandomSeedSetting" AutomationProperties.Name="随机种子" OnContent="开启" OffContent="关闭" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="输出格式">
+                                <ComboBox x:Name="VideoOutputFormatBox" AutomationProperties.AutomationId="VideoOutputFormatSetting" AutomationProperties.Name="输出格式" MinWidth="140">
+                                    <ComboBoxItem Content="MP4" Tag="mp4" />
+                                    <ComboBoxItem Content="自动" Tag="auto" />
+                                </ComboBox>
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard Header="视频编码">
+                                <ComboBox x:Name="VideoCodecBox" AutomationProperties.AutomationId="VideoCodecSetting" AutomationProperties.Name="视频编码" MinWidth="140">
+                                    <ComboBoxItem Content="自动" Tag="auto" />
+                                    <ComboBoxItem Content="H.264" Tag="h264" />
+                                </ComboBox>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsExpander x:Name="VideoModelDetailsExpander" AutomationProperties.AutomationId="VideoModelDetailsExpander" AutomationProperties.Name="视频模型档案与操作" Header="档案与模型操作" Description="查看服务信息，或选择和释放本地视频模型。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
@@ -437,52 +491,19 @@
                                     <Button x:Name="ResetVideoPromptPhrasesButton" AutomationProperties.AutomationId="ResetVideoPromptPhrasesButton" AutomationProperties.Name="恢复模板套话为官方默认" Content="恢复官方套话" MinWidth="120" HorizontalAlignment="Right" Click="ResetVideoPromptPhrasesButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                                 </StackPanel>
                             </Expander>
-
-                            <TextBlock Text="生成默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock x:Name="VideoCapabilityHint" Text="保存后用于下一次视频生成；具体范围由当前模型档案决定。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
-                            <toolkit:SettingsCard Header="宽度">
-                                <NumberBox x:Name="VideoWidthBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoWidthSetting" AutomationProperties.Name="宽度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="高度">
-                                <NumberBox x:Name="VideoHeightBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoHeightSetting" AutomationProperties.Name="高度" Minimum="256" Maximum="1024" SmallChange="32" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="时长（秒）">
-                                <NumberBox x:Name="VideoDurationBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoDurationSetting" AutomationProperties.Name="时长（秒）" Minimum="5" Maximum="15" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="步数">
-                                <NumberBox x:Name="VideoStepsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoStepsSetting" AutomationProperties.Name="步数" Minimum="10" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="固定种子">
-                                <NumberBox x:Name="VideoSeedBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="VideoSeedSetting" AutomationProperties.Name="固定种子" Minimum="0" Maximum="2147483647" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="随机种子" Description="尺寸、时长、步数和帧率限制由当前模型档案提供。">
-                                <ToggleSwitch x:Name="VideoRandomSeedToggle" AutomationProperties.AutomationId="VideoRandomSeedSetting" AutomationProperties.Name="随机种子" OnContent="开启" OffContent="关闭" />
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="输出格式">
-                                <ComboBox x:Name="VideoOutputFormatBox" AutomationProperties.AutomationId="VideoOutputFormatSetting" AutomationProperties.Name="输出格式" MinWidth="140">
-                                    <ComboBoxItem Content="MP4" Tag="mp4" />
-                                    <ComboBoxItem Content="自动" Tag="auto" />
-                                </ComboBox>
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="视频编码">
-                                <ComboBox x:Name="VideoCodecBox" AutomationProperties.AutomationId="VideoCodecSetting" AutomationProperties.Name="视频编码" MinWidth="140">
-                                    <ComboBoxItem Content="自动" Tag="auto" />
-                                    <ComboBoxItem Content="H.264" Tag="h264" />
-                                </ComboBox>
-                            </toolkit:SettingsCard>
                         </StackPanel>
 
                         <StackPanel x:Name="HanhuaSettingsSection" Visibility="Collapsed" Spacing="4">
-                            <TextBlock Text="汉化工具与模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
-                            <TextBlock Text="路径和填字模型只影响汉化任务。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
-                            <TextBlock Text="汉化路径" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="保存后用于下一次汉化。云端密钥由对应的 JSON 配置管理。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                            <TextBlock Text="新任务默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
+                            <TextBlock Text="只预选后续新建任务；当前任务的引擎独立保存。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard Header="新汉化任务默认引擎" Description="只预选新建任务或首次打开的空任务；当前任务的选择独立保存。">
                                 <ComboBox x:Name="HanhuaDefaultEngineBox" AutomationProperties.AutomationId="HanhuaDefaultEngineSetting" AutomationProperties.Name="新汉化任务默认引擎" MinWidth="140">
                                     <ComboBoxItem Content="本机" Tag="local" />
                                     <ComboBoxItem Content="云端" Tag="aliyun" />
                                 </ComboBox>
                             </toolkit:SettingsCard>
+                            <TextBlock Text="本机汉化环境" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock Text="这些路径仅用于汉化任务，不影响聊天和视频模型。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
                             <toolkit:SettingsCard Header="汉化工具包根目录">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBox x:Name="HanhuaPackRootBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaPackRootSetting" AutomationProperties.Name="汉化工具包根目录" PlaceholderText="选择内嵌汉化工具包目录" TextWrapping="Wrap" />
@@ -501,6 +522,7 @@
                                     <Button x:Name="HanhuaMitRootPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaMitRootPickButton" AutomationProperties.Name="浏览 MIT 目录" Content="浏览" Click="HanhuaMitRootPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
+                            <TextBlock Text="填字模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
                             <toolkit:SettingsCard Header="填字模型档案" Description="改档案和 GGUF 不影响聊天默认档案。">
                                 <ComboBox x:Name="HanhuaFillProfileBox" AutomationProperties.AutomationId="HanhuaFillProfileSetting" AutomationProperties.Name="汉化填字模型" MinWidth="220" DisplayMemberPath="DisplayName" SelectionChanged="HanhuaFillProfileBox_SelectionChanged" />
                             </toolkit:SettingsCard>
@@ -510,6 +532,8 @@
                                     <Button x:Name="HanhuaFillModelPickButton" MinWidth="96" AutomationProperties.AutomationId="HanhuaFillModelPickButton" AutomationProperties.Name="浏览填字模型文件" Content="浏览" Click="HanhuaFillModelPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </toolkit:SettingsCard>
+                            <TextBlock Text="云端翻译" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
+                            <TextBlock Text="仅云端引擎读取此配置；密钥由 JSON 文件管理。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
                             <toolkit:SettingsCard Header="云端配置文件" Description="换线路就换文件。">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBox x:Name="HanhuaCloudConfigBox" Style="{StaticResource CompactSettingsTextBoxStyle}" AutomationProperties.AutomationId="HanhuaCloudConfigSetting" AutomationProperties.Name="云端配置文件" PlaceholderText="选择含 baseUrl / model 的 JSON" TextWrapping="Wrap" />
@@ -519,22 +543,6 @@
                         </StackPanel>
 
                         <StackPanel x:Name="ReadingSettingsSection" Visibility="Collapsed" Spacing="4">
-                            <toolkit:SettingsCard Header="工作区显示" Description="勾选要显示的工作区。全部关闭时，启动后显示设置。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <CheckBox x:Name="ShowChatWorkspace" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                    <CheckBox x:Name="ShowVideoWorkspace" AutomationProperties.AutomationId="ShowVideoWorkspace" Content="视频" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                    <CheckBox x:Name="ShowHanhuaWorkspace" AutomationProperties.AutomationId="ShowHanhuaWorkspace" Content="汉化" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
-                                </StackPanel>
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="最近项目数" Description="置顶项目始终单独保留。">
-                                <NumberBox x:Name="WorkspaceRecentCount" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="WorkspaceRecentCount" AutomationProperties.Name="最近项目数" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValueChanged="WorkspaceRecentCount_Changed"/>
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="对话发送键">
-                                <ToggleSwitch x:Name="ChatCtrlEnterSetting" AutomationProperties.AutomationId="ChatCtrlEnterSetting" OffContent="Enter 发送" OnContent="Ctrl+Enter 发送" Toggled="WorkspaceSendKey_Toggled"/>
-                            </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="视频生成键">
-                                <ToggleSwitch x:Name="VideoCtrlEnterSetting" AutomationProperties.AutomationId="VideoCtrlEnterSetting" OffContent="Enter 生成" OnContent="Ctrl+Enter 生成" Toggled="WorkspaceSendKey_Toggled"/>
-                            </toolkit:SettingsCard>
                             <TextBlock Text="阅读与布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" />
                             <TextBlock Text="字号与间距全局生效，调整后自动保存。字号单位为 Windows 逻辑像素（DIP）。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard Header="正文字号">
@@ -595,7 +603,7 @@
                             <Grid x:Name="FooterActionsBar">
                                 <toolkit:SettingsCard Header="写入设置" Description="恢复默认值只重填表单，要再点保存才写入。">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button MinWidth="120" AutomationProperties.AutomationId="ResetSettingsButton" AutomationProperties.Name="恢复默认值" Content="恢复默认值" Click="ResetButton_Click" Style="{StaticResource SecondaryButtonStyle}" ToolTipService.ToolTip="仅重填表单默认值，需再点保存才会写入" />
+                                        <Button x:Name="ResetSettingsButton" MinWidth="120" AutomationProperties.AutomationId="ResetSettingsButton" AutomationProperties.Name="恢复默认值" Content="恢复默认值" Click="ResetButton_Click" Style="{StaticResource SecondaryButtonStyle}" ToolTipService.ToolTip="仅重填表单默认值，需再点保存才会写入" />
                                         <Button MinWidth="120" AutomationProperties.AutomationId="SaveSettingsButton" AutomationProperties.Name="保存设置" Content="保存" Click="SaveButton_Click" Style="{StaticResource PrimaryButtonStyle}" />
                                     </StackPanel>
                                 </toolkit:SettingsCard>
