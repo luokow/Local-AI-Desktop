@@ -236,8 +236,10 @@ public static class StartupHook
                         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button);
                         if (peer?.GetPattern(PatternInterface.Invoke) is not IInvokeProvider invoke)
                             throw new InvalidOperationException($"No native dialog button for {label}");
+                        dialog.Closed += (_, args) => reply.TrySetResult(new {
+                            title = dialog.Title?.ToString(), label, result = args.Result.ToString()
+                        });
                         invoke.Invoke();
-                        reply.SetResult(new { title = dialog.Title?.ToString(), label });
                     }
                     else if (action == "scroll-into-view") {
                         var item = visible.First(e => Id(e) == target);

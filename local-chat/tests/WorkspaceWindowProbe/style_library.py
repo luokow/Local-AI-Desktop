@@ -3,6 +3,7 @@ from PIL import Image, ImageColor
 import time
 import run
 from brand_pixels import compare
+from footer_actions import wait_until
 
 
 def check_gallery(client):
@@ -67,7 +68,7 @@ def inspect(client, config, out, receipt, open_appearance):
     def choice(which, name):
         answer = client.req("dialog-choice", which)
         assert name in answer["title"], f"Confirmation targets the wrong style: {answer}"
-        time.sleep(.3)
+        assert answer["result"] == ("Primary" if which == "primary" else "None"), answer
 
     def remove(key, name):
         client.click("AppearanceRemoveStyle_" + key)
@@ -160,6 +161,7 @@ def inspect(client, config, out, receipt, open_appearance):
     choice("cancel", "晚间校色")
     assert run.get(config)["PaletteId"] == key and item(run.get(config), key) == edited
     remove(key, "晚间校色")
+    wait_until(client, lambda: key not in {s["Id"] for s in run.get(config)["Saved"]})
     prefs = run.get(config)
     assert prefs["PaletteId"] != key and key not in {s["Id"] for s in prefs["Saved"]}
     assert prefs["IconLibrary"] == current["IconLibrary"] and prefs["Saved"] == current["Saved"]
@@ -173,8 +175,10 @@ def inspect(client, config, out, receipt, open_appearance):
     assert "纸墨试印" in client.info("AppearancePresetFolio")["accessibleName"]
     client.click("AppearanceRestoreStyle_folio")
     choice("primary", "纸墨试印")
+    wait_until(client, lambda: run.get(config)["IconId"] == "folio")
     assert run.get(config)["IconId"] == "folio" and "试印" not in client.info("AppearancePresetFolio")["accessibleName"]
     remove("folio", "纸墨")
+    wait_until(client, lambda: "AppearancePresetFolio" not in client.req("rects")["bounds"])
     assert "AppearancePresetFolio" not in client.req("rects")["bounds"] and run.get(config)["PaletteId"] != "folio"
     client.stop()
     client.start()
