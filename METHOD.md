@@ -1,27 +1,9 @@
-# Local AI 验收卡
+# Local AI 设置页验收
 
-通用顺序在技能 `verification-before-completion`。这里只填这一次界面改动的五项。
+设置页使用[工作区实窗验收流程](local-chat/docs/workspace-ui-sop.md)；标准宽度、宽幅布局和控件行为以[现行界面基线](local-chat/docs/winui-ui-baseline.md)为准。
 
-| 项 | 这次 |
-| --- | --- |
-| 库测试 | 设置记录卡走 `QwenLocalChat.Tests`。点空白收回没有库规则。 |
-| 结构标识 | `verify-winui-ui-baseline.ps1` 守设置背景铺满窗口、页眉和内容列都是最大宽 1064 且拉满到该宽度（没有 720 居中槽，也不按内容缩成更窄的视频/汉化列），设置行是 `SettingsCard`，下拉不 `Stretch`，「恢复默认值 / 保存 / 放弃确认」在滚动内容里，并且没有 `Scrim`。 |
-| 打开动作 | 当前页可见的设置按钮：`SettingsButton`、`VideoSettingsButton` 或 `HanhuaSettingsButton`。 |
-| 点击目标 | 鼠标点击左侧 `AppIconMark`。设置铺满窗口后，这一下打在设置页上，不关闭。 |
-| 完成后的属性 | 点击后 `CloseSettingsButton` 仍是 `IsEnabled=True`。再点「关闭」，变为 `IsEnabled=False`。同一窗口还要跑 `verify-settings-layout.ps1`：`StartupPageSetting` 和 `StartupModelSetting` 的宽度在 40–480 DIP，且不超过窗口宽度的 0.55；视频档案下拉和汉化「浏览」与文本列右缘相差不超过 64 物理像素；视频两个 `Expander` 的右缘与「关闭」相差不超过 64 物理像素；键盘焦点落在温度、端口、视频宽度、视频帧率上时，框内只有上下步进按钮；数字框保持 compact 宽度；保存按钮完整落在客户区内且不压住任一 `*Setting`。 |
+1. 从侧栏底部打开「设置」，切过六个分区。普通窗口、窄窗、宽窗、系统最大化与还原后，从整个设置窗口的左右边缘分别量到卡片边缘。标题和卡片应对齐，两侧留白应均衡。再到「阅读与布局」切换「设置页宽幅布局」，确认在足够宽的窗口里内容实际变宽。
+2. 核对视频档案参数展开后的卡片宽度，给数字框键盘焦点，检查数值可见、步进按钮可用。滚动到底部，检查保存按钮与设置项之间的空间。控件细节见[设置布局检查](local-chat/tests/verify-settings-layout.ps1)。
+3. 从[已安装版本验收脚本](local-chat/tests/verify-installed-release.ps1)运行实窗检查。[设置页专项](local-chat/tests/WorkspaceWindowProbe/settings_layout.py)保存六个分区的测量和最大化视频设置截图。用同一专项回放 1.0.3，宽窗下右侧独占余量的旧版应失败。
 
-主窗口标题是 `Local AI`，类名是 `WinUIDesktopWin32WindowClass`。同进程还有一个小状态窗。点空白脚本：`local-chat/tests/verify-settings-scrim.ps1`。窗口三件事脚本：`local-chat/tests/verify-settings-layout.ps1`。应用须已用当前构建打开。源码合约通过不算这三件事通过。`-SelfTest` 用 2026-10-11 那张坏页面的数字做否决，部署时由结构脚本带上；它不代替打开窗口。
-
-同一类布局补丁，两轮都没有让这三项测量变好，就停，把窗口图交回来再选做法。不要再写第三种高度钉死。
-
-2026-09-26：该脚本退出码 0。同一天，用元素消失判断关闭会超时，因为按钮还在树上；用进程名选窗口会打到 135×45 的状态窗。
-
-2026-10-11：设置从右侧 500 抽屉改为整页。点空白不再关闭。原抽屉在 `0a531bd`。
-
-2026-10-11：720 居中槽已否决。窗口上两侧空白是用户指出的问题。可以重开的条件：用户再要一条窄阅读列。保存行钉高度也已否决：钉到窗口根会切掉按钮，写死滚动区高度则卡片不动。保存和恢复默认值改放进滚动内容。
-
-2026-10-11：用户批准按 WinUI Gallery 设置页改。内容列最大宽 1064。窗口更窄时列跟窗口走；超过 1064 后多出来的宽度留在右侧。每一项是 `SettingsCard`：标题和说明在左，操作控件在右，保持自己的宽度。下拉不再横向拉满。成对按钮放在横向 `StackPanel`（间距 8，最小宽 120）。少用的生成项放进 `SettingsExpander`。文本、视频、汉化共用这一列宽。源码合约通过不算窗口测量通过。
-
-2026-10-11：把内容列设成左对齐后，视频和汉化按自己的内容缩窄，右侧空出一大块。列改回 Stretch，并用禁用横向滚动让测量宽度等于窗口。点进数字框时，清空按钮的视觉状态会盖住前面的数字；`LayoutUpdated` 的 sender 恒为 null，不能靠它判断是哪一个框。
-
-2026-10-11：只比视频档案下拉和汉化「浏览」的右缘时，下拉已经对齐，档案参数 `Expander` 仍是 679 像素宽（默认样式 `HorizontalAlignment=Left`）。界面树里的数字全文也不能证明框里看得见。窗口检查改为再量两个视频 `Expander` 的右缘，并用键盘焦点核对温度、端口、宽度、帧率：框内多出上下步进以外的按钮就失败。不要用鼠标点数字框，步进钮会改值。
+2026 年 10 月从抽屉改为整页时的设计取舍、坏样本和脚本细节见[当时的验收卡](https://github.com/luokow/memos-local-codex/blob/350ad4d36ac65635f46faa51e1cc5341cc78ad23/METHOD.md)。
