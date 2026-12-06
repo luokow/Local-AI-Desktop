@@ -28,6 +28,41 @@ function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TAS
         throw "Installer returned $($p.ExitCode)."
     }
 }
+
+# Prove the directory shown for a fresh installation is also the directory that
+# receives the payload and owns the uninstall registration. This runner starts
+# with no Local AI state, then removes this one-off install before replaying the
+# old 1.0.0 upgrade path below.
+. (Join-Path $root 'tools\get-installed-release.ps1')
+$wizard = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'LocalAI-wizard\receipt.json') -Raw | ConvertFrom-Json
+$defaultDirectory = $wizard.suggestedDirectory
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7E1A7C6-424E-498B-A53E-0137CE1C5920}_is1'
+if ($wizard.status -ne 'PASS' -or $defaultDirectory -notin @('D:\Local AI', (Split-Path $installed)) -or
+    (Test-Path -LiteralPath $defaultDirectory) -or (Test-Path -LiteralPath $uninstallKey)) {
+    throw 'Expected an unused program directory matching the independently verified wizard destination.'
+}
+Install-LocalAI $Installer 'LocalAI-default-install.log'
+$defaultInstall = Get-LocalAiInstalledRelease
+$defaultExecutable = Join-Path $defaultDirectory 'QwenLocalChat.WinUI.exe'
+if ($null -eq $defaultInstall -or $defaultInstall.Source -ne 'InnoUninstallKey' -or
+    $defaultInstall.InstallLocation -ne $defaultDirectory -or $defaultInstall.Executable -ne $defaultExecutable -or
+    !(Test-Path -LiteralPath $defaultExecutable -PathType Leaf)) {
+    throw 'A fresh install did not register and write Local AI to the expected default directory.'
+}
+$defaultUninstaller = (Get-ItemPropertyValue -LiteralPath $uninstallKey -Name UninstallString).Trim('"')
+if ((Split-Path $defaultUninstaller) -ne $defaultDirectory -or
+    (Split-Path $defaultUninstaller -Leaf) -notmatch '^unins\d{3}\.exe$' -or !(Test-Path -LiteralPath $defaultUninstaller -PathType Leaf)) {
+    throw 'A fresh install did not register its uninstaller inside the default directory.'
+}
+$removeDefault = Start-Process -FilePath $defaultUninstaller -ArgumentList @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="' + (Join-Path $env:RUNNER_TEMP 'LocalAI-default-uninstall.log') + '"')
+) -WindowStyle Hidden -Wait -PassThru
+if ($removeDefault.ExitCode -ne 0 -or (Test-Path -LiteralPath $defaultExecutable) -or
+    (Test-Path -LiteralPath $uninstallKey) -or
+    $null -ne (Get-LocalAiInstalledRelease)) {
+    throw 'Uninstalling the fresh default installation left Local AI files or registration behind.'
+}
+
 $prior = Join-Path $env:RUNNER_TEMP 'LocalAI-Setup-1.0.0.exe'
 Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/luokow/Local-AI-Desktop/releases/download/v1.0.0/LocalAI-Setup-1.0.0.exe' -OutFile $prior
 if ((Get-FileHash $prior).Hash -ne '365c57c98f0c94e9cfc7e78e442ca83b060c536404f495bc082c3d2b5bcba7be') {
@@ -96,7 +131,6 @@ if ($savedLink.TargetPath -ne $installed -or $savedLink.IconLocation -ne "$custo
 Write-Output 'PASS reproduced the two 1.0.0 Start entries, retired the registered development copy and kept the old workspace on both upgrades.'
 
 # Change the program location, retaining an unrelated file in the previous directory.
-. (Join-Path $root 'tools\get-installed-release.ps1')
 $original = Get-LocalAiInstalledRelease
 if ($original.Source -ne 'InnoUninstallKey' -or $original.Executable -ne $installed) {
     throw 'An in-place upgrade unexpectedly changed the prior installed location.'

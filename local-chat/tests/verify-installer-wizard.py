@@ -1,4 +1,4 @@
-"""Walk the Chinese installer on a private desktop and cancel before installation."""
+"""Walk the Chinese installer on a private desktop. Only CI may complete installation."""
 import argparse
 import ctypes
 import json
@@ -58,7 +58,7 @@ def click(window, label):
 def verify_brand(image, sidebar):
     """Find the shell icon's gold corner, indigo L and white speech bubble in the page itself."""
     w, h = image.size
-    box = (0, h // 8, w * 2 // 5, h * 7 // 8) if sidebar else (w * 3 // 4, h // 16, w, h // 3)
+    box = (0, h // 8, w // 3, h * 7 // 8) if sidebar else (w * 3 // 4, h // 16, w, h // 3)
     area = image.crop(box)
     master = Path(__file__).resolve().parents[1] / "src/QwenLocalChat.WinUI/Assets/AppIcon.ico"
     with Image.open(master) as ico:
@@ -66,11 +66,25 @@ def verify_brand(image, sidebar):
     gold = reference.getpixel((180, 78))
     channels = [channel.point(lambda v, key=key: 255 if abs(v - key) < 15 else 0)
                 for channel, key in zip(area.split(), gold)]
-    dot = ImageChops.multiply(ImageChops.multiply(*channels[:2]), channels[2]).getbbox()
-    assert dot, "Shell icon gold detail missing from wizard"
-    cx, cy = (dot[0] + dot[2] - 1) / 2, (dot[1] + dot[3] - 1) / 2
+    mask = ImageChops.multiply(ImageChops.multiply(*channels[:2]), channels[2])
+    # ClearType edges can have isolated amber pixels on a low-DPI display.
+    # Measure connected pixels from the gold dot rather than all amber pixels on the page.
+    pixels = {(n % area.width, n // area.width) for n, value in enumerate(mask.tobytes()) if value}
+    dots = []
+    while pixels:
+        group = [pixels.pop()]
+        for x, y in group:
+            for neighbor in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if neighbor in pixels:
+                    pixels.remove(neighbor)
+                    group.append(neighbor)
+        dots.append(group)
+    assert dots, "Shell icon gold detail missing from wizard"
+    xs, ys = zip(*max(dots, key=len))
+    diameter_px = max(xs) - min(xs) + 1
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     # At small display scales antialiasing can trim a pixel from the gold dot.
-    for diameter in range(max(1, dot[2] - dot[0] - 2), dot[2] - dot[0] + 4):
+    for diameter in range(max(1, diameter_px - 2), diameter_px + 4):
         scale = diameter / 17
         for_ref = [(110, 115), (141, 141), (78, 110), (143, 108), (120, 45)]
         for x, y in for_ref:
@@ -128,8 +142,9 @@ def verify(installer, expected, output, install):
     process = None
     try:
         cmd = subprocess.list2cmdline([str(installer), "/CURRENTUSER", "/SP-", "/NORESTART"])
+        environment = dict(os.environ, LOCAL_AI_USER_ROOT=str(output / "isolated-user-data")) if install else None
         process, thread, _, _ = win32process.CreateProcess(str(installer), cmd, None, None,
-            False, con.CREATE_SUSPENDED, None, str(installer.parent), info)
+            False, con.CREATE_SUSPENDED, environment, str(installer.parent), info)
         win32job.AssignProcessToJobObject(job, process)
         win32process.ResumeThread(thread)
         thread.Close()
@@ -202,8 +217,8 @@ def verify(installer, expected, output, install):
             screenshot(window, output / "failure.png")
             for form in desktop.EnumDesktopWindows():
                 if gui.IsWindowVisible(form):
-                    print(gui.GetClassName(form), [(gui.GetClassName(c), caption(c)[:160])
-                                                   for c in controls(form)])
+                    print(gui.GetClassName(form), ascii([(gui.GetClassName(c), caption(c)[:160])
+                                                       for c in controls(form)]))
         raise
     finally:
         if process:
