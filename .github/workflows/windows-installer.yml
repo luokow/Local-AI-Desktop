@@ -54,7 +54,13 @@ jobs:
           $python = (Get-Command python.exe -ErrorAction Stop).Source
           & $python -m pip install --disable-pip-version-check pywin32==312 Pillow==12.3.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $default = if ([IO.DriveInfo]::GetDrives().Where({$_.Name -eq 'D:\' -and $_.DriveType -eq 'Fixed' -and $_.IsReady})) { 'D:\Local AI' } else { "$env:LOCALAPPDATA\Programs\Local AI" }
+          $fixedDrives = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady })
+          $preferredDrive = $null
+          foreach ($letter in 'DEFGHIJKLMNOPQRSTUVWXYZAB'.ToCharArray()) {
+            $preferredDrive = $fixedDrives | Where-Object Name -eq "${letter}:\" | Select-Object -First 1
+            if ($preferredDrive) { break }
+          }
+          $default = if ($preferredDrive) { Join-Path $preferredDrive.RootDirectory.FullName 'Local AI' } else { "$env:LOCALAPPDATA\Programs\Local AI" }
           & $python ./local-chat/tests/verify-installer-wizard.py --installer $env:LOCAL_AI_SETUP --expected-dir $default --install-in-disposable-profile --out "$env:RUNNER_TEMP\LocalAI-wizard"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Replay the two Local AI entries and upgrade twice
@@ -87,6 +93,7 @@ jobs:
           name: LocalAI-installer-checks
           path: |
             ${{ runner.temp }}/LocalAI-wizard/
+            ${{ runner.temp }}/LocalAI-wizard-after-*/
             ${{ runner.temp }}/LocalAI-*.log
             ${{ runner.temp }}/LocalAI-checks/**/receipt.json
             ${{ runner.temp }}/LocalAI-checks/**/window-layout/maximized-chat.png

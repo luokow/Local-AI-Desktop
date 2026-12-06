@@ -2,7 +2,9 @@
 
 在 [GitHub Releases](https://github.com/luokow/Local-AI-Desktop/releases/latest) 下载最新版的 `LocalAI-Setup-*.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。安装程序按当前 Windows 用户安装，不会请求管理员权限。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
 
-安装向导沿用桌面和任务栏图标的深靛色、白色对话气泡和金色细节。首次安装默认推荐 `D:\Local AI`，没有可用的 D 盘时使用当前用户的本地程序目录。点“下一步”进入“选择目标位置”，可直接输入路径或点“浏览”选择。升级时先显示上次使用的目录。
+首次安装优先推荐 `D:\Local AI`。没有可用的固定 D 盘时，向导会选择其他可访问的本地固定盘。例如，一台电脑只有 C、E 两个固定盘，就会预填 `E:\Local AI`。只有 C 盘符合条件时，使用 `%LOCALAPPDATA%\Programs\Local AI`。选盘只在本机查询盘符、类型和根目录是否可访问，不扫描文件、创建探测文件或上传结果。点“下一步”进入“选择目标位置”，可以输入路径或点“浏览”更换文件夹。
+
+旧版装在原先的 C 盘默认目录时，打开新版向导也会按上述顺序推荐安装盘。想继续装在 C 盘，可以在向导中改回原目录，完成后下次升级会记住。以前选的其他自定义目录所在盘仍可用时，升级会沿用原目录。无界面的静默升级默认在原目录进行，可用 `/DIR` 显式指定位置。更改程序位置后，会话和模型仍沿用原先的配置。
 
 安装向导使用简体中文。其翻译资源为 `installer/ChineseSimplified.isl`，随源码保留上游的维护者和来源说明。[Inno Setup 简体中文资源](https://github.com/jrsoftware/issrc/blob/main/Files/Languages/ChineseSimplified.isl)。构建环境不需要预装中文语言包。
 

@@ -4,7 +4,7 @@
 
 Local AI is a Windows desktop app for people who want to work with documents on their own computer, make short videos, or translate games into Chinese. You can pin a favorite prompt for reading PDFs with a local model or turn a scene description into a video. When translating RPG Maker and Unity games, you can reuse earlier translations and keep character and item names consistent with a glossary.
 
-**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Workspace customization](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Installation and upgrades (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
+**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Workspace customization](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Installation and upgrades (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
 
 [![Local AI chat window with controls for attachments, conversation instructions, and sending a message](docs/screenshots/en/chat.png)](docs/screenshots/en/chat.png)
 
@@ -23,7 +23,7 @@ Local AI is a Windows desktop app for people who want to work with documents on 
 
 [![Shortcuts settings in the Paper and Ink theme, with “Read a paper” pinned and a prompt asking for the research question, methods, limitations, and page numbers](docs/screenshots/en/custom-shortcut.png)](docs/screenshots/en/custom-shortcut.png)
 
-[Workspace settings and presets (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/README.md#自定义工作区)
+[Workspace settings and presets (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md#自定义工作区)
 
 ## Video creation and game translation
 
@@ -44,10 +44,10 @@ These screenshots show the **Paper and Ink** (纸墨) theme in the Windows 1.0.9
 
 [![The game translation workspace in the Paper and Ink theme, with the task glossary open and the Japanese name アリス mapped to 爱丽丝 in Chinese](docs/screenshots/en/game-glossary.png)](docs/screenshots/en/game-glossary.png)
 
-[Game translation tools and Unity compatibility notes (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/hanhua/README.md)
+[Game translation tools and Unity compatibility notes (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/hanhua/README.md)
 
 ## Source and optional integrations
 
-- **Build the desktop app.** The [1.0.9 source](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.9) corresponds to the version shown above. See the [installer build instructions (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/docs/windows-installer.md#从源码生成安装包) to package it, or the [source setup guide (Chinese)](docs/deploy-local-ai.md) to configure llama.cpp, model directories, and the WinUI development environment for this branch.
+- **Build the desktop app.** The [1.0.12 release source](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12) corresponds to the current installer release. See the [installer build instructions (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包) to package it, or the [source setup guide (Chinese)](docs/deploy-local-ai.md) to configure llama.cpp, model directories, and the WinUI development environment for this branch.
 - **Use local memory with Codex.** The optional MemOS integration lets Codex save and retrieve memories across conversations through the Model Context Protocol (MCP). [MemOS setup (Chinese)](docs/deploy-local-ai.md#8-可选功能)
 - **License.** The source code is available under the [MIT License](LICENSE). Models and tools you download separately have their own licenses.

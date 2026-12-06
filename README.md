@@ -4,7 +4,7 @@
 
 Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电脑上处理的用户，也适合制作短片或翻译游戏的创作者。你可以把常用提示词做成首页按钮，让本地模型梳理 PDF 的要点，或按分镜描述生成短片。翻译 RPG Maker 和 Unity 游戏时，还可以沿用已完成的译文，用术语表统一角色和道具的译名。
 
-**[下载 Windows 安装包](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [自定义工作区](#自定义工作区) · [游戏汉化与补译](#汉化时如何减少返工) · [安装与升级](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/docs/windows-installer.md) · [发行记录](https://github.com/luokow/Local-AI-Desktop/releases)
+**[下载 Windows 安装包](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [自定义工作区](#自定义工作区) · [游戏汉化与补译](#汉化时如何减少返工) · [安装与升级](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md) · [发行记录](https://github.com/luokow/Local-AI-Desktop/releases)
 
 [![Local AI 对话窗口，可添加文件、设置会话指令和发送消息](docs/screenshots/chat.png)](docs/screenshots/chat.png)
 
@@ -24,7 +24,7 @@ Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电�
 
 [![纸墨主题的快捷模块设置，「读论文」已置顶，提示词要求列出研究问题、方法、局限和对应页码](docs/screenshots/custom-shortcut.png)](docs/screenshots/custom-shortcut.png)
 
-[工作区设置与预设](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/README.md#自定义工作区)
+[工作区设置与预设](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md#自定义工作区)
 
 ## 视频创作与游戏汉化
 
@@ -45,10 +45,10 @@ Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电�
 
 [![纸墨主题的游戏汉化工作区，已展开本任务术语表，示例将「アリス」固定译为「爱丽丝」](docs/screenshots/game-glossary.png)](docs/screenshots/game-glossary.png)
 
-[汉化工具用法与 Unity 兼容说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/hanhua/README.md)
+[汉化工具用法与 Unity 兼容说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/hanhua/README.md)
 
 ## 源码与可选集成
 
-- **构建桌面客户端**　查看 [1.0.9 发行版源码](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.9) 和[安装包构建说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/docs/windows-installer.md#从源码生成安装包)。从当前分支配置 llama.cpp、模型目录和 WinUI 开发环境，见[源码部署指南](docs/deploy-local-ai.md)。
+- **构建桌面客户端**　查看 [1.0.12 发行版源码](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12) 和[安装包构建说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包)。从当前分支配置 llama.cpp、模型目录和 WinUI 开发环境，见[源码部署指南](docs/deploy-local-ai.md)。
 - **接入 Codex 记忆**　需要跨会话检索和保存记忆时，可选配本地 MemOS，通过 MCP 向 Codex 提供记忆工具。[MemOS 配置与启动](docs/deploy-local-ai.md#8-可选功能)
 - **许可**　项目源码采用 [MIT 许可](LICENSE)。另行下载的模型和工具遵循各自的许可。

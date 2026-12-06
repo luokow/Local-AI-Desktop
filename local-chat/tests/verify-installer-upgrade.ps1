@@ -29,6 +29,22 @@ function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TAS
     }
 }
 
+function Assert-InteractiveInstallDirectory([string]$ExpectedDirectory, [string]$ReceiptName) {
+    $python = (Get-Command python.exe -ErrorAction Stop).Source
+    $receiptRoot = Join-Path $env:RUNNER_TEMP $ReceiptName
+    & $python (Join-Path $PSScriptRoot 'verify-installer-wizard.py') `
+        --installer $Installer `
+        --expected-dir $ExpectedDirectory `
+        --out $receiptRoot
+    if ($LASTEXITCODE -ne 0) {
+        throw "The interactive installer did not retain '$ExpectedDirectory' as its directory."
+    }
+    $receipt = Get-Content -LiteralPath (Join-Path $receiptRoot 'receipt.json') -Raw | ConvertFrom-Json
+    if ($receipt.status -ne 'PASS' -or $receipt.suggestedDirectory -ne $ExpectedDirectory) {
+        throw "The interactive installer suggested '$($receipt.suggestedDirectory)', expected '$ExpectedDirectory'."
+    }
+}
+
 # Prove the directory shown for a fresh installation is also the directory that
 # receives the payload and owns the uninstall registration. This runner starts
 # with no Local AI state, then removes this one-off install before replaying the
@@ -37,7 +53,11 @@ function Install-LocalAI([string]$Path, [string]$LogName, [string]$Tasks = '/TAS
 $wizard = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'LocalAI-wizard\receipt.json') -Raw | ConvertFrom-Json
 $defaultDirectory = $wizard.suggestedDirectory
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7E1A7C6-424E-498B-A53E-0137CE1C5920}_is1'
-if ($wizard.status -ne 'PASS' -or $defaultDirectory -notin @('D:\Local AI', (Split-Path $installed)) -or
+$allowedDefaults = @(Split-Path $installed -Parent)
+$allowedDefaults += @([IO.DriveInfo]::GetDrives() |
+    Where-Object { $_.Name -ne 'C:\' -and $_.DriveType -eq 'Fixed' -and $_.IsReady } |
+    ForEach-Object { Join-Path $_.Name 'Local AI' })
+if ($wizard.status -ne 'PASS' -or $defaultDirectory -notin $allowedDefaults -or
     (Test-Path -LiteralPath $defaultDirectory) -or (Test-Path -LiteralPath $uninstallKey)) {
     throw 'Expected an unused program directory matching the independently verified wizard destination.'
 }
@@ -103,6 +123,8 @@ Add-AppxPackage -Register $manifestPath -ErrorAction Stop
 $old = Get-AppxPackage -Name $identity
 if (($old.PackageFamilyName + '!App') -ne $oldId -or !$old.IsDevelopmentMode) { throw 'The old developer registration was not established.' }
 Install-LocalAI $prior 'LocalAI-replay-1.0.0.log'
+$legacyDirectory = Split-Path $installed -Parent
+Assert-InteractiveInstallDirectory $defaultDirectory 'LocalAI-wizard-after-legacy-c-install'
 $deadline = [DateTime]::UtcNow.AddSeconds(30)
 do {
     $ids = @(Get-StartApps -Name 'Local AI' | Where-Object Name -eq 'Local AI' | ForEach-Object AppID)
@@ -128,6 +150,11 @@ $customIcon = Join-Path $source 'Assets\AppIcon.ico'
 $link.IconLocation = "$customIcon,0"
 $link.Save()
 Install-LocalAI $Installer 'LocalAI-upgrade.log' '/MERGETASKS=!desktopicon'
+$initialUpgrade = Get-LocalAiInstalledRelease
+if ($null -eq $initialUpgrade -or $initialUpgrade.InstallLocation -ne $legacyDirectory -or
+    $initialUpgrade.Executable -ne $installed) {
+    throw 'The default silent upgrade did not retain the legacy program directory.'
+}
 if (Get-AppxPackage -Name $identity) { throw 'The old developer package is still registered.' }
 if (!(Test-Path -LiteralPath $deskLink) -or $wsh.CreateShortcut($deskLink).TargetPath -ne $installed) {
     throw 'The migrated desktop shortcut still opens the retired package.'
@@ -136,6 +163,13 @@ $pointer = Join-Path $userRoot 'workspace.txt'
 if (!(Test-Path $pointer) -or [IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
     throw 'The upgrade did not retain the existing session and select its workspace.'
 }
+Install-LocalAI $Installer 'LocalAI-explicit-legacy-c-directory.log' '/MERGETASKS=!desktopicon' $legacyDirectory
+$explicitLegacyDirectory = Get-LocalAiInstalledRelease
+if ($null -eq $explicitLegacyDirectory -or $explicitLegacyDirectory.InstallLocation -ne $legacyDirectory -or
+    $explicitLegacyDirectory.Executable -ne $installed) {
+    throw 'The explicitly selected legacy program directory was not retained.'
+}
+Assert-InteractiveInstallDirectory $legacyDirectory 'LocalAI-wizard-after-explicit-legacy-c-directory'
 Install-LocalAI $Installer 'LocalAI-repeat-install.log'
 if ([IO.File]::ReadAllText($pointer).Trim() -ne $legacy -or (Get-FileHash $sessionFile).Hash -ne $sessionHash) {
     throw 'Repeating setup changed the selected workspace or the prior session.'
@@ -166,6 +200,7 @@ if ((Test-Path -LiteralPath $installed) -or
 }
 Install-LocalAI $Installer 'LocalAI-repeat-custom-directory.log'
 $retained = Get-LocalAiInstalledRelease
+Assert-InteractiveInstallDirectory $customDirectory 'LocalAI-wizard-after-custom-directory'
 $explorer = New-Object -ComObject Shell.Application
 $linkAfterMove = $explorer.NameSpace((Split-Path $deskLink)).ParseName((Split-Path $deskLink -Leaf)).GetLink
 $iconAfterMove = ''

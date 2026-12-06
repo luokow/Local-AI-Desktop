@@ -2,6 +2,8 @@
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7E1A7C6-424E-498B-A53E-0137CE1C5920}_is1';
   ProgramName = '{#AppExe}';
+  DriveOrder = 'DEFGHIJKLMNOPQRSTUVWXYZAB';
+  DriveFixed = 3;
   FileShareRead = 1;
   FileShareWrite = 2;
   FileShareDelete = 4;
@@ -10,11 +12,15 @@ const
   InvalidHandleValue = -1;
 
 var
-  PreviousDir, OldUninstaller: String;
+  PreviousDir, OldUninstaller, PreferredRoot: String;
   Moving: Boolean;
+  KeepUserPrograms: Boolean;
 
 function DriveType(const Root: String): Cardinal;
   external 'GetDriveTypeW@kernel32.dll stdcall';
+
+function LogicalDrives: Cardinal;
+  external 'GetLogicalDrives@kernel32.dll stdcall';
 
 function CreateFileForDirectory(const FileName: String; DesiredAccess, ShareMode: Cardinal;
   SecurityAttributes: Integer; CreationDisposition, FlagsAndAttributes: Cardinal;
@@ -82,32 +88,65 @@ begin
     Result := NormalDir(AddBackslash(Result) + Tail);
 end;
 
-function WritableDirectory(const Path: String): Boolean;
-var
-  Source, Probe: String;
+function UserProgramsDir: String;
 begin
-  { CopyFile with FailIfExists never overwrites an existing file. The filename
-    comes from Inno's private, unique directory for this setup process. }
-  Source := ExpandConstant('{tmp}\write-check');
-  Probe := AddBackslash(Path) + ExtractFileName(ExpandConstant('{tmp}')) + '.probe';
-  Result := SaveStringToFile(Source, '', False) and CopyFile(Source, Probe, True);
-  if Result then Result := DeleteFile(Probe);
+  Result := ExpandConstant('{localappdata}\Programs\Local AI');
+end;
+
+function FindPreferredRoot: String;
+var
+  Mounted: Cardinal;
+  I: Integer;
+  Root: String;
+begin
+  Result := '';
+  Mounted := LogicalDrives;
+  for I := 1 to Length(DriveOrder) do begin
+    if (Mounted and (1 shl (Ord(DriveOrder[I]) - Ord('A')))) <> 0 then begin
+      Root := Copy(DriveOrder, I, 1) + ':\';
+      if (DriveType(Root) = DriveFixed) and DirExists(Root) then begin
+        Result := Root;
+        exit;
+      end;
+    end;
+  end;
 end;
 
 function DefaultInstallDir(Param: String): String;
-var
-  CheckDir: String;
 begin
-  Result := ExpandConstant('{localappdata}\Programs\Local AI');
-  if (DriveType('D:\') <> 3) or not DirExists('D:\') then exit;
-  CheckDir := 'D:\Local AI';
-  if not DirExists(CheckDir) then CheckDir := 'D:\';
-  if not FileExists('D:\Local AI') and WritableDirectory(CheckDir) then
-    Result := 'D:\Local AI';
+  if PreferredRoot <> '' then Result := PreferredRoot + 'Local AI'
+  else Result := UserProgramsDir;
+end;
+
+function ReusePreviousInstallDir: Boolean;
+var
+  PreviousDrive: String;
+begin
+  { Unattended updates stay in place. An interactive update can offer a
+    data drive to an old default installation, or replace a missing drive. }
+  Result := True;
+  if WizardSilent or (PreviousDir = '') then exit;
+  if (PreferredRoot <> '') and (CompareText(PreviousDir, UserProgramsDir) = 0) then
+    Result := KeepUserPrograms
+  else begin
+    PreviousDrive := ExtractFileDrive(PreviousDir);
+    if Length(PreviousDrive) = 2 then
+      Result := DriveType(PreviousDrive + '\') <> 1; { DRIVE_NO_ROOT_DIR }
+  end;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  if CompareText(NormalDir(WizardDirValue), UserProgramsDir) <> 0 then exit;
+  if KeepUserPrograms or (ExpandConstant('{param:DIR|}') <> '') or
+     ((PreferredRoot <> '') and (not WizardSilent or (CompareText(PreviousDir, UserProgramsDir) <> 0))) then
+    SetPreviousData(PreviousDataKey, 'KeepUserPrograms', 'yes');
 end;
 
 function InitializeSetup: Boolean;
 begin
+  PreferredRoot := FindPreferredRoot;
+  KeepUserPrograms := GetPreviousData('KeepUserPrograms', '') = 'yes';
   if RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', PreviousDir) and
      (PreviousDir <> '') then PreviousDir := NormalDir(PreviousDir);
   Result := True;
