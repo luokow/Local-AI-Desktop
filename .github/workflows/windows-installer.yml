@@ -79,4 +79,7 @@ jobs:
             ${{ runner.temp }}/LocalAI-*.log
             ${{ runner.temp }}/LocalAI-checks/**/receipt.json
             ${{ runner.temp }}/LocalAI-checks/**/window-layout/maximized-chat.png
+            ${{ runner.temp }}/LocalAI-checks/**/settings-layout/maximized-video-settings.png
+            ${{ runner.temp }}/LocalAI-checks/**/theme-icons/theme-apricot.png
+            ${{ runner.temp }}/LocalAI-checks/**/theme-icons/theme-tempo.png
           if-no-files-found: ignore

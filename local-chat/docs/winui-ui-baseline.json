@@ -23,7 +23,7 @@
       "showStatusBadges": { "default": true },
       "chatReadingWidth": { "allowed": [720, 1040, 0], "default": 1040 },
       "wrapCode": { "default": true },
-      "wideSettings": { "default": false, "maxWidths": [880, 1440] },
+      "wideSettings": { "default": false, "standardMaxWidthDip": 1440, "wideMode": "available viewport", "alignment": "center" },
       "manualInputRatio": { "default": null, "minimum": 0.15, "maximum": 0.75, "invalid": "automatic" },
       "rule": "Reading and composer layout preferences persist independently from model settings and notify the page immediately. ManualInputRatio is the one shared composer-height value. Restoring automatic height from any workspace clears it for all three. Old page-specific ratios migrate in chat, video, then hanhua order because their write order is unknown."
     },

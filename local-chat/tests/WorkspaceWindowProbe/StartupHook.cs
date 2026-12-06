@@ -255,6 +255,42 @@ public static class StartupHook
                         reply.SetResult(new { scale = root.XamlRoot.RasterizationScale, width = root.ActualWidth,
                             height = root.ActualHeight, bounds });
                     }
+                    else if (action == "settings-layout") {
+                        // The production surface deliberately has no test-only IDs for
+                        // its decorative page heading.  Keep this lookup in the hook so
+                        // every reported rectangle remains in the main XAML root's DIP
+                        // coordinate space, alongside the normal `rects` response.
+                        object? Rect(FrameworkElement? element)
+                        {
+                            if (element is null || element.ActualWidth <= 0 || element.ActualHeight <= 0) return null;
+                            var point = element.TransformToVisual(root).TransformPoint(new Point(0, 0));
+                            return new { x = point.X, y = point.Y, w = element.ActualWidth, h = element.ActualHeight };
+                        }
+                        FrameworkElement? Named(string id) => visible.FirstOrDefault(e => Id(e) == id);
+                        var header = Named("SettingsHeaderStack");
+                        // “设置” also appears in the workspace rail.  The page title
+                        // must be located beneath this panel's own header, rather than
+                        // by matching the first same-text element in the whole window.
+                        var title = header is null ? null : Enumerate(header)
+                            .OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(text => text.Text == "设置" && text.ActualWidth > 0 && text.ActualHeight > 0);
+                        var selector = Named("SettingsSectionSelector") as Microsoft.UI.Xaml.Controls.SelectorBar;
+                        var tabLabels = selector?.Items.OfType<Microsoft.UI.Xaml.Controls.SelectorBarItem>()
+                            .ToDictionary(item => Id(item), item => item.Text) ?? [];
+                        reply.SetResult(new {
+                            scale = root.XamlRoot.RasterizationScale,
+                            window = Rect(root),
+                            workspace = Rect(Named("SettingsRoot")),
+                            pageColumn = Rect(Named("SettingsPageColumn")),
+                            header = Rect(header),
+                            title = Rect(title),
+                            tabs = Rect(selector),
+                            contentViewport = Rect(Named("SettingsContentScrollViewer")),
+                            content = Rect(Named("SettingsCardStack")),
+                            selectedTab = selector is null ? null : Id(selector.SelectedItem as FrameworkElement),
+                            tabLabels
+                        });
+                    }
                     else if (action == "value") {
                         var item = InteractiveElements(visible, root).First(e => Id(e) == target);
                         var value = item switch

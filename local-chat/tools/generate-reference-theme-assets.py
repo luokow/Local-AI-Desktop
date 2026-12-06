@@ -1,4 +1,5 @@
 from pathlib import Path
+import argparse
 import math
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -83,34 +84,40 @@ def cinema():
     rounded_tile("#1D1D1D", content, "BrandCinema.png")
 
 
+def apricot():
+    # The full-size conversation artwork is an approved generated asset, not
+    # recreated here. This deterministic companion mark mirrors its palette.
+    def content(_, draw):
+        draw.rounded_rectangle((36, 36, 220, 220), radius=40, fill="#D8B9D8")
+        draw.ellipse((65, 61, 191, 187), fill="#F6EFF7", outline="#4B284E", width=10)
+        draw.ellipse((87, 83, 169, 165), fill="#E7D0E5")
+        draw.line((127, 102, 127, 158), fill="#4B284E", width=7)
+        draw.line((160, 44, 168, 96), fill="#6D3F70", width=5)
+        for x, y in ((172, 69), (181, 83), (165, 96), (176, 111)):
+            draw.ellipse((x - 8, y - 10, x + 8, y + 10), fill="#A73E70")
+        draw.ellipse((176, 57, 194, 75), fill="#F0B467")
+        draw.line((75, 195, 181, 195), fill="#8A5B8F", width=5)
+
+    rounded_tile("#F6EFF7", content, "BrandApricot.png")
+
+
 def tempo():
-    image = Image.new("RGB", WIDE, "#242424")
-    draw = ImageDraw.Draw(image)
-    # Original record sleeve, with a single bright-green centre label as the
-    # active cue. No wave mark or branded glyph is used.
-    draw.polygon(((913, 287), (1313, 226), (1427, 634), (1025, 699)), fill="#A6AAA2")
-    draw.polygon(((947, 316), (1292, 264), (1388, 612), (1043, 665)), fill="#D8D3C4")
-    draw.line((968, 335, 1275, 288), fill="#F0ECE1", width=7)
-    draw.ellipse((959, 284, 1357, 682), fill="#0E0E0E")
-    draw.ellipse((981, 306, 1335, 660), outline="#3D3D3D", width=9)
-    draw.ellipse((1009, 334, 1307, 632), outline="#505050", width=6)
-    draw.ellipse((1038, 363, 1278, 603), outline="#353535", width=5)
-    draw.ellipse((1097, 422, 1219, 544), fill="#1ED760")
-    draw.ellipse((1141, 466, 1175, 500), fill="#191414")
-    draw.polygon(((904, 750), (1304, 689), (1331, 716), (931, 779)), fill="#191919")
-    draw.line((971, 750, 1275, 704), fill="#A6AAA2", width=4)
-    image.save(ASSETS / "ConversationTempo.png")
-
+    # The full-size conversation artwork is an approved generated asset, not
+    # recreated here. The mark is deliberately deterministic for repeat builds.
     def content(image, draw):
-        draw.polygon(((56, 72), (190, 51), (209, 161), (76, 183)), fill="#A6AAA2")
-        draw.polygon(((64, 82), (182, 63), (198, 155), (80, 174)), fill="#D8D3C4")
-        draw.ellipse((65, 61, 191, 187), fill="#0E0E0E")
-        draw.ellipse((75, 71, 181, 177), outline="#4A4A4A", width=5)
-        draw.ellipse((98, 94, 158, 154), fill="#1ED760")
-        draw.ellipse((119, 115, 137, 133), fill="#191414")
-        draw.line((89, 174, 180, 159), fill="#F0ECE1", width=4)
+        # Keep the disc near tile-edge scale: the small sidebar presentation
+        # otherwise reduces it to a dark floating dot.
+        draw.ellipse((29, 27, 227, 225), fill="#111021", outline="#8F7BD5", width=11)
+        draw.ellipse((45, 43, 211, 209), outline="#4B4376", width=6)
+        draw.ellipse((73, 71, 183, 181), fill="#F2B35D")
+        draw.ellipse((112, 110, 144, 142), fill="#17162C")
+        draw.line((153, 191, 214, 162), fill="#D55B9B", width=9)
+        draw.line((153, 191, 191, 204), fill="#8F7BD5", width=6)
+        draw.rounded_rectangle((197, 150, 220, 166), radius=6, fill="#F2B35D")
+        for x, y, height in ((44, 68, 24), (52, 62, 44), (60, 75, 18)):
+            draw.rounded_rectangle((x, y, x + 6, y + height), radius=3, fill="#D55B9B")
 
-    rounded_tile("#191414", content, "BrandTempo.png")
+    rounded_tile("#17162C", content, "BrandTempo.png")
 
 
 def monotype():
@@ -143,7 +150,10 @@ def monotype():
 
 
 if __name__ == "__main__":
-    folio()
-    cinema()
-    tempo()
-    monotype()
+    parser = argparse.ArgumentParser(description="Generate reviewed built-in theme artwork and marks.")
+    parser.add_argument("--themes", nargs="+", choices=("folio", "cinema", "apricot", "tempo", "monotype"),
+                        help="Only regenerate the named themes; omit to regenerate every generated theme.")
+    selected = parser.parse_args().themes
+    generators = {"folio": folio, "cinema": cinema, "apricot": apricot, "tempo": tempo, "monotype": monotype}
+    for theme in selected or generators:
+        generators[theme]()

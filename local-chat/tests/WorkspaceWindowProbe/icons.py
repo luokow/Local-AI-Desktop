@@ -81,10 +81,18 @@ def inspect(exe, out, receipt, root):
             total = region.width * region.height
             histogram = region.getcolors(total)
             if key == 'Tempo':
-                green = sum(n for n,(r,g,b) in histogram if g > 125 and g-r > 65 and g-b > 40)
-                sleeve = sum(n for n,(r,g,b) in histogram if min(r,g,b) > 110 and max(r,g,b)-min(r,g,b) < 52)
-                assert min(green, sleeve) > total * .004, f'{key}/{identifier}: green record label or light sleeve is missing'
-                stats[identifier] = dict(greenPixels=green, sleevePixels=sleeve)
+                amber = sum(n for n,(r,g,b) in histogram if r > 185 and 120 < g < 215 and b < 135)
+                berry = sum(n for n,(r,g,b) in histogram if r > 145 and b > 90 and g < 130)
+                if identifier == 'BrandIconImage':
+                    assert min(amber, berry) > total * .004, f'{key}/{identifier}: amber cue label or berry equalizer is missing'
+                    stats[identifier] = dict(amberPixels=amber, berryPixels=berry)
+                else:
+                    # The approved generated artwork is allowed to vary in
+                    # brush texture and blended highlights. Its companion mark
+                    # above keeps the exact palette contract.
+                    vivid = sum(n for n,(r,g,b) in histogram if max(r,g,b) - min(r,g,b) > 24)
+                    assert vivid > total * .003, f'{key}/{identifier}: generated record artwork lost its coloured stage lighting'
+                    stats[identifier] = dict(amberPixels=amber, berryPixels=berry, vividPixels=vivid)
             else:
                 neutral = sum(n for n,c in histogram if max(c)-min(c) <= 2)
                 assert neutral >= total*.99, f'{key}/{identifier}: the artwork or mark has a color cast'

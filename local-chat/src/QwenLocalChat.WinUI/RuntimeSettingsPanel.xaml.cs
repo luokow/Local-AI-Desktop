@@ -495,10 +495,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void ApplySettingsColumnWidth(bool wide)
     {
-        var width = wide ? 1440d : 1064d;
-        SettingsPageColumn.ColumnDefinitions[0].MaxWidth = width;
-        SettingsHeaderStack.MaxWidth = width;
-        SettingsCardStack.MaxWidth = width;
+        var maximumWidth = wide ? double.PositiveInfinity : 1440d;
+        SettingsPageColumn.MaxWidth = maximumWidth;
     }
 
     private void CacheSettingsTypography()

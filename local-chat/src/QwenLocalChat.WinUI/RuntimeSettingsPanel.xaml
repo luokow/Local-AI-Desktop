@@ -42,15 +42,12 @@
                     <RowDefinition Height="Auto" MinHeight="{StaticResource WindowCaptionHeight}" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-            <Grid x:Name="SettingsPageColumn" Grid.Row="1" AutomationProperties.AutomationId="SettingsPageColumn" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="40,24,40,24" RowSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="880" />
-                </Grid.ColumnDefinitions>
+            <Grid x:Name="SettingsPageColumn" Grid.Row="1" AutomationProperties.AutomationId="SettingsPageColumn" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1440" Padding="40,24,40,24" RowSpacing="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <StackPanel x:Name="SettingsHeaderStack" MaxWidth="880" HorizontalAlignment="Stretch" Spacing="8">
+                <StackPanel x:Name="SettingsHeaderStack" HorizontalAlignment="Stretch" Spacing="8">
                     <Grid ColumnSpacing="12" RowSpacing="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -76,7 +73,7 @@
                 </StackPanel>
 
                 <ScrollViewer x:Name="SettingsContentScrollViewer" Grid.Row="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="SettingsCardStack" MaxWidth="880" HorizontalAlignment="Stretch" Padding="0,12,0,24" Spacing="16">
+                    <StackPanel x:Name="SettingsCardStack" HorizontalAlignment="Stretch" Padding="0,12,0,24" Spacing="16">
                         <StackPanel x:Name="TextSettingsSection" Spacing="6">
                             <TextBlock Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,4,0,2" />
                             <toolkit:SettingsCard Header="模型档案" Description="名称、API model 和启动参数均来自档案。">

@@ -61,22 +61,31 @@ public sealed record AppearanceOption(string Id, string Name, string Description
 
 public static class AppearanceCatalog
 {
+    // These exact palettes shipped before Apricot and Tempo were refreshed.
+    // They are only used while opening pre-icon saved combinations; broad
+    // similarity matching would risk taking over a user's custom palette.
+    private static readonly (AppearanceColors Colors, string IconId)[] LegacyPaletteIcons =
+    [
+        (new("#603C36", "#FCF4E9", "#A54F3B"), "apricot"),
+        (new("#191414", "#242424", "#1ED760"), "tempo")
+    ];
+
     public static IReadOnlyList<AppearancePreset> Presets { get; } =
     [
         new("pine", "松山", "松绿与暖纸", new("#183C35", "#F8F6EF", "#24624F"),
             "山岚版画", "ConversationLandscape.png", "BrandPine.png"),
         new("coast", "海风", "海蓝与冰白", new("#183954", "#F2F7FA", "#27648B"),
             "海湾剪纸", "ConversationCoast.png", "BrandCoast.png"),
-        new("apricot", "杏庭", "赭红与杏黄", new("#603C36", "#FCF4E9", "#A54F3B"),
-            "水巷斜阳", "ConversationApricot.png", "BrandApricot.png"),
+        new("apricot", "杏庭", "桑葚紫、藤紫与莓果", new("#4B284E", "#F6EFF7", "#A73E70"),
+            "紫藤花窗", "ConversationApricot.png", "BrandApricot.png"),
         new("orbit", "星夜", "靛蓝与月紫", new("#16192B", "#1D2136", "#BDACEB"),
             "星轨丝印", "ConversationOrbit.png", "BrandOrbit.png"),
         new("folio", "纸墨", "石墨、象牙纸与陶土橙", new("#36312E", "#F6F0E4", "#C96B45"),
             "页间版画", "ConversationFolio.png", "BrandFolio.png"),
         new("cinema", "放映", "炭黑、银灰与珊瑚红", new("#171717", "#252525", "#E45A4E"),
             "银幕光束", "ConversationCinema.png", "BrandCinema.png"),
-        new("tempo", "律动", "炭黑、石墨与亮绿", new("#191414", "#242424", "#1ED760"),
-            "夜间唱片", "ConversationTempo.png", "BrandTempo.png"),
+        new("tempo", "律动", "深靛、洋红与琥珀", new("#17162C", "#211D38", "#F2B35D"),
+            "靛彩唱片", "ConversationTempo.png", "BrandTempo.png"),
         new("monotype", "墨版", "炭黑、雾灰与白", new("#151515", "#FAFAFA", "#202020"),
             "黑白曲廊", "ConversationMonotype.png", "BrandMonotype.png")
     ];
@@ -87,13 +96,15 @@ public static class AppearanceCatalog
     public static IReadOnlyList<AppearanceArtwork> BrandIcons { get; } =
         Presets.Select(p => new AppearanceArtwork(p.IconId, p.Name + "标识", p.IconFile)).ToArray();
 
-    // Old named combinations only stored colors and artwork. Infer a matching
-    // theme only from an exact palette match. Artwork can be chosen independently.
+    // Old named combinations only stored colors and artwork. Artwork can be
+    // chosen independently, so prefer an explicit current preset ID, then its
+    // exact current palette, and finally the two historical palette snapshots.
     public static string DefaultIcon(string? paletteId, AppearanceColors? colors = null)
     {
         if (Presets.FirstOrDefault(p => p.Id == paletteId) is { } preset) return preset.IconId;
         var normalized = colors is { IsValid: true } ? colors.Normalize() : null;
-        return Presets.FirstOrDefault(p => p.Colors == normalized)?.IconId ?? "pine";
+        if (Presets.FirstOrDefault(p => p.Colors == normalized) is { } current) return current.IconId;
+        return LegacyPaletteIcons.FirstOrDefault(item => item.Colors == normalized).IconId ?? "pine";
     }
 }
 

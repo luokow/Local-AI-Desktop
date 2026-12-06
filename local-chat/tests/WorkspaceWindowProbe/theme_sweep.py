@@ -100,9 +100,9 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
             x, y, w, h = (action_box[k] * frame["scale"] for k in ("x", "y", "w", "h"))
             with Image.open(screenshot) as image:
                 action_pixels = image.convert("RGB").crop((round(x), round(y), round(x+w), round(y+h)))
-                green_pixels = sum(n for n, rgb in action_pixels.getcolors(action_pixels.width * action_pixels.height)
-                                   if max(abs(value-target) for value, target in zip(rgb, (30, 215, 96))) <= 3)
-                assert green_pixels > action_pixels.width * action_pixels.height * .15, f"{mode}: Tempo action lost its green fill"
+                amber_pixels = sum(n for n, rgb in action_pixels.getcolors(action_pixels.width * action_pixels.height)
+                                   if max(abs(value-target) for value, target in zip(rgb, (242, 179, 93))) <= 3)
+                assert amber_pixels > action_pixels.width * action_pixels.height * .15, f"{mode}: Tempo action lost its amber fill"
 
     state = {"pages": pages}
     errors = run.geometry.state_errors(state)

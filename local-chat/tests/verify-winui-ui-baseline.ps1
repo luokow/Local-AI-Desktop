@@ -161,8 +161,6 @@ Require-Equal 'Stretch' $settingsColumn.VerticalAlignment 'Settings column must 
 if ($settingsColumn.HasAttribute('Grid.Column')) {
     throw 'Settings column must be the page itself, not a slot inside a spacer host.'
 }
-$settingsHost = $settingsPanel.SelectSingleNode("//xaml:Grid[@x:Name='SettingsPageHost']", $settingsNs)
-if ($null -ne $settingsHost) { throw 'Settings page must not keep a centered width slot.' }
 $fixedSlot = $settingsPanel.SelectSingleNode("//xaml:ColumnDefinition[@Width='720']", $settingsNs)
 if ($null -ne $fixedSlot) { throw 'Settings page must not reserve a 720 center slot.' }
 foreach ($actionId in @('SaveSettingsButton', 'ResetSettingsButton', 'SettingsDiscardConfirmBar')) {
@@ -173,17 +171,16 @@ foreach ($actionId in @('SaveSettingsButton', 'ResetSettingsButton', 'SettingsDi
 }
 $settingsCardStack = $settingsPanel.SelectSingleNode("//xaml:StackPanel[@x:Name='SettingsCardStack']", $settingsNs)
 if ($null -eq $settingsCardStack) { throw 'Settings scroll content must be the Gallery card stack.' }
-Require-Equal '880' $settingsCardStack.MaxWidth 'Settings column must use the approved reading width.'
-Require-Equal 'Stretch' $settingsCardStack.HorizontalAlignment 'Settings column must fill the page up to the approved 880-DIP reading width.'
+Require-Equal 'Stretch' $settingsCardStack.HorizontalAlignment 'Settings column must fill the central page column.'
+$settingsScroll = $settingsPanel.SelectSingleNode("//xaml:ScrollViewer[@x:Name='SettingsContentScrollViewer']", $settingsNs)
+if ($null -eq $settingsScroll) { throw 'Settings content scroll owner is missing.' }
 $headerStack = $settingsPanel.SelectSingleNode("//xaml:StackPanel[@x:Name='SettingsHeaderStack']", $settingsNs)
 if ($null -eq $headerStack) { throw 'Settings header stack is missing.' }
-Require-Equal '880' $headerStack.MaxWidth 'Settings header must use the same reading width as the cards.'
 Require-Equal 'Stretch' $headerStack.HorizontalAlignment 'Settings header must match the card column width.'
 $settingsPageColumn = $headerStack.ParentNode
-Require-Equal '880' $settingsPageColumn.SelectSingleNode('xaml:Grid.ColumnDefinitions/xaml:ColumnDefinition', $settingsNs).MaxWidth 'Settings header and scrolling body must share the same capped column.'
+Require-Equal '1440' $settingsPageColumn.MaxWidth 'The outer settings host must use the 1440-DIP workspace cap, including its padding.'
 Require-Equal '40,24,40,24' $settingsPageColumn.Padding 'Settings content begins below the structural 32-DIP title-bar safety row.'
 Require-Equal '12' $settingsPageColumn.RowSpacing 'Settings header and content must retain the compact section gap.'
-$settingsScroll = $settingsPanel.SelectSingleNode("//xaml:ScrollViewer[@x:Name='SettingsContentScrollViewer']", $settingsNs)
 Require-Equal 'Disabled' $settingsScroll.HorizontalScrollMode 'Settings scroll must measure the column with the viewport width.'
 $settingsCards = $settingsPanel.SelectNodes('//toolkit:SettingsCard', $settingsNs)
 if ($settingsCards.Count -lt 8) { throw 'Settings page must use Gallery SettingsCard rows.' }

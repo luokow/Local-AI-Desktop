@@ -12,6 +12,12 @@
   },
   "affected_surfaces": [
     {
+      "id": "apricot-tempo-and-responsive-settings",
+      "intended_change": "杏庭用淡藤紫纸面、桑葚紫侧栏和紫藤月洞窗。律动用深靛和琥珀主操作，题图可见洋红灯光、唱臂和唱片。两张横幅由 ImageGen 原创，窗口小标由 generate-reference-theme-assets.py 绘制。设置六页共用居中、可放宽的外框。",
+      "preserve": ["原预设 ID 和显式保存的搭配", "纸墨的原配色及独立桌面图标", "普通、窄、宽、最大化和还原时的页签、内容及关闭操作"],
+      "change_kinds": ["visual", "functional"]
+    },
+    {
       "id": "wide-landing-and-window-restore",
       "intended_change": "三页首页随宽窗扩展，工具栏标题和选中记录共用文字基线。首次打开窗口居中，之后恢复用户正常退出时的位置、尺寸和最大化状态。",
       "preserve": ["普通窗口与窄窗的输入操作和共享高度", "已有对话的阅读宽度和任务选择器", "关闭确认中的取消操作"],

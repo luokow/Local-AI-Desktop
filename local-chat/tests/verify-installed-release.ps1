@@ -108,19 +108,27 @@ try {
     $customization = Join-Path $evidenceRoot 'customization'
     $firstStart = Join-Path $evidenceRoot 'first-start'
     $geometry = Join-Path $evidenceRoot 'window-layout'
+    $settingsLayout = Join-Path $evidenceRoot 'settings-layout'
+    $themeIcons = Join-Path $evidenceRoot 'theme-icons'
     & $Python (Join-Path $probe 'customization.py') --exe $exe --out $customization
     if ($LASTEXITCODE -ne 0) { throw "Installed customization probe failed: $customization\receipt.json" }
     & $Python (Join-Path $probe 'installed_release.py') --exe $exe --out $firstStart --icon-script (Join-Path $PSScriptRoot 'verify-winui-shell-icon.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Installed first-start probe failed: $firstStart\receipt.json" }
+    & $Python (Join-Path $probe 'icons.py') --exe $exe --out $themeIcons
+    if ($LASTEXITCODE -ne 0) { throw "Installed theme/icon probe failed: $themeIcons\receipt.json" }
     & $Python (Join-Path $probe 'window_layout.py') --exe $exe --out $geometry
     if ($LASTEXITCODE -ne 0) { throw "Installed window layout or reopen failed: $geometry\receipt.json" }
+    & $Python (Join-Path $probe 'settings_layout.py') --exe $exe --out $settingsLayout
+    if ($LASTEXITCODE -ne 0) { throw "Installed settings layout probe failed: $settingsLayout\receipt.json" }
 }
 finally { Pop-Location }
 
 $customizationReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'customization\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $firstStartReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'first-start\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$themeIconsReceipt = Get-Content -LiteralPath (Join-Path $themeIcons 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $geometryReceipt = Get-Content -LiteralPath (Join-Path $geometry 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS' -or $geometryReceipt.status -ne 'PASS') {
+$settingsLayoutReceipt = Get-Content -LiteralPath (Join-Path $settingsLayout 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS' -or $themeIconsReceipt.status -ne 'PASS' -or $geometryReceipt.status -ne 'PASS' -or $settingsLayoutReceipt.status -ne 'PASS') {
     throw "Installed release receipt is not PASS: $evidenceRoot"
 }
 $report = [ordered]@{
@@ -129,7 +137,9 @@ $report = [ordered]@{
     ExecutableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     CustomizationReceipt = (Join-Path $evidenceRoot 'customization\receipt.json')
     FirstStartReceipt = (Join-Path $evidenceRoot 'first-start\receipt.json')
+    ThemeIconsReceipt = (Join-Path $themeIcons 'receipt.json')
     WindowLayoutReceipt = (Join-Path $geometry 'receipt.json')
+    SettingsLayoutReceipt = (Join-Path $settingsLayout 'receipt.json')
     ShellRegistration = $shellRegistration
     Isolation = 'All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.'
 }

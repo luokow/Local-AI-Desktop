@@ -108,6 +108,7 @@ var tests = new (string Name, Action Body)[]
     ("chat-customization-regressions", ChatCustomizationRegressionTests.Run),
     ("starter-module-store-preserves-edits-and-custom-items", StarterModuleStorePreservesEditsAndCustomItems),
     ("appearance-store-roundtrip-persists-combination-and-gallery", AppearanceStoreRoundTripPersistsCombinationAndGallery),
+    ("built-in-appearance-catalog-keeps-stable-ids-and-distinct-palettes", BuiltInAppearanceCatalogKeepsStableIdsAndDistinctPalettes),
     ("appearance-icons-preserve-theme-migration-and-saved-combinations", AppearanceIconsPreserveThemeMigrationAndSavedCombinations),
     ("legacy-named-theme-matches-original-palette", LegacyNamedThemeMatchesOriginalPalette),
     ("appearance-maintenance-rejects-invalid-or-in-use-artwork", AppearanceMaintenanceRejectsInvalidOrInUseArtwork),
@@ -1795,6 +1796,18 @@ static void AppearanceStoreRoundTripPersistsCombinationAndGallery()
     }
 }
 
+static void BuiltInAppearanceCatalogKeepsStableIdsAndDistinctPalettes()
+{
+    var catalog = AppearanceCatalog.Presets;
+    Equal("apricot", catalog.Single(item => item.Name == "杏庭").Id, "杏庭 must retain its stable saved-preference ID");
+    Equal(new AppearanceColors("#4B284E", "#F6EFF7", "#A73E70"), catalog.Single(item => item.Id == "apricot").Colors,
+        "杏庭 must remain the daylight wisteria preset rather than another warm paper or blue-coast palette");
+    Equal("tempo", catalog.Single(item => item.Name == "律动").Id, "律动 must retain its stable saved-preference ID");
+    Equal(new AppearanceColors("#17162C", "#211D38", "#F2B35D"), catalog.Single(item => item.Id == "tempo").Colors,
+        "律动 must keep its indigo-and-amber stage palette");
+    Equal(catalog.Count, catalog.Select(item => item.Colors).Distinct().Count(), "built-in themes must not duplicate a full palette");
+}
+
 static void AppearanceWorkspaceArtworkOverridesRoundTripAndFallback()
 {
     var directory = Path.Combine(Path.GetTempPath(), $"local-ai-workspace-artwork-{Guid.NewGuid():N}");
@@ -1851,6 +1864,31 @@ static void AppearanceIconsPreserveThemeMigrationAndSavedCombinations()
         var migrated = new AppearanceStore(directory).Load(out var migrationWarning);
         Equal("orbit", migrated.IconId, "legacy palette selection must derive its matching theme icon");
         Equal(null, migrationWarning, "a complete legacy preference must migrate without an asset warning");
+
+        Equal("apricot", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#603c36", "#fcf4e9", "#a54f3b")),
+            "old 杏庭 colors without an icon must recover 杏庭 rather than silently falling back to pine");
+        Equal("tempo", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#191414", "#242424", "#1ed760")),
+            "old 律动 colors without an icon must recover 律动 rather than silently falling back to pine");
+        Equal("apricot", AppearanceCatalog.DefaultIcon("apricot", new AppearanceColors("#603C36", "#FCF4E9", "#A54F3B")),
+            "the current preset ID must win over a historical matching color tuple");
+        Equal("pine", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#112233", "#FDFBF5", "#445566")),
+            "unrelated user-defined colors must not be claimed by a historical palette");
+
+        File.WriteAllText(Path.Combine(directory, "appearance.json"), """
+            {"PaletteId":"saved-tempo","ArtworkId":"coast","Placement":"background","IconId":"auto","Library":[],
+             "Saved":[{"Id":"saved-tempo","Name":"旧律动","Colors":{"Rail":"#191414","Canvas":"#242424","Accent":"#1ED760"},"ArtworkId":"coast","Placement":"background"}]}
+            """);
+        var legacyTempo = new AppearanceStore(directory).Load(out _);
+        Equal("tempo", legacyTempo.IconId, "a pre-icon named 律动 combination must migrate from its exact old colors");
+        Equal("coast", legacyTempo.ArtworkId, "migrating a legacy icon must retain its independently chosen artwork");
+
+        File.WriteAllText(Path.Combine(directory, "appearance.json"), """
+            {"PaletteId":"saved-apricot","ArtworkId":"coast","Placement":"background","IconId":"cinema","Library":[],
+             "Saved":[{"Id":"saved-apricot","Name":"旧杏庭","Colors":{"Rail":"#603C36","Canvas":"#FCF4E9","Accent":"#A54F3B"},"ArtworkId":"coast","Placement":"background","IconId":"cinema"}]}
+            """);
+        var explicitLegacyIcon = new AppearanceStore(directory).Load(out _);
+        Equal("cinema", explicitLegacyIcon.IconId, "an explicit legacy icon choice must remain authoritative over palette migration");
+        Equal("coast", explicitLegacyIcon.ArtworkId, "an explicit legacy icon must not replace an independent artwork choice");
 
         var store = new AppearanceStore(directory);
         var icon = store.StoreIcon("badge.png", [137, 80, 78, 71, 13, 10, 26, 10]);
