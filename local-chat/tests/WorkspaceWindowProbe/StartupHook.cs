@@ -125,6 +125,53 @@ public static class StartupHook
                             throw new InvalidOperationException($"No toggle pattern for {target}");
                         reply.SetResult(new { isOn = toggle.ToggleState == ToggleState.On });
                     }
+                    else if (action == "toggle-track-colors") {
+                        var toggle = visible.OfType<Microsoft.UI.Xaml.Controls.ToggleSwitch>()
+                            .FirstOrDefault(element => Id(element) == target)
+                            ?? throw new InvalidOperationException($"{target} is not a visible ToggleSwitch.");
+
+                        static object? Paint(FrameworkElement element) => element switch {
+                            Microsoft.UI.Xaml.Controls.Border border => border.Background,
+                            Microsoft.UI.Xaml.Shapes.Shape shape => shape.Fill,
+                            Microsoft.UI.Xaml.Controls.Panel panel => panel.Background,
+                            Microsoft.UI.Xaml.Controls.Control control => control.Background,
+                            _ => null
+                        };
+                        static string? Color(object? paint) => paint is SolidColorBrush brush
+                            ? $"#{brush.Color.R:X2}{brush.Color.G:X2}{brush.Color.B:X2}"
+                            : null;
+                        object? Part(string name) {
+                            var part = Enumerate(toggle).FirstOrDefault(element => element.Name == name
+                                && element.ActualWidth > 0 && element.ActualHeight > 0);
+                            if (part is null) return null;
+                            var paint = Paint(part);
+                            return new { name, type = part.GetType().Name, color = Color(paint),
+                                paintType = paint?.GetType().Name };
+                        }
+                        reply.SetResult(new {
+                            isOn = toggle.IsOn,
+                            // Read the visible on-state track and thumb from the native template.
+                            switchKnobBounds = Part("SwitchKnobBounds"),
+                            switchKnobOn = Part("SwitchKnobOn")
+                        });
+                    }
+                    else if (action == "selector-active-indicator") {
+                        var selector = visible.OfType<Microsoft.UI.Xaml.Controls.SelectorBar>()
+                            .FirstOrDefault(element => Id(element) == target)
+                            ?? throw new InvalidOperationException($"{target} is not a visible SelectorBar.");
+                        // PART_SelectionVisual is the actually laid out selected-item
+                        // indicator. Reading it avoids accepting a hidden template brush.
+                        var indicator = Enumerate(selector).FirstOrDefault(element => element.Name == "PART_SelectionVisual"
+                            && element.ActualWidth > 0 && element.ActualHeight > 0)
+                            ?? throw new InvalidOperationException($"{target} has no visible selection indicator.");
+                        var paint = indicator is Microsoft.UI.Xaml.Shapes.Shape shape ? shape.Fill
+                            : indicator is Microsoft.UI.Xaml.Controls.Border border ? border.Background : null;
+                        if (paint is not SolidColorBrush brush)
+                            throw new InvalidOperationException($"{target} selection indicator has no SolidColorBrush.");
+                        reply.SetResult(new { color = $"#{brush.Color.R:X2}{brush.Color.G:X2}{brush.Color.B:X2}",
+                            width = indicator.ActualWidth, height = indicator.ActualHeight,
+                            type = indicator.GetType().Name });
+                    }
                     else if (action == "starter-pin-layout") {
                         var toggle = visible.OfType<Microsoft.UI.Xaml.Controls.ToggleSwitch>()
                             .FirstOrDefault(element => Id(element) == target)

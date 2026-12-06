@@ -89,6 +89,13 @@
     </Page.KeyboardAccelerators>
 
     <Grid Background="{StaticResource WindowBackgroundBrush}">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.MergedDictionaries>
+                    <ResourceDictionary Source="ms-appx:///NativeAccentControlResources.xaml" />
+                </ResourceDictionary.MergedDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="ToolbarLayoutStates">
                 <VisualState x:Name="ToolbarWide">

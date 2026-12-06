@@ -6,6 +6,7 @@ import tempfile
 import traceback
 
 import run
+import toggle_theme
 from footer_actions import open_settings, wait_until
 from operations import wait_for_workspace
 
@@ -98,16 +99,16 @@ def main(exe, out):
     name = "LocalAICustom" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
     try:
-        for section in ("navigation", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker"):
+        for section in ("navigation", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme"):
             with tempfile.TemporaryDirectory(prefix="localai-options-") as temp:
                 root = Path(temp)
                 client = run.Client(exe, root, False, history=section != "workspace_copy", desktop=(name, desktop))
                 try:
-                    client.start()
+                    client.start(configure=toggle_theme.seed_custom_palette if section == "toggle_theme" else None)
                     wait_for_workspace(client)
                     client.resize(960, 740)
                     fn = navigation if section == "navigation" else importlib.import_module(section).verify
-                    receipt["checks"][section] = fn(client, root) or "PASS"
+                    receipt["checks"][section] = fn(client, root, out) if section == "toggle_theme" else fn(client, root)
                 except Exception:
                     receipt["checks"][section] = {"failure": traceback.format_exc(),
                                                   "context": failure_context(client, root, section)}

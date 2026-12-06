@@ -222,6 +222,11 @@ class Client:
         result=self.req('toggle',id);time.sleep(.28);return result
     def toggle_state(self,id):
         return self.req('toggle-state',id)
+    def toggle_track_colors(self,id):
+        """Read the realized native ToggleSwitch tracks, rather than resource tokens."""
+        return self.req('toggle-track-colors',id)
+    def selector_active_indicator(self,id):
+        return self.req('selector-active-indicator',id)
     def set_value(self,id,value):
         self.req('set',id,value);time.sleep(.15)
     def resize_composer(self,id,delta):
