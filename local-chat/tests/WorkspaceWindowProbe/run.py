@@ -234,6 +234,9 @@ class Client:
         self.req('expand',id);time.sleep(.15)
     def select(self,id,value):
         self.req('select',id,value);time.sleep(.28)
+    def popup_select(self,id,value):
+        """Choose through the opened ComboBox popup's UIA item, not SelectedItem."""
+        result=self.req('popup-select',id,value);time.sleep(.28);return result
     def resize(self,width,height,*,allow_offscreen=False):
         if width=='maximize':gui.ShowWindow(self.hwnd,con.SW_MAXIMIZE)
         elif width=='restore':gui.ShowWindow(self.hwnd,con.SW_RESTORE)

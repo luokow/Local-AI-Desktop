@@ -18,6 +18,11 @@ public sealed partial class AppearanceSettingsView : UserControl
     private string? _draftPaletteId;
     private string? _pendingFeedback;
     private string? _editingStyleId;
+    // A ComboBox or RadioButtons selection is still being dispatched when its
+    // handler commits the new appearance. Rebuilding that same native control
+    // from the synchronous Changed event corrupts the active selection session.
+    private bool _updatingDirectAppearanceSelection;
+    private long _directSelectionRevision;
 
     public AppearanceSettingsView()
     {
@@ -39,6 +44,7 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     private void Controller_Changed()
     {
+        if (_updatingDirectAppearanceSelection) return;
         var feedback = _pendingFeedback;
         _pendingFeedback = null;
         Refresh(feedback);
@@ -53,16 +59,11 @@ public sealed partial class AppearanceSettingsView : UserControl
         try
         {
             var preferences = AppearanceController.Current;
-            var currentImage = AppearanceController.ArtworkBitmap(preferences.ArtworkId, 480);
-            ArtworkSample.Background = currentImage is null ? null :
-                new ImageBrush { ImageSource = currentImage, Stretch = Stretch.UniformToFill };
+            UpdateArtworkPresentation(preferences);
             CurrentRailSwatch.Background = Brush(preferences.Colors.Rail);
             CurrentCanvasSwatch.Background = Brush(preferences.Colors.Canvas);
             CurrentAccentSwatch.Background = Brush(preferences.Colors.Accent);
             CurrentAppearanceText.Text = $"当前：{preferences.PaletteName}";
-            ArtworkStatusText.Text = string.IsNullOrWhiteSpace(preferences.ImageFile)
-                ? $"当前背景图片：{ArtworkName(preferences, preferences.ArtworkId)}"
-                : "当前背景图片：已导入本地图片";
             AppearanceFeedbackText.Text = feedback ?? AppearanceController.Warning ?? string.Empty;
             if (CanKeepDraft(preferences)) SetPickerColors(_draftColors!);
             else SetPickerColors(preferences.Colors, preferences.PaletteId);
@@ -348,7 +349,12 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void ArtworkPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing || ArtworkPicker.SelectedItem is not ComboBoxItem { Tag: string id }) return;
-        TryApply(() => AppearanceController.SelectArtwork(id), "已更换背景图片。");
+        ApplyDirectAppearanceSelection(() => AppearanceController.SelectArtwork(id), "已更换背景图片。",
+            (previous, current) =>
+            {
+                UpdateArtworkPresentation(current);
+                UpdateFollowingWorkspaceArtwork(previous, current);
+            }, RestoreArtworkSelection);
     }
 
     private void PopulateIconPicker(AppearancePreferences preferences)
@@ -360,6 +366,11 @@ public sealed partial class AppearanceSettingsView : UserControl
             IconPicker.Items.Add(new ComboBoxItem { Content = $"本地 · {icon.Name}", Tag = icon.Id });
         IconPicker.SelectedItem = IconPicker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => string.Equals(item.Tag as string, preferences.IconId, StringComparison.Ordinal));
+        UpdateIconPresentation(preferences);
+    }
+
+    private void UpdateIconPresentation(AppearancePreferences preferences)
+    {
         IconPreview.Source = AppearanceController.IconBitmap(preferences.IconId, 128);
         IconStatusText.Text = string.IsNullOrWhiteSpace(preferences.IconFile)
             ? $"当前标识：{IconName(preferences, preferences.IconId)}"
@@ -369,7 +380,8 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void IconPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing || IconPicker.SelectedItem is not ComboBoxItem { Tag: string id }) return;
-        TryApply(() => AppearanceController.SelectIcon(id), "已更换应用标识，背景保持不变。");
+        ApplyDirectAppearanceSelection(() => AppearanceController.SelectIcon(id), "已更换应用标识，背景保持不变。",
+            (_, current) => UpdateIconPresentation(current), RestoreIconSelection);
     }
 
     private async void ImportIconButton_Click(object sender, RoutedEventArgs e)
@@ -423,7 +435,54 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void ArtworkPlacementBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_refreshing || ArtworkPlacementBox.SelectedItem is not RadioButton { Tag: string placement }) return;
-        TryApply(() => AppearanceController.SetPlacement(placement), placement == "background" ? "背景图片已作为淡化工作区背景。" : "背景图片已显示为首页题图。");
+        ApplyDirectAppearanceSelection(() => AppearanceController.SetPlacement(placement),
+            placement == "background" ? "背景图片已作为淡化工作区背景。" : "背景图片已显示为首页题图。",
+            (previous, current) =>
+            {
+                UpdateArtworkPresentation(current);
+                UpdateFollowingWorkspaceArtwork(previous, current);
+            }, RestoreArtworkSelection);
+    }
+
+    private void UpdateArtworkPresentation(AppearancePreferences preferences)
+    {
+        var currentImage = AppearanceController.ArtworkBitmap(preferences.ArtworkId, 480);
+        ArtworkSample.Background = currentImage is null ? null :
+            new ImageBrush { ImageSource = currentImage, Stretch = Stretch.UniformToFill };
+        UpdatePresetLayout(AppearanceRoot.ActualWidth);
+        ArtworkStatusText.Text = string.IsNullOrWhiteSpace(preferences.ImageFile)
+            ? $"当前背景图片：{ArtworkName(preferences, preferences.ArtworkId)}"
+            : "当前背景图片：已导入本地图片";
+    }
+
+    private void RestoreArtworkSelection(AppearancePreferences preferences)
+    {
+        ArtworkPicker.SelectedItem = ArtworkPicker.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, preferences.ArtworkId, StringComparison.Ordinal));
+        SelectPlacement(preferences.Placement);
+        UpdateArtworkPresentation(preferences);
+    }
+
+    private void RestoreIconSelection(AppearancePreferences preferences)
+    {
+        IconPicker.SelectedItem = IconPicker.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag as string, preferences.IconId, StringComparison.Ordinal));
+        UpdateIconPresentation(preferences);
+    }
+
+    private void UpdateFollowingWorkspaceArtwork(AppearancePreferences previous, AppearancePreferences current)
+    {
+        var workspace = (WorkspaceArtworkWorkspacePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
+        if (current.WorkspaceArtworkOverrides.ContainsKey(workspace)) return;
+        var priorArtwork = previous.ArtworkFor(workspace);
+        if ((WorkspaceArtworkPicker.SelectedItem as ComboBoxItem)?.Tag as string != priorArtwork.ArtworkId
+            || (WorkspaceArtworkPlacement.SelectedItem as RadioButton)?.Tag as string != priorArtwork.Placement) return;
+        var currentArtwork = current.ArtworkFor(workspace);
+        WorkspaceArtworkPicker.SelectedItem = WorkspaceArtworkPicker.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => Equals(item.Tag, currentArtwork.ArtworkId));
+        WorkspaceArtworkPlacement.SelectedItem = WorkspaceArtworkPlacement.Items.OfType<RadioButton>()
+            .FirstOrDefault(item => Equals(item.Tag, currentArtwork.Placement));
+        WorkspaceArtworkStatusText.Text = "此工作区跟随全局背景。";
     }
 
     private void PopulateWorkspaceArtwork(AppearancePreferences preferences)
@@ -609,6 +668,46 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         if (sender is Button { Tag: ImportedBrandIcon icon })
             TryApply(() => AppearanceController.RemoveIcon(icon.Id), $"已移除本地标识「{icon.Name}」。");
+    }
+
+    private void ApplyDirectAppearanceSelection(
+        Action apply,
+        string success,
+        Action<AppearancePreferences, AppearancePreferences> updatePresentation,
+        Action<AppearancePreferences> restoreSelection)
+    {
+        var previous = AppearanceController.Current;
+        var revision = ++_directSelectionRevision;
+        try
+        {
+            _updatingDirectAppearanceSelection = true;
+            apply();
+            updatePresentation(previous, AppearanceController.Current);
+            AppearanceFeedbackText.Text = success;
+        }
+        catch (Exception error)
+        {
+            RestoreDirectSelectionAfterDispatch(revision, restoreSelection);
+            AppearanceFeedbackText.Text = Equals(previous, AppearanceController.Current)
+                ? $"外观未能应用：{error.Message}"
+                : $"外观已保存，但显示未能刷新：{error.Message}";
+        }
+        finally
+        {
+            _updatingDirectAppearanceSelection = false;
+        }
+    }
+
+    private void RestoreDirectSelectionAfterDispatch(long revision, Action<AppearancePreferences> restoreSelection)
+    {
+        _ = DispatcherQueue.TryEnqueue(() =>
+        {
+            if (revision != _directSelectionRevision) return;
+            var wasRefreshing = _refreshing;
+            _refreshing = true;
+            try { restoreSelection(AppearanceController.Current); }
+            finally { _refreshing = wasRefreshing; }
+        });
     }
 
     private void TryApply(Action apply, string success)

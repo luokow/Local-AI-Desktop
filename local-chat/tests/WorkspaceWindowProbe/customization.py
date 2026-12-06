@@ -98,7 +98,7 @@ def main(exe, out):
     name = "LocalAICustom" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
     try:
-        for section in ("navigation", "chat_customization", "media_customization", "glossary_customization", "workspace_copy"):
+        for section in ("navigation", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker"):
             with tempfile.TemporaryDirectory(prefix="localai-options-") as temp:
                 root = Path(temp)
                 client = run.Client(exe, root, False, history=section != "workspace_copy", desktop=(name, desktop))

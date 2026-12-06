@@ -354,6 +354,60 @@ public static class StartupHook
                         selector.SelectedItem = selected;
                         reply.SetResult(true);
                     }
+                    else if (action == "popup-select") {
+                        var picker = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.ComboBox>()
+                            .First(e => Id(e) == target);
+                        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(picker)
+                            ?? throw new InvalidOperationException($"No automation peer for {target}");
+                        if (peer.GetPattern(PatternInterface.ExpandCollapse) is not IExpandCollapseProvider expand)
+                            throw new InvalidOperationException($"No expand/collapse pattern for {target}");
+                        expand.Expand();
+
+                        // A ComboBox popup is hosted outside the page visual tree. Wait
+                        // for the real item container after it opens, then select through
+                        // its UI Automation SelectionItem provider. Assigning SelectedItem
+                        // directly would skip the product's normal popup path.
+                        Microsoft.UI.Xaml.Controls.ComboBoxItem? selected = null;
+                        for (var attempt = 0; attempt < 50 && selected is null; attempt++)
+                        {
+                            selected = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                                .Where(popup => popup.Child is not null)
+                                .SelectMany(popup => Enumerate(popup.Child!))
+                                .OfType<Microsoft.UI.Xaml.Controls.ComboBoxItem>()
+                                .FirstOrDefault(item => picker.Items.Contains(item)
+                                    && string.Equals(SelectionKey(item), value, StringComparison.Ordinal));
+                            if (selected is null) await Task.Delay(20);
+                        }
+                        if (selected is null)
+                            throw new InvalidOperationException($"Popup item {value} did not open for {target}");
+                        var selectedIndex = picker.Items.IndexOf(selected);
+                        var popupPeers = peer.GetChildren();
+                        var itemPeer = popupPeers is not null && selectedIndex >= 0 && selectedIndex < popupPeers.Count
+                            ? popupPeers[selectedIndex]
+                            : null;
+                        if (itemPeer?.GetPattern(PatternInterface.SelectionItem) is not ISelectionItemProvider selection)
+                            throw new InvalidOperationException($"No selection-item pattern for popup item {value}");
+                        selection.Select();
+                        await Task.Delay(20);
+                        // Selection through UIA normally closes a real ComboBox. Some
+                        // WinUI versions leave its popup open after peer activation, so
+                        // close only that residual test popup and report the distinction.
+                        var closedBySelection = !picker.IsDropDownOpen;
+                        if (!closedBySelection)
+                        {
+                            expand.Collapse();
+                            await Task.Delay(20);
+                        }
+                        if (picker.IsDropDownOpen)
+                            throw new InvalidOperationException($"Popup for {target} remained open after selection");
+                        reply.SetResult(new {
+                            popupOpened = true,
+                            selected = SelectionKey(selected),
+                            route = "uia-popup-selection-item",
+                            closedBySelection,
+                            forcedTestCollapse = !closedBySelection
+                        });
+                    }
                     else if (action is "expand" or "collapse") {
                         var item = visible.First(e => Id(e) == target);
                         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
