@@ -21,6 +21,8 @@ Local AI is a Windows desktop app for people who want to work with documents on 
 - **Give each workspace its own look.** Keep the Paper and Ink palette and change just the video workspace’s artwork and title. You can hide a workspace until you need it again. Its tasks and history are still there when you bring it back.
 - **Reuse video settings.** Save the frame size, duration, sampling steps, and seed as a preset, then use it in other sessions with the same video model. If GPU memory is tight, the default setting releases the chat model before video generation starts.
 
+[![Shortcuts settings in the Paper and Ink theme, with “Read a paper” pinned and a prompt asking for the research question, methods, limitations, and page numbers](docs/screenshots/en/custom-shortcut.png)](docs/screenshots/en/custom-shortcut.png)
+
 [Workspace settings and presets (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/local-chat/README.md#自定义工作区)
 
 ## Video creation and game translation
@@ -37,8 +39,10 @@ These screenshots show the **Paper and Ink** (纸墨) theme in the Windows 1.0.9
 - **Resume an RPG Maker MV/MZ project.** Start from the original game folder and Local AI creates a Chinese-language copy. It writes translations to that copy and matches saved translations by source text on later runs, so you can pick up after an interruption. This workflow supports MV/MZ games with unencrypted text data.
 - **Reuse Chinese dialogue already shipped with a Unity game.** During preparation, Local AI reads supported scenes, story assets, and language tables. It reuses Simplified Chinese entries with matching IDs. For supported Naninovel story assets, it preserves rich-text tags and line-break markers when extracting Japanese dialogue.
 - **Translate new Unity dialogue as you play.** Launch the translated game from the app. New lines that XUnity can capture go to your chosen translation engine and are saved for reuse. When a translation appears on screen depends on the game’s text controls.
-- **Keep a separate glossary for each task.** Edit character, place, and item names directly, or import a TXT, two-column CSV, or JSON file. Each queued task keeps the glossary it had when you submitted it, so different games can use different translations for the same term.
+- **Keep a separate glossary for each task.** Open **More → Edit this task’s glossary** and enter one `source = fixed translation` pair per line, or import a TXT, two-column CSV, or JSON file. Each queued task keeps the glossary it had when you submitted it, so different games can use different translations for the same term.
 - **Update translated images page by page.** With manga-image-translator configured, an image task can recognize text, translate it, and typeset the result. When you add pages or fill gaps, it runs OCR only where recognition results are missing and re-typesets pages whose translations changed.
+
+[![The game translation workspace in the Paper and Ink theme, with the task glossary open and the Japanese name アリス mapped to 爱丽丝 in Chinese](docs/screenshots/en/game-glossary.png)](docs/screenshots/en/game-glossary.png)
 
 [Game translation tools and Unity compatibility notes (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.9/hanhua/README.md)
 
