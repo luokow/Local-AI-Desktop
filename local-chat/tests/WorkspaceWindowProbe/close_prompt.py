@@ -196,7 +196,7 @@ def main():
         raise
     finally:
         write_receipt(args.out / "receipt.json", receipt)
-    print(json.dumps(receipt, ensure_ascii=False))
+    print(json.dumps(receipt))
 
 
 if __name__ == "__main__":
