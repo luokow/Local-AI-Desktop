@@ -253,7 +253,7 @@
                             </toolkit:SettingsExpander>
 
                             <TextBlock Text="工作区与操作" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock Text="显示和快捷操作自动保存，立即更新侧栏和页面入口。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <TextBlock Text="工作区显示、最近项目数和提交快捷键会自动保存。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard Header="工作区显示" Description="勾选要显示的工作区。全部关闭时，启动后直接打开这里恢复。" ContentAlignment="Vertical" HorizontalContentAlignment="Stretch">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <CheckBox x:Name="ShowChatWorkspace" Style="{StaticResource WorkspaceVisibilityCheckBoxStyle}" AutomationProperties.AutomationId="ShowChatWorkspace" Content="对话" MinWidth="0" Checked="WorkspacePreference_Changed" Unchecked="WorkspacePreference_Changed"/>
@@ -264,7 +264,7 @@
                             <toolkit:SettingsCard Header="最近项目数" Description="置顶项目始终单独保留。自动保存。">
                                 <NumberBox x:Name="WorkspaceRecentCount" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="WorkspaceRecentCount" AutomationProperties.Name="最近项目数" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" ValueChanged="WorkspaceRecentCount_Changed"/>
                             </toolkit:SettingsCard>
-                            <toolkit:SettingsCard Header="对话列表排序" Description="即时生效，无需重启模型。">
+                            <toolkit:SettingsCard Header="对话列表排序" Description="选择顺序后，点下方「保存」更新对话列表。">
                                 <ComboBox x:Name="SessionSortModeBox" AutomationProperties.AutomationId="SessionSortModeSetting" AutomationProperties.Name="对话列表排序" MinWidth="220" SelectedIndex="0" ToolTipService.ToolTip="创建时间：新建在上且聊天时不跳位；最近更新：刚聊过的会话排到最前">
                                     <ComboBoxItem Content="按创建时间（新会话在上）" Tag="created" />
                                     <ComboBoxItem Content="按最近更新（刚聊过的在上）" Tag="updated" />
