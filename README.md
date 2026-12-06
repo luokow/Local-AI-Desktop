@@ -1,8 +1,8 @@
 # Local AI
 
-Local AI 把本地模型对话、视频创作和游戏汉化放在同一个 Windows 窗口里。你可以带上一份 PDF 向模型提问，切到视频页调整镜头和时长，或为游戏里的角色名维护一份翻译术语表。
+Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电脑上处理的用户，也适合制作短片或翻译游戏的创作者。你可以让本地模型梳理 PDF 的要点，按分镜描述生成短片，或在翻译 RPG Maker 和 Unity 游戏时，用术语表统一角色和道具的译名。
 
-**[下载 Windows 安装包](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [安装、升级与数据位置](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.5/local-chat/docs/windows-installer.md) · [发行记录](https://github.com/luokow/Local-AI-Desktop/releases)
+**[下载 Windows 安装包](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [安装、升级与数据位置](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.7/local-chat/docs/windows-installer.md) · [发行记录](https://github.com/luokow/Local-AI-Desktop/releases)
 
 [![Local AI 对话窗口，可添加文件、设置会话指令和发送消息](docs/screenshots/chat.png)](docs/screenshots/chat.png)
 
@@ -19,10 +19,10 @@ Local AI 把本地模型对话、视频创作和游戏汉化放在同一个 Wind
 | [![视频工作区，可选择生成方式、画幅和时长](docs/screenshots/video.png)](docs/screenshots/video.png) | [![汉化工作区，可选择游戏目录、任务类型与翻译引擎](docs/screenshots/hanhua.png)](docs/screenshots/hanhua.png) |
 | 写下画面和镜头描述，调整画幅、时长等参数，在窗口内预览成片。安装包附带 MiniMax H3 工作流，使用前需另行配置 ComfyUI、所需节点和视频模型。 | 选择 RPG Maker 或 Unity 游戏目录，按任务维护术语表，再开始翻译。汉化工具需要 Python。选择云端翻译时，待译文本会发给所选服务。 |
 
-以上为 Windows 安装版 1.0.5 的实际界面。点击截图可查看原图。
+以上为 Windows 安装版 1.0.7 的实际界面，三个工作区均使用「纸墨」风格。点击截图可查看原图。
 
 ## 源码与可选集成
 
-- **构建桌面客户端**　查看 [1.0.5 对应源码](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.5) 和[安装包构建说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.5/local-chat/docs/windows-installer.md#从源码生成安装包)。从当前分支配置 llama.cpp、模型目录和 WinUI 开发环境，见[源码部署指南](docs/deploy-local-ai.md)。
+- **构建桌面客户端**　查看 [1.0.7 对应源码](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.7) 和[安装包构建说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.7/local-chat/docs/windows-installer.md#从源码生成安装包)。从当前分支配置 llama.cpp、模型目录和 WinUI 开发环境，见[源码部署指南](docs/deploy-local-ai.md)。
 - **接入 Codex 记忆**　需要跨会话检索和保存记忆时，可选配本地 MemOS，通过 MCP 向 Codex 提供记忆工具。[MemOS 配置与启动](docs/deploy-local-ai.md#8-可选功能)
 - **许可**　项目源码采用 [MIT 许可](LICENSE)。另行下载的模型和工具遵循各自的许可。
