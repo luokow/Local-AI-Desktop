@@ -35,7 +35,6 @@ public static class AppearanceTheme
         var railSelected = grayscale ? Mix(rail, railText, 0.18) : Mix(accent, rail, 0.78);
         if (Ratio(railText, railSelected) < 4.5) railSelected = rail;
         var railSecondary = Subtle(railText, rail, 0.24, railSelected);
-        var railKey = Subtle(railText, rail, 0.35, railSelected);
         var railDivider = Mix(railText, rail, 0.76);
         var railAction = Mix(accent, railText, dark ? 0.40 : 0.76);
         var videoCanvas = dark ? Mix(rail, Colors.Black, 0.28) : Mix(accent, Colors.Black, 0.50);
@@ -79,7 +78,6 @@ public static class AppearanceTheme
         Set("RailBrush", rail);
         Set("RailTextBrush", railText);
         Set("RailSecondaryTextBrush", railSecondary);
-        Set("RailKeyTextBrush", railKey);
         Set("RailSelectedBrush", railSelected);
         Set("RailDividerBrush", railDivider);
         Set("RailActionBrush", railAction);

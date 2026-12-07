@@ -155,6 +155,7 @@ def translate_mapping(
     leftover_only: bool = False,
 ) -> dict[str, str]:
     originals = [key for key in data if key not in SKIP]
+    legacy_vocals = bubble_recall_local.clear_legacy_semantic_vocals(data)
     if leftover_only:
         changed: list[str] = []
         latin: list[str] = []
@@ -174,17 +175,6 @@ def translate_mapping(
             data, originals, rewrite=rewrite, line_sources=line_sources
         )
     initial_pending = len(keys)
-    filled: list[str] = []
-    for key in list(changed) + list(latin) + list(vocals) + list(keys):
-        if key not in filled:
-            filled.append(key)
-        cleaned = local_qwen.repair_ocr_bang(key)
-        if cleaned not in filled:
-            filled.append(cleaned)
-    for key in originals:
-        cleaned = local_qwen.repair_ocr_bang(key)
-        if cleaned in filled and key not in filled:
-            filled.append(key)
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     def finish() -> dict[str, str]:
@@ -194,7 +184,7 @@ def translate_mapping(
             for key in originals
             if original_destinations.get(key, "") != data.get(key, "")
         ]
-        for key in [*changed, *latin, *vocals]:
+        for key in [*legacy_vocals, *changed, *latin, *vocals]:
             if key not in changed_keys:
                 changed_keys.append(key)
         (dest.parent / "filled_keys.json").write_text(
@@ -202,6 +192,12 @@ def translate_mapping(
         )
         remaining = empty_dest_keys(
             data, originals, line_sources=line_sources, strict=leftover_only
+        )
+        # The result number must describe exactly the same request set as its
+        # denominator.  `changed_keys` also records pre-existing dictionary
+        # normalizations for typesetting, so it cannot be used as this count.
+        completed = sum(
+            local_qwen.translation_ok(key, data.get(key, "")) for key in keys
         )
         outcome = (
             "no_new"
@@ -211,23 +207,23 @@ def translate_mapping(
             else "needs_attention"
         )
         print(
-            f"done filled={len(changed_keys)} leftover={len(remaining)} "
+            f"done filled={completed} leftover={len(remaining)} "
             f"total={initial_pending} -> {dest}"
         )
         local_qwen.emit(
             "done",
             "fill",
-            done=len(changed_keys),
+            done=completed,
             total=initial_pending,
             empty=len(remaining),
             output=str(dest),
             outcome=outcome,
             message=(
-                "没有新句子可补"
+                "没有新的识别候选可补译"
                 if outcome == "no_new"
-                else f"补译 {len(changed_keys)}/{initial_pending}"
+                else f"已译 {completed}/{initial_pending} 条识别候选"
                 if not remaining
-                else f"补译 {len(changed_keys)}/{initial_pending}，仍缺 {len(remaining)}"
+                else f"已译 {completed}/{initial_pending} 条识别候选，仍缺 {len(remaining)} 条"
             ),
         )
         return data
@@ -329,10 +325,8 @@ def translate_mapping(
         if rewrite:
             accepted = min(total, sent)
         else:
-            accepted = total - len(
-                pending_keys(
-                    data, originals, rewrite=False, line_sources=line_sources
-                )
+            accepted = sum(
+                local_qwen.translation_ok(key, data.get(key, "")) for key in keys
             )
         print(f"progress {accepted}/{total}")
         local_qwen.emit(

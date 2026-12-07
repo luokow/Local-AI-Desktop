@@ -65,17 +65,20 @@ internal static class ModelFixture
             if (line.StartsWith("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase))
                 chunked = line.IndexOf("chunked", StringComparison.OrdinalIgnoreCase) >= 0;
         }
+        string body;
         if (chunked)
         {
+            var joined = new StringBuilder();
             int count;
             while ((count = Int32.Parse(reader.ReadLine().Split(';')[0], NumberStyles.HexNumber)) > 0)
             {
-                Drain(reader, count);
+                joined.Append(Drain(reader, count));
                 reader.ReadLine();
             }
             reader.ReadLine();
+            body = joined.ToString();
         }
-        else Drain(reader, contentLength);
+        else body = Drain(reader, contentLength);
         string json = "{}";
         if (path == "/v1/models") json = "{\"data\":[{\"id\":\"" + alias + "\"}]}";
         else if (path == "/system_stats")
@@ -88,6 +91,7 @@ internal static class ModelFixture
         else if (path == "/v1/chat/completions")
         {
             File.WriteAllText(Path.Combine(root, "chat-request-received"), "");
+            File.WriteAllText(Path.Combine(root, "chat-request-body.json"), body);
             var deadline = DateTime.UtcNow.AddSeconds(12);
             while (DateTime.UtcNow < deadline && !File.Exists(Path.Combine(root, "reply-to-chat")))
                 Thread.Sleep(25);
@@ -97,20 +101,23 @@ internal static class ModelFixture
         else if (path == "/queue") json = File.Exists(Path.Combine(root, "private-video-job"))
             ? "{\"queue_running\":[[1,\"private-video-job\"]],\"queue_pending\":[]}"
             : "{\"queue_running\":[],\"queue_pending\":[]}";
-        byte[] body = Encoding.UTF8.GetBytes(json);
-        byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n");
+        byte[] responseBody = Encoding.UTF8.GetBytes(json);
+        byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + responseBody.Length + "\r\nConnection: close\r\n\r\n");
         stream.Write(header, 0, header.Length);
-        stream.Write(body, 0, body.Length);
+        stream.Write(responseBody, 0, responseBody.Length);
     }
 
-    private static void Drain(StreamReader reader, int count)
+    private static string Drain(StreamReader reader, int count)
     {
+        var result = new StringBuilder();
         var buffer = new char[4096];
         while (count > 0)
         {
             int n = reader.Read(buffer, 0, Math.Min(buffer.Length, count));
             if (n == 0) throw new EndOfStreamException();
+            result.Append(buffer, 0, n);
             count -= n;
         }
+        return result.ToString();
     }
 }

@@ -8,7 +8,10 @@ public sealed record HanhuaSession(
     HanhuaEngine Engine,
     string? JobId,
     DateTimeOffset UpdatedAt = default,
-    string Glossary = "")
+    string Glossary = "",
+    string? ResultOutputPath = null,
+    HanhuaJobStatus? ResultStatus = null,
+    string? ResultMessage = null)
 {
     public const string DraftTitle = "新任务";
 
@@ -102,6 +105,14 @@ public sealed class HanhuaSessionWorkspace
             _sessions[index] = session with { UpdatedAt = DateTimeOffset.UtcNow };
     }
 
+    /// <summary>Restores persisted state without making it look newly edited.</summary>
+    public void Restore(HanhuaSession session)
+    {
+        var index = _sessions.FindIndex(existing => existing.Id == session.Id);
+        if (index >= 0)
+            _sessions[index] = session;
+    }
+
     public void ReplaceAll(IReadOnlyList<HanhuaSession> sessions, string activeId)
     {
         _sessions.Clear();
@@ -120,7 +131,42 @@ public sealed class HanhuaSessionWorkspace
     }
 
     public static HanhuaSession FromJob(HanhuaJob job)
-        => new(job.Id, HanhuaSession.TitleFor(job.SourcePath), job.SourcePath, job.Kind, job.Engine, job.Id, job.UpdatedUtc);
+        => new(
+            job.Id,
+            HanhuaSession.TitleFor(job.SourcePath),
+            job.SourcePath,
+            job.Kind,
+            job.Engine,
+            job.Id,
+            job.UpdatedUtc,
+            ResultOutputPath: job.IsActive ? null : job.OutputPath,
+            ResultStatus: job.IsActive ? null : job.Status,
+            ResultMessage: job.IsActive ? null : job.Message);
+
+    /// <summary>
+    /// Reconstructs the small terminal receipt kept with a session after the
+    /// bounded job store has pruned its original job record.
+    /// </summary>
+    public static HanhuaJob? RestoredResult(HanhuaSession session)
+    {
+        if (string.IsNullOrWhiteSpace(session.JobId) || session.ResultStatus is null)
+            return null;
+        return new HanhuaJob(
+            session.JobId,
+            session.Kind,
+            session.Engine,
+            HanhuaPhase.Copy,
+            session.ResultStatus.Value,
+            session.SourcePath,
+            null,
+            session.ResultOutputPath,
+            0,
+            0,
+            session.ResultMessage,
+            null,
+            session.UpdatedAt,
+            session.UpdatedAt);
+    }
 
     private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
         => new(Guid.NewGuid().ToString("N")[..12], HanhuaSession.DraftTitle, "", HanhuaKind.Game, defaultEngine, null, DateTimeOffset.UtcNow);

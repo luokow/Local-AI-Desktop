@@ -5,7 +5,7 @@
     { "id": "hanhua-empty", "title": "新任务", "sourcePath": "", "kind": "game", "engine": "localQwen", "jobId": null, "updatedAt": "2026-12-05T10:00:00+08:00" },
     { "id": "hanhua-history", "title": "汉化验收游戏", "sourcePath": "D:\\fixtures\\汉化验收游戏", "kind": "game", "engine": "localQwen", "jobId": "hanhua-history-job", "updatedAt": "2026-12-05T12:00:00+08:00" },
     { "id": "hanhua-same-title", "title": "汉化验收游戏", "sourcePath": "D:\\fixtures\\同名汉化验收游戏", "kind": "game", "engine": "localQwen", "jobId": "hanhua-same-title-job", "updatedAt": "2026-12-05T11:00:00+08:00" },
-    { "id": "hanhua-older", "title": "较早的汉化任务", "sourcePath": "D:\\fixtures\\较早的汉化任务", "kind": "game", "engine": "localQwen", "jobId": "hanhua-older-job", "updatedAt": "2026-12-05T08:00:00+08:00" }
+    { "id": "hanhua-older", "title": "较早的汉化任务：这是用于验证侧栏标题被截断后才显示全文的长名称", "sourcePath": "D:\\fixtures\\较早的汉化任务", "kind": "game", "engine": "localQwen", "jobId": "hanhua-older-job", "updatedAt": "2026-12-05T08:00:00+08:00" }
   ],
   "queue": []
 }

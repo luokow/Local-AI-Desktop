@@ -31,8 +31,7 @@ public partial class App : Application
     public static Microsoft.UI.Dispatching.DispatcherQueue DispatcherQueue { get; private set; } = null!;
 
     /// <summary>
-    /// The native window handle (HWND). Use for file pickers,
-    /// <c>DataTransferManager</c>, and any WinRT interop that requires
+    /// The native window handle (HWND) for WinRT interop that requires
     /// <c>InitializeWithWindow</c>.
     /// </summary>
     public static nint WindowHandle =>

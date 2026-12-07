@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import traceback
+from glob import escape as glob_escape
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -117,7 +118,115 @@ def find_game_root(path: Path) -> Path | None:
     return None
 
 
+def source_identity(path: Path | str) -> str:
+    """Compare recorded source paths even after their original folder moved offline."""
+    return os.path.normcase(os.path.normpath(os.path.abspath(os.path.expanduser(str(path)))))
+
+
+def read_source_record(path: Path) -> str | None:
+    try:
+        value = path.read_text(encoding="utf-8-sig", errors="replace").strip()
+    except OSError:
+        return None
+    return value or None
+
+
+def state_folder(state_dir: str, dest: Path) -> Path:
+    """New state is one-to-one with the output name; old state was truncated."""
+    return PACK / state_dir / dest.name
+
+
+def legacy_state_folder(state_dir: str, dest: Path) -> Path:
+    return PACK / state_dir / win_legal_name(dest.name)
+
+
+def source_records(dest: Path, *, legacy: bool = True) -> list[str]:
+    """Read current records plus the pre-one-to-one state layout when needed."""
+    records = [dest / "来源.txt"]
+    for state_dir in ("work", "output"):
+        records.append(state_folder(state_dir, dest) / "source.txt")
+        old = legacy_state_folder(state_dir, dest) / "source.txt"
+        if legacy and old != records[-1]:
+            records.append(old)
+    return [value for record in records if (value := read_source_record(record))]
+
+
+def recorded_sources(dest: Path, *, legacy: bool = True) -> set[str]:
+    return {source_identity(value) for value in source_records(dest, legacy=legacy)}
+
+
+def source_owner(dest: Path, fallback: Path) -> Path:
+    """Keep the original owner when resuming an output whose source is offline."""
+    # Do not adopt a truncated legacy work directory here: a different long
+    # output can share that directory name.  It is only compatibility evidence
+    # after the caller's source identity has already matched it.
+    records = source_records(dest, legacy=False)
+    identities = {source_identity(value) for value in records}
+    if len(identities) == 1 and records:
+        return Path(records[0])
+    return fallback
+
+
+def work_folder(dest: Path, owner: Path) -> Path:
+    current = state_folder("work", dest)
+    old = legacy_state_folder("work", dest)
+    if current.exists() or old == current:
+        return current
+    if old.exists() and recorded_sources(dest, legacy=True) == {source_identity(owner)}:
+        return old
+    return current
+
+
+def candidate_owners(dest: Path) -> tuple[set[str], set[str]]:
+    """Separate exact state from a colliding truncated legacy state."""
+    current = recorded_sources(dest, legacy=False)
+    old: set[str] = set()
+    for state_dir in ("work", "output"):
+        if legacy_state_folder(state_dir, dest) != state_folder(state_dir, dest):
+            record = read_source_record(legacy_state_folder(state_dir, dest) / "source.txt")
+            if record:
+                old.add(source_identity(record))
+    return current, old
+
+
+def destination_candidate(name: str, source: Path) -> Path:
+    """Choose a non-destructive output name, retaining old state ownership."""
+    digest = hashlib.md5(source_identity(source).encode("utf-8")).hexdigest()[:6]
+    owner = source_identity(source)
+
+    # An older Windows build used the case-preserving resolved path for its
+    # digest.  Discover owned suffixes by their source record instead of trying
+    # to reconstruct that legacy hash.
+    for candidate in sorted(PACK.glob(glob_escape(f"{name}-cn-") + "*")):
+        current, old = candidate_owners(candidate)
+        if (current or old) == {owner}:
+            return candidate
+
+    for suffix in ("", f"-{digest}"):
+        candidate = PACK / (name + "-cn" + suffix)
+        current, old = candidate_owners(candidate)
+        if current == {owner} or not current and old == {owner}:
+            return candidate
+        # A different legacy state may share this truncated name.  New output
+        # state uses the full candidate name, so it is safe to allocate here.
+        if not candidate.exists() and not current:
+            return candidate
+    number = 2
+    while True:
+        candidate = PACK / f"{name}-cn-{digest}-{number}"
+        current, old = candidate_owners(candidate)
+        if current == {owner} or not current and old == {owner}:
+            return candidate
+        if not candidate.exists() and not current:
+            return candidate
+        number += 1
+
+
 def dest_folder(src_root: Path) -> Path:
+    # A generated copy is also a valid "continue this translation" input.  In
+    # particular, hashed names must not gain another -cn suffix on retry.
+    if src_root.parent.resolve() == PACK.resolve() and (src_root / "来源.txt").is_file():
+        return src_root
     name = win_legal_name(src_root.name)
     if name.lower().endswith("-cn"):
         dest = PACK / name
@@ -125,14 +234,7 @@ def dest_folder(src_root: Path) -> Path:
         dest = PACK / (name + "-cn")
     if src_root.resolve() == dest.resolve():
         return dest
-    if dest.exists():
-        marker = dest / "来源.txt"
-        if marker.is_file():
-            prev = marker.read_text(encoding="utf-8", errors="replace").strip()
-            if prev and Path(prev).exists() and Path(prev).resolve() != src_root.resolve():
-                digest = hashlib.md5(str(src_root.resolve()).encode("utf-8")).hexdigest()[:6]
-                dest = PACK / (name + "-cn-" + digest)
-    return dest
+    return destination_candidate(name[:-3] if name.lower().endswith("-cn") else name, src_root)
 
 
 def ignore_copy(_dir: str, names: list[str]) -> list[str]:
@@ -215,20 +317,30 @@ def write_open_bat(dest: Path) -> None:
     (dest / "点我打开中文版.bat").write_bytes(text.encode("ascii"))
 
 
-def merge_old_trans(items: dict[str, str], trans_path: Path) -> int:
+def read_old_trans(trans_path: Path) -> dict[str, str]:
     if not trans_path.is_file():
-        return 0
+        return {}
     try:
         old = json.loads(trans_path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError:
-        return 0
+        return {}
     if not isinstance(old, dict):
-        return 0
+        return {}
+    return {key: value for key, value in old.items() if isinstance(key, str) and isinstance(value, str)}
+
+
+def merge_old_trans(items: dict[str, str], trans_path: Path, *, keep_unextracted: bool = False) -> int:
+    old = read_old_trans(trans_path)
     reused = 0
     for key, val in old.items():
         if key in items and val and val != key and not items[key]:
             items[key] = val
             reused += 1
+        elif keep_unextracted:
+            # A resumed Chinese output contains only residual kana, so extracting
+            # it cannot reproduce already-written Japanese keys.  Do not replace
+            # its durable translation table with that partial (or empty) view.
+            items.setdefault(key, val)
     return reused
 
 
@@ -257,7 +369,8 @@ def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt") -> int:
         return 1
 
     dest = dest_folder(root)
-    work = PACK / "work" / win_legal_name(dest.name)
+    owner = source_owner(dest, root)
+    work = work_folder(dest, owner)
     trans_path = work / "ManualTransFile.json"
 
     extract_root = root
@@ -295,27 +408,29 @@ def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt") -> int:
         return 1
 
     work.mkdir(parents=True, exist_ok=True)
-    (work / "source.txt").write_text(str(extract_root), encoding="utf-8")
+    (work / "source.txt").write_text(str(owner), encoding="utf-8")
     if dest.resolve() != extract_root.resolve():
         (dest / "来源.txt").write_text(str(extract_root), encoding="utf-8")
 
     log("正在抽文本…")
     local_qwen.emit("phase", "extract", message="正在抽文本")
     items, locations = rm_embed.extract_game(extract_data, require_kana=require_kana)
-    reused = merge_old_trans(items, trans_path)
+    extracted_keys = set(items)
+    resumed_output = extract_root.resolve() == dest.resolve()
+    reused = merge_old_trans(items, trans_path, keep_unextracted=resumed_output)
     if reused:
         log(f"沿用上次译文 {reused} 句。")
     trans_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     (work / "locations.json").write_text(
-        json.dumps({"count": len(items), "locations": locations}, ensure_ascii=False),
+        json.dumps({"count": len(extracted_keys), "locations": locations}, ensure_ascii=False),
         encoding="utf-8",
     )
     actors = dest_data / "Actors.json"
     if actors.exists():
         shutil.copy2(actors, work / "Actors.json")
-    log(f"抽出 {len(items)} 句。")
+    log(f"抽出 {len(extracted_keys)} 句。")
 
-    empty = sum(1 for k, v in items.items() if not v or v == k)
+    empty = sum(1 for k in extracted_keys if not items.get(k) or items[k] == k)
     if empty == 0:
         log("没有需要翻的句子（可能已经汉化过）。")
     else:
@@ -329,23 +444,33 @@ def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt") -> int:
                 return 1
         log(f"开始翻译 {empty} 句，可以去干别的，别关这个窗口。")
         local_qwen.emit("phase", "translate", done=0, total=empty, message=f"开始翻译 {empty} 句")
-        translate_direct.translate_mapping(items, trans_path, engine=engine)
+        # Only this extraction's keys are eligible, while the complete table is
+        # checkpointed after every batch as before.  That keeps archived entries
+        # intact even if the process is killed between batches.
+        translate_direct.translate_mapping(
+            items, trans_path, engine=engine, eligible_keys=extracted_keys
+        )
 
     log("正在写回游戏文件…")
     local_qwen.emit("phase", "inject", message="正在写回游戏文件")
     trans = json.loads(trans_path.read_text(encoding="utf-8-sig"))
     writeback = rm_embed.inject_game(dest_data, trans, return_receipt=True)
-    empty_after = sum(1 for k, v in trans.items() if not v or v == k)
+    empty_after = sum(1 for key in extracted_keys if not trans.get(key))
+    unchanged = sum(1 for key in extracted_keys if trans.get(key) == key)
     filled = len(writeback.keys)
     written_locations = writeback.locations
     write_open_bat(dest)
-    result_message = f"写回 {filled} 个译文键，覆盖 {written_locations} 处位置。空着/被拦 {empty_after} 条。"
+    result_message = f"已写入 {filled} 条译文，覆盖游戏中 {written_locations} 处。"
+    if unchanged:
+        result_message += f"{unchanged} 条与原文相同。"
+    if empty_after:
+        result_message += f"{empty_after} 条未获得译文。"
     log(result_message)
     local_qwen.emit(
         "done",
         "inject",
         done=filled,
-        total=len(trans),
+        total=len(extracted_keys),
         empty=empty_after,
         output=str(dest),
         outcome="writeback_complete",
@@ -354,11 +479,6 @@ def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt") -> int:
     log("")
     log("可以玩了。打开：")
     log(str(dest / "点我打开中文版.bat"))
-    if empty_after:
-        if engine == "local":
-            log(f"还有 {empty_after} 句没翻。进游戏碰到日文再说。")
-        else:
-            log(f"还有 {empty_after} 句没翻（多半是阿里云内容审核拦了）。进游戏碰到日文再说。")
     return 0
 
 

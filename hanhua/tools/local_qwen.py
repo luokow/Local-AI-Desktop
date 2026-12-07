@@ -364,7 +364,7 @@ _VOCAL_CHAR_RE = re.compile(
     r"[ぁあぃいぅうぇえぉおんっッふはひへほー〜～つ♥♡❤！!？?…。．.\s]"
 )
 _NOT_VOCAL_WORD = frozenset(
-    {"はい", "ええ", "おい", "いい", "うん", "ほら", "は", "お", "え"}
+    {"はい", "いいえ", "ええ", "おい", "いい", "うん", "ほら", "は", "お", "え"}
 )
 _VOCAL_MAP = {
     "あ": "啊",
@@ -385,10 +385,27 @@ _VOCAL_MAP = {
     "ふ": "呼",
 }
 
+# An earlier automatic short-vocal rule mistranslated the normal negative
+# answer as phonetic Chinese.  Keep this narrow legacy signature so existing
+# jobs can retry it, while any user/model translation with a different value
+# remains untouched.
+_LEGACY_SEMANTIC_VOCALS = {"いいえ": "咿咿欸"}
+
 
 def _vocal_compact(src: str) -> str:
     compact = "".join(str(src or "").split()).translate(_KATA_HIRA)
     return re.sub(r"[．.]{2,}", "…", compact)
+
+
+def is_legacy_semantic_vocal(src: str, dst: str) -> bool:
+    """True only for the old automatic phonetic value of a semantic answer."""
+    source = _vocal_compact(src)
+    core = re.sub(r"[っッつ！!？?…。．.ー〜～]", "", _ocr_core(source))
+    expected = _LEGACY_SEMANTIC_VOCALS.get(core)
+    if expected is None:
+        return False
+    value = re.sub(r"[！!？?…。．.ー〜～]", "", str(dst or ""))
+    return value == expected
 
 
 def is_short_vocal(src: str) -> bool:

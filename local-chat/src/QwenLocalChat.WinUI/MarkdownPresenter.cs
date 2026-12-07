@@ -176,7 +176,7 @@ public sealed class MarkdownPresenter : Grid
         _tableLayouts.Add(layout);
         ApplyTableViewport(layout, ActualWidth);
 
-        var paragraph = new Paragraph { Margin = new Thickness(0, 2, 0, 10) };
+        var paragraph = new Paragraph { Margin = new Thickness(20 * rows[0].ListDepth, 2, 0, 10) };
         paragraph.Inlines.Add(new InlineUIContainer { Child = host });
         return paragraph;
     }
@@ -306,12 +306,15 @@ public sealed class MarkdownPresenter : Grid
                 paragraph.Margin = new Thickness(0, 4, 0, 8);
                 break;
             case MarkdownBlockKind.ListItem:
-                paragraph.Margin = new Thickness(12, 0, 0, 4);
+                paragraph.Margin = new Thickness(12 + 20 * block.ListDepth, 0, 0, 4);
                 paragraph.Inlines.Add(new Run { Text = $"{block.Prefix} " });
                 break;
             case MarkdownBlockKind.Quote:
-                paragraph.Margin = new Thickness(12, 2, 0, 8);
+                paragraph.Margin = new Thickness(12 + 20 * block.ListDepth, 2, 0, 8);
                 paragraph.Inlines.Add(new Run { Text = "│ ", Foreground = (Brush)Application.Current.Resources["TextMutedBrush"] });
+                break;
+            case MarkdownBlockKind.Paragraph when block.ListDepth > 0:
+                paragraph.Margin = new Thickness(12 + 20 * block.ListDepth, 0, 0, 8);
                 break;
             case MarkdownBlockKind.Rule:
                 paragraph.Foreground = (Brush)Application.Current.Resources["TextMutedBrush"];
@@ -356,7 +359,7 @@ public sealed class MarkdownPresenter : Grid
         };
         AutomationProperties.SetName(viewport, WrapCode ? UiLanguage.Pick("可换行代码块", "Wrapped code block") : UiLanguage.Pick("可横向滚动代码块", "Horizontally scrollable code block"));
 
-        var paragraph = new Paragraph { Margin = new Thickness(12, 4, 0, 8) };
+        var paragraph = new Paragraph { Margin = new Thickness(12 + 20 * block.ListDepth, 4, 0, 8) };
         paragraph.Inlines.Add(new InlineUIContainer { Child = viewport });
         return paragraph;
     }

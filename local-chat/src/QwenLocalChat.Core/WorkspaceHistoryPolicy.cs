@@ -7,11 +7,27 @@ namespace QwenLocalChat.Core;
 public static class WorkspaceHistoryPolicy
 {
     public static bool HasConversationContent(ConversationSession session)
-        => session.History.Any(message => message.Role is "user" or "assistant"
+        => !string.IsNullOrWhiteSpace(session.DraftInput)
+        || session.DraftAttachmentPaths.Any(path => !string.IsNullOrWhiteSpace(path))
+        || session.PendingRecoveries.Any(recovery => recovery.HasContent)
+        || session.History.Any(message => message.Role is "user" or "assistant"
             && !string.IsNullOrWhiteSpace(message.Content))
         || session.Transcript.Any(turn => !string.IsNullOrWhiteSpace(turn.Text)
             && (TranscriptPresentationPolicy.CanEdit(turn.Label)
                 || TranscriptPresentationPolicy.IsAssistant(turn.Label)));
+
+    public static string? ConversationDraftPreview(ConversationSession session)
+    {
+        if (!string.IsNullOrWhiteSpace(session.DraftInput))
+            return ConversationSession.ShortTitle(session.DraftInput);
+        var draftFile = session.DraftAttachmentPaths.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
+        if (draftFile is not null) return Path.GetFileName(draftFile);
+        var recovery = session.PendingRecoveries.LastOrDefault(item => item.HasContent);
+        if (recovery is null) return null;
+        return !string.IsNullOrWhiteSpace(recovery.Input)
+            ? ConversationSession.ShortTitle(recovery.Input)
+            : Path.GetFileName(recovery.AttachmentPaths.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path)));
+    }
 
     public static string? VideoRecoveryContent(VideoSession session)
         => new[]

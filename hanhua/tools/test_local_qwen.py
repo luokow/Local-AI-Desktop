@@ -1347,6 +1347,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
         self.assertEqual(local_qwen.short_vocal_dest("．．．ハァ"), "…哈啊")
         self.assertEqual(local_qwen.short_vocal_dest("もしかして"), "")
         self.assertEqual(local_qwen.short_vocal_dest("はい"), "")
+        self.assertEqual(local_qwen.short_vocal_dest("いいえ"), "")
         self.assertEqual(local_qwen.short_vocal_dest("おい"), "")
         self.assertEqual(local_qwen.short_vocal_dest("だ…"), "")
         self.assertTrue(
@@ -1382,6 +1383,39 @@ class ImagePipelineQualityTests(unittest.TestCase):
         self.assertNotIn("もしかして", changed)
         self.assertNotIn("ふふふっ", changed)
         self.assertNotIn("だ…", changed)
+
+    def test_short_vocal_retry_releases_only_the_old_negative_choice_value(self) -> None:
+        import bubble_recall_local
+
+        data = {
+            "いいえ": "咿咿欸",
+            "いいえ！": "不！",
+            "はい": "嗯",
+            "えぇっ♥": "",
+        }
+        released = bubble_recall_local.clear_legacy_semantic_vocals(data)
+        self.assertEqual(data["いいえ"], "")
+        self.assertEqual(data["いいえ！"], "不！")
+        self.assertEqual(data["はい"], "嗯")
+        self.assertIn("いいえ", released)
+        self.assertNotIn("いいえ！", released)
+        changed = bubble_recall_local.apply_short_vocal_dest(data)
+        self.assertEqual(data["いいえ"], "")
+        self.assertEqual(data["いいえ！"], "不！")
+        self.assertEqual(data["はい"], "嗯")
+        self.assertEqual(data["えぇっ♥"], "欸♥")
+        self.assertNotIn("いいえ", changed)
+        self.assertIn("えぇっ♥", changed)
+        self.assertNotIn("いいえ！", changed)
+
+    def test_typeset_vocal_rule_keeps_legacy_choice_value_unchanged(self) -> None:
+        import bubble_recall_local
+
+        data = {"いいえ": "咿咿欸", "えぇっ♥": ""}
+        changed = bubble_recall_local.apply_short_vocal_dest(data)
+        self.assertEqual(data["いいえ"], "咿咿欸")
+        self.assertEqual(data["えぇっ♥"], "欸♥")
+        self.assertNotIn("いいえ", changed)
 
     def test_image_system_forbids_returning_japanese(self) -> None:
         self.assertIn("禁止把日文原样返回", local_qwen.IMAGE_SYSTEM)
@@ -1517,6 +1551,31 @@ class ImagePipelineQualityTests(unittest.TestCase):
             self.assertTrue(any("どう了" in item or "どうした" in item for item in sent))
             self.assertTrue(all(len(batch) == 1 for batch in calls))
 
+    def test_fill_leftover_only_retries_only_legacy_choice_value(self) -> None:
+        import tempfile
+        import fill_ocr_local
+
+        calls: list[list[str]] = []
+
+        def fake(batch: list[str]) -> list[str]:
+            calls.append(list(batch))
+            return ["否"] * len(batch)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "translations.json"
+            data = {"いいえ": "咿咿欸", "はい": "嗯（人工确认）"}
+            fill_ocr_local.translate_mapping(
+                data, dest, engine="mt", translate_fn=fake, leftover_only=True
+            )
+            saved = json.loads(dest.read_text(encoding="utf-8"))
+            self.assertEqual(saved["いいえ"], "否")
+            self.assertEqual(saved["はい"], "嗯（人工确认）")
+            self.assertEqual(calls, [["いいえ"]])
+            filled_keys = json.loads(
+                (dest.parent / "filled_keys.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(filled_keys, ["いいえ"])
+
     def test_fill_leftover_only_preserves_nonempty_manual_translation(self) -> None:
         import tempfile
         import fill_ocr_local
@@ -1628,6 +1687,39 @@ class ImagePipelineQualityTests(unittest.TestCase):
                 json.loads((dest.parent / "filled_keys.json").read_text(encoding="utf-8")),
                 [],
             )
+
+    def test_fill_receipt_counts_only_the_requested_entries(self) -> None:
+        import tempfile
+        import fill_ocr_local
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "translations.json"
+            data = {
+                "そうだな…": "是啊…",
+                "いいえ": "咿咿欸",
+                "どうした？": "",
+            }
+            events: list[tuple[tuple, dict]] = []
+            with patch.object(
+                local_qwen,
+                "emit",
+                side_effect=lambda *args, **kwargs: events.append((args, kwargs)),
+            ):
+                fill_ocr_local.translate_mapping(
+                    data,
+                    dest,
+                    engine="mt",
+                    translate_fn=lambda items: ["否" if item == "いいえ" else "怎么了？" for item in items],
+                )
+            args, kwargs = events[-1]
+            self.assertEqual(args[:2], ("done", "fill"))
+            self.assertEqual(kwargs["done"], 2)
+            self.assertEqual(kwargs["total"], 2)
+            self.assertEqual(kwargs["empty"], 0)
+            self.assertEqual(kwargs["outcome"], "completed")
+            self.assertEqual(kwargs["message"], "已译 2/2 条识别候选")
+            self.assertEqual(data["そうだな…"], "是啊…")
+            self.assertEqual(data["いいえ"], "否")
 
     def test_fill_leftover_only_does_not_expand_to_longer_key(self) -> None:
         import tempfile

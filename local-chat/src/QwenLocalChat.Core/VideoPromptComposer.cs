@@ -97,7 +97,8 @@ public static class VideoPromptComposer
         string? template = null,
         VideoPromptTemplatePhrases? phrases = null,
         string? assembledOverride = null,
-        int? durationSeconds = null)
+        int? durationSeconds = null,
+        VideoConditioningMode? conditioningMode = null)
     {
         var copy = (phrases ?? VideoPromptTemplatePhrases.OfficialDefaults).WithDefaults();
         if (!string.IsNullOrWhiteSpace(assembledOverride))
@@ -106,7 +107,9 @@ public static class VideoPromptComposer
         extras ??= "";
         template = template?.Trim() ?? "";
         if (template.Length == 0)
-            return Finalize(extras, copy, durationSeconds, wrapUnstructured: true);
+            return IsKeyframeMode(conditioningMode) && Parse(extras) is null
+                ? WrapDirectKeyframeAction(extras, conditioningMode!.Value, durationSeconds, copy)
+                : Finalize(extras, copy, durationSeconds, wrapUnstructured: true);
 
         var parsed = Parse(template);
         if (parsed is null)
@@ -251,6 +254,52 @@ public static class VideoPromptComposer
             "overall_soundscape: " + (sound.Length > 0 ? sound : phrases.Soundscape) + nl +
             "non_diegetic_music: " + (music.Length > 0 ? music : phrases.Music) + nl;
         return Finalize(skeleton, phrases, durationSeconds, wrapUnstructured: false);
+    }
+
+    private static bool IsKeyframeMode(VideoConditioningMode? mode)
+        => mode is VideoConditioningMode.FirstFrame
+            or VideoConditioningMode.LastFrame
+            or VideoConditioningMode.FirstLastFrame;
+
+    private static string WrapDirectKeyframeAction(
+        string extras,
+        VideoConditioningMode mode,
+        int? durationSeconds,
+        VideoPromptTemplatePhrases phrases)
+    {
+        extras = extras.Trim();
+        if (extras.Length == 0) return extras;
+
+        var seconds = Math.Max(1, durationSeconds ?? 6);
+        var duration = seconds.ToString("0.00", CultureInfo.InvariantCulture);
+        var alignment = mode switch
+        {
+            VideoConditioningMode.FirstFrame =>
+                "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+            VideoConditioningMode.LastFrame =>
+                $"How the reference pictures align with the target video — <Picture 1> (from [Shot 1]) aligns with the {duration}-second mark of the target video.",
+            VideoConditioningMode.FirstLastFrame =>
+                $"How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the {duration}-second mark of the target video.",
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+        };
+        var defaults = VideoPromptTemplatePhrases.OfficialDefaults.WithDefaults();
+        // Preserve user-configured phrase defaults, but do not inject the stock
+        // live-action / fabric assumptions into a keyframe the user did not
+        // describe. Reusing the normal wrapper keeps dialogue, camera, and
+        // explicit slot handling identical to text-mode direct input.
+        var keyframePhrases = phrases with
+        {
+            StyleLine = string.Equals(phrases.StyleLine, defaults.StyleLine, StringComparison.Ordinal)
+                ? ""
+                : phrases.StyleLine,
+            Soundscape = string.Equals(phrases.Soundscape, defaults.Soundscape, StringComparison.Ordinal)
+                ? "Natural ambient sound consistent with the visible scene and action."
+                : phrases.Soundscape,
+            Music = string.Equals(phrases.Music, defaults.Music, StringComparison.Ordinal)
+                ? "N/A"
+                : phrases.Music,
+        };
+        return alignment + "\n\n" + WrapUnstructured(extras, keyframePhrases, durationSeconds);
     }
 
     private static void ApplyExtras(ParsedPrompt parsed, string extras, string nl, VideoPromptTemplatePhrases phrases)

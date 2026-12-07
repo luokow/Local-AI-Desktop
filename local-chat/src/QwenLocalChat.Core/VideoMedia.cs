@@ -17,6 +17,19 @@ public enum VideoConditioningMode
     LastFrame = 6,
 }
 
+public enum VideoMediaValidationTarget
+{
+    ConditioningMode,
+    FirstFrame,
+    LastFrame,
+    ReferenceImage,
+    ReferenceVideo,
+    ReferenceAudio,
+    ReferenceMedia,
+}
+
+public sealed record VideoMediaValidationIssue(VideoMediaValidationTarget Target, string Message, string? ReferencePath = null);
+
 /// <summary>One add control that sits on the same wrap strip as existing reference chips.</summary>
 public readonly record struct ReferenceAddAction(string Kind, string Label, string Name, string Tooltip);
 
@@ -330,13 +343,17 @@ public sealed record VideoMediaInputs(
     }
 
     public IReadOnlyList<string> Validate(VideoMediaCapabilities capabilities)
+        => ValidateIssues(capabilities).Select(issue => issue.Message).ToArray();
+
+    public IReadOnlyList<VideoMediaValidationIssue> ValidateIssues(VideoMediaCapabilities capabilities)
     {
-        var errors = new List<string>();
+        var errors = new List<VideoMediaValidationIssue>();
         var enabled = capabilities.EnabledModes();
         if (!enabled.Contains(Mode)
             && !(VideoMediaCapabilities.IsReferenceFamily(Mode)
                  && enabled.Contains(VideoConditioningMode.SingleReferenceImage)))
-            errors.Add($"当前视频档案不支持模式：{VideoMediaCapabilities.DisplayName(Mode)}");
+            errors.Add(new(VideoMediaValidationTarget.ConditioningMode,
+                $"当前视频档案不支持模式：{VideoMediaCapabilities.DisplayName(Mode)}"));
 
         switch (Mode)
         {
@@ -344,17 +361,18 @@ public sealed record VideoMediaInputs(
                 break;
             case VideoConditioningMode.FirstFrame:
                 if (!IsExistingImage(FirstFramePath))
-                    errors.Add("首帧图生视频需要选择一张首帧图片。");
+                    errors.Add(new(VideoMediaValidationTarget.FirstFrame, "首帧图生视频需要选择一张首帧图片。"));
                 break;
             case VideoConditioningMode.FirstLastFrame:
+                bool hasLastFrame = IsExistingImage(LastFramePath);
                 if (!IsExistingImage(FirstFramePath))
-                    errors.Add("首帧 + 尾帧模式需要选择首帧图片。");
-                if (!IsExistingImage(LastFramePath))
-                    errors.Add("首帧 + 尾帧模式需要选择尾帧图片。");
+                    errors.Add(new(VideoMediaValidationTarget.FirstFrame, hasLastFrame ? "请选择首帧图片。" : "请选择首帧和尾帧图片。"));
+                else if (!hasLastFrame)
+                    errors.Add(new(VideoMediaValidationTarget.LastFrame, "请选择尾帧图片。"));
                 break;
             case VideoConditioningMode.LastFrame:
                 if (!IsExistingImage(LastFramePath))
-                    errors.Add("尾帧图生视频需要选择一张尾帧图片。");
+                    errors.Add(new(VideoMediaValidationTarget.LastFrame, "尾帧图生视频需要选择一张尾帧图片。"));
                 break;
             case VideoConditioningMode.SingleReferenceImage:
             case VideoConditioningMode.ReferenceVideo:
@@ -366,45 +384,45 @@ public sealed record VideoMediaInputs(
         return errors;
     }
 
-    private void ValidateReferenceFamily(List<string> errors, VideoMediaCapabilities capabilities)
+    private void ValidateReferenceFamily(List<VideoMediaValidationIssue> errors, VideoMediaCapabilities capabilities)
     {
         var images = ResolvedReferenceImages();
         var videos = ResolvedReferenceVideos();
         var audios = ResolvedReferenceAudios();
         if (images.Count == 0 && videos.Count == 0 && audios.Count == 0)
-            errors.Add("参考模式至少需要一张图、一段视频或一段音频。");
+            errors.Add(new(VideoMediaValidationTarget.ReferenceMedia, "参考模式至少需要一张图、一段视频或一段音频。"));
 
         if (images.Count > 0)
         {
             if (capabilities.MaxReferenceImages < 1)
-                errors.Add("当前档案未开放参考图。");
-            if (images.Any(path => !IsExistingImage(path)))
-                errors.Add("有参考图无效或已不存在。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceImage, "当前档案未开放参考图。"));
+            if (images.FirstOrDefault(path => !IsExistingImage(path)) is { } missingPath)
+                errors.Add(new(VideoMediaValidationTarget.ReferenceImage, "有参考图无效或已不存在。", missingPath));
             if (images.Count > capabilities.MaxReferenceImages)
-                errors.Add($"参考图最多 {capabilities.MaxReferenceImages} 张。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceImage, $"参考图最多 {capabilities.MaxReferenceImages} 张。"));
             if (!string.Equals(RefImageSize, "match", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(RefImageSize, "max", StringComparison.OrdinalIgnoreCase))
-                errors.Add("参考图尺寸模式必须是 match 或 max。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceImage, "参考图尺寸模式必须是 match 或 max。"));
         }
 
         if (videos.Count > 0)
         {
             if (capabilities.MaxReferenceVideos < 1)
-                errors.Add("当前档案未开放参考视频。");
-            if (videos.Any(path => !IsExistingVideo(path)))
-                errors.Add("有参考视频无效或已不存在。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceVideo, "当前档案未开放参考视频。"));
+            if (videos.FirstOrDefault(path => !IsExistingVideo(path)) is { } missingPath)
+                errors.Add(new(VideoMediaValidationTarget.ReferenceVideo, "有参考视频无效或已不存在。", missingPath));
             if (videos.Count > capabilities.MaxReferenceVideos)
-                errors.Add($"参考视频最多 {capabilities.MaxReferenceVideos} 个。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceVideo, $"参考视频最多 {capabilities.MaxReferenceVideos} 个。"));
         }
 
         if (audios.Count > 0)
         {
             if (capabilities.MaxReferenceAudios < 1)
-                errors.Add("当前档案未开放参考音频。");
-            if (audios.Any(path => !IsExistingAudio(path)))
-                errors.Add("有参考音频无效或已不存在。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceAudio, "当前档案未开放参考音频。"));
+            if (audios.FirstOrDefault(path => !IsExistingAudio(path)) is { } missingPath)
+                errors.Add(new(VideoMediaValidationTarget.ReferenceAudio, "有参考音频无效或已不存在。", missingPath));
             if (audios.Count > capabilities.MaxReferenceAudios)
-                errors.Add($"参考音频最多 {capabilities.MaxReferenceAudios} 个。");
+                errors.Add(new(VideoMediaValidationTarget.ReferenceAudio, $"参考音频最多 {capabilities.MaxReferenceAudios} 个。"));
         }
     }
 

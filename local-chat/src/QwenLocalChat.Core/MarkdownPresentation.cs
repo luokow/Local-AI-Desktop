@@ -34,7 +34,8 @@ public sealed record MarkdownBlock(
     int Level = 0,
     string? Prefix = null,
     string? Language = null,
-    IReadOnlyList<IReadOnlyList<MarkdownInline>>? Cells = null);
+    IReadOnlyList<IReadOnlyList<MarkdownInline>>? Cells = null,
+    int ListDepth = 0);
 
 public static class MarkdownPresentation
 {
@@ -56,6 +57,7 @@ public static class MarkdownPresentation
         var blocks = Parse(markdown);
         var result = new StringBuilder();
         MarkdownBlockKind? previousKind = null;
+        var previousListDepth = 0;
 
         foreach (var block in blocks)
         {
@@ -63,21 +65,31 @@ public static class MarkdownPresentation
             {
                 var adjacentRows = previousKind == block.Kind
                     && block.Kind is MarkdownBlockKind.ListItem or MarkdownBlockKind.TableRow;
-                result.Append(adjacentRows ? '\n' : "\n\n");
+                var adjacentListContent = block.ListDepth > 0
+                    || previousListDepth > 0 && block.Kind is MarkdownBlockKind.ListItem or MarkdownBlockKind.Code;
+                result.Append(adjacentRows || adjacentListContent ? '\n' : "\n\n");
             }
 
             var text = block.Kind == MarkdownBlockKind.TableRow && block.Cells is not null
                 ? string.Join('\t', block.Cells.Select(cell => string.Concat(cell.Select(run => run.Text)).TrimEnd('\r', '\n')))
                 : string.Concat(block.Inlines.Select(run => run.Text)).TrimEnd('\r', '\n');
+            if (block.Kind == MarkdownBlockKind.Code && block.ListDepth > 0)
+                text = IndentLines(text, block.ListDepth * 2);
             switch (block.Kind)
             {
                 case MarkdownBlockKind.ListItem:
+                    result.Append(new string(' ', block.ListDepth * 2));
                     result.Append(block.Prefix);
                     if (!string.IsNullOrEmpty(block.Prefix)) result.Append(' ');
                     result.Append(text);
                     break;
                 case MarkdownBlockKind.Quote:
+                    if (block.ListDepth > 0) result.Append(new string(' ', block.ListDepth * 2));
                     result.Append("> ");
+                    result.Append(text);
+                    break;
+                case MarkdownBlockKind.Paragraph when block.ListDepth > 0:
+                    result.Append(new string(' ', block.ListDepth * 2));
                     result.Append(text);
                     break;
                 case MarkdownBlockKind.Rule:
@@ -88,12 +100,24 @@ public static class MarkdownPresentation
                     break;
             }
             previousKind = block.Kind;
+            previousListDepth = block.ListDepth;
         }
 
         return result.ToString();
     }
 
-    private static void AppendBlocks(ContainerBlock container, List<MarkdownBlock> result, MarkdownBlockKind? forcedKind = null)
+    private static string IndentLines(string text, int spaces)
+    {
+        if (text.Length == 0 || spaces <= 0) return text;
+        var indent = new string(' ', spaces);
+        return indent + text.Replace("\n", "\n" + indent, StringComparison.Ordinal);
+    }
+
+    private static void AppendBlocks(
+        ContainerBlock container,
+        List<MarkdownBlock> result,
+        MarkdownBlockKind? forcedKind = null,
+        int listDepth = 0)
     {
         foreach (var block in container)
         {
@@ -111,7 +135,7 @@ public static class MarkdownPresentation
                     AppendBlocks(quote, result, MarkdownBlockKind.Quote);
                     break;
                 case ListBlock list:
-                    AppendList(list, result);
+                    AppendList(list, result, listDepth);
                     break;
                 case Table table:
                     AppendTable(table, result);
@@ -164,22 +188,54 @@ public static class MarkdownPresentation
         }
     }
 
-    private static void AppendList(ListBlock list, List<MarkdownBlock> result)
+    private static void AppendList(ListBlock list, List<MarkdownBlock> result, int listDepth)
     {
-        var number = 1;
+        var number = list.IsOrdered && int.TryParse(list.OrderedStart, out var orderedStart)
+            ? orderedStart
+            : 1;
         foreach (var item in list.OfType<ListItemBlock>())
         {
             var itemBlocks = new List<MarkdownBlock>();
-            AppendBlocks(item, itemBlocks);
-            var prefix = list.IsOrdered ? $"{number}." : "•";
+            var emittedItemText = false;
+            // The list item's own paragraphs are at this depth. Nested ListBlocks are
+            // discovered while descending through the item and add one level there.
+            AppendBlocks(item, itemBlocks, listDepth: listDepth + 1);
+            var prefix = list.IsOrdered ? $"{number}{list.OrderedDelimiter}" : "•";
             foreach (var itemBlock in itemBlocks)
             {
+                if (itemBlock.Kind == MarkdownBlockKind.Code)
+                {
+                    result.Add(itemBlock with
+                    {
+                        ListDepth = itemBlock.ListDepth > listDepth
+                            ? itemBlock.ListDepth
+                            : listDepth + 1,
+                    });
+                    continue;
+                }
+
+                // Nested lists already carry their own marker and depth.
+                // Relabeling them here would flatten their hierarchy.
+                if (itemBlock.ListDepth > listDepth)
+                {
+                    result.Add(itemBlock);
+                    continue;
+                }
+
+                if (itemBlock.Kind != MarkdownBlockKind.Paragraph || emittedItemText)
+                {
+                    result.Add(itemBlock with { ListDepth = listDepth + 1 });
+                    continue;
+                }
+
                 result.Add(itemBlock with
                 {
                     Kind = MarkdownBlockKind.ListItem,
                     Prefix = prefix,
+                    ListDepth = itemBlock.ListDepth == 0 ? listDepth : itemBlock.ListDepth,
                 });
                 prefix = string.Empty;
+                emittedItemText = true;
             }
             number++;
         }

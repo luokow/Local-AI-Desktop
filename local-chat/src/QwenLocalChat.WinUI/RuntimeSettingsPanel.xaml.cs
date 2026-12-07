@@ -3,6 +3,7 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
@@ -135,6 +136,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         _original = _original.ApplySelectedModelCards();
         HideDiscardConfirm();
         StartupSettingsExpander.IsExpanded = false;
+        TextModelDownloadHelpButton.Visibility = Visibility.Collapsed;
         Populate(settings);
         _openedDraft = BuildDraft();
         _openedVideoProfile = BuildEditedVideoProfile();
@@ -781,6 +783,58 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         PopulateHanhuaFillProfile(_original.HanhuaFillProfileId);
         _populatingProfiles = false;
         UpdateTextProfileDetails();
+        TextModelDownloadHelpButton.Visibility = Visibility.Collapsed;
+    }
+
+    public void ShowTextModelImport(string message)
+    {
+        TextModelDetailsExpander.IsExpanded = true;
+        TextModelDownloadHelpButton.Visibility = Visibility.Visible;
+        SetModelOperationStatus(false, message, busy: false);
+        RequestImportButtonFocus(TextImportButton);
+    }
+
+    public void ShowVideoModelImport(string message)
+    {
+        VideoModelDetailsExpander.IsExpanded = true;
+        SetModelOperationStatus(true, message, busy: false);
+        RequestImportButtonFocus(VideoImportButton);
+    }
+
+    private void RequestImportButtonFocus(Control target)
+    {
+        EventHandler<object>? afterLayout = null;
+        void FocusWhenReady()
+        {
+            if (!target.IsLoaded || target.Visibility != Visibility.Visible
+                || target.ActualWidth <= 0 || target.ActualHeight <= 0)
+                return;
+
+            target.LayoutUpdated -= afterLayout;
+            // Do not pull keyboard focus away if the user has already chosen
+            // another control inside the just-opened settings panel.
+            if (FocusIsInsideSettingsPanel()) return;
+            target.StartBringIntoView();
+            target.Focus(FocusState.Programmatic);
+        }
+
+        afterLayout = (_, _) => FocusWhenReady();
+        target.LayoutUpdated += afterLayout;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            FocusWhenReady();
+        });
+    }
+
+    private bool FocusIsInsideSettingsPanel()
+    {
+        for (var element = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject;
+             element is not null;
+             element = VisualTreeHelper.GetParent(element))
+        {
+            if (ReferenceEquals(element, this)) return true;
+        }
+        return false;
     }
 
     public void RefreshVideoProfiles(VideoModelProfileCatalog profiles, string selectedId)

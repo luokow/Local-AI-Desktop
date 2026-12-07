@@ -226,7 +226,7 @@ public sealed record AppPaths(
         if (string.IsNullOrWhiteSpace(configured)) return false;
         var full = System.IO.Path.GetFullPath(configured);
         if (!Directory.Exists(full))
-            throw new DirectoryNotFoundException($"workspace.txt 指向的旧工作区不存在：{full}");
+            throw new MissingWorkspaceException(pointerPath, configured);
         localChatRoot = full;
         return true;
     }

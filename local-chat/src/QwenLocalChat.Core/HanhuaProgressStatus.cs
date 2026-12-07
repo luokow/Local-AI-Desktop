@@ -113,7 +113,7 @@ public static class HanhuaProgressStatus
 
     public static string EmptyHint(HanhuaKind kind)
         => kind == HanhuaKind.Image
-            ? "选择含 PNG 的图片目录，自动完成抽字、填字和嵌字。"
+            ? "选择一张图片或整个图片目录，自动完成抽字、填字和嵌字。"
             : "选择 RPG Maker 或 Unity 游戏目录，开始后自动处理。";
 
     public static string ComposerHint(HanhuaKind kind, HanhuaEngine engine = HanhuaEngine.LocalQwen)

@@ -28,7 +28,6 @@ public sealed partial class MainPage
         RailLayout.Margin = compact ? new Thickness(8, WorkspaceLayoutMetrics.CaptionHeight, 8, 12) : new Thickness(15, WorkspaceLayoutMetrics.CaptionHeight, 15, 16);
         RailWordmark.Visibility = NewChatRailLabel.Visibility = RailGroupLabel.Visibility = labels;
         ChatRailLabel.Visibility = VideoRailLabel.Visibility = HanhuaRailLabel.Visibility = labels;
-        ChatRailKey.Visibility = VideoRailKey.Visibility = HanhuaRailKey.Visibility = labels;
         foreach (ListViewItem item in ModeSelector.Items)
             if (item.Content is Grid row) row.ColumnSpacing = compact ? 0 : 12;
         SettingsRailLabel.Visibility = labels;
@@ -140,7 +139,8 @@ public sealed partial class MainPage
                 ? $"Open {kind} {item.Title}"
                 : $"打开{kind} {item.Title}");
             AutomationProperties.SetAutomationId(button, $"RailHistory_{item.Workspace}_{item.SessionId}");
-            ToolTipService.SetToolTip(button, item.Title);
+            title.IsTextTrimmedChanged += (_, _) =>
+                ToolTipService.SetToolTip(button, title.IsTextTrimmed ? title.Text : null);
             var context = new MenuFlyout();
             var toggle = new MenuFlyoutItem
             {

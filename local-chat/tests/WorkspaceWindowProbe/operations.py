@@ -22,8 +22,11 @@ def prepare_services(root):
     run.put(settings_file, settings)
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     text_exe = root / "llama-server.exe"
-    subprocess.run([str(compiler), "/nologo", "/target:exe", f"/out:{text_exe}",
-                    str(run.HERE / "fixtures/service/ModelFixture.cs")], check=True, capture_output=True)
+    compiled = subprocess.run([str(compiler), "/nologo", "/target:exe", f"/out:{text_exe}",
+                               str(run.HERE / "fixtures/service/ModelFixture.cs")],
+                              encoding="mbcs", errors="replace", capture_output=True)
+    if compiled.returncode:
+        raise RuntimeError(f"Model fixture compilation failed:\n{compiled.stdout}{compiled.stderr}")
     comfy = root / "test-comfy"
     python = comfy / ".venv/Scripts/python.exe"
     python.parent.mkdir(parents=True, exist_ok=True)

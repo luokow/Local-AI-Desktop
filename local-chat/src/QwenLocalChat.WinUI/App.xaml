@@ -25,7 +25,6 @@
             <SolidColorBrush x:Key="RailBrush" Color="#183C35" />
             <SolidColorBrush x:Key="RailTextBrush" Color="#FCF7E8" />
             <SolidColorBrush x:Key="RailSecondaryTextBrush" Color="#BCD2C3" />
-            <SolidColorBrush x:Key="RailKeyTextBrush" Color="#AEC8B9" />
             <SolidColorBrush x:Key="RailSelectedBrush" Color="#345D52" />
             <SolidColorBrush x:Key="RailDividerBrush" Color="#3A584D" />
             <SolidColorBrush x:Key="RailActionBrush" Color="#DBE9CF" />

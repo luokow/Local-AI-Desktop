@@ -449,7 +449,8 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         Set(graph, mapping.Prompt, VideoPromptComposer.Compose(
             extras: "",
             template: request.Prompt,
-            durationSeconds: settings.DurationSeconds));
+            durationSeconds: settings.DurationSeconds,
+            conditioningMode: media.Mode));
         Set(graph, mapping.Width, settings.Width);
         Set(graph, mapping.Height, settings.Height);
         Set(graph, mapping.Frames, _profile.Capabilities.AlignFrames(settings.DurationSeconds));

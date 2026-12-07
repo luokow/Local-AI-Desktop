@@ -115,6 +115,15 @@ public sealed class ConversationSessionStore(string path)
         SystemInstruction = session.SystemInstruction,
         DraftInput = session.DraftInput,
         DraftAttachmentPaths = session.DraftAttachmentPaths,
+        PendingRecoveries = session.PendingRecoveries
+            .Where(recovery => recovery.HasContent)
+            .Select(recovery => new DraftRecoveryDto
+            {
+                Input = recovery.Input,
+                AttachmentPaths = recovery.AttachmentPaths,
+                IsFailedSubmission = recovery.IsFailedSubmission,
+            })
+            .ToList(),
         History = session.History
             .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content })
             .ToList(),
@@ -169,6 +178,14 @@ public sealed class ConversationSessionStore(string path)
             DraftInput = dto.DraftInput ?? string.Empty,
             DraftAttachmentPaths = (dto.DraftAttachmentPaths ?? [])
                 .Where(path => !string.IsNullOrWhiteSpace(path))
+                .ToList(),
+            PendingRecoveries = (dto.PendingRecoveries ?? [])
+                .Select(recovery => ConversationDraftRecovery.FromSubmission(
+                    recovery.Input ?? string.Empty,
+                    recovery.AttachmentPaths,
+                    recovery.IsFailedSubmission))
+                .Where(recovery => recovery is not null)
+                .Cast<ConversationDraftRecovery>()
                 .ToList(),
             History = history,
             Transcript = transcript,
@@ -236,6 +253,9 @@ public sealed class ConversationSessionStore(string path)
         [JsonPropertyName("draftAttachmentPaths")]
         public List<string>? DraftAttachmentPaths { get; set; }
 
+        [JsonPropertyName("pendingRecoveries")]
+        public List<DraftRecoveryDto>? PendingRecoveries { get; set; }
+
         [JsonPropertyName("history")]
         public List<HistoryMessageDto>? History { get; set; }
 
@@ -262,6 +282,18 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("completedSegments")]
         public int CompletedSegments { get; set; }
+    }
+
+    private sealed class DraftRecoveryDto
+    {
+        [JsonPropertyName("input")]
+        public string? Input { get; set; }
+
+        [JsonPropertyName("attachmentPaths")]
+        public List<string>? AttachmentPaths { get; set; }
+
+        [JsonPropertyName("isFailedSubmission")]
+        public bool IsFailedSubmission { get; set; } = true;
     }
 
     private sealed class HistoryMessageDto

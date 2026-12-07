@@ -1,0 +1,69 @@
+using QwenLocalChat.Core;
+
+internal static class HanhuaSessionRegressionTests
+{
+    // Register this one method from Program.cs; keeping it isolated lets the
+    // desktop acceptance runner exercise the UI separately.
+    public static void Run()
+    {
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
+        var root = Directory.CreateTempSubdirectory("hanhua-session-regression-");
+        try
+        {
+            var store = new HanhuaSessionStore(Path.Combine(root.FullName, "hanhua-sessions.json"));
+            var job = new HanhuaJob(
+                "older-result", HanhuaKind.Game, HanhuaEngine.Aliyun, HanhuaPhase.Inject,
+                HanhuaJobStatus.Succeeded, @"D:\fixtures\old-game", null, @"D:\fixtures\old-game\Chinese",
+                4, 4, "已完成并写入结果。", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UtcNow);
+            var workspace = HanhuaSessionWorkspace.FromJobs([job]);
+            var active = workspace.Active;
+            store.Save(workspace, []);
+
+            // Simulate the bounded job store dropping this completed job while
+            // the session document itself remains available after restart.
+            var reloaded = store.Load([]);
+            var old = reloaded.Workspace.Sessions.Single(session => session.Id == active.Id);
+            var restored = HanhuaSessionWorkspace.RestoredResult(old);
+            Check(restored is { Status: HanhuaJobStatus.Succeeded }, "old terminal task must retain its result state");
+            Check(restored!.OutputPath == job.OutputPath, "old terminal task must retain its output path");
+            Check(restored.Message == job.Message, "old terminal task must retain its receipt text");
+
+            // A job still present in the authoritative job store refreshes the
+            // result receipt without erasing the per-session glossary draft.
+            reloaded.Workspace.Remember(old with { Glossary = "Alice = 爱丽丝" });
+            store.Save(reloaded.Workspace, []);
+            var changed = job with { Status = HanhuaJobStatus.Failed, OutputPath = null, Message = "脚本退出。" };
+            var merged = store.Load([changed]).Workspace.Active;
+            Check(merged.Glossary == "Alice = 爱丽丝", "job refresh must not erase glossary draft");
+            Check(merged.ResultStatus == HanhuaJobStatus.Failed && merged.ResultMessage == "脚本退出。",
+                "present job must refresh the saved terminal receipt");
+
+            // Version-1 session files did not contain any result receipt fields.
+            // They must still deserialize as ordinary editable task drafts.
+            var legacyPath = Path.Combine(root.FullName, "legacy-hanhua-sessions.json");
+            File.WriteAllText(legacyPath, """
+                {"version":1,"active_id":"legacy","sessions":[{"id":"legacy","title":"旧任务","sourcePath":"D:\\old","kind":"game","engine":"localQwen","jobId":"old-job","updatedAt":"2026-12-07T00:00:00+08:00"}],"queue":[]}
+                """);
+            var legacy = new HanhuaSessionStore(legacyPath).Load([]).Workspace.Active;
+            Check(legacy.Id == "legacy" && legacy.ResultStatus is null && legacy.ResultOutputPath is null,
+                "old session documents must load without synthetic terminal receipts");
+
+            var queue = new SessionJobQueue<HanhuaQueuedStart>(entry => entry.SessionId);
+            var first = new HanhuaQueuedStart("b", @"D:\fixtures\before", HanhuaKind.Game, HanhuaEngine.LocalQwen, false, "old");
+            var update = first with { SourcePath = @"D:\fixtures\after", Engine = HanhuaEngine.Aliyun, Glossary = "new" };
+            var later = new HanhuaQueuedStart("c", @"D:\fixtures\later", HanhuaKind.Image, HanhuaEngine.Aliyun, false);
+            Check(queue.Enqueue(first) == 1 && queue.Enqueue(later) == 2, "queue must establish FIFO order");
+            Check(queue.Enqueue(update) == 1, "resubmitting B must retain B's position");
+            Check(queue.Items[0] == update && queue.Items[1] == later, "queue update must replace payload without moving later work");
+            Check(queue.Remove("b") && queue.Dequeue() == later, "cancelling B must not cancel or reorder C");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+}

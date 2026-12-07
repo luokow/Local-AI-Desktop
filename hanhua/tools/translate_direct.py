@@ -75,10 +75,19 @@ def _call_with_retry(
 
 
 def translate_mapping(
-    data: dict[str, str], dest: Path, *, engine: str | None = None
+    data: dict[str, str],
+    dest: Path,
+    *,
+    engine: str | None = None,
+    eligible_keys: set[str] | None = None,
 ) -> dict[str, str]:
     glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
-    keys = [k for k, v in data.items() if not v or v == k]
+    keys = [
+        key
+        for key, value in data.items()
+        if (eligible_keys is None or key in eligible_keys) and (not value or value == key)
+    ]
+    scope_total = len(data) if eligible_keys is None else sum(key in eligible_keys for key in data)
     kind = resolve_engine(engine)
     if kind == "local":
         url, key, model = load_local()
@@ -90,11 +99,11 @@ def translate_mapping(
                 + detail
                 + "). Open Local AI first; do not start MiniMax H3."
             )
-        print(f"translate {len(keys)}/{len(data)} empty keys engine=local model={model}")
+        print(f"translate {len(keys)}/{scope_total} empty keys engine=local model={model}")
     else:
         url, key, model = load_upstream()
         chunk = CHUNK
-        print(f"translate {len(keys)}/{len(data)} empty keys engine=mt model={model}")
+        print(f"translate {len(keys)}/{scope_total} empty keys engine=mt model={model}")
     done = 0
     for i in range(0, len(keys), chunk):
         batch = keys[i : i + chunk]
@@ -116,8 +125,12 @@ def translate_mapping(
         dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"progress {done}/{len(keys)}")
         local_qwen.emit("progress", "translate", done=done, total=len(keys), message=f"{done}/{len(keys)}")
-    filled = sum(1 for k, v in data.items() if v and v != k)
-    print(f"done filled={filled} total={len(data)}")
+    filled = sum(
+        1
+        for key, value in data.items()
+        if (eligible_keys is None or key in eligible_keys) and value and value != key
+    )
+    print(f"done filled={filled} total={scope_total}")
     return data
 
 

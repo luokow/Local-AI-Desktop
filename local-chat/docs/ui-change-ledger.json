@@ -12,6 +12,36 @@
   },
   "affected_surfaces": [
     {
+      "id": "single-image-translation-delivery",
+      "intended_change": "图片任务可以选定一张原图，也可以选整个目录。单图结果可从当前任务另存。",
+      "preserve": ["同目录的其他图片", "已有批量图片任务的目录与续翻", "游戏目录选择和队列", "其他会话的结果及两种主题的已有按钮样式"],
+      "change_kinds": ["functional"]
+    },
+    {
+      "id": "media-selection-and-translation-output",
+      "intended_change": "视频素材和汉化环境文件使用当前窗口的系统选择器。直接用关键帧生成时按所选模式标明图片和时间。不同来源的同名 RPG Maker 游戏分别保存副本和译表，结果区分同文和空译。",
+      "preserve": ["各视频模式的素材类型、单选与多选", "用户自选风格、声场、配乐、插入的模板和编辑后的完整提示词", "模型、Python 与云端配置各自的文件筛选", "已有游戏的译表、来源记录和用户自选工具包"],
+      "change_kinds": ["functional"]
+    },
+    {
+      "id": "first-task-and-workspace-reconnection",
+      "intended_change": "缺文本或视频环境时从当前任务抵达对应配置。已迁移的工作区失联时支持重连或明确切换。修改早期提问后，生成成功才替换后续对话。",
+      "preserve": ["其他工作区和原草稿可用", "正常启动和已有模型档案", "原工作区与安装版数据各自保留", "当前任务所属会话及后续历史"],
+      "change_kinds": ["functional", "visual"]
+    },
+    {
+      "id": "workspace-task-recovery-and-delivery",
+      "intended_change": "从最后一稿恢复聊天或视频，按会话找回失败提交及附件，允许单独保存回复。汉化可以边运行边准备下一项，视频支持手动重新定位失效的成片路径。",
+      "preserve": ["聊天与视频的草稿、附件和用户自定标题", "汉化任务及队列顺序、独立取消和旧结果", "现有完整对话导出、各会话的成片归属、中英文与窄窗入口"],
+      "change_kinds": ["functional", "visual"]
+    },
+    {
+      "id": "workspace-guidance",
+      "intended_change": "导航快捷键保留在悬浮提示，最近记录的标题截断时可查看全文。视频生成前的校验把用户带到需要修正的输入。",
+      "preserve": ["宽窄窗切换、三页快捷键和无障碍名称", "各主题的侧栏选中态、会话历史和用户自定义标题", "视频错误详情、任务恢复和生成设置"],
+      "change_kinds": ["visual", "functional"]
+    },
+    {
       "id": "apricot-tempo-and-responsive-settings",
       "intended_change": "杏庭用淡藤紫纸面、桑葚紫侧栏和紫藤月洞窗。律动用深靛和琥珀主操作，题图可见洋红灯光、唱臂和唱片。两张横幅由 ImageGen 原创，窗口小标由 generate-reference-theme-assets.py 绘制。设置六页共用居中、可放宽的外框。",
       "preserve": ["原预设 ID 和显式保存的搭配", "纸墨的原配色及独立桌面图标", "普通、窄、宽、最大化和还原时的页签、内容及关闭操作"],
@@ -173,6 +203,16 @@
     }
   ],
   "acceptance": [
+    {
+      "kind": "real-window",
+      "claim": "一张日文图片能从系统选择器走到单独可读的译图。",
+      "procedure": "在混有其他图片的目录中选定一张，核对源路径、当次输出与真实保存框另存的文件。打开成图，逐处对照原稿和排版，再确认邻图和原图均未被改写。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "提示随导航宽度、标题截断和当前缺少的输入出现。",
+      "procedure": "私有数据中从宽窗切到窄窗再还原，检查三项导航的名称与快捷键。检查短标题和被省略的长标题。选择需要媒体的视频模式，输入提示词但不选素材，点击生成，核对出现的错误及焦点位置。"
+    },
     {
       "kind": "real-window",
       "claim": "模型启停按钮与监听状态一致，聊天偏好能从设置修改并恢复。",

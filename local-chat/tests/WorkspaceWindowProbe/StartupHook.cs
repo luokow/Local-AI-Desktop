@@ -307,8 +307,27 @@ public static class StartupHook
                             var p = e.TransformToVisual(root).TransformPoint(new Point(0,0));
                             bounds.TryAdd(name, new { x = p.X, y = p.Y, w = e.ActualWidth, h = e.ActualHeight });
                         }
+                        // `window` is the real application window already used by this
+                        // request.  Do not make an otherwise ordinary geometry request
+                        // depend on a reflection-only AppWindowId property.
+                        var titleBar = window?.AppWindow.TitleBar
+                            ?? throw new InvalidOperationException("The probe could not read the app window title-bar metrics.");
+                        string? Color(Windows.UI.Color? color) => color is { } value
+                            ? $"#{value.R:X2}{value.G:X2}{value.B:X2}{value.A:X2}"
+                            : null;
                         reply.SetResult(new { scale = root.XamlRoot.RasterizationScale, width = root.ActualWidth,
-                            height = root.ActualHeight, titleBarRightInset = window?.AppWindow.TitleBar.RightInset, bounds });
+                            height = root.ActualHeight, titleBarRightInset = titleBar.RightInset,
+                            titleBarColors = new {
+                                background = Color(titleBar.BackgroundColor),
+                                foreground = Color(titleBar.ForegroundColor),
+                                inactiveBackground = Color(titleBar.InactiveBackgroundColor),
+                                inactiveForeground = Color(titleBar.InactiveForegroundColor),
+                                buttonBackground = Color(titleBar.ButtonBackgroundColor),
+                                buttonForeground = Color(titleBar.ButtonForegroundColor),
+                                buttonInactiveBackground = Color(titleBar.ButtonInactiveBackgroundColor),
+                                buttonInactiveForeground = Color(titleBar.ButtonInactiveForegroundColor),
+                            },
+                            bounds });
                     }
                     else if (action == "settings-layout") {
                         // The production surface deliberately has no test-only IDs for
@@ -364,7 +383,8 @@ public static class StartupHook
                                 accessibleName
                             },
                             Microsoft.UI.Xaml.Controls.Button button => new {
-                                control = "Button", enabled = button.IsEnabled, accessibleName, label = button.Content?.ToString()
+                                control = "Button", enabled = button.IsEnabled, accessibleName, label = button.Content?.ToString(),
+                                textArgument = button.Tag as string
                             },
                             Microsoft.UI.Xaml.Controls.ComboBox combo => new {
                                 control = "ComboBox", enabled = combo.IsEnabled, expanded = combo.IsDropDownOpen, accessibleName
@@ -499,6 +519,54 @@ public static class StartupHook
                             .Select(text => text.Text).Where(text => !string.IsNullOrWhiteSpace(text))
                             .Distinct().ToArray());
                     }
+                    else if (action == "rail-guidance") {
+                        string? Tip(FrameworkElement element) => Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(element) switch
+                        {
+                            null => null,
+                            string text => text,
+                            Microsoft.UI.Xaml.Controls.ToolTip { Content: string text } => text,
+                            object value => value.ToString()
+                        };
+                        object Mode(string automationId) {
+                            var item = visible.OfType<Microsoft.UI.Xaml.Controls.ListViewItem>()
+                                .First(element => Id(element) == automationId);
+                            var captions = Enumerate(item).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                                .Where(text => text.ActualWidth > 0 && text.ActualHeight > 0)
+                                .Select(text => text.Text).Where(text => !string.IsNullOrWhiteSpace(text)).ToArray();
+                            return new {
+                                id = automationId,
+                                visible = item.ActualWidth > 0 && item.ActualHeight > 0,
+                                captions,
+                                tooltip = Tip(item),
+                                accessibleName = AutomationProperties.GetName(item),
+                                acceleratorKey = AutomationProperties.GetAcceleratorKey(item)
+                            };
+                        }
+                        var history = visible.OfType<Microsoft.UI.Xaml.Controls.Button>()
+                            .Where(element => Id(element).StartsWith("RailHistory_", StringComparison.Ordinal))
+                            .Select(element => {
+                                var title = Enumerate(element).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                                    .FirstOrDefault(text => text.ActualWidth > 0 && text.ActualHeight > 0
+                                        && text.TextTrimming != TextTrimming.None);
+                                return new {
+                                    id = Id(element),
+                                    title = title?.Text,
+                                    titleIsTrimmed = title?.IsTextTrimmed ?? false,
+                                    tooltip = Tip(element)
+                                };
+                            }).ToArray();
+                        reply.SetResult(new {
+                            modes = new[] { Mode("ChatModeItem"), Mode("VideoModeItem"), Mode("HanhuaModeItem") },
+                            history
+                        });
+                    }
+                    else if (action == "focused") {
+                        var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) as FrameworkElement;
+                        reply.SetResult(new {
+                            id = focused is null ? null : Id(focused),
+                            accessibleName = focused is null ? null : AutomationProperties.GetName(focused)
+                        });
+                    }
                     else if (action == "contains") {
                         reply.SetResult(new {
                             contains = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
@@ -593,7 +661,8 @@ public static class StartupHook
     private static string? SelectionKey(object item) => item switch
     {
         FrameworkElement { Tag: string tag } => tag,
-        FrameworkElement { Tag: { } tag } => tag.GetType().GetProperty("Id")?.GetValue(tag)?.ToString(),
+        FrameworkElement { Tag: { } tag } => tag.GetType().GetProperty("Id")?.GetValue(tag)?.ToString()
+            ?? tag.ToString(),
         string key => key,
         _ => item.GetType().GetProperty("Id")?.GetValue(item)?.ToString()
     };

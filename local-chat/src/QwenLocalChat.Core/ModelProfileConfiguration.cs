@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace QwenLocalChat.Core;
 
@@ -199,30 +200,51 @@ public sealed record ModelProfileCatalog(int SchemaVersion, string DefaultId, IR
 
 public static class TextModelProfileImport
 {
-    public static string FindSingleGguf(string directory)
+    private static readonly Regex SplitGgufName = new(
+        @"^(?<prefix>.+)-(?<index>\d{5})-of-(?<count>\d{5})\.gguf$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public static string ResolveSelectedGguf(string path)
     {
-        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-            throw new InvalidOperationException("请选择存在的文本模型目录。");
-        var matches = Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly)
-            .Where(path => string.Equals(Path.GetExtension(path), ".gguf", StringComparison.OrdinalIgnoreCase))
+        var selected = FindExistingGguf(path);
+        var match = SplitGgufName.Match(Path.GetFileName(selected));
+        if (!match.Success) return selected;
+
+        var index = int.Parse(match.Groups["index"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var count = int.Parse(match.Groups["count"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        if (index < 1 || count < 1 || index > count)
+            throw new InvalidOperationException("分片 GGUF 文件名中的片段序号无效。请选择完整模型文件或有效的分片。");
+
+        var directory = Path.GetDirectoryName(selected)!;
+        var prefix = match.Groups["prefix"].Value;
+        var missing = Enumerable.Range(1, count)
+            .Select(part => Path.Combine(directory, $"{prefix}-{part:D5}-of-{count:D5}.gguf"))
+            .Where(part => !File.Exists(part))
+            .Select(Path.GetFileName)
             .ToArray();
-        return matches.Length switch
-        {
-            1 => matches[0],
-            0 => throw new InvalidOperationException("所选目录未找到 GGUF 模型文件。"),
-            _ => throw new InvalidOperationException("所选目录包含多个 GGUF 模型文件；请只保留要导入的一个文件。"),
-        };
+        if (missing.Length > 0)
+            throw new InvalidOperationException($"分片 GGUF 缺少以下文件：{string.Join("、", missing)}。请下载完整分片后重试。");
+
+        return Path.Combine(directory, $"{prefix}-00001-of-{count:D5}.gguf");
+    }
+
+    private static string DisplayNameFor(string modelPath)
+    {
+        var fileName = Path.GetFileName(modelPath);
+        var match = SplitGgufName.Match(fileName);
+        return match.Success ? match.Groups["prefix"].Value : Path.GetFileNameWithoutExtension(fileName);
     }
 
     public static TextModelProfile CreateProfile(ModelProfileCatalog catalog, TextModelProfile serviceTemplate, string ggufPath)
     {
-        var modelPath = FindExistingGguf(ggufPath);
-        var baseId = ToId(Path.GetFileNameWithoutExtension(modelPath));
+        var modelPath = ResolveSelectedGguf(ggufPath);
+        var displayName = DisplayNameFor(modelPath);
+        var baseId = ToId(displayName);
         var id = UniqueId(catalog.Profiles.Select(profile => profile.Id), baseId);
         return serviceTemplate with
         {
             Id = id,
-            DisplayName = Path.GetFileNameWithoutExtension(modelPath),
+            DisplayName = displayName,
             Service = serviceTemplate.Service with { ModelPath = modelPath, ModelAlias = id },
         };
     }
@@ -354,6 +376,25 @@ public sealed record VideoModelProfileCatalog(int SchemaVersion, string DefaultI
 
 public static class VideoModelProfileImport
 {
+    /// <summary>
+    /// The launch layout supported by this client.  Keep this predicate next to
+    /// the import validation so the setup action and the importer cannot drift.
+    /// </summary>
+    public static bool HasSupportedComfyUiLayout(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return false;
+        try
+        {
+            var root = Path.GetFullPath(directory);
+            return File.Exists(Path.Combine(root, "main.py"))
+                && File.Exists(Path.Combine(root, ".venv", "Scripts", "python.exe"));
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     public static VideoModelProfile CreateCompatibleProfile(VideoModelProfileCatalog catalog, VideoModelProfile template, string comfyUiRoot)
     {
         var root = ValidateComfyUiRoot(comfyUiRoot);
@@ -377,7 +418,7 @@ public static class VideoModelProfileImport
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
             throw new InvalidOperationException("请选择存在的 ComfyUI 根目录。");
         var root = Path.GetFullPath(directory);
-        if (!File.Exists(Path.Combine(root, "main.py")) || !File.Exists(Path.Combine(root, ".venv", "Scripts", "python.exe")))
+        if (!HasSupportedComfyUiLayout(root))
             throw new InvalidOperationException("所选目录缺少 main.py 或 .venv\\Scripts\\python.exe，不是可启动的 ComfyUI 部署。");
         return root;
     }

@@ -16,6 +16,8 @@ using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI.Core;
 using WinRT.Interop;
+using ModernPickerLocationId = Microsoft.Windows.Storage.Pickers.PickerLocationId;
+using ModernPickerViewMode = Microsoft.Windows.Storage.Pickers.PickerViewMode;
 
 namespace QwenLocalChat_WinUI;
 
@@ -83,6 +85,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     private readonly List<string> _referenceImagePaths = [];
     private readonly List<string> _referenceVideoPaths = [];
     private readonly List<string> _referenceAudioPaths = [];
+    private readonly List<(string Kind, string? Path, Button Button)> _referenceMediaControls = [];
     private bool _suppressModeUi;
     private readonly VideoSessionWorkspace _sessions = new();
     private readonly VideoJobQueue _queue = new();
@@ -595,6 +598,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     internal event Action<string, string, bool>? ExpandedTextRequested;
     internal event Action<ModelLifecycleUpdate>? ModelStatusChanged;
+    internal event EventHandler? VideoSetupRequested;
 
     private async void StartVideoButton_Click(object sender, RoutedEventArgs e)
     {
@@ -675,15 +679,18 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
 
         var media = ReadMediaInputs();
-        var validationErrors = settings.Validate()
+        var parameterErrors = settings.Validate()
             .Concat(CurrentProfile.Capabilities.Validate(settings))
-            .Concat(media.Validate(CurrentProfile.EffectiveMedia))
-            .Distinct()
             .ToArray();
-        if (validationErrors.Length > 0)
+        var mediaIssues = media.ValidateIssues(CurrentProfile.EffectiveMedia);
+        if (parameterErrors.Length > 0 || mediaIssues.Count > 0)
         {
-            VideoJobStatus.Text = string.Join("；", validationErrors);
-            SetJobParametersExpanded(true);
+            var messages = parameterErrors.Concat(mediaIssues.Select(issue => issue.Message));
+            VideoJobStatus.Text = string.Join("；", messages.Distinct().Select(message => message.TrimEnd('。', '；'))) + "。";
+            if (parameterErrors.Length > 0)
+                SetJobParametersExpanded(true);
+            else
+                FocusMediaInput(mediaIssues[0]);
             return;
         }
 
@@ -790,7 +797,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             {
                 BindJobResult(jobSessionId, null, _job.Error, _job.Error, request.Prompt);
                 if (viewing && jobSessionId == _sessions.Active.Id)
-                    SetVideoError(_job.Error);
+                SetVideoError(_job.Error);
             }
             else if (_job is not null)
             {
@@ -813,7 +820,10 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
             BindJobResult(request.SessionId, null, UiLanguage.IsEnglish ? $"Generation failed: {error.Message}" : $"生成失败：{error.Message}", error.Message, request.Prompt);
             if (request.SessionId == _sessions.Active.Id)
-                SetVideoError(UiLanguage.IsEnglish ? $"Generation failed: {error.Message}" : $"生成失败：{error.Message}");
+                SetVideoError(
+                    UiLanguage.IsEnglish ? $"Generation failed: {error.Message}" : $"生成失败：{error.Message}",
+                    CurrentProfileOrNull() is { } profile
+                    && !VideoModelProfileImport.HasSupportedComfyUiLayout(profile.Service.ComfyUiRoot));
         }
         finally
         {
@@ -1421,7 +1431,73 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void VideoPreviewOpenOutputButton_Click(object sender, RoutedEventArgs e)
         => RevealVideoFile(_previewOutputPath);
 
+    private async void RelocateVideoOutputButton_Click(object sender, RoutedEventArgs e)
+    {
+        var unavailablePath = SessionOutputPath;
+        if (unavailablePath is null || !VideoSessionOutputRelocation.NeedsRelocation(unavailablePath)) return;
+
+        var sessionId = _sessions.Active.Id;
+        string? replacementPath;
+        try
+        {
+            // Use the Windows App SDK picker bound to this control's island so
+            // the dialog stays owned by the current Local AI window.
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(
+                XamlRoot.ContentIslandEnvironment.AppWindowId);
+            foreach (var extension in new[] { ".mp4", ".webm", ".mov", ".mkv", ".avi" })
+                picker.FileTypeFilter.Add(extension);
+            var file = await picker.PickSingleFileAsync();
+            replacementPath = file?.Path;
+        }
+        catch (Exception error)
+        {
+            VideoJobStatus.Text = UiLanguage.IsEnglish
+                ? $"Could not choose a moved output video: {error.Message}"
+                : $"选择已移动的成片失败：{error.Message}";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(replacementPath)
+            || !IsViewingSession(sessionId))
+            return;
+
+        var session = _sessions.Find(sessionId);
+        if (session is null || !VideoSessionOutputRelocation.CanBindReplacement(session, sessionId, unavailablePath, IsViewingSession(sessionId)))
+            return;
+
+        try
+        {
+            if (!await LoadVideoPreviewAsync(replacementPath, sessionId)) return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            VideoJobStatus.Text = UiLanguage.IsEnglish
+                ? $"Could not open the selected output video: {error.Message}"
+                : $"无法打开所选成片：{error.Message}";
+            return;
+        }
+
+        // The picker is asynchronous: bind only if the user is still viewing the
+        // original session and it still points to the missing file.
+        if (session is null || !VideoSessionOutputRelocation.CanBindReplacement(session, sessionId, unavailablePath, IsViewingSession(sessionId)))
+            return;
+
+        session.LastOutputPath = replacementPath;
+        session.UpdatedAt = DateTimeOffset.UtcNow;
+        _sessions.ApplySort();
+        PersistSessions();
+        SessionsChanged?.Invoke(this, EventArgs.Empty);
+        VideoJobStatus.Visibility = Visibility.Visible;
+        VideoJobStatus.Text = UiLanguage.IsEnglish
+            ? $"Output relocated  {Path.GetFileName(replacementPath)}"
+            : $"成片已重新定位  {Path.GetFileName(replacementPath)}";
+        UpdateOpenOutputButtonState();
+    }
+
     private string? SessionOutputPath => _sessions.Sessions.Count == 0 ? null : _sessions.Active.LastOutputPath;
+
+    private bool HasMissingSessionOutput
+        => VideoSessionOutputRelocation.NeedsRelocation(SessionOutputPath);
 
     private void RevealVideoFile(string? path)
     {
@@ -1446,6 +1522,9 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         OpenVideoOutputButton.IsEnabled = File.Exists(SessionOutputPath);
         VideoPreviewOpenOutputButton.IsEnabled = File.Exists(_previewOutputPath);
+        RelocateVideoOutputButton.Visibility = HasMissingSessionOutput
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     public async Task<bool> IsServiceRunningAsync(CancellationToken cancellationToken = default)
@@ -1819,6 +1898,26 @@ public sealed partial class VideoGenerationPanel : UserControl
             CloseVideoJobParametersButton.Focus(FocusState.Programmatic);
         else
             VideoJobParametersToggle.Focus(FocusState.Programmatic);
+    }
+
+    private void FocusMediaInput(VideoMediaValidationIssue issue)
+    {
+        Control? target = issue.Target switch
+        {
+            VideoMediaValidationTarget.FirstFrame => PickFirstFrameButton,
+            VideoMediaValidationTarget.LastFrame => PickLastFrameButton,
+            VideoMediaValidationTarget.ReferenceMedia => _referenceMediaControls.FirstOrDefault(entry => entry.Path is null).Button,
+            VideoMediaValidationTarget.ReferenceImage => ReferenceButton("image"),
+            VideoMediaValidationTarget.ReferenceVideo => ReferenceButton("video"),
+            VideoMediaValidationTarget.ReferenceAudio => ReferenceButton("audio"),
+            _ => VideoConditioningModeBox
+        };
+        if (target?.Focus(FocusState.Programmatic) != true)
+            VideoConditioningModeBox.Focus(FocusState.Programmatic);
+
+        Button? ReferenceButton(string kind) => _referenceMediaControls.FirstOrDefault(entry =>
+            entry.Kind == kind && (issue.ReferencePath is null ||
+                string.Equals(entry.Path, issue.ReferencePath, StringComparison.OrdinalIgnoreCase))).Button;
     }
 
     private void ArrangeVideoJobParameters()
@@ -2283,11 +2382,14 @@ public sealed partial class VideoGenerationPanel : UserControl
         await StartVideoAsync();
     }
 
-    private void SetVideoError(string? error)
+    private void SetVideoError(string? error, bool setupNeeded = false)
     {
         _fullError = string.IsNullOrWhiteSpace(error) ? null : error;
         RefreshRetryVideoPresentation();
         VideoErrorDetailsButton.Visibility = _fullError is null ? Visibility.Collapsed : Visibility.Visible;
+        ConfigureVideoModelButton.Visibility = setupNeeded
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         if (_fullError is not null)
         {
             VideoJobStatus.Visibility = Visibility.Visible;
@@ -2319,6 +2421,9 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void VideoErrorDetailsButton_Click(object sender, RoutedEventArgs e)
         => ExpandedTextRequested?.Invoke(UiLanguage.Pick("视频生成错误", "Video generation error"), _fullError ?? VideoJobStatus.Text, true);
+
+    private void ConfigureVideoModelButton_Click(object sender, RoutedEventArgs e)
+        => VideoSetupRequested?.Invoke(this, EventArgs.Empty);
 
     private static string NormalizeIdleStatus(string? text)
         => text?.Replace('\n', ' ').Replace('\r', ' ').Trim() ?? "";
@@ -2669,7 +2774,8 @@ public sealed partial class VideoGenerationPanel : UserControl
             _appliedTemplate,
             CurrentPhrases(),
             _assembledOverride,
-            CurrentDurationSeconds());
+            CurrentDurationSeconds(),
+            _conditioningMode);
 
     private int CurrentDurationSeconds()
     {
@@ -2939,6 +3045,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         CompactReferencePaths(_referenceVideoPaths, videoMax);
         CompactReferencePaths(_referenceAudioPaths, audioMax);
 
+        _referenceMediaControls.Clear();
         var items = new List<UIElement>();
         items.AddRange(CreateReferenceChips(_referenceImagePaths, UiLanguage.Pick("图", "Image"), "image", PickImagePathAsync));
         items.AddRange(CreateReferenceChips(_referenceVideoPaths, UiLanguage.Pick("视频", "Video"), "video", PickVideoPathAsync));
@@ -3017,6 +3124,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                     break;
             }
         };
+        _referenceMediaControls.Add((action.Kind, null, add));
         return add;
     }
 
@@ -3079,6 +3187,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         };
         nameButton.Click += async (_, _) => await replaceAsync();
         ToolTipService.SetToolTip(nameButton, UiLanguage.IsEnglish ? displayName + " (select to replace)" : displayName + "（点击更换）");
+        _referenceMediaControls.Add((mediaKind, fullPath, nameButton));
 
         var clearButton = new Button
         {
@@ -3300,67 +3409,68 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private Task<string?> PickImagePathAsync()
         => PickMediaPathAsync(
-            PickerLocationId.PicturesLibrary,
-            PickerViewMode.Thumbnail,
+            ModernPickerLocationId.PicturesLibrary,
+            ModernPickerViewMode.Thumbnail,
             [".png", ".jpg", ".jpeg", ".webp", ".bmp"],
             "选择图片失败");
 
     private Task<IReadOnlyList<string>> PickImagePathsAsync()
         => PickMediaPathsAsync(
-            PickerLocationId.PicturesLibrary,
-            PickerViewMode.Thumbnail,
+            ModernPickerLocationId.PicturesLibrary,
+            ModernPickerViewMode.Thumbnail,
             [".png", ".jpg", ".jpeg", ".webp", ".bmp"],
             "选择图片失败");
 
     private Task<string?> PickVideoPathAsync()
         => PickMediaPathAsync(
-            PickerLocationId.VideosLibrary,
-            PickerViewMode.Thumbnail,
+            ModernPickerLocationId.VideosLibrary,
+            ModernPickerViewMode.Thumbnail,
             [".mp4", ".webm", ".mov", ".mkv", ".avi"],
             "选择视频失败");
 
     private Task<IReadOnlyList<string>> PickVideoPathsAsync()
         => PickMediaPathsAsync(
-            PickerLocationId.VideosLibrary,
-            PickerViewMode.Thumbnail,
+            ModernPickerLocationId.VideosLibrary,
+            ModernPickerViewMode.Thumbnail,
             [".mp4", ".webm", ".mov", ".mkv", ".avi"],
             "选择视频失败");
 
     private Task<string?> PickAudioPathAsync()
         => PickMediaPathAsync(
-            PickerLocationId.MusicLibrary,
-            PickerViewMode.List,
+            ModernPickerLocationId.MusicLibrary,
+            ModernPickerViewMode.List,
             [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"],
             "选择音频失败");
 
     private Task<IReadOnlyList<string>> PickAudioPathsAsync()
         => PickMediaPathsAsync(
-            PickerLocationId.MusicLibrary,
-            PickerViewMode.List,
+            ModernPickerLocationId.MusicLibrary,
+            ModernPickerViewMode.List,
             [".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac"],
             "选择音频失败");
 
-    private FileOpenPicker CreateMediaPicker(
-        PickerLocationId startLocation,
-        PickerViewMode viewMode,
+    private Microsoft.Windows.Storage.Pickers.FileOpenPicker CreateMediaPicker(
+        ModernPickerLocationId startLocation,
+        ModernPickerViewMode viewMode,
         IReadOnlyList<string> extensions)
     {
-        var picker = new FileOpenPicker
+        // Bind to this XAML island directly.  The legacy WinRT picker plus
+        // InitializeWithWindow relies on an HWND that is not valid on every
+        // desktop/context; the modern picker is already used by relocation.
+        var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(
+            XamlRoot.ContentIslandEnvironment.AppWindowId)
         {
             SuggestedStartLocation = startLocation,
             ViewMode = viewMode,
         };
         foreach (var extension in extensions)
             picker.FileTypeFilter.Add(extension);
-        var hwnd = App.WindowHandle;
-        if (hwnd != 0)
-            InitializeWithWindow.Initialize(picker, hwnd);
         return picker;
     }
 
     private async Task<string?> PickMediaPathAsync(
-        PickerLocationId startLocation,
-        PickerViewMode viewMode,
+        ModernPickerLocationId startLocation,
+        ModernPickerViewMode viewMode,
         IReadOnlyList<string> extensions,
         string errorPrefix)
     {
@@ -3377,8 +3487,8 @@ public sealed partial class VideoGenerationPanel : UserControl
     }
 
     private async Task<IReadOnlyList<string>> PickMediaPathsAsync(
-        PickerLocationId startLocation,
-        PickerViewMode viewMode,
+        ModernPickerLocationId startLocation,
+        ModernPickerViewMode viewMode,
         IReadOnlyList<string> extensions,
         string errorPrefix)
     {

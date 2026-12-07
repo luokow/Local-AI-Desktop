@@ -129,6 +129,7 @@ var tests = new (string Name, Action Body)[]
     ("video-prompt-promotes-user-shot-into-official-ir", VideoPromptPromotesUserShotIntoOfficialIr),
     ("video-prompt-compiles-shared-slots-and-duration", VideoPromptCompilesSharedSlotsAndDuration),
     ("conversation-edit-truncates-from-user-turn", ConversationEditTruncatesFromUserTurn),
+    ("conversation-edit-rollback-keeps-existing-turns-after-failed-regenerate", ConversationEditRollbackKeepsExistingTurnsAfterFailedRegenerate),
     ("settings-defaults-and-legacy-migration", SettingsDefaultsAndLegacyMigration),
     ("startup-model-selection-persists-and-normalizes", StartupModelSelectionPersistsAndNormalizes),
     ("startup-page-stays-on-the-saved-choice", StartupPageStaysOnTheSavedChoice),
@@ -142,6 +143,7 @@ var tests = new (string Name, Action Body)[]
     ("video-preview-restores-latest-output", VideoPreviewRestoresLatestOutput),
     ("windows-file-reveal-selects-exact-output", WindowsFileRevealSelectsExactOutput),
     ("model-service-config-roundtrip-and-canonicalization", ModelServiceConfigRoundTripAndCanonicalization),
+    ("model-service-config-loads-first-use-template-without-model", ModelServiceConfigLoadsFirstUseTemplateWithoutModel),
     ("model-service-config-requires-boolean-fields", ModelServiceConfigRequiresBooleanFields),
     ("model-service-config-rejects-non-loopback", ModelServiceConfigRejectsNonLoopback),
     ("model-service-config-migrates-legacy-settings", ModelServiceConfigMigratesLegacySettings),
@@ -205,6 +207,8 @@ var tests = new (string Name, Action Body)[]
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
     ("markdown-strong-is-presented-without-markers", MarkdownStrongIsPresentedWithoutMarkers),
+    ("markdown-nested-lists-keep-hierarchy-and-copy-text", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.NestedListsKeepHierarchyAndCopyText),
+    ("video-relocates-only-the-missing-output-in-its-original-session", QwenLocalChat.Tests.VideoSessionOutputRelocationRegressionTests.OnlyMissingBoundOutputCanBeRelocatedInItsOriginalSession),
     ("markdown-html-is-shown-as-inert-text", MarkdownHtmlIsShownAsInertText),
     ("markdown-blocks-and-links-preserve-safe-semantics", MarkdownBlocksAndLinksPreserveSafeSemantics),
     ("markdown-copy-combines-the-whole-message", MarkdownCopyCombinesTheWholeMessage),
@@ -260,7 +264,7 @@ var tests = new (string Name, Action Body)[]
     ("model-profile-catalog-selects-config", ModelProfileCatalogSelectsConfig),
     ("model-profile-catalog-update-roundtrip", ModelProfileCatalogUpdateRoundTrip),
     ("model-settings-cards-follow-the-selected-profile", ModelSettingsCardsFollowTheSelectedProfile),
-    ("model-profile-import-discovers-one-gguf-and-persists-unique-id", ModelProfileImportDiscoversOneGgufAndPersistsUniqueId),
+    ("model-profile-import-selects-gguf-and-resolves-split-models", ModelProfileImportSelectsGgufAndResolvesSplitModels),
     ("video-profile-catalog-selects-and-validates", VideoProfileCatalogSelectsAndValidates),
     ("video-retry-presentation-distinguishes-h3", VideoRetryPresentationDistinguishesH3),
     ("video-profile-catalog-add-replace-roundtrip", VideoProfileCatalogAddReplaceRoundTrip),
@@ -294,6 +298,10 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-arbitration-blocks-overlapping-jobs", HanhuaArbitrationBlocksOverlappingJobs),
     ("hanhua-sessions-queue-when-the-running-slot-is-full", HanhuaSessionsQueueWhenTheRunningSlotIsFull),
     ("hanhua-session-store-roundtrip", HanhuaSessionStoreRoundtrip),
+    ("hanhua-session-regressions-retain-results-and-queue", HanhuaSessionRegressionTests.Run),
+    ("hanhua-single-image-to-saved-copy", HanhuaImageFileTests.SingleImageRoundTrip),
+    ("chat-delivery-preserves-failed-submission-without-overwriting-newer-draft", ChatDeliveryRegressionTests.Run),
+    ("chat-attachment-context-fitter-reports-actual-file-omissions", ChatAttachmentContextFitterRegressionTests.Run),
     ("hanhua-gpu-need-depends-on-engine-and-phase", HanhuaGpuNeedDependsOnEngineAndPhase),
     ("hanhua-fill-uses-galtransl-profile-and-env", HanhuaFillUsesGaltranslProfileAndEnv),
     ("hanhua-job-store-keeps-active-and-caps-history", HanhuaJobStoreKeepsActiveAndCapsHistory),
@@ -1552,6 +1560,16 @@ static void AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate()
         var legacy = AppPaths.DiscoverInstalled(appRoot, userRoot);
         Equal(legacyWorkspace, legacy.LocalChatRoot, "workspace pointer must retain existing session data");
         Equal(legacyProject, legacy.ProjectRoot, "workspace pointer must retain existing relative model paths");
+        var pointer = Path.Combine(userRoot, "workspace.txt");
+        var unavailable = Path.Combine(root, "moved-workspace");
+        File.WriteAllText(pointer, unavailable);
+        Throws<MissingWorkspaceException>(() => AppPaths.DiscoverInstalled(appRoot, userRoot),
+            "the client must ask before changing a missing workspace");
+        var staleSelection = new SavedWorkspaceLocation(pointer, unavailable);
+        File.WriteAllText(pointer, legacyWorkspace);
+        Throws<IOException>(() => staleSelection.SwitchToInstalledWorkspace(),
+            "a stale recovery action must preserve a newer workspace choice");
+        Equal(legacyWorkspace, File.ReadAllText(pointer), "the newer workspace selection survives");
     }
     finally
     {
@@ -1937,6 +1955,18 @@ static void WorkspaceHistoryPolicyKeepsMeaningfulWorkAndStableOrder()
     Equal(false, WorkspaceHistoryPolicy.HasConversationContent(emptyChat), "blank chat must not appear in recent work");
     Equal(false, WorkspaceHistoryPolicy.HasConversationContent(systemOnly), "startup-only transcript must not appear in recent work");
     Equal(true, WorkspaceHistoryPolicy.HasConversationContent(chat), "a user turn must be recoverable");
+    var textDraft = new ConversationSession { Id = "draft", DraftInput = "会议\n修订稿" };
+    Equal(true, WorkspaceHistoryPolicy.HasConversationContent(textDraft), "an unsent draft belongs in recent work");
+    Equal("会议 修订稿", WorkspaceHistoryPolicy.ConversationDraftPreview(textDraft), "draft preview should fit one row");
+    Equal("🎬…", ConversationSession.ShortTitle("🎬会议", 1), "preview must keep the first displayed character intact");
+    var fileDraft = new ConversationSession { Id = "files", DraftInput = " ", DraftAttachmentPaths = [Path.Combine("资料", "修订通知.txt")] };
+    Equal(true, WorkspaceHistoryPolicy.HasConversationContent(fileDraft), "an attachment alone is recoverable work");
+    Equal("修订通知.txt", WorkspaceHistoryPolicy.ConversationDraftPreview(fileDraft), "only show the attachment file name");
+    fileDraft.DraftAttachmentPaths.Clear();
+    Equal(false, WorkspaceHistoryPolicy.HasConversationContent(fileDraft), "whitespace alone does not count as work");
+    fileDraft.PendingRecoveries.Add(new ConversationDraftRecovery { Input = "等待取回的提问" });
+    Equal(true, WorkspaceHistoryPolicy.HasConversationContent(fileDraft), "a retained submission belongs in recent work");
+    Equal("等待取回的提问", WorkspaceHistoryPolicy.ConversationDraftPreview(fileDraft), "recognize a draft waiting for recovery");
 
     var emptyVideo = VideoSession.Create();
     emptyVideo.LastStatus = "等待开始";
@@ -2559,6 +2589,30 @@ static void VideoPromptComposesExtrasIntoTemplateSlots()
         "without a template, a plain extra still becomes official T2VA IR");
     Equal(true, t2va.Contains("一个女人走过走廊", StringComparison.Ordinal),
         "the original sentence stays inside the T2VA shot");
+    var firstDirect = VideoPromptComposer.Compose("蓝色折纸纸船轻轻漂过水面。", conditioningMode: VideoConditioningMode.FirstFrame);
+    Equal(true, firstDirect.StartsWith("For the target video, at 0.00 seconds into the target video, <Picture 1>", StringComparison.Ordinal),
+        "direct first-frame action must anchor the supplied image at the opening");
+    Equal(false, firstDirect.Contains("Cinematic live-action", StringComparison.Ordinal),
+        "direct keyframe action must not invent a live-action style");
+    var lastDirect = VideoPromptComposer.Compose("蓝色折纸纸船轻轻漂过水面。", conditioningMode: VideoConditioningMode.LastFrame, durationSeconds: 6);
+    Equal(true, lastDirect.StartsWith("How the reference pictures align with the target video — <Picture 1> (from [Shot 1]) aligns with the 6.00-second mark", StringComparison.Ordinal),
+        "direct last-frame action must anchor the supplied image at the configured ending");
+    var bothDirect = VideoPromptComposer.Compose("蓝色折纸纸船轻轻漂过水面。", conditioningMode: VideoConditioningMode.FirstLastFrame, durationSeconds: 8);
+    Equal(true, bothDirect.StartsWith("How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark", StringComparison.Ordinal),
+        "direct first+last action must anchor both supplied images");
+    var customKeyframePhrases = VideoPromptTemplatePhrases.OfficialDefaults with
+    {
+        StyleLine = "Hand-drawn watercolor animation.",
+        Soundscape = "Soft water ripples around the paper boat.",
+        Music = "A sparse celesta melody.",
+    };
+    var customDirect = VideoPromptComposer.Compose("蓝色折纸纸船轻轻漂过水面。", phrases: customKeyframePhrases, conditioningMode: VideoConditioningMode.FirstFrame);
+    Equal(true, customDirect.Contains("Hand-drawn watercolor animation.", StringComparison.Ordinal),
+        "direct keyframe action keeps the user's selected style");
+    Equal(true, customDirect.Contains("Soft water ripples around the paper boat.", StringComparison.Ordinal),
+        "direct keyframe action keeps the user's selected soundscape");
+    Equal(true, customDirect.Contains("A sparse celesta melody.", StringComparison.Ordinal),
+        "direct keyframe action keeps the user's selected music");
     Equal("镜头缓慢拉远。", VideoPromptComposer.ExtractExtras(template + "\n\n镜头缓慢拉远。"),
         "re-applying a template must keep only the extras that sat below the old skeleton");
 
@@ -2921,6 +2975,42 @@ static void ConversationEditTruncatesFromUserTurn()
         "missing user text cannot regenerate");
     Equal(true, missingError is not null && missingError.Contains("找不到", StringComparison.Ordinal),
         "missing user text reports a Chinese error");
+}
+
+static void ConversationEditRollbackKeepsExistingTurnsAfterFailedRegenerate()
+{
+    var session = new ConversationSession
+    {
+        Id = "regenerate-rollback",
+        History =
+        [
+            new ChatMessage("user", "原问题"),
+            new ChatMessage("assistant", "原回答"),
+            new ChatMessage("user", "后续问题"),
+            new ChatMessage("assistant", "后续回答"),
+        ],
+        Transcript =
+        [
+            new ConversationTurn("你", "原问题"),
+            new ConversationTurn(TranscriptPresentationPolicy.AssistantLabel, "原回答"),
+            new ConversationTurn("你", "后续问题"),
+            new ConversationTurn(TranscriptPresentationPolicy.AssistantLabel, "后续回答"),
+        ],
+        LastFinishReason = "stop",
+    };
+    var rollback = ConversationEdit.CaptureRollback(session);
+
+    // This is the state visible while an edited earlier question is being sent.
+    session.History = [];
+    session.Transcript = [];
+    session.LastFinishReason = null;
+
+    ConversationEdit.RestoreRollback(session, rollback);
+
+    Equal(4, session.History.Count, "failed regenerate restores every previous model turn");
+    Equal(4, session.Transcript.Count, "failed regenerate restores later visible turns");
+    Equal("后续回答", session.Transcript[^1].Text, "later reply is not lost after failed regenerate");
+    Equal("stop", session.LastFinishReason, "continuation state returns with the original conversation");
 }
 
 static void ChatAttachmentsDefaultTextOnlyAndCompose()
@@ -3702,6 +3792,54 @@ static void ModelServiceConfigRoundTripAndCanonicalization()
         Equal(config, loaded, "the shared model config must round-trip without defaults or field loss");
         Equal(System.IO.Path.Combine(root, "models", "model.gguf"), loaded.ResolveModelPath(root), "relative model paths resolve from project root");
         Equal("{\"auto_start_on_demand\":true,\"bind_host\":\"127.0.0.1\",\"context_size\":8192,\"gpu_layers\":99,\"model_alias\":\"fixture-model\",\"model_path\":\"models\\\\model.gguf\",\"parallel_slots\":2,\"port\":18135,\"reasoning_enabled\":true,\"schema_version\":1,\"server_executable\":\"llama\\\\bin\\\\llama-server.exe\",\"startup_timeout_seconds\":180,\"use_jinja\":true}", loaded.ToCanonicalJson(), "canonical JSON must sort keys for the cross-process lock digest");
+    }
+    finally
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static void ModelServiceConfigLoadsFirstUseTemplateWithoutModel()
+{
+    var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"qwen-model-first-use-{Guid.NewGuid():N}");
+    try
+    {
+        Directory.CreateDirectory(System.IO.Path.Combine(root, "llama", "bin"));
+        Directory.CreateDirectory(System.IO.Path.Combine(root, "runtime"));
+        File.WriteAllText(System.IO.Path.Combine(root, "llama", "bin", "llama-server.exe"), "fixture");
+        var configPath = System.IO.Path.Combine(root, "runtime", "model-service.json");
+        File.WriteAllText(configPath, """
+        {
+          "schema_version": 1,
+          "bind_host": "127.0.0.1",
+          "port": 18135,
+          "server_executable": "llama\\bin\\llama-server.exe",
+          "model_path": "models\\choose-a-model.gguf",
+          "model_alias": "first-use-template",
+          "context_size": 8192,
+          "gpu_layers": 99,
+          "parallel_slots": 2,
+          "reasoning_enabled": true,
+          "use_jinja": true,
+          "startup_timeout_seconds": 180,
+          "auto_start_on_demand": true
+        }
+        """);
+
+        var store = new ModelServiceConfigStore(root, configPath);
+        var config = store.Load();
+        Equal("first-use-template", config.ModelAlias, "a first-use template is loadable before a GGUF is selected");
+        var editedBeforeImport = config with { ContextSize = 4096, ParallelSlots = 1 };
+        store.SaveForFirstUse(editedBeforeImport);
+        Equal(editedBeforeImport, store.Load(), "a structurally valid first-use template must retain settings changed before a GGUF is selected");
+        var rejectedSave = false;
+        try { store.Save(editedBeforeImport); }
+        catch (ArgumentException) { rejectedSave = true; }
+        Equal(true, rejectedSave, "saving still rejects a template whose GGUF has not been selected");
+        var missingServerRejected = false;
+        try { store.SaveForFirstUse(editedBeforeImport with { ServerExecutable = "llama/bin/missing-server.exe" }); }
+        catch (ArgumentException) { missingServerRejected = true; }
+        Equal(true, missingServerRejected, "first-use saving must still reject a missing llama-server executable");
     }
     finally
     {
@@ -4548,8 +4686,16 @@ static void VideoMediaValidationRequiresImagesForModes()
 
     var missingFirst = new VideoMediaInputs(VideoConditioningMode.FirstFrame);
     Equal(true, missingFirst.Validate(caps).Count > 0, "first-frame mode without an image must fail validation");
+    Equal(VideoMediaValidationTarget.FirstFrame, missingFirst.ValidateIssues(caps).Single().Target,
+        "missing first frame must identify the first-frame picker");
     var missingLast = new VideoMediaInputs(VideoConditioningMode.LastFrame);
     Equal(true, missingLast.Validate(caps).Count > 0, "last-frame mode without an image must fail validation");
+    Equal(VideoMediaValidationTarget.LastFrame, missingLast.ValidateIssues(caps).Single().Target,
+        "missing last frame must identify the last-frame picker");
+
+    var missingReference = new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage);
+    Equal(VideoMediaValidationTarget.ReferenceMedia, missingReference.ValidateIssues(caps).Single().Target,
+        "an empty reference mode must identify its add-media controls");
 
     var temp = Path.Combine(Path.GetTempPath(), $"h3-frame-{Guid.NewGuid():N}.png");
     File.WriteAllBytes(temp, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -4557,6 +4703,12 @@ static void VideoMediaValidationRequiresImagesForModes()
     {
         var ok = new VideoMediaInputs(VideoConditioningMode.FirstFrame, FirstFramePath: temp);
         Equal(0, ok.Validate(caps).Count, "first-frame mode with an image must pass validation");
+        var missingPath = temp + ".missing.png";
+        var mixedReferences = new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage,
+            ReferenceImagePaths: [temp, missingPath]);
+        var issue = mixedReferences.ValidateIssues(caps with { MaxReferenceImages = 2 }).Single();
+        Equal(VideoMediaValidationTarget.ReferenceImage, issue.Target, "a missing reference image needs its replacement control");
+        Equal(missingPath, issue.ReferencePath, "an intact first image must not receive focus for a missing second image");
     }
     finally
     {
@@ -4688,6 +4840,26 @@ static void VideoMediaAsyncUploadCoversReferenceFamily()
         Equal(true, inputs.ContainsKey("ref_images.ref_image_1"), "mixed graph retains second image");
         Equal(true, inputs.ContainsKey("ref_videos.ref_video_0"), "mixed graph wires uploaded video");
         Equal(true, inputs.ContainsKey("ref_audios.ref_audio_0"), "mixed graph wires uploaded audio");
+
+        handler.Uploaded.Clear();
+        var assembledFirstFrame = VideoPromptComposer.Compose("蓝色折纸纸船轻轻漂过水面。", durationSeconds: settings.DurationSeconds,
+            conditioningMode: VideoConditioningMode.FirstFrame);
+        var firstFrameGraph = client.BuildGraphObjectAsync(new VideoGenerationRequest(assembledFirstFrame, settings,
+            new VideoMediaInputs(VideoConditioningMode.FirstFrame, FirstFramePath: image)))
+            .GetAwaiter().GetResult();
+        var promptBinding = profile.InputMapping.Prompt ?? throw new InvalidOperationException("fixture needs a prompt binding");
+        var firstFramePrompt = firstFrameGraph[promptBinding.NodeId]!["inputs"]![promptBinding.InputName]!.GetValue<string>();
+        Equal(true, firstFramePrompt.StartsWith("For the target video, at 0.00 seconds into the target video, <Picture 1>", StringComparison.Ordinal),
+            "direct first-frame graph must retain the first-frame alignment at submission");
+        Equal(false, firstFramePrompt.Contains("Cinematic live-action", StringComparison.Ordinal),
+            "direct first-frame graph must not add a live-action style to a paper boat");
+
+        var rawReference = "<Picture 1> supplies the paper boat's appearance only.";
+        var referenceGraph = client.BuildGraphObjectAsync(new VideoGenerationRequest(rawReference, settings,
+            new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage, ReferenceImagePaths: [image])))
+            .GetAwaiter().GetResult();
+        var referencePrompt = referenceGraph[promptBinding.NodeId]!["inputs"]![promptBinding.InputName]!.GetValue<string>();
+        Equal(rawReference, referencePrompt, "direct raw reference prompt must remain a caller-owned payload");
 
         foreach (var legacyMode in new[] { VideoConditioningMode.ReferenceVideo, VideoConditioningMode.ReferenceAudio })
         {
@@ -5253,7 +5425,7 @@ static void ModelProfileCatalogUpdateRoundTrip()
     finally { Directory.Delete(root, recursive: true); }
 }
 
-static void ModelProfileImportDiscoversOneGgufAndPersistsUniqueId()
+static void ModelProfileImportSelectsGgufAndResolvesSplitModels()
 {
     var root = Path.Combine(Path.GetTempPath(), $"local-ai-profile-import-{Guid.NewGuid():N}");
     var importDirectory = Path.Combine(root, "import");
@@ -5262,7 +5434,9 @@ static void ModelProfileImportDiscoversOneGgufAndPersistsUniqueId()
     {
         var firstModel = Path.Combine(importDirectory, "Qwen 3.GGUF");
         File.WriteAllText(firstModel, "fixture");
-        Equal(firstModel, TextModelProfileImport.FindSingleGguf(importDirectory), "exactly one GGUF in the selected directory must be discovered case-insensitively");
+        var secondModel = Path.Combine(importDirectory, "another-model.gguf");
+        File.WriteAllText(secondModel, "fixture");
+        Equal(secondModel, TextModelProfileImport.ResolveSelectedGguf(secondModel), "a selected GGUF is imported directly even when its folder contains other models");
         var template = new TextModelProfile("template", "Template", "llama.cpp-openai", new ModelServiceConfig
         {
             SchemaVersion = 1, BindHost = "127.0.0.1", Port = 18136, ServerExecutable = "llama/bin/llama-server.exe",
@@ -5282,11 +5456,19 @@ static void ModelProfileImportDiscoversOneGgufAndPersistsUniqueId()
         store.Save(catalog);
         Equal(imported.Id, store.Load().Resolve(imported.Id).Id, "an imported profile must survive save and reload");
 
-        File.WriteAllText(Path.Combine(importDirectory, "second.gguf"), "fixture");
-        Throws<InvalidOperationException>(() => TextModelProfileImport.FindSingleGguf(importDirectory), "an ambiguous GGUF directory must be rejected");
-        File.Delete(firstModel);
-        File.Delete(Path.Combine(importDirectory, "second.gguf"));
-        Throws<InvalidOperationException>(() => TextModelProfileImport.FindSingleGguf(importDirectory), "a directory without a GGUF must be rejected");
+        var splitFirst = Path.Combine(importDirectory, "split-model-00001-of-00003.gguf");
+        var splitSecond = Path.Combine(importDirectory, "split-model-00002-of-00003.gguf");
+        var splitThird = Path.Combine(importDirectory, "split-model-00003-of-00003.gguf");
+        File.WriteAllText(splitFirst, "fixture");
+        File.WriteAllText(splitSecond, "fixture");
+        File.WriteAllText(splitThird, "fixture");
+        Equal(splitFirst, TextModelProfileImport.ResolveSelectedGguf(splitThird), "selecting a later split part must load llama.cpp from the first part");
+        var splitProfile = TextModelProfileImport.CreateProfile(new ModelProfileCatalog(1, "template", [template]), template, splitSecond);
+        Equal(splitFirst, splitProfile.Service.ModelPath, "the stored split-model profile must point llama.cpp at the first part");
+        Equal("split-model", splitProfile.DisplayName, "the split suffix must not become the profile display name");
+        File.Delete(splitSecond);
+        Throws<InvalidOperationException>(() => TextModelProfileImport.ResolveSelectedGguf(splitThird), "a split model missing a part must explain that the full set is needed");
+        Throws<InvalidOperationException>(() => TextModelProfileImport.ResolveSelectedGguf(Path.Combine(importDirectory, "not-a-model.bin")), "a selected non-GGUF file must be rejected");
     }
     finally { Directory.Delete(root, recursive: true); }
 }
@@ -6086,7 +6268,7 @@ static void HanhuaErrorSummarizesMitQuitAndNextAction()
     Equal(true, failed.Contains("不用点右上角启动", StringComparison.Ordinal), "failed jobs tell the user not to press Start");
     Equal(true, failed.Contains("点开始汉化可重试", StringComparison.Ordinal), "failed jobs name the retry action");
     Equal(
-        "选择含 PNG 的图片目录，自动完成抽字、填字和嵌字。",
+        "选择一张图片或整个图片目录，自动完成抽字、填字和嵌字。",
         HanhuaProgressStatus.EmptyHint(HanhuaKind.Image),
         "empty state must describe the automatic image pipeline");
     Equal(

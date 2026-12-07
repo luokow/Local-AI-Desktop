@@ -99,6 +99,7 @@
                     <StackPanel Grid.Column="1" Style="{StaticResource WorkspaceStatusActionsStyle}">
                         <ProgressBar x:Name="VideoJobProgress" AutomationProperties.AutomationId="VideoJobProgress" IsIndeterminate="False" Style="{StaticResource CommandProgressBarStyle}" Visibility="Collapsed" />
                         <TextBlock x:Uid="VideoGenerationPanelVideoJobPercentText" x:Name="VideoJobPercentText" AutomationProperties.AutomationId="VideoJobPercentText" AutomationProperties.Name="视频生成百分比" Text="0%" Visibility="Collapsed" Style="{StaticResource WorkspaceStatusTextStyle}" IsTextSelectionEnabled="False" MaxLines="1" TextWrapping="NoWrap" />
+                        <Button x:Uid="VideoGenerationPanelConfigureVideoModelButton" x:Name="ConfigureVideoModelButton" AutomationProperties.AutomationId="ConfigureVideoModelButton" AutomationProperties.Name="打开视频模型设置" Content="配置视频模型" Click="ConfigureVideoModelButton_Click" Visibility="Collapsed" VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" />
                         <Button x:Uid="VideoGenerationPanelVideoErrorDetailsButton" x:Name="VideoErrorDetailsButton" AutomationProperties.AutomationId="VideoErrorDetailsButton" AutomationProperties.Name="查看完整视频错误" Content="查看详情" Click="VideoErrorDetailsButton_Click" Visibility="Collapsed" VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" />
                     </StackPanel>
                 </Grid>
@@ -322,7 +323,7 @@
                                 </Border>
                                 <TextBlock x:Uid="VideoGenerationPanelTextBlockFirstFrame" Text="首帧" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" Width="32" />
                                 <TextBlock x:Uid="VideoGenerationPanelFirstFramePathText" x:Name="FirstFramePathText" AutomationProperties.AutomationId="FirstFramePathText" Text="未选择" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" MinWidth="64" />
-                                <Button x:Uid="VideoGenerationPanelPickFirstFrameButton" x:Name="PickFirstFrameButton" AutomationProperties.AutomationId="PickFirstFrameButton" Content="选择" Click="PickFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                                <Button x:Uid="VideoGenerationPanelPickFirstFrameButton" x:Name="PickFirstFrameButton" AutomationProperties.AutomationId="PickFirstFrameButton" AutomationProperties.Name="选择首帧图片" Content="选择" Click="PickFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                                 <Button x:Uid="VideoGenerationPanelClearFirstFrameButton" x:Name="ClearFirstFrameButton" AutomationProperties.AutomationId="ClearFirstFrameButton" Content="清除" Click="ClearFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                             </StackPanel>
                             <StackPanel x:Name="LastFrameSlot" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
@@ -331,7 +332,7 @@
                                 </Border>
                                 <TextBlock x:Uid="VideoGenerationPanelTextBlockLastFrame" Text="尾帧" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" Width="32" />
                                 <TextBlock x:Uid="VideoGenerationPanelLastFramePathText" x:Name="LastFramePathText" AutomationProperties.AutomationId="LastFramePathText" Text="未选择" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" MinWidth="64" />
-                                <Button x:Uid="VideoGenerationPanelPickLastFrameButton" x:Name="PickLastFrameButton" AutomationProperties.AutomationId="PickLastFrameButton" Content="选择" Click="PickLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                                <Button x:Uid="VideoGenerationPanelPickLastFrameButton" x:Name="PickLastFrameButton" AutomationProperties.AutomationId="PickLastFrameButton" AutomationProperties.Name="选择尾帧图片" Content="选择" Click="PickLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                                 <Button x:Uid="VideoGenerationPanelClearLastFrameButton" x:Name="ClearLastFrameButton" AutomationProperties.AutomationId="ClearLastFrameButton" Content="清除" Click="ClearLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                             </StackPanel>
                         </Grid>
@@ -447,6 +448,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button x:Uid="VideoGenerationPanelOpenVideoOutputButton" x:Name="OpenVideoOutputButton" AutomationProperties.AutomationId="OpenVideoOutputButton" AutomationProperties.Name="定位当前会话的成片" Content="文件位置" ToolTipService.ToolTip="在资源管理器中选中当前会话的成片" Click="OpenVideoOutputButton_Click" IsEnabled="False" Style="{StaticResource ToolbarButtonStyle}" />
+                    <Button x:Uid="VideoGenerationPanelRelocateVideoOutputButton" x:Name="RelocateVideoOutputButton" AutomationProperties.AutomationId="RelocateVideoOutputButton" AutomationProperties.Name="重新定位当前会话的成片" Content="重新定位成片" Click="RelocateVideoOutputButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Uid="VideoGenerationPanelResumeVideoButton" x:Name="ResumeVideoButton" AutomationProperties.AutomationId="ResumeVideoButton" AutomationProperties.Name="继续上次视频任务" Content="继续上次" Click="ResumeVideoButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Uid="VideoGenerationPanelRetryVideoButton" x:Name="RetryVideoButton" AutomationProperties.AutomationId="RetryVideoButton" AutomationProperties.Name="失败后重试视频生成" Content="重试" ToolTipService.ToolTip="重试视频生成；可恢复的任务请使用“继续上次”。" Click="RetryVideoButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Uid="VideoGenerationPanelCancelVideoButton" x:Name="CancelVideoButton" AutomationProperties.AutomationId="CancelVideoButton" AutomationProperties.Name="取消视频生成" Content="取消" Click="CancelVideoButton_Click" IsEnabled="False" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />

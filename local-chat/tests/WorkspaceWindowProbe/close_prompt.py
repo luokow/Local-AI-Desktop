@@ -3,12 +3,17 @@ import argparse
 import ctypes
 import json
 from pathlib import Path
+import queue
+import threading
 import tempfile
 import time
+from ctypes import wintypes
 
 from PIL import Image
 import win32con as con
 import win32gui as gui
+import win32process as proc
+import win32service as svc
 import win32ui
 
 import run
@@ -16,6 +21,145 @@ from operations import wait_for_workspace
 
 
 PW_RENDERFULLCONTENT = 2
+
+user32 = ctypes.windll.user32
+kernel32 = ctypes.windll.kernel32
+user32.GetThreadDesktop.argtypes = [wintypes.DWORD]
+user32.GetThreadDesktop.restype = wintypes.HANDLE
+user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+user32.SetThreadDesktop.restype = wintypes.BOOL
+kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+
+class GUITHREADINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint),
+        ("flags", ctypes.c_uint),
+        ("hwndActive", ctypes.c_void_p),
+        ("hwndFocus", ctypes.c_void_p),
+        ("hwndCapture", ctypes.c_void_p),
+        ("hwndMenuOwner", ctypes.c_void_p),
+        ("hwndMoveSize", ctypes.c_void_p),
+        ("hwndCaret", ctypes.c_void_p),
+        ("rcCaret", ctypes.c_long * 4),
+    ]
+
+
+def gui_thread_state(thread_id):
+    state = GUITHREADINFO()
+    state.cbSize = ctypes.sizeof(state)
+    if not user32.GetGUIThreadInfo(thread_id, ctypes.byref(state)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return {"active": int(state.hwndActive or 0), "focus": int(state.hwndFocus or 0)}
+
+
+class PrivateDesktopActivator:
+    """A native helper window that never leaves the test desktop."""
+
+    def __init__(self, client):
+        self.client = client
+        self._commands = queue.Queue()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="LocalAiCaptionActivation", daemon=True)
+        self._failure = None
+        self._window = 0
+        self._window_thread = 0
+
+    def start(self):
+        self._thread.start()
+        if not self._ready.wait(8):
+            raise AssertionError("The private-desktop activation helper did not start")
+        if self._failure:
+            raise self._failure
+
+    def _run(self):
+        desktop = None
+        original_desktop = int(user32.GetThreadDesktop(kernel32.GetCurrentThreadId()) or 0)
+        try:
+            desktop = svc.OpenDesktop(self.client.dname, 0, False, con.MAXIMUM_ALLOWED)
+            if not user32.SetThreadDesktop(int(desktop)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            self._window = user32.CreateWindowExW(
+                0, "STATIC", "Local AI private activation helper",
+                con.WS_OVERLAPPEDWINDOW | con.WS_VISIBLE,
+                40, 40, 220, 140, 0, 0, 0, None)
+            if not self._window:
+                raise ctypes.WinError(ctypes.get_last_error())
+            user32.ShowWindow(self._window, con.SW_SHOW)
+            self._window_thread = kernel32.GetCurrentThreadId()
+        except Exception as error:
+            self._failure = error
+            self._ready.set()
+            if desktop:
+                if original_desktop:
+                    user32.SetThreadDesktop(original_desktop)
+                desktop.CloseDesktop()
+            return
+
+        self._ready.set()
+        message = wintypes.MSG()
+        try:
+            while True:
+                while user32.PeekMessageW(ctypes.byref(message), 0, 0, 0, con.PM_REMOVE):
+                    user32.TranslateMessage(ctypes.byref(message))
+                    user32.DispatchMessageW(ctypes.byref(message))
+                try:
+                    action, completion, result = self._commands.get(timeout=.03)
+                except queue.Empty:
+                    continue
+                if action == "stop":
+                    completion.set()
+                    return
+                target = self._window if action == "helper" else self.client.hwnd
+                target_thread = proc.GetWindowThreadProcessId(target)[0]
+                attached = user32.AttachThreadInput(self._window_thread, target_thread, True)
+                try:
+                    user32.BringWindowToTop(target)
+                    user32.SetForegroundWindow(target)
+                    user32.SetActiveWindow(target)
+                    user32.SetFocus(target)
+                    time.sleep(.08)
+                    result.update(
+                        foreground=int(user32.GetForegroundWindow() or 0),
+                        helper=gui_thread_state(self._window_thread),
+                        target=gui_thread_state(target_thread))
+                finally:
+                    if attached:
+                        user32.AttachThreadInput(self._window_thread, target_thread, False)
+                completion.set()
+        finally:
+            if self._window:
+                user32.DestroyWindow(self._window)
+            # A desktop cannot be closed while this thread is still assigned to it.
+            # Restore the thread first, then release only the handle opened above.
+            if desktop:
+                if original_desktop and not user32.SetThreadDesktop(original_desktop):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                desktop.CloseDesktop()
+
+    def activate_helper(self):
+        return self._activate("helper", self._window)
+
+    def activate_app(self):
+        return self._activate("app", self.client.hwnd)
+
+    def _activate(self, action, target):
+        completion = threading.Event()
+        result = {}
+        self._commands.put((action, completion, result))
+        if not completion.wait(4):
+            raise AssertionError(f"The activation helper timed out while activating {action}")
+        if result.get("target", {}).get("active") != target:
+            raise AssertionError(f"The private desktop did not activate {action}: {result}")
+        return result
+
+    def close(self):
+        if not self._thread.is_alive():
+            return
+        completion = threading.Event()
+        self._commands.put(("stop", completion, {}))
+        completion.wait(2)
+        self._thread.join(4)
 
 
 def write_receipt(path, value):
@@ -34,13 +178,23 @@ def capture_window(hwnd, path):
     bitmap.CreateCompatibleBitmap(source, width, height)
     original = target.SelectObject(bitmap)
     try:
-        if not ctypes.windll.user32.PrintWindow(hwnd, target.GetSafeHdc(), PW_RENDERFULLCONTENT):
-            raise AssertionError("PrintWindow did not capture the native caption layer")
-        image = Image.frombytes("RGB", (width, height), bitmap.GetBitmapBits(True), "raw", "BGRX", 0, 1)
-        if len(image.getcolors(width * height)) < 32:
-            raise AssertionError("PrintWindow returned an empty or uniform frame")
-        image.save(path)
-        return image
+        # A just-created private-desktop window can report a successful
+        # PrintWindow call before DWM has supplied its first composed frame.
+        # Retry only that objectively blank result; all subsequent visual
+        # assertions still inspect the actual caption, scrim, and dialog.
+        deadline = time.monotonic() + 3
+        attempts = 0
+        while True:
+            attempts += 1
+            if not ctypes.windll.user32.PrintWindow(hwnd, target.GetSafeHdc(), PW_RENDERFULLCONTENT):
+                raise AssertionError("PrintWindow did not capture the native caption layer")
+            image = Image.frombytes("RGB", (width, height), bitmap.GetBitmapBits(True), "raw", "BGRX", 0, 1)
+            if len(image.getcolors(width * height)) >= 32:
+                image.save(path)
+                return image
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"PrintWindow remained empty or uniform after {attempts} frames")
+            time.sleep(.12)
     finally:
         target.SelectObject(original)
         gui.DeleteObject(bitmap.GetHandle())
@@ -163,6 +317,56 @@ def inspect_state(client, output, label):
     return inspect_frames(client.hwnd, normal, prompt, restored, client.req("rects"))
 
 
+def inspect_inactive_caption(client, output, label):
+    activator = PrivateDesktopActivator(client)
+    try:
+        activator.start()
+        initial_activation = activator.activate_app()
+        time.sleep(.2)
+        active = capture_window(client.hwnd, output / f"{label}-active.png")
+        active_frame = client.req("rects")
+        inactive_activation = activator.activate_helper()
+        time.sleep(.2)
+        inactive = capture_window(client.hwnd, output / f"{label}-inactive.png")
+        inactive_frame = client.req("rects")
+        active_activation = activator.activate_app()
+        time.sleep(.2)
+        restored = capture_window(client.hwnd, output / f"{label}-reactivated.png")
+        restored_frame = client.req("rects")
+    finally:
+        activator.close()
+
+    rects, adjacent_point, sample_y = caption_metrics(client.hwnd, active, client.req("rects"))
+    adjacent = [patch_mean(image, *adjacent_point) for image in (active, inactive, restored)]
+    buttons = {}
+    for label, rect in rects.items():
+        point = (rect[0] + (rect[2] - rect[0]) // 4, sample_y)
+        colors = [patch_mean(image, *point) for image in (active, inactive, restored)]
+        if not same_color(colors[1], adjacent[1], limit=7):
+            raise AssertionError(
+                f"{label} inactive caption background diverged from its title bar: "
+                f"{colors[1]} vs {adjacent[1]}")
+        if not same_color(colors[0], colors[2]):
+            raise AssertionError(
+                f"{label} caption background did not recover after reactivation: "
+                f"{colors[0]} vs {colors[2]}")
+        buttons[label] = {"active": colors[0], "inactive": colors[1], "reactivated": colors[2]}
+
+    title_bar_states = {"active": active_frame["titleBarColors"], "inactive": inactive_frame["titleBarColors"],
+                        "reactivated": restored_frame["titleBarColors"]}
+    for phase, colors in title_bar_states.items():
+        for state_key, normal_key in (("inactiveBackground", "background"), ("inactiveForeground", "foreground"),
+                                      ("buttonInactiveBackground", "buttonBackground"),
+                                      ("buttonInactiveForeground", "buttonForeground")):
+            if colors.get(state_key) != colors.get(normal_key):
+                raise AssertionError(
+                    f"{phase} title-bar {state_key} must match {normal_key}: "
+                    f"{colors.get(state_key)} vs {colors.get(normal_key)}")
+    return {"nativeCaptionRects": rects, "adjacent": {"active": adjacent[0], "inactive": adjacent[1], "reactivated": adjacent[2]},
+            "buttons": buttons, "activation": {"initial": initial_activation, "inactive": inactive_activation, "reactivated": active_activation},
+            "titleBarColors": title_bar_states}
+
+
 def inspect_theme(executable, output, palette):
     with tempfile.TemporaryDirectory(prefix="local-ai-close-prompt-") as temporary:
         client = run.Client(executable, Path(temporary), False)
@@ -173,9 +377,10 @@ def inspect_theme(executable, output, palette):
             wait_for_workspace(client)
             client.resize(960, 740)
             ordinary = inspect_state(client, output, f"{palette}-ordinary")
+            inactive = inspect_inactive_caption(client, output, f"{palette}-inactive")
             client.resize("maximize", None)
             maximized = inspect_state(client, output, f"{palette}-maximized")
-            return {"dpi": client.dpi, "ordinary": ordinary, "maximized": maximized}
+            return {"dpi": client.dpi, "ordinary": ordinary, "inactive": inactive, "maximized": maximized}
         finally:
             client.stop()
 

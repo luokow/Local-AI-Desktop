@@ -207,11 +207,11 @@
   <data name="MainPageCloseCancelButton.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="MainPageCloseKeepModelButton.Content" xml:space="preserve"><value>Exit only</value></data>
   <data name="MainPageCloseKeepModelButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>The model keeps running in the background and can be reused next time</value></data>
-  <data name="MainPageClosePromptMessage.Text" xml:space="preserve"><value>Local model services are still running. Stop them when closing?</value></data>
+  <data name="MainPageClosePromptMessage.Text" xml:space="preserve"><value>Exit Local AI?</value></data>
   <data name="MainPageClosePromptTitle.Text" xml:space="preserve"><value>Exit Local AI</value></data>
   <data name="MainPageCloseStopModelButton.Content" xml:space="preserve"><value>Exit and stop model services</value></data>
   <data name="MainPageCloseStopModelButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Exit the app and stop local model services</value></data>
-  <data name="MainPageCloseStopModelHint.Text" xml:space="preserve"><value>Stopping the model releases GPU and memory. Changed startup settings take effect next time.</value></data>
+  <data name="MainPageCloseStopModelHint.Text" xml:space="preserve"><value>Choose “Exit only” to keep running model services available.</value></data>
   <data name="MainPageCompactHistoryButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Recent items</value></data>
   <data name="MainPageCompactHistoryButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Recent items</value></data>
   <data name="MainPageContinueButton.Content" xml:space="preserve"><value>Continue</value></data>
@@ -234,12 +234,12 @@
   <data name="MainPageExpandedEditorActionButton.Content" xml:space="preserve"><value>Send</value></data>
   <data name="MainPageExpandedEditorCloseButton.Content" xml:space="preserve"><value>Collapse</value></data>
   <data name="MainPageExpandedEditorCopyButton.Content" xml:space="preserve"><value>Copy</value></data>
-  <data name="MainPageExpandedEditorFooterHint.Text" xml:space="preserve"><value>The editor stays centered in the window</value></data>
   <data name="MainPageExpandedEditorHint.Text" xml:space="preserve"><value>Enter to send    Shift+Enter for a new line</value></data>
   <data name="MainPageExpandedEditorTitle.Text" xml:space="preserve"><value>Expand editor</value></data>
   <data name="MainPageExpandedInsertTemplateButton.Content" xml:space="preserve"><value>Insert template</value></data>
   <data name="MainPageExpandedMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Insert reference tag</value></data>
   <data name="MainPageExportConversationButton.Text" xml:space="preserve"><value>Export conversation</value></data>
+  <data name="MainPageSaveLatestReply.Text" xml:space="preserve"><value>Save latest reply as…</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game translation</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
   <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>Game translation</value></data>
@@ -363,7 +363,6 @@
   <data name="RuntimeSettingsPanelCompactDensityToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Compact interface density</value></data>
   <data name="RuntimeSettingsPanelCompactSettingsPagePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings page</value></data>
   <data name="RuntimeSettingsPanelContextSizeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Context window</value></data>
-  <data name="RuntimeSettingsPanelContextSizeBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Context capacity for the model service; restart the model after changing it.</value></data>
   <data name="RuntimeSettingsPanelDiscardAndCloseButton.Content" xml:space="preserve"><value>Discard and close</value></data>
   <data name="RuntimeSettingsPanelDiscardAndCloseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Discard changes and close Settings</value></data>
   <data name="RuntimeSettingsPanelDryMultiplierBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>DRY anti-repetition</value></data>
@@ -407,7 +406,6 @@
   <data name="RuntimeSettingsPanelKeepEditingButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Continue editing Settings</value></data>
   <data name="RuntimeSettingsPanelLayoutWorkspaceBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Page layout to reset</value></data>
   <data name="RuntimeSettingsPanelMaxHistoryRoundsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>History rounds</value></data>
-  <data name="RuntimeSettingsPanelMaxHistoryRoundsBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Recent complete Q&amp;A turns included in context; default: 40.</value></data>
   <data name="RuntimeSettingsPanelMaxOutputTokensBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Maximum output tokens</value></data>
   <data name="RuntimeSettingsPanelMaxOutputTokensBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Maximum tokens generated per request. Default: 4096; reserve at least 512 for context. If the timeout is too short, it is automatically relaxed based on output size.</value></data>
   <data name="RuntimeSettingsPanelMemosTopKBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>MemOS recall</value></data>
@@ -459,7 +457,6 @@
   <data name="RuntimeSettingsPanelSaveLogsToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelSaveLogsToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelSaveLogsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save chat logs</value></data>
-  <data name="RuntimeSettingsPanelSaveLogsToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Save subsequent conversations to the local log folder</value></data>
   <data name="RuntimeSettingsPanelSaveSettingsButton.Content" xml:space="preserve"><value>Save</value></data>
   <data name="RuntimeSettingsPanelSaveSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save settings</value></data>
   <data name="RuntimeSettingsPanelSegmentedLongFormToggle.OffContent" xml:space="preserve"><value>Off</value></data>
@@ -513,8 +510,8 @@
   <data name="RuntimeSettingsPanelSettingsCardHistoryRounds.Description" xml:space="preserve"><value>Recent complete Q&amp;A turns included in context. Default: 40.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardHistoryRounds.Header" xml:space="preserve"><value>History rounds</value></data>
   <data name="RuntimeSettingsPanelSettingsCardImages.Header" xml:space="preserve"><value>Images</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Description" xml:space="preserve"><value>Choose a local folder with one GGUF to create a profile and switch the current text model.</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Header" xml:space="preserve"><value>Import or change model folder</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Description" xml:space="preserve"><value>Importing creates a profile and switches the current model. For a split model, choose any part; the app loads the first part and verifies the set is complete.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Header" xml:space="preserve"><value>Import or change model file</value></data>
   <data name="RuntimeSettingsPanelSettingsCardInputFontSize.Header" xml:space="preserve"><value>Input font size</value></data>
   <data name="RuntimeSettingsPanelSettingsCardInterfaceFontSize.Header" xml:space="preserve"><value>Interface font size</value></data>
   <data name="RuntimeSettingsPanelSettingsCardJinjaTemplate.Description" xml:space="preserve"><value>Use the model's built-in chat template; recommended to keep enabled.</value></data>
@@ -635,7 +632,7 @@
   <data name="RuntimeSettingsPanelTemperatureBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Temperature</value></data>
   <data name="RuntimeSettingsPanelTemperatureBox.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Higher values are more divergent. Try 0.5–0.7 for long text.</value></data>
   <data name="RuntimeSettingsPanelTextBlockAllSettingsSaveAutomaticallyFontSizes.Text" xml:space="preserve"><value>All settings save automatically. Font sizes use Windows device-independent pixels (DIP).</value></data>
-  <data name="RuntimeSettingsPanelTextBlockChangingTheContextWindowRequiresRestarting.Text" xml:space="preserve"><value>Changing the context window requires restarting the model; history turns, recall, memory, and logging take effect immediately.</value></data>
+  <data name="RuntimeSettingsPanelHistoryLimitsHint.Text" xml:space="preserve"><value>Save changes to use the new history and recall limits in subsequent chats.</value></data>
   <data name="RuntimeSettingsPanelTextBlockChatAttachments.Text" xml:space="preserve"><value>Chat attachments</value></data>
   <data name="RuntimeSettingsPanelTextBlockChatReading.Text" xml:space="preserve"><value>Chat reading</value></data>
   <data name="RuntimeSettingsPanelTextBlockCloudTranslation.Text" xml:space="preserve"><value>Cloud translation</value></data>
@@ -671,9 +668,9 @@
   <data name="RuntimeSettingsPanelTextBlockWorkflowParameters.Text" xml:space="preserve"><value>Workflow parameters</value></data>
   <data name="RuntimeSettingsPanelTextBlockWorkspaceVisibilityRecentItemCountAnd.Text" xml:space="preserve"><value>Workspace visibility, recent-item count, and submit shortcuts save automatically.</value></data>
   <data name="RuntimeSettingsPanelTextBlockWorkspacesActions.Text" xml:space="preserve"><value>Workspaces &amp; actions</value></data>
-  <data name="RuntimeSettingsPanelTextImportButton.Content" xml:space="preserve"><value>Choose or change folder</value></data>
-  <data name="RuntimeSettingsPanelTextImportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Select local text-model folder</value></data>
-  <data name="RuntimeSettingsPanelTextModelDetailsExpander.Description" xml:space="preserve"><value>The model folder is used for importing or changing models; the service model-file path is saved separately below.</value></data>
+  <data name="RuntimeSettingsPanelTextImportButton.Content" xml:space="preserve"><value>Choose GGUF file</value></data>
+  <data name="RuntimeSettingsPanelTextImportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose local text-model GGUF file</value></data>
+  <data name="RuntimeSettingsPanelTextModelDetailsExpander.Description" xml:space="preserve"><value>View the current profile and service details.</value></data>
   <data name="RuntimeSettingsPanelTextModelDetailsExpander.Header" xml:space="preserve"><value>Profiles, model files &amp; service</value></data>
   <data name="RuntimeSettingsPanelTextModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Text model profiles and actions</value></data>
   <data name="RuntimeSettingsPanelTextModelProfileBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Current text model</value></data>
@@ -683,7 +680,6 @@
   <data name="RuntimeSettingsPanelUseMemosToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelUseMemosToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelUseMemosToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Use MemOS long-term memory</value></data>
-  <data name="RuntimeSettingsPanelUseMemosToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>When enabled, save and recall MemOS long-term memory</value></data>
   <data name="RuntimeSettingsPanelVideoCapabilityHint.Text" xml:space="preserve"><value>Used for the next video generation after saving; the current model profile determines the exact range.</value></data>
   <data name="RuntimeSettingsPanelVideoCodecBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video encoding</value></data>
   <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OffContent" xml:space="preserve"><value>Enter generates</value></data>
@@ -825,7 +821,9 @@
   <data name="VideoGenerationPanelOpenVideoOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Locate current session output</value></data>
   <data name="VideoGenerationPanelOpenVideoOutputButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Select current session output in File Explorer</value></data>
   <data name="VideoGenerationPanelPickFirstFrameButton.Content" xml:space="preserve"><value>Choose</value></data>
+  <data name="VideoGenerationPanelPickFirstFrameButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose first frame image</value></data>
   <data name="VideoGenerationPanelPickLastFrameButton.Content" xml:space="preserve"><value>Choose</value></data>
+  <data name="VideoGenerationPanelPickLastFrameButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose last frame image</value></data>
   <data name="VideoGenerationPanelResetVideoJobParametersButton.Content" xml:space="preserve"><value>Reset defaults</value></data>
   <data name="VideoGenerationPanelResetVideoJobParametersButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Reset this generation to global defaults</value></data>
   <data name="VideoGenerationPanelResumeVideoButton.Content" xml:space="preserve"><value>Resume</value></data>
@@ -905,4 +903,16 @@
   <data name="WorkspaceResizeBarGripHandle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Drag or press ↑ ↓ to resize the three page cards. Press Home to restore automatic layout</value></data>
   <data name="WorkspaceResizeBarResetButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Restore automatic layout for all pages</value></data>
   <data name="WorkspaceResizeBarResetButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Restore automatic layout for all pages and size each page by its content</value></data>
+  <data name="VideoGenerationPanelRelocateVideoOutputButton.Content" xml:space="preserve"><value>Relocate output</value></data>
+  <data name="VideoGenerationPanelRelocateVideoOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Relocate the current session output</value></data>
+  <data name="VideoGenerationPanelConfigureVideoModelButton.Content" xml:space="preserve"><value>Configure video model</value></data>
+  <data name="VideoGenerationPanelConfigureVideoModelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open video model settings</value></data>
+  <data name="RuntimeSettingsPanelFirstModelDownloadLink.Content" xml:space="preserve"><value>No model? Open Qwen's lightweight GGUF (about 491 MB)</value></data>
+  <data name="RuntimeSettingsPanelFirstModelDownloadLink.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open Qwen lightweight model download page</value></data>
+  <data name="WorkspaceRecoveryTitle.Text" xml:space="preserve"><value>Original workspace unavailable</value></data>
+  <data name="WorkspaceRecoveryFolder.Content" xml:space="preserve"><value>Locate moved workspace…</value></data>
+  <data name="WorkspaceRecoveryRetry.Content" xml:space="preserve"><value>Retry original location</value></data>
+  <data name="WorkspaceRecoveryLocal.Content" xml:space="preserve"><value>Use installed app data…</value></data>
+  <data name="WorkspaceRecoveryConfirm.Content" xml:space="preserve"><value>Switch and open</value></data>
+  <data name="WorkspaceRecoveryCancel.Content" xml:space="preserve"><value>Cancel</value></data>
 </root>

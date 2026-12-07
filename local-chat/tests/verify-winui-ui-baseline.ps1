@@ -722,11 +722,11 @@ foreach ($element in @('ChapterTitle','ChapterArtwork','ChapterImage')) {
     if ($null -eq $workspaceIntroduction.SelectSingleNode("//*[@x:Name='$element']", $introductionNs)) { throw "WorkspaceIntroduction must own $element for every workspace." }
 }
 if ($null -ne $videoIntroduction.SelectSingleNode(".//xaml:Button[@AutomationProperties.AutomationId='StudioVideoParameters']", $videoNs) -or
-    $null -ne $hanhuaIntroduction.SelectSingleNode(".//xaml:Button[@Click='PickFolderButton_Click']", $hanhuaNs)) {
+    $null -ne $hanhuaIntroduction.SelectSingleNode(".//xaml:Button[@AutomationProperties.AutomationId='HanhuaPickFolderSurface' or @AutomationProperties.AutomationId='HanhuaAlternateImageSource']", $hanhuaNs)) {
     throw 'Video preview and hanhua log must not duplicate the input-card parameter or directory entries.'
 }
 if ($null -eq $videoComposer.SelectSingleNode(".//xaml:Button[@x:Name='VideoJobParametersToggle']", $videoNs) -or
-    $null -eq $hanhuaComposer.SelectSingleNode(".//xaml:Button[@Click='PickFolderButton_Click']", $hanhuaNs)) {
+    $null -eq $hanhuaComposer.SelectSingleNode(".//xaml:Button[@x:Name='HanhuaPickFolderSurface']", $hanhuaNs)) {
     throw 'Video parameters and the hanhua directory action must remain available from their input cards.'
 }
 if ($null -ne $chatIntroduction.SelectSingleNode(".//xaml:Button[@Click='StudioFocusComposer_Click' or @Click='AttachChatFileButton_Click']", $pageNs)) {
@@ -895,13 +895,19 @@ foreach ($entry in @('UseMemosSetting','SaveChatLogsSetting','OpenLogsDirectoryS
         throw "Missing memory or logging setting: $entry"
     }
 }
-if ($mainPageSource -notmatch 'Microsoft\.Windows\.Storage\.Pickers\.FolderPicker|FolderPicker\s*=\s*Microsoft\.Windows\.Storage\.Pickers\.FolderPicker') {
-    throw 'Model directory selection must use Microsoft.Windows.Storage.Pickers.FolderPicker.'
+$settingsExpanderItems = @($settingsPanel.SelectNodes('//toolkit:SettingsExpander/toolkit:SettingsExpander.Items/*', $settingsNs))
+foreach ($item in $settingsExpanderItems) {
+    if ($item.LocalName -ne 'SettingsCard') {
+        throw "SettingsExpander.Items can only contain SettingsCard children; found $($item.LocalName), which would receive the incompatible implicit SettingsCard style when expanded."
+    }
+}
+if ($mainPageSource -notmatch 'CreateSettingsFilePicker\("\.gguf"\)' -or $mainPageSource -notmatch 'Microsoft\.Windows\.Storage\.Pickers\.FileOpenPicker') {
+    throw 'Text-model selection must use a native Microsoft.Windows.Storage.Pickers.FileOpenPicker.'
 }
 if ($mainWindowSource -notmatch 'public\s+WindowId\s+AppWindowId\s*=>\s*_appWindow\.Id' -or
-    $mainPageSource -notmatch 'new FolderPicker\(window\.AppWindowId\)' -or
+    $mainPageSource -notmatch 'new Microsoft\.Windows\.Storage\.Pickers\.FileOpenPicker\(window\.AppWindowId\)' -or
     $mainPageSource -match 'SettingsPanel\.XamlRoot\.ContentIslandEnvironment\.AppWindowId') {
-    throw 'Model directory selection must use the top-level MainWindow AppWindowId and surface picker failures.'
+    throw 'Text-model file selection must use the top-level MainWindow AppWindowId and surface picker failures.'
 }
 if ($mainPageSource -notmatch 'ApplyStartupModelSelectionAsync' -or
     $mainPageSource -notmatch 'StartupModelSelection\.Video' -or
@@ -998,11 +1004,22 @@ $chatSend = $mainPage.SelectSingleNode("//xaml:Button[@x:Name='SendButton']", $p
 Assert-ComposerPrimary $chatSend 'Send'
 $hanhuaStart = $hanhuaPanel.SelectSingleNode("//xaml:Button[@x:Name='ComposerStartButton']", $hanhuaNs)
 Assert-ComposerPrimary $hanhuaStart 'Hanhua start'
-$hanhuaFolderButtons = $hanhuaComposer.SelectNodes(".//xaml:Button[@Click='PickFolderButton_Click']", $hanhuaNs)
-if ($hanhuaFolderButtons.Count -ne 1 -or
-    $null -eq $hanhuaFolderButtons[0].SelectSingleNode(".//xaml:TextBlock[@AutomationProperties.AutomationId='HanhuaSourcePath']", $hanhuaNs) -or
+$hanhuaSourceButton = $hanhuaComposer.SelectSingleNode(".//xaml:Button[@x:Name='HanhuaPickFolderSurface' and @Click='PickSourceButton_Click']", $hanhuaNs)
+$hanhuaAlternateImageButton = $hanhuaComposer.SelectSingleNode(".//xaml:Button[@x:Name='HanhuaAlternateImageSource' and @Click='PickSourceButton_Click']", $hanhuaNs)
+if ($null -eq $hanhuaSourceButton -or $null -eq $hanhuaAlternateImageButton -or
+    $null -eq $hanhuaSourceButton.SelectSingleNode(".//xaml:TextBlock[@AutomationProperties.AutomationId='HanhuaSourcePath']", $hanhuaNs) -or
     $null -ne $hanhuaComposer.SelectSingleNode(".//xaml:TextBox[@AutomationProperties.AutomationId='HanhuaSourcePath']", $hanhuaNs)) {
-    throw 'Show the directory inside a single folder picker button with no read-only editor.'
+    throw 'The input card must retain the primary source picker, alternate image picker, and path summary without a read-only editor.'
+}
+foreach ($fragment in @(
+    'new FileOpenPicker\(XamlRoot\.ContentIslandEnvironment\.AppWindowId\)',
+    'picker\.PickSingleFileAsync\(\)',
+    '_pickFolder\(SelectedKind == HanhuaKind\.Image',
+    'ReferenceEquals\(sender, HanhuaAlternateImageSource\)'
+)) {
+    if ($hanhuaPanelSource -notmatch $fragment) {
+        throw "Hanhua source selection must keep both single-image and folder routes: $fragment"
+    }
 }
 if ($null -ne $hanhuaStart.SelectSingleNode("ancestor::xaml:ScrollViewer", $hanhuaNs)) {
     throw 'An outer scroller must not cover the directory action and start button.'
@@ -1173,8 +1190,9 @@ if ($mainWindowSource -notmatch 'SetNativeCaptionOverlayLayers\(int layerCount\)
     $mainWindowSource -notmatch 'ApplyModalScrim' -or
     $mainWindowSource -notmatch 'titleBar\.ButtonBackgroundColor\s*=\s*Tint\(_titleBarBackground\)' -or
     $mainWindowSource -notmatch 'titleBar\.ButtonHoverBackgroundColor\s*=\s*Tint\(_titleBarAccent\)' -or
-    $mainWindowSource -notmatch 'titleBar\.ButtonInactiveBackgroundColor\s*=\s*_nativeCaptionOverlayLayerCount\s*>\s*0\s*\?\s*Tint\(_titleBarBackground\)\s*:\s*null') {
-    throw 'Native caption buttons must use the shared modal scrim while a page-owned overlay is visible.'
+    $mainWindowSource -notmatch 'titleBar\.InactiveBackgroundColor\s*=\s*Tint\(_titleBarBackground\)' -or
+    $mainWindowSource -notmatch 'titleBar\.ButtonInactiveBackgroundColor\s*=\s*Tint\(_titleBarBackground\)') {
+    throw 'Native caption buttons must retain the active theme or shared modal scrim when the window loses focus.'
 }
 if ($mainPageSource -notmatch 'RefreshNativeCaptionOverlay\(\)' -or
     $mainPageSource -notmatch 'ClosePromptOverlay\.IsHitTestVisible\s*\?\s*1\s*:\s*0' -or

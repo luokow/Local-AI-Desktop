@@ -11,6 +11,37 @@ public static class ConversationEdit
         string ModelUserText,
         string VisibleUserText);
 
+    /// <summary>
+    /// The persisted conversation immediately before a regeneration replaces an
+    /// earlier turn.  The caller keeps this until the replacement receives a
+    /// response, so a startup or transport failure cannot erase later turns.
+    /// </summary>
+    public sealed record RegenerationRollback(
+        IReadOnlyList<ChatMessage> History,
+        IReadOnlyList<ConversationTurn> Transcript,
+        string? LastFinishReason,
+        LongFormPlan? LongFormPlan);
+
+    public static RegenerationRollback CaptureRollback(ConversationSession session)
+        => new(
+            session.History.Select(message => new ChatMessage(message.Role, message.Content)).ToArray(),
+            session.Transcript.Select(turn => new ConversationTurn(turn.Label, turn.Text)).ToArray(),
+            session.LastFinishReason,
+            session.LongFormPlan);
+
+    public static void RestoreRollback(ConversationSession session, RegenerationRollback rollback)
+    {
+        session.History = rollback.History
+            .Select(message => new ChatMessage(message.Role, message.Content))
+            .ToList();
+        session.Transcript = rollback.Transcript
+            .Select(turn => new ConversationTurn(turn.Label, turn.Text))
+            .ToList();
+        session.LastFinishReason = rollback.LastFinishReason;
+        session.LongFormPlan = rollback.LongFormPlan;
+        session.UpdatedAt = DateTimeOffset.Now;
+    }
+
     public static bool CanEdit(string? label)
         => TranscriptPresentationPolicy.CanEdit(label);
 

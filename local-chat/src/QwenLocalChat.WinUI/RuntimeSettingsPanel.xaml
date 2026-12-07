@@ -319,7 +319,7 @@
                         </StackPanel>
 
                         <StackPanel x:Name="TextSettingsAdvancedSection" Spacing="4">
-                            <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelTextModelDetailsExpander" x:Name="TextModelDetailsExpander" AutomationProperties.AutomationId="TextModelDetailsExpander" AutomationProperties.Name="文本模型档案与操作" Header="档案、模型文件与服务" Description="模型目录用于导入或更换；服务模型文件路径在下方单独保存。" IsExpanded="False">
+                            <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelTextModelDetailsExpander" x:Name="TextModelDetailsExpander" AutomationProperties.AutomationId="TextModelDetailsExpander" AutomationProperties.Name="文本模型档案与操作" Header="档案、模型文件与服务" Description="查看当前档案与服务信息。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
                                     <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardProfileDetails" Header="档案说明" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
@@ -327,17 +327,22 @@
                                             <TextBlock x:Name="TextModelProfileDetails" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
-                                    <Border x:Name="TextSettingsRecordHost" Background="Transparent" Padding="12,8">
+                                    <toolkit:SettingsCard x:Name="TextSettingsRecordHost" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
                                             <TextBlock x:Uid="RuntimeSettingsPanelTextModelSettingsCardTitle" x:Name="TextModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
                                             <TextBlock x:Uid="RuntimeSettingsPanelTextModelSettingsCardSummary" x:Name="TextModelSettingsCardSummary" AutomationProperties.AutomationId="TextModelSettingsCardSummary" Text="生成、历史轮数和附件按当前档案单独保存。切换档案后，下面的设置换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
-                                    </Border>
-                                    <TextBlock x:Name="TextModelOperationStatus" AutomationProperties.AutomationId="TextModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
-                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder" Header="导入或更换模型目录" Description="选择包含唯一 GGUF 的本地目录，会创建档案并切换当前文本模型。">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Uid="RuntimeSettingsPanelTextImportButton" x:Name="TextImportButton" MinWidth="120" AutomationProperties.AutomationId="TextImportButton" AutomationProperties.Name="选择本地文本模型目录" Content="选择或更换目录" Click="TextImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
-                                            <Button x:Uid="RuntimeSettingsPanelReleaseTextModelButton" x:Name="ReleaseTextModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseTextModelButton" AutomationProperties.Name="释放文本模型" Content="释放模型" Click="ReleaseTextModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                    </toolkit:SettingsCard>
+                                    <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Left">
+                                        <TextBlock x:Name="TextModelOperationStatus" AutomationProperties.AutomationId="TextModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
+                                    </toolkit:SettingsCard>
+                                    <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder" Header="导入或更换模型文件" Description="导入后会创建档案并切换当前模型。分片模型可任选一片；程序从第一片加载并检查文件是否完整。">
+                                        <StackPanel Spacing="6">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button x:Uid="RuntimeSettingsPanelTextImportButton" x:Name="TextImportButton" MinWidth="120" AutomationProperties.AutomationId="TextImportButton" AutomationProperties.Name="选择本地文本模型 GGUF 文件" Content="选择 GGUF 文件" Click="TextImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                                <Button x:Uid="RuntimeSettingsPanelReleaseTextModelButton" x:Name="ReleaseTextModelButton" MinWidth="120" AutomationProperties.AutomationId="ReleaseTextModelButton" AutomationProperties.Name="释放文本模型" Content="释放模型" Click="ReleaseTextModelButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
+                                            </StackPanel>
+                                            <HyperlinkButton x:Uid="RuntimeSettingsPanelFirstModelDownloadLink" x:Name="TextModelDownloadHelpButton" Visibility="Collapsed" AutomationProperties.AutomationId="TextModelDownloadHelpButton" AutomationProperties.Name="打开 Qwen 轻量模型下载页" Content="没有模型？打开 Qwen 官方轻量 GGUF（约 491 MB）" NavigateUri="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf" HorizontalAlignment="Left" Padding="0" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
                                 </toolkit:SettingsExpander.Items>
@@ -372,21 +377,21 @@
                             </toolkit:SettingsExpander>
 
                             <TextBlock x:Uid="RuntimeSettingsPanelTextBlockContextMemory" Text="上下文与记忆" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,22,0,2" />
-                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockChangingTheContextWindowRequiresRestarting" Text="上下文窗口需重启模型；历史轮数、召回、记忆和日志即时生效。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelHistoryLimitsHint" Text="历史轮数和召回数量在保存后用于后续对话。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardContextWindow" Header="上下文窗口" Description="修改后需重启模型。">
-                                <NumberBox x:Uid="RuntimeSettingsPanelContextSizeBox" x:Name="ContextSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ContextSizeSetting" AutomationProperties.Name="上下文窗口" Minimum="2048" Maximum="32768" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="模型服务的上下文容量，修改后需重启模型" />
+                                <NumberBox x:Uid="RuntimeSettingsPanelContextSizeBox" x:Name="ContextSizeBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="ContextSizeSetting" AutomationProperties.Name="上下文窗口" Minimum="2048" Maximum="32768" SmallChange="1024" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardHistoryRounds" Header="历史轮数" Description="参与上下文的最近完整问答轮数。默认 40。">
-                                <NumberBox x:Uid="RuntimeSettingsPanelMaxHistoryRoundsBox" x:Name="MaxHistoryRoundsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MaxHistoryRoundsSetting" AutomationProperties.Name="历史轮数" Minimum="1" Maximum="100" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ToolTipService.ToolTip="参与上下文的最近完整问答轮数；默认 40" />
+                                <NumberBox x:Uid="RuntimeSettingsPanelMaxHistoryRoundsBox" x:Name="MaxHistoryRoundsBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MaxHistoryRoundsSetting" AutomationProperties.Name="历史轮数" Minimum="1" Maximum="100" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardMemosRecall" Header="MemOS 召回">
                                 <NumberBox x:Uid="RuntimeSettingsPanelMemosTopKBox" x:Name="MemosTopKBox" Style="{StaticResource CompactSettingsNumberBoxStyle}" AutomationProperties.AutomationId="MemosTopKSetting" AutomationProperties.Name="MemOS 召回" Minimum="1" Maximum="20" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardLongTermMemory" Header="长期记忆" Description="保存并在后续对话中召回相关记忆。下次发送即时生效。">
-                                <ToggleSwitch x:Uid="RuntimeSettingsPanelUseMemosToggle" x:Name="UseMemosToggle" AutomationProperties.AutomationId="UseMemosSetting" AutomationProperties.Name="使用 MemOS 长期记忆" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" ToolTipService.ToolTip="开启后保存并召回 MemOS 长期记忆" />
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelUseMemosToggle" x:Name="UseMemosToggle" AutomationProperties.AutomationId="UseMemosSetting" AutomationProperties.Name="使用 MemOS 长期记忆" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardSaveChatLogs" Header="保存聊天日志" Description="将之后的对话保存到本机 Markdown 日志。">
-                                <ToggleSwitch x:Uid="RuntimeSettingsPanelSaveLogsToggle" x:Name="SaveLogsToggle" AutomationProperties.AutomationId="SaveChatLogsSetting" AutomationProperties.Name="保存聊天日志" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" ToolTipService.ToolTip="把之后的对话保存到本机日志目录" />
+                                <ToggleSwitch x:Uid="RuntimeSettingsPanelSaveLogsToggle" x:Name="SaveLogsToggle" AutomationProperties.AutomationId="SaveChatLogsSetting" AutomationProperties.Name="保存聊天日志" OnContent="开启" OffContent="关闭" Toggled="MemoryAndLogToggle_Toggled" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardLogFolder" Header="日志目录" Description="仅打开本机 Local AI 日志位置。">
                                 <StackPanel Spacing="6">
@@ -513,13 +518,13 @@
                                             <TextBlock x:Name="VideoModelProfileDetails" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
-                                    <Border x:Name="VideoSettingsRecordHost" Background="Transparent" Padding="12,8">
+                                    <toolkit:SettingsCard x:Name="VideoSettingsRecordHost" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
                                             <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardTitle" x:Name="VideoModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
                                             <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardSummary" x:Name="VideoModelSettingsCardSummary" AutomationProperties.AutomationId="VideoModelSettingsCardSummary" Text="分辨率、时长、步数和种子按当前视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
+                                            <TextBlock x:Name="VideoModelOperationStatus" AutomationProperties.AutomationId="VideoModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
-                                    </Border>
-                                    <TextBlock x:Name="VideoModelOperationStatus" AutomationProperties.AutomationId="VideoModelOperationStatus" Style="{StaticResource SettingsSectionHintStyle}" />
+                                    </toolkit:SettingsCard>
                                     <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardModelFolder" Header="模型目录">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <Button x:Uid="RuntimeSettingsPanelVideoImportButton" x:Name="VideoImportButton" MinWidth="120" AutomationProperties.AutomationId="VideoImportButton" AutomationProperties.Name="选择本地视频模型目录" Content="选择本地目录" Click="VideoImportButton_Click" Style="{StaticResource SecondaryButtonStyle}" />

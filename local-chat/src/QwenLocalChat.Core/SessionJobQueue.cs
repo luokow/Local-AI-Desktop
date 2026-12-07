@@ -43,8 +43,20 @@ public sealed class SessionJobQueue<T>
 
     public bool Remove(string sessionId)
     {
+        return TryRemove(sessionId, out _);
+    }
+
+    /// <summary>Removes a queued job and returns its payload for caller-owned recovery.</summary>
+    public bool TryRemove(string sessionId, out T? removed)
+    {
         var index = _items.FindIndex(item => _sessionId(item) == sessionId);
-        if (index < 0) return false;
+        if (index < 0)
+        {
+            removed = default;
+            return false;
+        }
+
+        removed = _items[index];
         _items.RemoveAt(index);
         return true;
     }
@@ -84,4 +96,8 @@ public sealed record ChatQueuedTurn(
     bool RestoreInputOnCancel,
     string SystemInstruction = "",
     IReadOnlyList<ChatAttachment>? AttachmentSnapshot = null,
-    string? UserPrompt = null);
+    string? UserPrompt = null,
+    IReadOnlyList<string>? SubmittedAttachmentPaths = null,
+    ConversationEdit.RegenerationRollback? RegenerationRollback = null,
+    string? RegenerationDraftInput = null,
+    IReadOnlyList<ConversationTurn>? RegenerationTranscriptBase = null);

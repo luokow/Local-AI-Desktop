@@ -54,6 +54,70 @@ def _ensure_job_parameters_open(client):
     assert "VideoJobWidthSetting" in client.req("rects")["bounds"], "video parameters did not open"
 
 
+def _video_guidance_state(client):
+    bounds = client.req("rects")["bounds"]
+    return {
+        "status": client.req("value", "VideoJobStatus")["value"],
+        "parametersOpen": "VideoJobWidthSetting" in bounds,
+        "focus": client.req("focused"),
+    }
+
+
+def _seed_missing_last_frame(root):
+    data = Path(root) / "local-chat" / "data"
+    sessions_path = data / "video-sessions.json"
+    sessions = run.get(sessions_path)
+    active = next(session for session in sessions["sessions"] if session["id"] == sessions["activeId"])
+    first_frame = Path(__file__).resolve().parents[2] / "src/QwenLocalChat.WinUI/Assets/AppIconMark.png"
+    assert first_frame.is_file(), first_frame
+    active.update({
+        "draftPrompt": "验收首帧到尾帧的镜头过渡。",
+        "conditioningMode": "first_last_frame",
+        "firstFramePath": str(first_frame),
+        "lastFramePath": "",
+    })
+    run.put(sessions_path, sessions)
+
+
+def verify_validation_guidance(client, root):
+    # This begins with a valid first frame and an empty last frame.  No picker or
+    # model service runs, so the click can only exercise client-side validation.
+    state = _video_guidance_state(client)
+    assert not state["parametersOpen"], state
+    client.click("StartVideoButton")
+    missing_last = _video_guidance_state(client)
+    assert "尾帧" in missing_last["status"], missing_last
+    assert not missing_last["parametersOpen"], missing_last
+    assert missing_last["focus"]["id"] == "PickLastFrameButton", missing_last
+    assert missing_last["focus"]["accessibleName"] == "选择尾帧图片", missing_last
+
+    # With both frames missing, one instruction should lead to the first picker.
+    client.click("ClearFirstFrameButton")
+    client.click("StartVideoButton")
+    missing_both = _video_guidance_state(client)
+    assert missing_both["status"] == "请选择首帧和尾帧图片。", missing_both
+    assert not missing_both["parametersOpen"], missing_both
+    assert missing_both["focus"]["id"] == "PickFirstFrameButton", missing_both
+    assert missing_both["focus"]["accessibleName"] == "选择首帧图片", missing_both
+
+    # Parameter problems still expose their own controls even when a media problem
+    # is also present. This is the contrasting case for the collapsed-panel rule.
+    _ensure_job_parameters_open(client)
+    # 257 remains in the native control's allowed range but violates this
+    # profile's 32-pixel dimension increment.
+    client.set_value("VideoJobWidthSetting", "257")
+    client.click("VideoJobParametersExpander")
+    assert not _video_guidance_state(client)["parametersOpen"]
+    client.click("StartVideoButton")
+    invalid_parameter = _video_guidance_state(client)
+    assert invalid_parameter["parametersOpen"], invalid_parameter
+    return {
+        "missingLastFrame": missing_last,
+        "missingBothFrames": missing_both,
+        "invalidParameter": invalid_parameter,
+    }
+
+
 def verify(client, root):
     data = Path(root) / "local-chat" / "data"
     appearance = data / "appearance.json"
@@ -82,6 +146,7 @@ def verify(client, root):
     chat_artwork = _assert_artwork(client, header="ConversationFolio.png")
     assert chat_artwork["backdrop"] is None, chat_artwork
     client.click("VideoModeItem")
+    validation_guidance = verify_validation_guidance(client, root)
     _ensure_job_parameters_open(client)
     client.set_value("VideoJobWidthSetting", "480")
     client.set_value("VideoJobHeightSetting", "864")
@@ -143,5 +208,6 @@ def verify(client, root):
         "artwork": {"video": video_artwork, "chat": chat_artwork},
         "presetCount": len(presets),
         "restoredParameters": saved_preset["Overrides"],
+        "validationGuidance": validation_guidance,
         "restart": True,
     }

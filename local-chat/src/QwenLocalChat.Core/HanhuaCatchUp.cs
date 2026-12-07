@@ -76,6 +76,7 @@ public static class HanhuaCatchUp
 
     public static IReadOnlyList<string> ListImageFiles(string folder)
     {
+        if (HanhuaImageFiles.IsSingleImage(folder) && File.Exists(folder)) return [folder];
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
             return [];
         return Directory.EnumerateFiles(folder)

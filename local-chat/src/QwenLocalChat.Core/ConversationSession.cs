@@ -40,6 +40,8 @@ public sealed class ConversationSession
     /// <summary>Unsent composer text preserved when switching away from this session.</summary>
     public string DraftInput { get; set; } = string.Empty;
     public List<string> DraftAttachmentPaths { get; set; } = [];
+    /// <summary>Failed submissions retained separately so none overwrites a newer draft.</summary>
+    public List<ConversationDraftRecovery> PendingRecoveries { get; set; } = [];
     /// <summary>Instruction that applies to every normal turn in this conversation.</summary>
     public string SystemInstruction { get; set; } = string.Empty;
     /// <summary>
@@ -63,13 +65,20 @@ public sealed class ConversationSession
     {
         var firstUser = history.FirstOrDefault(m => m.Role == "user")?.Content?.Trim();
         if (string.IsNullOrWhiteSpace(firstUser)) return DefaultTitle;
-        var oneLine = firstUser.Replace("\r", " ", StringComparison.Ordinal)
+        return ShortTitle(firstUser, maxChars);
+    }
+
+    public static string ShortTitle(string text, int maxChars = 18)
+    {
+        var oneLine = text.Replace("\r", " ", StringComparison.Ordinal)
             .Replace("\n", " ", StringComparison.Ordinal)
             .Trim();
         while (oneLine.Contains("  ", StringComparison.Ordinal))
             oneLine = oneLine.Replace("  ", " ", StringComparison.Ordinal);
         if (oneLine.Length <= maxChars) return oneLine;
-        return oneLine[..maxChars].TrimEnd() + "…";
+        var characters = System.Globalization.StringInfo.ParseCombiningCharacters(oneLine);
+        if (characters.Length <= maxChars) return oneLine;
+        return oneLine[..characters[Math.Max(0, maxChars)]].TrimEnd() + "…";
     }
 
     public void Capture(
@@ -94,6 +103,46 @@ public sealed class ConversationSession
     {
         Title = DefaultTitle;
         IsDefaultTitle = true;
+    }
+
+    /// <summary>Exchanges the visible draft with the retained failed submission.</summary>
+    public bool TryRestorePendingSubmission(out bool exchangedDraft, out bool restoredFailedSubmission)
+        => TryRestorePendingSubmission(null, out exchangedDraft, out restoredFailedSubmission);
+
+    /// <summary>Exchanges the visible draft with a user-selected retained submission.</summary>
+    public bool TryRestorePendingSubmission(
+        ConversationDraftRecovery? selectedRecovery,
+        out bool exchangedDraft,
+        out bool restoredFailedSubmission)
+    {
+        var index = selectedRecovery is null
+            ? PendingRecoveries.FindLastIndex(recovery => recovery.HasContent)
+            : PendingRecoveries.IndexOf(selectedRecovery);
+        if (index >= 0 && !PendingRecoveries[index].HasContent) index = -1;
+        if (index < 0)
+        {
+            exchangedDraft = false;
+            restoredFailedSubmission = false;
+            return false;
+        }
+
+        var recovery = PendingRecoveries[index];
+        PendingRecoveries.RemoveAt(index);
+
+        var current = ConversationDraftRecovery.FromSubmission(
+            DraftInput,
+            DraftAttachmentPaths,
+            isFailedSubmission: false);
+        DraftInput = recovery.Input;
+        DraftAttachmentPaths = recovery.AttachmentPaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .ToList();
+        if (current is not null)
+            PendingRecoveries.Add(current);
+        UpdatedAt = DateTimeOffset.Now;
+        exchangedDraft = current is not null;
+        restoredFailedSubmission = recovery.IsFailedSubmission;
+        return true;
     }
 
     public void SuggestTitleWhenDefault()

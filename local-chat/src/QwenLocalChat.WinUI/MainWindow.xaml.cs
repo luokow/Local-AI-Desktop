@@ -30,7 +30,7 @@ public sealed partial class MainWindow : Window
 
     private readonly AppCloseCoordinator _closeCoordinator = new();
     private readonly AppWindow _appWindow;
-    private readonly WindowPlacementStore? _windowPlacementStore;
+    private WindowPlacementStore? _windowPlacementStore;
     private WindowPlacementPreferences? _lastNormalPlacement;
     private nint _smallIcon;
     private nint _largeIcon;
@@ -127,6 +127,13 @@ public sealed partial class MainWindow : Window
     }
 
     public WindowId AppWindowId => _appWindow.Id;
+
+    internal void AttachRecoveredPlacementStore(AppPaths paths)
+    {
+        if (_windowPlacementStore is not null) return;
+        _windowPlacementStore = new WindowPlacementStore(Path.Combine(paths.LocalChatRoot, "data", "window-placement.json"));
+        RestoreWindowPlacement(WinRT.Interop.WindowNative.GetWindowHandle(this));
+    }
 
     private void RestoreWindowPlacement(nint hwnd)
     {
@@ -337,12 +344,12 @@ public sealed partial class MainWindow : Window
         titleBar.ButtonForegroundColor = Tint(_titleBarForeground);
         titleBar.ButtonHoverBackgroundColor = Tint(_titleBarAccent);
         titleBar.ButtonHoverForegroundColor = Tint(AppearanceTheme.Color("PrimaryActionTextBrush"));
-        titleBar.InactiveBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarBackground) : null;
-        titleBar.InactiveForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarForeground) : null;
+        titleBar.InactiveBackgroundColor = Tint(_titleBarBackground);
+        titleBar.InactiveForegroundColor = Tint(_titleBarForeground);
         titleBar.ButtonPressedBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarAccent) : null;
         titleBar.ButtonPressedForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(AppearanceTheme.Color("PrimaryActionTextBrush")) : null;
-        titleBar.ButtonInactiveBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarBackground) : null;
-        titleBar.ButtonInactiveForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarForeground) : null;
+        titleBar.ButtonInactiveBackgroundColor = Tint(_titleBarBackground);
+        titleBar.ButtonInactiveForegroundColor = Tint(_titleBarForeground);
     }
 
     private Windows.UI.Color ApplyModalScrim(Windows.UI.Color color)

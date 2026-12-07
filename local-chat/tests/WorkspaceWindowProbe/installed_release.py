@@ -103,8 +103,12 @@ class InstalledClient:
     def ensure_running(self):
         diagnostic = self.dir / "error.txt"
         if diagnostic.exists(): raise RuntimeError(diagnostic.read_text(encoding="utf-8"))
-        if proc.GetExitCodeProcess(self.process) != 259:
-            raise RuntimeError(f"Installed Local AI exited with code {proc.GetExitCodeProcess(self.process)}")
+        exit_code = proc.GetExitCodeProcess(self.process)
+        if exit_code != 259:
+            trace = self.dir / "initialization-exceptions.jsonl"
+            errors = trace.read_text(encoding="utf-8-sig").splitlines()[-3:] if trace.exists() else []
+            raise RuntimeError(f"Installed Local AI exited with code {exit_code}" +
+                               ("\n" + "\n".join(errors) if errors else ""))
 
     def request(self, action, identifier="", value=None):
         reply, pending = self.dir / "reply.json", self.dir / "request.tmp"

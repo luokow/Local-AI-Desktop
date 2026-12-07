@@ -67,7 +67,30 @@ public sealed class HanhuaSessionStore
             workspace = HanhuaSessionWorkspace.FromJobs(jobs, defaultEngine);
 
         foreach (var job in jobs)
-            workspace.Append(HanhuaSessionWorkspace.FromJob(job));
+        {
+            var restored = HanhuaSessionWorkspace.FromJob(job);
+            var existing = workspace.Sessions.FirstOrDefault(item => item.Id == restored.Id || item.JobId == restored.JobId);
+            if (existing is null)
+            {
+                workspace.Append(restored);
+                continue;
+            }
+
+            // A current job record is authoritative for its execution fields,
+            // while the session keeps user choices such as glossary text.
+            workspace.Restore(existing with
+            {
+                Title = restored.Title,
+                SourcePath = restored.SourcePath,
+                Kind = restored.Kind,
+                Engine = restored.Engine,
+                JobId = restored.JobId,
+                UpdatedAt = restored.UpdatedAt,
+                ResultOutputPath = restored.ResultOutputPath,
+                ResultStatus = restored.ResultStatus,
+                ResultMessage = restored.ResultMessage,
+            });
+        }
 
         foreach (var job in jobs.Where(job => job.Status == HanhuaJobStatus.Queued))
         {

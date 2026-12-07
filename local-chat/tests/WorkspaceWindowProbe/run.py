@@ -564,6 +564,62 @@ def inspect_history(client,out,record):
         client.resize(960,740)
 
 
+def inspect_rail_guidance(client, record):
+    """Check progressive disclosure in the real rail at both layout breakpoints."""
+    state = dict(label='rail-guidance', widths=[])
+    record['states'].append(state)
+    expected = {
+        'ChatModeItem': ('对话', 'Ctrl+1'),
+        'VideoModeItem': ('视频创作', 'Ctrl+2'),
+        'HanhuaModeItem': ('游戏汉化', 'Ctrl+3'),
+    }
+    expected_history = {
+        'RailHistory_Hanhua_hanhua-history': ('汉化验收游戏', False),
+        'RailHistory_Hanhua_hanhua-older': ('较早的汉化任务：这是用于验证侧栏标题被截断后才显示全文的长名称', True),
+    }
+    for label, width, height, compact in (
+        ('wide', 960, 740, False),
+        ('compact', 460, 675, True),
+        ('wide-return', 960, 740, False),
+    ):
+        client.resize(width, height)
+        observed = client.req('rail-guidance')
+        state['widths'].append(dict(label=label, width=width, modes=observed['modes'], history=observed['history']))
+        for mode in observed['modes']:
+            name, accelerator = expected[mode['id']]
+            captions = mode['captions']
+            visible_guidance = [caption for caption in captions if caption in (name, accelerator)]
+            if compact:
+                if visible_guidance:
+                    record['errors'].append(f'rail guidance: {label} {mode["id"]} exposes captions {visible_guidance!r}')
+            else:
+                if name not in captions:
+                    record['errors'].append(f'rail guidance: {label} {mode["id"]} loses its visible name')
+                if accelerator in captions:
+                    record['errors'].append(f'rail guidance: {label} {mode["id"]} repeats {accelerator} in the rail')
+            if not mode['visible'] or mode['accessibleName'] != name:
+                record['errors'].append(f'rail guidance: {label} {mode["id"]} loses its accessible navigation entry')
+            if ' '.join((mode['tooltip'] or '').split()) != f'{name} {accelerator}':
+                record['errors'].append(f'rail guidance: {label} {mode["id"]} tooltip is {mode["tooltip"]!r}')
+            if mode['acceleratorKey'] != accelerator:
+                record['errors'].append(f'rail guidance: {label} {mode["id"]} accelerator key is {mode["acceleratorKey"]!r}')
+        for history in observed['history']:
+            if bool(history['titleIsTrimmed']) != bool(history['tooltip']):
+                record['errors'].append(
+                    f'rail guidance: {label} {history["id"]} trim={history["titleIsTrimmed"]!r} tooltip={history["tooltip"]!r}')
+            if history['id'] in expected_history and (history['title'], history['titleIsTrimmed']) != expected_history[history['id']]:
+                record['errors'].append(
+                    f'rail guidance: {label} {history["id"]} reads title {history["title"]!r}, trimmed={history["titleIsTrimmed"]}')
+            if history['titleIsTrimmed'] and history['tooltip'] != history['title']:
+                record['errors'].append(
+                    f'rail guidance: {label} {history["id"]} tooltip does not preserve its full title')
+        if not compact:
+            ids = {item['id'] for item in observed['history']}
+            for history_id in expected_history:
+                if history_id not in ids:
+                    record['errors'].append(f'rail guidance: {label} history item {history_id} is missing')
+
+
 HEIGHT_BARS={
     'chat':('ChatModeItem','ChatInputResizeHandle','ChatInputResizeReset','ChatComposerSurface'),
     'video':('VideoModeItem','VideoInputResizeHandle','VideoInputResizeReset','VideoComposerSurface'),
@@ -764,6 +820,8 @@ def main():
                     help='Inspect one ordinary window for card alignment and directory interaction.')
     ap.add_argument('--height-only',action='store_true',
                     help='Exercise cross-workspace manual height, restart, and automatic restore.')
+    ap.add_argument('--guidance-only',action='store_true',
+                    help='Check responsive navigation and history guidance on the private desktop.')
     args=ap.parse_args()
     out=args.out;out.mkdir(parents=True,exist_ok=True)
     record=dict(status='RUNNING',exe=str(args.exe),states=[],errors=[])
@@ -778,9 +836,10 @@ def main():
             with tempfile.TemporaryDirectory(prefix='localai-history-',ignore_cleanup_errors=True) as tmp:
                 app=Client(args.exe,Path(tmp),False,history=True,desktop=desktop)
                 try:
-                    app.start();app.resize(960,740);inspect_history(app,out,record);put(out/'receipt.json',record)
+                    app.start();app.resize(960,740);inspect_history(app,out,record)
+                    inspect_rail_guidance(app,record);put(out/'receipt.json',record)
                 finally:app.stop()
-        run_height = args.height_only or (not args.baseline and not args.composer_only)
+        run_height = args.height_only or (not args.baseline and not args.composer_only and not args.guidance_only)
         if run_height:
             with tempfile.TemporaryDirectory(prefix='localai-height-',ignore_cleanup_errors=True) as tmp:
                 app=Client(args.exe,Path(tmp),False,desktop=desktop)
@@ -790,7 +849,7 @@ def main():
                     # inspect_shared_height terminates each staged process while
                     # retaining the private desktop for the next launch.
                     app.stop()
-        if args.height_only or record['errors']:
+        if args.height_only or args.guidance_only or record['errors']:
             profiles=()
         else:
             profiles=('ordinary',) if args.composer_only else (('ordinary','dense') if args.baseline else ('ordinary','dense','manual'))

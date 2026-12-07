@@ -235,6 +235,26 @@ public sealed class ModelServiceConfigStore(string projectRoot, string configPat
     public void Save(ModelServiceConfig config)
     {
         ThrowIfInvalid(config);
+        Write(config);
+    }
+
+    /// <summary>
+    /// Persists a structurally valid first-use template before the user has selected
+    /// a GGUF. The bundled server must still exist; only the model-file existence
+    /// check is deferred to import or model start.
+    /// </summary>
+    public void SaveForFirstUse(ModelServiceConfig config)
+    {
+        var errors = config.Validate(checkFiles: false, ProjectRoot).ToList();
+        if (!string.IsNullOrWhiteSpace(config.ServerExecutable)
+            && !File.Exists(config.ResolveServerExecutable(ProjectRoot)))
+            errors.Add($"找不到模型服务可执行文件：{config.ResolveServerExecutable(ProjectRoot)}");
+        if (errors.Count > 0) throw new ArgumentException(string.Join("；", errors), nameof(config));
+        Write(config);
+    }
+
+    private void Write(ModelServiceConfig config)
+    {
         var directory = Path.GetDirectoryName(ConfigPath) ?? throw new InvalidOperationException("共享配置路径缺少目录");
         Directory.CreateDirectory(directory);
         var temporary = $"{ConfigPath}.{Guid.NewGuid():N}.tmp";

@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory)] [string]$ReleaseDirectory,
     [string]$OutputDirectory,
     [string]$Python,
+    # With a local GGUF, exercise model import and a real first reply using the bundled backend.
+    [string]$FirstChatModel,
     # Formal installed-release validation checks Shell registration by default.
     # Use this only for a staged directory before an installer has been run.
     [switch]$SkipShellRegistration,
@@ -144,6 +146,18 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Installed settings layout probe failed: $settingsLayout\receipt.json" }
     & $Python (Join-Path $probe 'close_prompt.py') --exe $exe --out $closePrompt
     if ($LASTEXITCODE -ne 0) { throw "Installed close-prompt native caption probe failed: $closePrompt\receipt.json" }
+    $taskReceipts = [ordered]@{}
+    foreach ($task in 'task_recovery', 'hanhua_queue', 'video_relocation', 'first_question', 'workspace_reconnect', 'video_first_setup', 'edit_regeneration', 'export_roundtrip') {
+        $taskFolder = Join-Path $evidenceRoot $task
+        $extraArgs = @()
+        if ($task -eq 'first_question' -and $FirstChatModel) { $extraArgs = @('--model', $FirstChatModel) }
+        & $Python -B (Join-Path $probe "$task.py") --exe $exe --out $taskFolder @extraArgs
+        if ($LASTEXITCODE -ne 0) { throw "Installed task check failed: $taskFolder" }
+        $receiptPath = Join-Path $taskFolder 'receipt.json'
+        $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($receipt.status -ne 'PASS') { throw "Task receipt is not PASS: $receiptPath" }
+        $taskReceipts[$task] = $receiptPath
+    }
 }
 finally { Pop-Location }
 
@@ -166,6 +180,7 @@ $report = [ordered]@{
     WindowLayoutReceipt = (Join-Path $geometry 'receipt.json')
     SettingsLayoutReceipt = (Join-Path $settingsLayout 'receipt.json')
     ClosePromptReceipt = (Join-Path $closePrompt 'receipt.json')
+    TaskReceipts = $taskReceipts
     ShellRegistration = $shellRegistration
     Isolation = 'All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.'
 }

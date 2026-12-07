@@ -148,28 +148,25 @@
                 <StackPanel Grid.Row="2" Margin="0,24,0,0" Spacing="8">
                     <TextBlock x:Uid="MainPageRailGroupLabel" x:Name="RailGroupLabel" Text="工作空间" Style="{StaticResource RailSectionStyle}"/>
                     <ListView x:Name="ModeSelector" AutomationProperties.AutomationId="ModeSelector" SelectionChanged="ModeSelector_SelectionChanged" SelectionMode="Single" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                        <ListViewItem x:Uid="MainPageChatModeItem" x:Name="ChatModeItem" AutomationProperties.AutomationId="ChatModeItem" AutomationProperties.Name="对话" ToolTipService.ToolTip="对话  Ctrl+1" Style="{StaticResource RailModeStyle}">
+                        <ListViewItem x:Uid="MainPageChatModeItem" x:Name="ChatModeItem" AutomationProperties.AutomationId="ChatModeItem" AutomationProperties.Name="对话" AutomationProperties.AcceleratorKey="Ctrl+1" ToolTipService.ToolTip="对话  Ctrl+1" Style="{StaticResource RailModeStyle}">
                             <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE8BD;" FontSize="16"/>
                                 <TextBlock x:Uid="MainPageChatRailLabel" x:Name="ChatRailLabel" Grid.Column="1" Text="对话" local:ReadingTypography.InterfaceSize="14" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ChatRailKey" Grid.Column="2" Text="Ctrl+1" FontFamily="Segoe UI" FontSize="11" Foreground="{StaticResource RailKeyTextBrush}" VerticalAlignment="Center"/>
                             </Grid>
                         </ListViewItem>
-                        <ListViewItem x:Uid="MainPageVideoModeItem" x:Name="VideoModeItem" AutomationProperties.AutomationId="VideoModeItem" AutomationProperties.Name="视频创作" ToolTipService.ToolTip="视频创作  Ctrl+2" Style="{StaticResource RailModeStyle}">
+                        <ListViewItem x:Uid="MainPageVideoModeItem" x:Name="VideoModeItem" AutomationProperties.AutomationId="VideoModeItem" AutomationProperties.Name="视频创作" AutomationProperties.AcceleratorKey="Ctrl+2" ToolTipService.ToolTip="视频创作  Ctrl+2" Style="{StaticResource RailModeStyle}">
                             <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE714;" FontSize="16"/>
                                 <TextBlock x:Uid="MainPageVideoRailLabel" x:Name="VideoRailLabel" Grid.Column="1" Text="视频创作" local:ReadingTypography.InterfaceSize="14" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="VideoRailKey" Grid.Column="2" Text="Ctrl+2" FontFamily="Segoe UI" FontSize="11" Foreground="{StaticResource RailKeyTextBrush}" VerticalAlignment="Center"/>
                             </Grid>
                         </ListViewItem>
-                        <ListViewItem x:Uid="MainPageHanhuaModeItem" x:Name="HanhuaModeItem" AutomationProperties.AutomationId="HanhuaModeItem" AutomationProperties.Name="游戏汉化" ToolTipService.ToolTip="游戏汉化  Ctrl+3" Style="{StaticResource RailModeStyle}">
+                        <ListViewItem x:Uid="MainPageHanhuaModeItem" x:Name="HanhuaModeItem" AutomationProperties.AutomationId="HanhuaModeItem" AutomationProperties.Name="游戏汉化" AutomationProperties.AcceleratorKey="Ctrl+3" ToolTipService.ToolTip="游戏汉化  Ctrl+3" Style="{StaticResource RailModeStyle}">
                             <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE8C1;" FontSize="16"/>
                                 <TextBlock x:Uid="MainPageHanhuaRailLabel" x:Name="HanhuaRailLabel" Grid.Column="1" Text="游戏汉化" local:ReadingTypography.InterfaceSize="14" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="HanhuaRailKey" Grid.Column="2" Text="Ctrl+3" FontFamily="Segoe UI" FontSize="11" Foreground="{StaticResource RailKeyTextBrush}" VerticalAlignment="Center"/>
                             </Grid>
                         </ListViewItem>
                     </ListView>
@@ -483,7 +480,8 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button x:Uid="MainPageMoreButton" x:Name="MoreButton" AutomationProperties.AutomationId="MoreActionsButton" AutomationProperties.Name="更多操作" Content="更多" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="导出或清空当前会话">
                         <Button.Flyout>
-                            <MenuFlyout Placement="Top">
+                            <MenuFlyout Placement="Top" Opening="ConversationMenu_Opening">
+                                <MenuFlyoutItem x:Uid="MainPageSaveLatestReply" x:Name="SaveLatestReplyItem" AutomationProperties.AutomationId="SaveLatestReplyButton" Text="另存最新回复…" Click="SaveLatestReply_Click" />
                                 <MenuFlyoutItem x:Uid="MainPageExportConversationButton" AutomationProperties.AutomationId="ExportConversationButton" Text="导出对话" Click="ExportButton_Click" />
                                 <MenuFlyoutItem x:Uid="MainPageClearConversationButton" AutomationProperties.AutomationId="ClearConversationButton" Text="清空当前会话" Click="ClearButton_Click" />
                             </MenuFlyout>
@@ -554,7 +552,6 @@
                     </Grid>
                     <Grid Grid.Row="2" ColumnSpacing="8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock x:Uid="MainPageExpandedEditorFooterHint" x:Name="ExpandedEditorFooterHint" Text="编辑区域会随窗口居中显示" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
                         <Button x:Uid="MainPageExpandedInsertTemplateButton" x:Name="ExpandedInsertTemplateButton" Grid.Column="1" Content="插入模板" Click="ExpandedInsertTemplateButton_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
                         <Button x:Uid="MainPageExpandedEditorCopyButton" x:Name="ExpandedEditorCopyButton" Grid.Column="2" Content="复制" Click="ExpandedEditorCopyButton_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
                         <Button x:Uid="MainPageExpandedEditorCloseButton" x:Name="ExpandedEditorCloseButton" Grid.Column="3" Content="收起" Click="CloseExpandedEditorButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
@@ -593,7 +590,7 @@
                             TextWrapping="Wrap" />
                         <TextBlock x:Uid="MainPageClosePromptMessage"
                             x:Name="ClosePromptMessage"
-                            Text="本机模型服务仍在运行。关闭时是否一并停止？"
+                            Text="确定要退出 Local AI 吗？"
                             FontFamily="Microsoft YaHei UI"
                             FontSize="13"
                             LineHeight="19"
@@ -601,7 +598,7 @@
                             TextWrapping="Wrap" />
                         <TextBlock x:Uid="MainPageCloseStopModelHint"
                             x:Name="CloseStopModelHint"
-                            Text="停止模型可释放 GPU/内存，改过的启动参数下次打开才生效。"
+                            Text="选择“仅退出”会保留已启动的模型服务。"
                             FontFamily="Microsoft YaHei UI"
                             FontSize="12"
                             LineHeight="17"

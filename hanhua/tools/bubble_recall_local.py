@@ -426,6 +426,21 @@ def apply_short_vocal_dest(data: dict[str, str]) -> list[str]:
     return changed
 
 
+def clear_legacy_semantic_vocals(data: dict[str, str]) -> list[str]:
+    """Release only deterministic legacy vocal fallbacks for a fill retry.
+
+    This belongs to fill, not typeset: a typeset-only retry must never rewrite
+    a saved translation table, while both normal and leftover fill can submit
+    this known bad automatic value to the translator again.
+    """
+    changed: list[str] = []
+    for key, dst in list(data.items()):
+        if local_qwen.is_legacy_semantic_vocal(key, dst):
+            data[key] = ""
+            changed.append(key)
+    return changed
+
+
 def apply_latin_identity(data: dict[str, str]) -> list[str]:
     """English titles stay identity so MIT re-renders them instead of erasing."""
     changed: list[str] = []

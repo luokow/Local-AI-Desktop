@@ -147,7 +147,12 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                <Button x:Uid="HanhuaPanelHanhuaPickFolderSurface" x:Name="HanhuaPickFolderSurface" Grid.Row="0" AutomationProperties.AutomationId="HanhuaPickFolderSurface" AutomationProperties.Name="选择汉化源目录" Click="PickFolderButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" Padding="8,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <Grid ColumnSpacing="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                <Button x:Uid="HanhuaPanelHanhuaPickFolderSurface" x:Name="HanhuaPickFolderSurface" AutomationProperties.AutomationId="HanhuaPickFolderSurface" AutomationProperties.Name="选择汉化源目录" Click="PickSourceButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" Padding="8,0" VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -156,13 +161,15 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Border Width="24" Height="24" Background="{StaticResource RaisedBrush}" CornerRadius="6" VerticalAlignment="Center">
-                            <FontIcon Glyph="&#xE8B7;" FontSize="14" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <FontIcon x:Name="HanhuaSourceIcon" Glyph="&#xE8B7;" FontSize="14" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <TextBlock x:Uid="HanhuaPanelHanhuaPickFolderLabel" x:Name="HanhuaPickFolderLabel" Grid.Column="1" Text="选择游戏目录" FontFamily="Microsoft YaHei UI" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                         <TextBlock x:Uid="HanhuaPanelSourcePathText" x:Name="SourcePathText" Grid.Column="2" AutomationProperties.AutomationId="HanhuaSourcePath" AutomationProperties.Name="汉化源目录" Style="{StaticResource ComposerMetaTextStyle}" Visibility="Collapsed" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
                         <FontIcon Grid.Column="3" Glyph="&#xE76C;" FontSize="14" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
+                <Button x:Name="HanhuaAlternateImageSource" Grid.Column="1" Margin="6,0,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="HanhuaAlternateImageSource" Style="{StaticResource ComposerSecondaryButtonStyle}" Click="PickSourceButton_Click" />
+                </Grid>
                 <Border x:Name="DuplicateConfirmBar" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,6,0,0" Padding="10,8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -224,6 +231,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button x:Uid="HanhuaPanelOpenHanhuaOutputButton" x:Name="OpenHanhuaOutputButton" AutomationProperties.AutomationId="OpenHanhuaOutputButton" AutomationProperties.Name="打开汉化结果" Content="打开结果" Click="OpenOutputButton_Click" IsEnabled="False" Style="{StaticResource ToolbarButtonStyle}" />
+                    <Button x:Name="HanhuaSaveImageButton" AutomationProperties.AutomationId="HanhuaSaveImageButton" Visibility="Collapsed" Click="SaveImageButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Uid="HanhuaPanelCatchUpHanhuaButton" x:Name="CatchUpHanhuaButton" AutomationProperties.AutomationId="HanhuaCatchUpButton" AutomationProperties.Name="补翻译" Content="补翻译" Click="CatchUpButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="为图片补未译对白和缺页，或为旧版 Unity 汉化补填已有记录。" />
                     <Button x:Uid="HanhuaPanelCancelHanhuaButton" x:Name="CancelHanhuaButton" AutomationProperties.AutomationId="CancelHanhuaButton" AutomationProperties.Name="取消汉化" Content="取消" Click="StartOrCancel_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                 </StackPanel>

@@ -10,6 +10,7 @@ from PIL import Image
 
 import run
 import reading_scope
+import media_customization
 import toggle_theme
 from footer_actions import open_settings, wait_until
 from operations import wait_for_workspace
@@ -283,7 +284,11 @@ def main(exe, out):
     name = "LocalAICustom" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
     try:
-        seeds = {"reading_scope": reading_scope.seed, "toggle_theme": toggle_theme.seed_custom_palette}
+        seeds = {
+            "reading_scope": reading_scope.seed,
+            "media_customization": media_customization._seed_missing_last_frame,
+            "toggle_theme": toggle_theme.seed_custom_palette,
+        }
         for section in ("navigation", "reading_scope", "chat_customization", "media_customization", "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme", "interface_language"):
             with tempfile.TemporaryDirectory(prefix="localai-options-") as temp:
                 root = Path(temp)
