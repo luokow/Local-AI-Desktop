@@ -4,7 +4,7 @@
 
 Local AI is a Windows desktop app for people who want to work with documents on their own computer, make short videos, or translate games into Chinese. You can pin a favorite prompt for reading PDFs with a local model or turn a scene description into a video. When translating RPG Maker and Unity games, you can reuse earlier translations and keep character and item names consistent with a glossary.
 
-**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Workspace customization](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Installation and upgrades (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
+**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Laptop use](#using-local-ai-on-a-laptop) · [Workspace customization](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Installation and upgrades (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
 
 [![Local AI chat window with controls for attachments, conversation instructions, and sending a message](docs/screenshots/en/chat.png)](docs/screenshots/en/chat.png)
 
@@ -15,11 +15,18 @@ Local AI is a Windows desktop app for people who want to work with documents on 
 3. Download a GGUF model compatible with llama.cpp and select it under **Settings → Text models**. The installer includes the CPU inference engine. Model weights are a separate download.
 4. Open **Chat** and send a message. Local AI starts the model on demand. Use **Attachments** to add a text file or PDF, or **Instructions** to set preferences for the rest of the conversation.
 
+## Using Local AI on a laptop
+
+- **Browse old chats without loading the model.** On a fresh install, the chat model loads when you first send a message. When you're done, choose **Settings → Text models → Release model** to free memory for other apps while keeping the chat window open.
+- **Fit a text model to your hardware.** On a laptop without a dedicated GPU, the bundled CPU engine can run a GGUF model that fits in RAM. With a GPU backend, open **Settings → Text models** and lower **GPU layers** to shift more work to the CPU, or reduce **Context window** to shrink the cache. Save the settings and restart the model to apply them.
+- **Share GPU memory between chat and video.** Starting a video releases the idle chat model by default. You can change this under **Settings → General → Startup and model loading**. When Local AI launches ComfyUI, it also enables low-VRAM mode and asks ComfyUI to reserve 1 GB of GPU memory for other apps.
+- **Keep room for a document beside your chat.** When you narrow the window to read a PDF alongside Local AI, the sidebar collapses to icons. Use the history button to reopen recent chats. For tighter spacing, turn on **Compact density** under **Settings → Reading & layout**.
+
 ## Customize your workspaces
 
 - **Pin a favorite prompt to the chat home screen.** Create a shortcut called “Read a paper,” give it the prompt “List the research question, methods, and limitations,” and pin it. For instructions that should apply to follow-up messages in a chat, save a conversation instruction preset.
 - **Give each workspace its own look.** Keep the Paper and Ink palette and change just the video workspace’s artwork and title. You can hide a workspace until you need it again. Its tasks and history are still there when you bring it back.
-- **Reuse video settings.** Save the frame size, duration, sampling steps, and seed as a preset, then use it in other sessions with the same video model. If GPU memory is tight, the default setting releases the chat model before video generation starts.
+- **Reuse video settings.** Save the frame size, duration, sampling steps, and seed as a preset, then use it in other sessions with the same video model.
 
 [![Shortcuts settings in the Paper and Ink theme, with “Read a paper” pinned and a prompt asking for the research question, methods, limitations, and page numbers](docs/screenshots/en/custom-shortcut.png)](docs/screenshots/en/custom-shortcut.png)
 
