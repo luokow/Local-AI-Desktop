@@ -49,7 +49,7 @@ def exercise(exe, out, mode):
     out.mkdir(parents=True, exist_ok=True)
     report = {"case": mode, "status": "failed"}
     with tempfile.TemporaryDirectory(prefix="hanhua-submit-", ignore_cleanup_errors=True) as name:
-        root = Path(name)
+        root = run.picker_root(name)
         data = root / "local-chat/data"
         calls = root / "calls.jsonl"
         def sessions():

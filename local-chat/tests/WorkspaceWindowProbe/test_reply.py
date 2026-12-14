@@ -46,6 +46,16 @@ class ReplyTests(unittest.TestCase):
         self.reply = Path(directory.name) / "reply.json"
         self.reply.write_text('{"value": 17}', encoding="utf-8")
 
+    def test_native_picker_uses_one_spelling_for_short_and_long_roots(self):
+        import win32api
+        parent = self.reply.parent.resolve()
+        selected = parent / "picker folder with spaces"
+        selected.mkdir()
+        short = win32api.GetShortPathName(str(selected))
+        self.assertEqual(selected, run.picker_root(short))
+        self.assertEqual(selected, run.picker_root(selected))
+        self.assertNotEqual(run.picker_root(parent), run.picker_root(short))
+
     def test_lock_released_while_waiting(self):
         with lock_reply(self.reply) as handle:
             # The process check runs only after the first read encounters the lock.

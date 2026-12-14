@@ -65,6 +65,11 @@ def sha(exe):
     return {name:hashlib.sha256((exe.parent/name).read_bytes()).hexdigest() for name in names}
 
 
+def picker_root(directory):
+    """Use the same long path as the Windows picker even when TEMP contains an 8.3 alias."""
+    return Path(directory).resolve(strict=True)
+
+
 def drive_native_folder_picker(client, path=None):
     """Use the real FolderPicker on the probe's isolated desktop."""
     deadline=time.monotonic()+10
@@ -457,7 +462,7 @@ def inspect(client,out,record,label,dense,baseline=False):
                 after_bounds=read()['bounds']
                 after_cancel=client.req('value','HanhuaSourcePath').get('value') if 'HanhuaSourcePath' in after_bounds else ''
                 check(after_cancel==before,'hanhua directory changed after native picker cancellation')
-                folder=client.dir/'汉化目录选择验收'
+                folder=picker_root(client.dir)/'汉化目录选择验收'
                 folder.mkdir(exist_ok=True)
                 selected=choose_and_cancel_again(client,'HanhuaSourcePath',folder)
                 start_after_select=client.info('HanhuaComposerStartButton')

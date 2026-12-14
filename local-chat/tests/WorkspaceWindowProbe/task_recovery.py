@@ -113,7 +113,7 @@ def check_english_exit(exe, desktop):
 def check_save_reply(exe, desktop):
     reply = "## 最终安排\n\n16:30 在柳杉室集合。"
     with tempfile.TemporaryDirectory(prefix="localai-save-reply-", ignore_cleanup_errors=True) as tmp:
-        root = Path(tmp)
+        root = run.picker_root(tmp)
         def prepare(directory):
             transcript = [dict(label="你", text="请核对内部草稿。"), dict(label="Qwen", text=reply)]
             session = dict(id="export", title="会议", transcript=transcript)
