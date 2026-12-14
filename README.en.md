@@ -2,13 +2,28 @@
 
 [简体中文](README.md) · **English**
 
-Local AI is a Windows desktop app for people who want to work with documents on their own computer, make short videos, or translate games into Chinese. You can pin a favorite prompt for reading PDFs with a local model or turn a scene description into a video. When translating RPG Maker and Unity games, you can reuse earlier translations and keep character and item names consistent with a glossary.
+Local AI is an open-source Windows app for chatting with local GGUF models, making short videos with ComfyUI, and translating games and comics into Simplified Chinese. Ask questions about a PDF on your own PC. For translation, choose a local model or a cloud service separately for each task.
 
-**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [Laptop use](#using-local-ai-on-a-laptop) · [Workspace customization](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Installation and upgrades (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases)
+**[Download for Windows](https://github.com/luokow/Local-AI-Desktop/releases/latest)** · [New in development](#new-in-development) · [First chat](#start-your-first-chat) · [Laptop use](#using-local-ai-on-a-laptop) · [Workspaces](#customize-your-workspaces) · [Game translation](#reuse-translations-and-fill-gaps) · [Source and tests](#source-and-tests)
 
-[![Local AI chat window with controls for attachments, conversation instructions, and sending a message](docs/screenshots/en/chat.png)](docs/screenshots/en/chat.png)
+## New in development
+
+These features are available in the [development branch](https://github.com/luokow/Local-AI-Desktop/tree/feat/settings-gallery-column). The [1.0.12 installer](https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12) predates them. If you installed that release, jump to [your first chat](#start-your-first-chat). The linked guides are in Chinese.
+
+| Task | How it works in the development build |
+| --- | --- |
+| [Draw on two earlier chats](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/chat-edit-and-reuse.md#一条问题引用多段材料) | Use the date agreed on in a meeting and the tone of an earlier invitation. Automatic lookup stays within the current project. To choose the exact passages and how to use each one, open **More → Quote another chat**. |
+| [Turn replies into a document](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/chat-edit-and-reuse.md#把几轮回答合成当前稿) | Add an introduction, a table and a conclusion to **Current draft**. Reorder them, check each source, edit a single passage and export Markdown. Save the next step in **Chat progress** to pick up tomorrow. |
+| [Review related edits](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/chat-edit-and-reuse.md#更正前面的安排) | Move a meeting to 4:30 pm. If you agreed on a 15-minute lead time, review the suggested 4:15 pm reminder before accepting it. Edits apply just this once by default. |
+| [Ask about a screenshot](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/chat-edit-and-reuse.md#改问题和附件) | Attach a PNG or JPG with a vision-capable local model configured. The model receives the image for that turn only. Select it again to ask about the original image in a later turn. |
+| [Make a shot from two images](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/README.md#使用方式) | Drop in two images. The MiniMax H3 workflow uses them as the first and last frames by default. Let the app choose dimensions and sampling steps, try a quick preview, inspect the workflow and save its connections as a template. |
+| [Trim or mute a clip](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/tests/WorkspaceWindowProbe/video_natural.py) | Select a take, type “Keep the first 2 seconds” or “mute” and choose **Save copy**. Python and PyAV in the ComfyUI environment handle the edit locally, keeping the original and skipping generation. You can also set up the next shot from a paused frame. |
+| [Translate more game formats](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/game-text-formats-20261211.md) | Read and write text in supported Electron, TyranoScript, Ren’Py, Godot and Unreal games, or fill gaps in WOLF RPG Editor MTool translations. Support depends on the resource layout and packaging. See [tests on packaged games](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/game-release-validation-20261212.md). |
+| [Review translations and lettering](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/hanhua/README.md#本地翻译后的复核) | Check choices, placeholders and terminology in translated RPG Maker MV/MZ copies. If OCR misses a line in a comic, draw a box, reuse an earlier translation, preview the lettering and save just that page. |
 
 ## Start your first chat
+
+[![Local AI chat window with controls for attachments, conversation instructions, and sending a message](docs/screenshots/en/chat.png)](docs/screenshots/en/chat.png)
 
 1. On an **x64 PC running Windows 11 24H2 or later**, download `LocalAI-Setup-*.exe` from the release page. Run the installer, then open **Local AI** from the Start menu.
 2. To switch the app to English, open **设置 → 通用** (Settings → General). Under **界面语言** (Interface language), select **English**, then close and reopen Local AI.
@@ -53,10 +68,15 @@ These screenshots show the **Paper and Ink** (纸墨) theme in the Windows 1.0.9
 
 [Game translation tools and Unity compatibility notes (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/hanhua/README.md)
 
-## Source and optional integrations
+## Source and tests
 
-For maintenance of this branch, see the [Local AI update and release guide (Chinese)](local-chat/docs/local-ai-maintenance-sop.md) for feature checks, installer builds, upgrades, rollback and the release record template.
+- **Install or build a release.** [Installation and upgrades](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md) · [All releases](https://github.com/luokow/Local-AI-Desktop/releases) · [1.0.12 source](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12) · [Build the installer](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包). The setup guides are in Chinese.
+- **Try the development build.** The default branch contains an older client. Clone the development branch with the command below, then follow the [setup guide](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/docs/deploy-local-ai.md#3-克隆并生成配置) from the step that enters the project directory.
 
-- **Build the desktop app.** The [1.0.12 release source](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12) corresponds to the current installer release. See the [installer build instructions (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包) to package it, or the [source setup guide (Chinese)](docs/deploy-local-ai.md) to configure llama.cpp, model directories, and the WinUI development environment for this branch.
+  ```powershell
+  git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-AI-Desktop.git
+  ```
+
+- **Run checks.** The [maintenance guide](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/local-ai-maintenance-sop.md) covers each workspace. [Windows CI](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/.github/workflows/windows-ci.yml) checks English and Chinese UI resources, runs the [core tests](https://github.com/luokow/Local-AI-Desktop/tree/feat/settings-gallery-column/local-chat/tests/QwenLocalChat.Tests) and builds the WinUI app. The [installer workflow](https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/.github/workflows/windows-installer.yml) checks fresh installs, upgrades and launch.
 - **Use local memory with Codex.** The optional MemOS integration lets Codex save and retrieve memories across conversations through the Model Context Protocol (MCP). [MemOS setup (Chinese)](docs/deploy-local-ai.md#8-可选功能)
 - **License.** The source code is available under the [MIT License](LICENSE). Models and tools you download separately have their own licenses.
