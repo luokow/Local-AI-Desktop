@@ -7,7 +7,8 @@ namespace QwenLocalChat.Core;
 public static class WorkspaceHistoryPolicy
 {
     public static bool HasConversationContent(ConversationSession session)
-        => !string.IsNullOrWhiteSpace(session.DraftInput)
+        => session.Manuscript is { HasWork:true } || session.TaskProgress is { IsEmpty:false }
+        || session.DraftReference is not null || !string.IsNullOrWhiteSpace(session.DraftInput)
         || session.DraftAttachmentPaths.Any(path => !string.IsNullOrWhiteSpace(path))
         || session.PendingRecoveries.Any(recovery => recovery.HasContent)
         || session.History.Any(message => message.Role is "user" or "assistant"
@@ -20,8 +21,14 @@ public static class WorkspaceHistoryPolicy
     {
         if (!string.IsNullOrWhiteSpace(session.DraftInput))
             return ConversationSession.ShortTitle(session.DraftInput);
+        if (session.DraftReference is { } reference)
+            return ConversationSession.ShortTitle(reference.Title ?? reference.Excerpt ?? "");
         var draftFile = session.DraftAttachmentPaths.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path));
         if (draftFile is not null) return Path.GetFileName(draftFile);
+        if (session.Manuscript?.Parts.FirstOrDefault() is { } section)
+            return ConversationSession.ShortTitle(section.Text);
+        if (session.TaskProgress is { IsEmpty:false } progress)
+            return ConversationSession.ShortTitle(progress.Summary);
         var recovery = session.PendingRecoveries.LastOrDefault(item => item.HasContent);
         if (recovery is null) return null;
         return !string.IsNullOrWhiteSpace(recovery.Input)

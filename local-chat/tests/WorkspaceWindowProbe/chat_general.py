@@ -1,0 +1,195 @@
+"""Probe the ordinary Send action. Uses synthetic chats and a private loopback fixture only."""
+import re
+import time
+import run
+from chat_continuity import fixture, find, request, run_cases, session, wait_json
+
+FIRST = "我把两根线标为银杏和松树，银杏接左边，松树接右边。记得吗？"
+FOLLOW = "那第二根接哪边？"
+OLD = ["以后给老师发微信，用口语短句，称呼后直接说事，不寒暄，不署名。", "好。",
+       "以后写周报先写一句结论，再分点写依据。", "明白。"]
+
+
+def observe(exe, history, questions, window=8192, output=4096, narrow=False, pair_cost=500):
+    def configure(root):
+        (root / "chat-test-window").write_text(str(window), encoding="ascii")
+        (root / "chat-test-pair-cost").write_text(str(pair_cost), encoding="ascii")
+        settings_path = root / "local-chat/data/settings.json"
+        settings = run.get(settings_path)
+        settings.update(max_output_tokens=output, max_history_rounds=40)
+        run.put(settings_path, settings)
+        theme = "orbit" if narrow else "folio"
+        run.put(root / "local-chat/data/appearance.json", dict(PaletteId=theme, ArtworkId=theme, IconId=theme))
+        other = session("B", OLD)
+        other["title"] = "别的会话"
+        return [session("A", history), other]
+
+    with fixture(exe, configure) as (c, root, doc, req):
+        if narrow:
+            c.resize(810, 665)
+        (root / "reply-to-chat").touch()
+        trace = root / "chat-service-requests.txt"
+        observed = []
+        for i, question in enumerate(questions):
+            c.set_value("MessageInput", question)
+            before = trace.read_text().splitlines() if trace.exists() else []
+            req.unlink(missing_ok=True)
+            start = time.monotonic()
+            c.req("click", "SendButton")
+            sent = request(req)
+            elapsed = round(time.monotonic() - start, 3)
+            saved = find(wait_json(doc, lambda d: len(find(d)["history"]) == len(history) + (i+1)*2))
+            paths = trace.read_text().splitlines()[len(before):]
+            assert saved["history"][-2]["content"] == question
+            assert sent[-1] == dict(role="user", content=question)
+            assert not any(m["role"] == "system" for m in sent), sent
+            assert paths.count("/v1/chat/completions") == 1, paths
+            observed.append(dict(messages=sent, maxTokens=run.get(req)["max_tokens"],
+                                 tokenCounts=paths.count("/tokenize"), sendToRequest=elapsed,
+                                 generationCalls=paths.count("/v1/chat/completions"),
+                                 savedMessages=len(saved["history"])))
+        return observed
+
+
+def normal(exe):
+    first, second = observe(exe, [], [FIRST, FOLLOW], narrow=True)
+    assert first["messages"] == [dict(role="user", content=FIRST)]
+    assert [m["content"] for m in second["messages"]] == [FIRST, "private-window-ok", FOLLOW]
+    assert first["tokenCounts"] == second["tokenCounts"] == 1
+    return [first, second]
+
+
+def constrained(exe):
+    previous = ["鱼缸里有三条灯鱼和一只螺。", "那就是三条鱼和一只螺。"]
+    sample, = observe(exe, previous, ["如果再加两条同样的鱼，现在一共有几条鱼？"], window=4096)
+    assert [m["content"] for m in sample["messages"][:-1]] == previous, sample
+    assert sample["maxTokens"] == 4096 - 256 - 532, sample
+    return sample
+
+
+def pronoun(exe):
+    previous = ["我把临时项目取名叫雾岛，路径是 north。", "记好了。"]
+    sample, = observe(exe, previous, ["它的代号是什么？"], window=2048)
+    assert [m["content"] for m in sample["messages"][:-1]] == previous, sample
+    assert sample["maxTokens"] == 2048 - 256 - 532, sample
+    return sample
+
+
+def long_history(exe):
+    history = [s for i in range(40) for s in (f"我把第{i}号文件放在哪儿？", f"在第{i}层。")]
+    sample, = observe(exe, history, ["最后那一个呢？"])
+    assert [m["content"] for m in sample["messages"][:-1]] == history[-14:], sample
+    assert sample["tokenCounts"] <= 11 and sample["savedMessages"] == 82, sample
+    return sample
+
+
+def long_reply(exe):
+    # A real long message is saved and displayed. The fixture supplies its
+    # deterministic token cost so this boundary test is independent of vocabulary.
+    body = "第一项找叶子，第二项辨鸟声，第三项看云。\n" + "\n".join(
+        f"第{i}次观察，记录地点、周围的声音和天气，与上一次对照。" for i in range(1, 151))
+    previous = ["给我一组适合徒步时玩的观察游戏，附观察清单。", body]
+    sample, = observe(exe, previous, ["第三项怎么玩？"], pair_cost=4050)
+    assert [m["content"] for m in sample["messages"][:-1]] == previous, sample
+    assert sample["maxTokens"] == 8192 - 410 - 4082 and sample["tokenCounts"] == 1, sample
+    return sample
+
+
+def no_implicit_style(exe):
+    questions = ["帮我给李老师写一条微信，样品已经收到，测试时间还没定。",
+                 "帮我整理一份周报，接口已联通，导入失败的原因还在查，明天下午再同步结果。"]
+    answers = observe(exe, [], questions)
+    assert [len(a["messages"]) for a in answers] == [1, 3]
+    return answers
+
+
+def observe_wait(exe):
+    with fixture(exe, lambda _: [session("A", [])]) as (c, root, doc, req):
+        c.set_value("MessageInput", "小行星和彗星有哪些区别？")
+        c.click("SendButton")
+        request(req)
+        start = time.monotonic()
+        status = lambda: c.req("value", "ChatWorkspaceStatus")["value"]
+        before = status()
+        c.set_value("MessageInput", "再简单一点")
+        time.sleep(2.35)
+        during = status()
+        waited = round(time.monotonic() - start, 3)
+        assert not find(run.get(doc))["history"], "did not hold the first response"
+        (root / "reply-to-chat").touch()
+        wait_json(doc, lambda d: len(find(d)["history"]) == 2)
+        time.sleep(.25)
+        after = status()
+        time.sleep(1.1)
+        assert status() == after and c.req("value", "MessageInput")["value"] == "再简单一点"
+        return dict(before=before, during=during, after=after, waited=waited)
+
+
+def waiting(exe):
+    sample = observe_wait(exe)
+    elapsed = re.search(r"(\d+)s", sample["during"])
+    assert elapsed and 1 <= int(elapsed[1]) <= sample["waited"] + 1, sample
+    return sample
+
+
+def wait_stop(exe):
+    def configure(root):
+        (root / "local-chat/data/ui-language.txt").write_text("en-US", encoding="utf-8")
+        return [session("A", []), session("B", ["旧问题", "旧回答"], draftInput="另一份草稿")]
+    with fixture(exe, configure) as (c, root, doc, req):
+        c.resize(810, 665)
+        c.set_value("MessageInput", "What is an eclipse?")
+        c.click("SendButton")
+        request(req)
+        status = lambda: c.req("value", "ChatWorkspaceStatus")["value"]
+        time.sleep(1.3)
+        current = status()
+        assert "Generating" in current and re.search(r"[1-9]\d*s", current), current
+        c.select("SessionPicker", "B")
+        run.wait_value(c, "MessageInput", "另一份草稿")
+        away = status()
+        time.sleep(1.25)
+        assert status() == away and "Generating" not in away, (away, status())
+        c.select("SessionPicker", "A")
+        c.click("SendButton")
+        (root / "reply-to-chat").touch()
+        run.wait_value(c, "MessageInput", "What is an eclipse?")
+        stopped = status()
+        time.sleep(1.25)
+        assert "stopped" in stopped.lower() and status() == stopped, (stopped, status())
+        assert not find(run.get(doc))["history"]
+        return dict(current=current, away=away, stopped=stopped)
+
+
+def first_fragment(exe):
+    def configure(root):
+        path = root / "local-chat/data/settings.json"
+        run.put(path, dict(run.get(path), stream_responses=True))
+        (root / "enable-stream-reading").touch()
+        (root / "one-stream-fragment").touch()
+        return [session("A", [])]
+    with fixture(exe, configure) as (c, root, doc, req):
+        c.set_value("MessageInput", "请举一个例子。")
+        c.click("SendButton")
+        request(req)
+        try:
+            deadline = time.monotonic() + 3
+            while not c.req("contains", "流式内容")["contains"]:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("The first fragment is waiting for another part to arrive")
+                time.sleep(.04)
+            assert not find(run.get(doc))["history"]
+        finally:
+            (root / "stream-continue").touch()
+        reply = find(wait_json(doc, lambda d: len(find(d)["history"]) == 2))["history"][1]["content"]
+        assert reply.count("流式内容") == 1 and reply.endswith("最终一段。")
+        return dict(visibleBeforeNext=True, answer=reply)
+
+
+CASES = dict(general_normal=normal, general_constrained=constrained, general_pronoun=pronoun,
+             general_long=long_history, general_long_reply=long_reply,
+             general_no_implicit_style=no_implicit_style, general_waiting=waiting,
+             general_wait_stop=wait_stop, general_first_fragment=first_fragment)
+
+if __name__ == "__main__":
+    run_cases(CASES)

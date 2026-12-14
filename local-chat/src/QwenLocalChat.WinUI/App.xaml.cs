@@ -17,6 +17,17 @@ namespace QwenLocalChat_WinUI;
 public partial class App : Application
 {
     private static int _redirectedActivationPending;
+    private static bool _presented;
+    internal static bool IsPresented => _presented;
+    internal static WorkspaceStartup? Startup { get; private set; }
+
+    internal static WorkspaceStartup? TakeStartup()
+    {
+        var startup = Startup;
+        Startup = null; // A recovery attempt must discover the newly selected root.
+        return startup;
+    }
+
     /// <summary>
     /// The main application window. Use <c>App.Window</c> from any class that needs
     /// the window reference (for dialogs, pickers, interop, etc.).
@@ -48,9 +59,10 @@ public partial class App : Application
     /// <summary>
     /// Initializes the singleton application object.
     /// </summary>
-    public App()
+    internal App(WorkspaceStartup? startup)
     {
-        UiLanguage.Initialize();
+        Startup = startup;
+        UiLanguage.Initialize(startup?.Paths);
         InitializeComponent();
     }
 
@@ -60,17 +72,27 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        Window = new MainWindow();
+        var window = new MainWindow();
+        Window = window;
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        Window.Activate();
+        window.PrepareForActivation();
+        // Allow the first page layout to run before showing the native window.
+        if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Show))
+            Show();
 
-        if (Interlocked.Exchange(ref _redirectedActivationPending, 0) != 0)
-            BringMainWindowToFrontOnUiThread();
+        async void Show()
+        {
+            try { await window.ShowWorkspaceAsync(); }
+            finally { StartupMark.Dismiss(); }
+            _presented = true;
+            if (Interlocked.Exchange(ref _redirectedActivationPending, 0) != 0)
+                BringMainWindowToFrontOnUiThread();
+        }
     }
 
     private static void BringMainWindowToFrontOnUiThread()
     {
-        if (Window is MainWindow window)
+        if (_presented && Window is MainWindow window)
             window.BringToFront();
     }
 }

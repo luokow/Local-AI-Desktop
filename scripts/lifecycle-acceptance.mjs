@@ -54,6 +54,10 @@ function parseText(result) {
 const requestOptions = { timeout: 600_000 };
 try {
   await client.connect(transport);
+  const advertised = (await client.listTools()).tools;
+  const healthTool = advertised.find((tool) => tool.name === "memos_health");
+  assert.equal(healthTool?.annotations?.readOnlyHint, true, "health is a non-mutating status probe");
+  assert.notEqual(advertised.find((tool) => tool.name === "memos_remember")?.annotations?.readOnlyHint, true, "remember writes a trace");
   const loaded = await loadModelServiceConfig({ root });
   const before = await probeModelService(loaded.config, root);
   const health = parseText(await client.callTool({ name: "memos_health", arguments: {} }, undefined, requestOptions));

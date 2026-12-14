@@ -108,6 +108,13 @@ public sealed record TextModelSettingsCard
     [JsonPropertyName("client_repetition_guard")]
     public bool ClientRepetitionGuard { get; init; }
 
+    /// <summary>
+    /// Lets the supported local Qwen4 profile choose a small per-request thinking effort.
+    /// It is deliberately off by default so existing manual reasoning choices stay intact.
+    /// </summary>
+    [JsonPropertyName("auto_reasoning")]
+    public bool AutoReasoning { get; init; }
+
     [JsonPropertyName("request_timeout_seconds")]
     public int RequestTimeoutSeconds { get; init; } = 900;
 
@@ -134,6 +141,7 @@ public sealed record TextModelSettingsCard
             AutoTightenOutputTokens = settings.AutoTightenOutputTokens,
             SegmentedLongForm = settings.SegmentedLongForm,
             ClientRepetitionGuard = settings.ClientRepetitionGuard,
+            AutoReasoning = false,
             RequestTimeoutSeconds = settings.RequestTimeoutSeconds,
             MaxHistoryRounds = settings.MaxHistoryRounds,
             ChatAttachments = settings.ChatAttachments ?? ChatAttachmentPolicy.SafeDefaults,

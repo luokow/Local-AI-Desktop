@@ -27,13 +27,24 @@
 
 ## 从源码生成安装包
 
+维护者先按[总 SOP](local-ai-maintenance-sop.md#核对现状)确认源码范围、已安装版本和目标版本。下面从仓库根执行。为本轮显式传入版本，公开发布时也要核对工作流实际使用的版本。
+
 构建机需要项目固定的 .NET 10 SDK、Windows SDK 10.0.26100、Inno Setup 6.7 或更高的 6.x 版本。运行以下命令，输出位于仓库的 `artifacts\releases`。
 
 ```powershell
-.\local-chat\tools\build-release-installer.ps1 -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+$version = Read-Host 'Target release version'
+.\local-chat\tools\build-release-installer.ps1 -Version $version -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
 打包脚本从固定版本的[官方 llama.cpp 发布页](https://github.com/ggml-org/llama.cpp/releases/tag/b13004)下载 CPU 后端并校验 SHA-256。可用 `-BackendDirectory` 指向已有官方 ZIP 和许可证缓存，以便离线重复构建。安装目录内保留本项目、llama.cpp 和 LLVM OpenMP 的许可证，另在 `ThirdPartyNotices` 下列出 .NET 和 NuGet 依赖的许可信息。
+
+### 隔离构建后的临时目录清理
+
+在系统临时目录另建源码和打包副本时，创建时记下本轮副本的绝对路径。安装包、安装回执和后续构建还要复用的基线单独保留。安装版验收通过并释放测试进程后，核对待清目录归属、路径、占用和重解析点，只处理本轮已用完的副本。
+
+检查、删除、复核分三次调用。先用 `Get-ChildItem -LiteralPath $path -Force` 查全隐藏项，确认范围和保留项。若把检查和删除写在同一个条件块里，Windows 执行器可能把检查用的 `-Force` 也算到删除上。单凭 `blocked by policy` 无法判断是否经过自动审批。
+
+对已核实、未发生变化的普通副本，单独按绝对路径逐个执行 `Remove-Item -LiteralPath $path -Recurse -ErrorAction Stop`。已确认的空目录省去 `-Recurse`。最后另行用 `Test-Path -LiteralPath $path` 确认目录消失，重验保留项。遇到只读、占用、范围变化或策略拒绝时，保留目标和具体报错。
 
 ## 公开发布前核验候选包
 

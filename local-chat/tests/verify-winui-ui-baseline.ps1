@@ -9,6 +9,7 @@ $appXamlPath = Join-Path $root 'src\QwenLocalChat.WinUI\App.xaml'
 $mainWindowXamlPath = Join-Path $root 'src\QwenLocalChat.WinUI\MainWindow.xaml'
 $mainPagePath = Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.xaml'
 $mainPageSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.xaml.cs'
+$transcriptScrollingSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.TranscriptScrolling.cs'
 $navigationSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.Navigation.cs'
 $mainWindowSourcePath = Join-Path $root 'src\QwenLocalChat.WinUI\MainWindow.xaml.cs'
 $appearanceThemePath = Join-Path $root 'src\QwenLocalChat.WinUI\AppearanceTheme.cs'
@@ -55,7 +56,8 @@ $workspaceMetricsSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $workspac
 [xml]$winuiProject = Get-Content -Raw -Encoding UTF8 -LiteralPath $winuiProjectPath
 $markdownPresenterSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $markdownPresenterPath
 $mainPageSource = (Get-Content -Raw -Encoding UTF8 -LiteralPath $mainPageSourcePath) + [Environment]::NewLine +
-    (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.ReadingLayout.cs'))
+    (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.ReadingLayout.cs')) + [Environment]::NewLine +
+    (Get-Content -Raw -Encoding UTF8 -LiteralPath $transcriptScrollingSourcePath)
 $navigationSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $navigationSourcePath
 $mainWindowSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $mainWindowSourcePath
 $videoPanelSource = (Get-Content -Raw -Encoding UTF8 -LiteralPath $videoPanelSourcePath) + [Environment]::NewLine +
@@ -318,20 +320,95 @@ if ($null -eq $streamingText -or $streamingText.IsTextSelectionEnabled -ne 'True
     throw 'Streaming replies must use one selectable plain-text owner before final Markdown presentation.'
 }
 
-$copyButton = $transcript.SelectSingleNode(".//xaml:Button[@AutomationProperties.AutomationId='CopyMessageButton']", $pageNs)
-if ($null -eq $copyButton) { throw 'Whole-message copy button is missing.' }
-Require-Equal '{x:Bind Text}' $copyButton.Tag 'Whole-message copy button must receive the complete source message.'
-Require-Equal $baseline.interaction.wholeMessageCopy.automationName $copyButton.Attributes['AutomationProperties.Name'].Value 'Whole-message copy button accessibility name drifted.'
-Require-Equal "{StaticResource $($baseline.interaction.wholeMessageCopy.style)}" $copyButton.Style 'Whole-message copy button style drifted.'
-Require-Equal $baseline.interaction.wholeMessageCopy.visibilityBinding $copyButton.Visibility 'Whole-message copy visibility binding drifted.'
-$copyButtonParent = $copyButton.ParentNode
-Require-Equal 'StackPanel' $copyButtonParent.LocalName 'Whole-message copy button must share the assistant label row.'
-Require-equal 'Horizontal' $copyButtonParent.Orientation 'Whole-message copy button must sit beside the assistant label.'
+$copyButton = $markdownPresenter.SelectSingleNode("following-sibling::xaml:StackPanel[@Visibility='{x:Bind CopyVisibility, Mode=OneWay}']/local:MessageCopyButton[@AutomationProperties.AutomationId='{x:Bind CopyAutomationId}']", $pageNs)
+if ($null -eq $copyButton) { throw 'Message copy must be available in the action row after the body of the turn.' }
+Require-Equal '{x:Bind Text, Mode=OneWay}' $copyButton.CopyText 'Copy must receive the current message, including newly generated text.'
+Require-Equal '{x:Bind CopyLabel}' $copyButton.AutomationLabel 'Message copy must expose whether it copies a reply or a question.'
+Require-Equal '{StaticResource CopyMessageButtonStyle}' $copyButton.Style 'The footer copy action must remain a compact icon action.'
+Require-Equal ([string][char]0xE8C8) $copyButton.IconGlyph 'The footer copy action must expose the compact copy glyph.'
+Require-Equal 'True' $copyButton.IconOnly 'The footer copy action must not reserve a visible text label.'
+foreach ($border in $transcript.SelectNodes('.//xaml:Border[@Padding]', $pageNs)) {
+    if ($border.Padding -match '(^|,)(36|40|96)(,|$)') {
+        throw 'Transcript prose must not retain a persistent copy gutter beside prose or code.'
+    }
+}
+if ($markdownPresenterSource -match 'new GridLength\(40\)|codeCopyGutter') {
+    throw 'Markdown code must not reserve a dedicated copy gutter.'
+}
+
+$navigationRail = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='TranscriptNavigationRail']", $pageNs)
+if ($null -eq $navigationRail) { throw 'Transcript navigation rail is missing.' }
+$latestNavigation = $mainPage.SelectSingleNode("//*[@AutomationProperties.AutomationId='GoToLatestTranscriptButton']", $pageNs)
+if ($null -eq $latestNavigation) { throw 'Transcript navigation rail must retain the return-to-latest action.' }
+$railActions = $mainPage.SelectSingleNode("//xaml:StackPanel[@x:Name='TranscriptRailActions']", $pageNs)
+if ($null -eq $railActions -or $null -eq $railActions.SelectSingleNode("ancestor::xaml:Grid[@x:Name='TranscriptNavigationRail']", $pageNs)) {
+    throw 'Hover copy actions must be hosted by the right-side transcript navigation rail.'
+}
+if ([int]$railActions.GetAttribute('Grid.Row') -le [int]$latestNavigation.GetAttribute('Grid.Row')) {
+    throw 'Hover copy actions must stay below the return-to-latest navigation action.'
+}
+$fixedActionSlots = @($railActions.SelectNodes('xaml:Border', $pageNs))
+if ($fixedActionSlots.Count -ne 2) { throw 'The fixed rail must reserve one slot for whole-message copy and one for code copy.' }
+foreach ($slot in $fixedActionSlots) {
+    Require-Equal '32' $slot.Height 'A fixed rail copy slot must keep its height while its icon is hidden.'
+    Require-Equal 'Transparent' $slot.Background 'A fixed rail copy slot must not paint over the reading surface.'
+}
+$legacyActionLayer = $mainPage.SelectSingleNode("//*[@x:Name='TranscriptMessageActionLayer']", $pageNs)
+if ($null -ne $legacyActionLayer) { throw 'Hover copy actions must not remain in a message-edge overlay.' }
+
+$visibleReadingCopy = $mainPage.SelectSingleNode("//*[@AutomationProperties.AutomationId='TranscriptVisibleMessageCopyAction']", $pageNs)
+if ($null -eq $visibleReadingCopy) {
+    throw 'A long reply needs a whole-message copy action for its body-hover state.'
+}
+$visibleReadingHost = $visibleReadingCopy.SelectSingleNode('parent::xaml:Border', $pageNs)
+Require-Equal 'Transparent' $visibleReadingHost.Background 'The visible reading copy action must not cover prose with an opaque surface.'
+if ($null -eq $visibleReadingHost.SelectSingleNode("parent::xaml:StackPanel[@x:Name='TranscriptRailActions']", $pageNs)) {
+    throw 'The whole-message hover copy action must be in the fixed rail action slot.'
+}
+Require-Equal 'Collapsed' $visibleReadingCopy.Visibility 'The body-hover copy action must be absent until the pointer enters its message.'
+$visibleCodeCopy = $mainPage.SelectSingleNode("//*[@AutomationProperties.AutomationId='TranscriptVisibleCodeCopyAction']", $pageNs)
+if ($null -eq $visibleCodeCopy) {
+    throw 'A long code block needs its own body-hover copy action.'
+}
+if ($null -eq $visibleCodeCopy.SelectSingleNode("ancestor::xaml:StackPanel[@x:Name='TranscriptRailActions']", $pageNs)) {
+    throw 'The code hover copy action must be in the fixed rail action slot.'
+}
+Require-Equal 'Collapsed' $visibleCodeCopy.Visibility 'The code hover copy action must be absent until its code block is under the pointer.'
+foreach ($action in @($visibleReadingCopy, $visibleCodeCopy)) {
+    Require-Equal '{StaticResource CopyMessageButtonStyle}' $action.Style 'Body-hover copy actions must remain compact icons.'
+    Require-Equal 'True' $action.IconOnly 'Body-hover copy actions must not reserve a visible text label.'
+    if ([string]::IsNullOrWhiteSpace($action.IconGlyph)) {
+        throw 'Body-hover copy actions need a compact glyph.'
+    }
+}
+Require-Equal ([string][char]0xE8C8) $visibleReadingCopy.IconGlyph 'Whole-message body-hover copy must use the copy glyph.'
+foreach ($handler in @('TranscriptHost_PointerMoved', 'TranscriptHost_PointerExited', 'RefreshTranscriptHoveredMessageAction')) {
+    if ($mainPageSource -notmatch [regex]::Escape($handler)) {
+        throw "Message-body copy must route pointer ownership through $handler."
+    }
+}
+if ($mainPageSource -match 'reserved left gutter|actionWidth.*96|CopyMessageTextButtonStyle') {
+    throw 'Message-body copy must not retain the permanent text-gutter implementation.'
+}
+foreach ($railShortcut in @(
+    @{ Id = 'ChatModeItem'; Key = 'Number1' },
+    @{ Id = 'VideoModeItem'; Key = 'Number2' },
+    @{ Id = 'HanhuaModeItem'; Key = 'Number3' }
+)) {
+    $railItem = $mainPage.SelectSingleNode("//*[@AutomationProperties.AutomationId='$($railShortcut.Id)']", $pageNs)
+    $accelerator = $railItem.SelectSingleNode('xaml:ListViewItem.KeyboardAccelerators/xaml:KeyboardAccelerator', $pageNs)
+    if ($null -eq $accelerator) { throw "Left-rail item $($railShortcut.Id) must own its shortcut hint." }
+    Require-Equal $railShortcut.Key $accelerator.Key "Left-rail item $($railShortcut.Id) shortcut key drifted."
+}
+
+$readAction = $markdownPresenter.SelectSingleNode("following-sibling::xaml:StackPanel[@Visibility='{x:Bind CopyVisibility, Mode=OneWay}']/xaml:Button[@AutomationProperties.AutomationId='AssistantMessageReadAction']", $pageNs)
+if ($null -eq $readAction) { throw 'Assistant replies must retain the adjacent full-response reading action.' }
+Require-Equal '{x:Bind ReadVisibility, Mode=OneWay}' $readAction.Visibility 'The full-response reading action must belong only to assistant replies.'
+Require-Equal '{x:Bind}' $readAction.Tag 'The reading action must stay bound to the response it opens.'
 
 # Glyph-only actions need a pointer description as well as an accessibility name.
 # These controls deliberately have no visible label at normal density.
 foreach ($action in @(
-    @{ Document = $mainPage; Namespace = $pageNs; Id = 'CopyMessageButton' },
     @{ Document = $mainPage; Namespace = $pageNs; Id = 'EditUserMessageButton' },
     @{ Document = $mainPage; Namespace = $pageNs; Id = 'ChatInputInfoButton' },
     @{ Document = $videoPanel; Namespace = $videoNs; Id = 'VideoPreviewSizeButton' }
@@ -465,12 +542,15 @@ $videoModeHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='VideoModeHost'
 if ($videoModeHost.HasAttribute('Padding')) { throw 'Video mode host must not introduce bottom padding that misaligns the shared footer.' }
 $hanhuaHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='HanhuaModeHost']/local:HanhuaPanel[@x:Name='HanhuaPanel']", $pageNs)
 if ($null -eq $hanhuaHost) { throw 'Hanhua mode must remain inside the shared page shell so the mode selector stays reachable.' }
+foreach ($panel in @($videoHost, $hanhuaHost)) {
+    Require-Equal 'False' $panel.GetAttribute('Load', 'http://schemas.microsoft.com/winfx/2006/xaml') 'Inactive workspaces must stay deferred until requested.'
+}
 $hanhuaModeHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='HanhuaModeHost']", $pageNs)
 if ($hanhuaModeHost.HasAttribute('Padding')) { throw 'Hanhua mode host must not introduce bottom padding that misaligns the shared footer.' }
 if ($mainPageSource -notmatch 'SelectedWorkspace == ChatModeItem') {
     throw 'Chat visibility must key off the selected chat mode item, not merely not-video.'
 }
-if ($mainPageSource -notmatch 'HanhuaPanel\.IsBusy' -or $mainPageSource -notmatch 'PrepareForHanhuaGpuAsync') {
+if ($mainPageSource -notmatch 'HanhuaPanel\?\.IsBusy == true' -or $mainPageSource -notmatch 'PrepareForHanhuaGpuAsync') {
     throw 'Main page must arbitrate chat/video against an in-flight hanhua job.'
 }
 
@@ -821,9 +901,18 @@ if ($mainPageSource -notmatch 'ComposerTextBoxLayout\.Apply\(InputBox, ActualHei
 }
 $chatTaskStatusSurface = $mainPage.SelectSingleNode("//local:WorkspaceSurface[@x:Name='ChatTaskStatusSurface']", $pageNs)
 $chatNotice = $mainPage.SelectSingleNode("//xaml:TextBlock[@x:Name='NoticeText']", $pageNs)
-if ($null -eq $chatTaskStatusSurface -or $null -eq $chatNotice -or $chatNotice.ParentNode -ne $chatTaskStatusSurface) {
+$chatStatusRow = $mainPage.SelectSingleNode("//local:WorkspaceSurface[@x:Name='ChatTaskStatusSurface']/xaml:Grid", $pageNs)
+if ($null -eq $chatTaskStatusSurface -or $null -eq $chatStatusRow -or $null -eq $chatNotice -or
+    $chatNotice.ParentNode -ne $chatStatusRow -or $chatStatusRow.ParentNode -ne $chatTaskStatusSurface) {
     throw 'Chat notices must own a dedicated status surface above the transcript.'
 }
+$chatStatusActions = $chatStatusRow.SelectSingleNode("xaml:StackPanel[@Grid.Column='1']", $pageNs)
+if ($null -eq $chatStatusActions) { throw 'Chat status actions must sit beside the notice.' }
+Require-Equal '{StaticResource WorkspaceStatusActionsStyle}' $chatStatusActions.Style 'Chat must use the shared status-actions layout.'
+$chatNoticeAction = $chatStatusActions.SelectSingleNode("xaml:Button[@x:Name='ChatNoticeAction']", $pageNs)
+if ($null -eq $chatNoticeAction -or $chatNoticeAction.Visibility -ne 'Collapsed' -or
+    $chatNoticeAction.Click -ne 'ChatNoticeAction_Click') { throw 'Chat notice action must be opt-in for the current notice.' }
+Require-Equal '{StaticResource ToolbarButtonStyle}' $chatNoticeAction.Style 'Chat notice actions must use a compact button.'
 Require-Equal '{StaticResource WorkspaceStatusSurfaceStyle}' $chatTaskStatusSurface.Style 'Chat status must use the shared workspace status surface.'
 Require-Equal '{StaticResource WorkspaceStatusSurfaceStyle}' $chatTaskStatusSurface.Style 'Chat must use the shared status height.'
 Require-Equal '{StaticResource WorkspaceStatusTextStyle}' $chatNotice.Style 'Chat status must use the same selectable display style as video and hanhua.'
@@ -868,9 +957,8 @@ foreach ($panelContract in @(
         throw "$($panelContract.Name) must expose an explicit per-workspace notice entry point."
     }
 }
-$rebuildThenAnchor = [regex]::Match($mainPageSource, 'RebuildVisibleTranscriptFromSession\(gen\.Session, liveGen:\s*null\);[\s\S]{0,200}RestoreQuestionAnchorAfterRebuild').Success -and
-    [regex]::Match($mainPageSource, 'RestoreQuestionAnchorAfterRebuild[\s\S]{0,1000}ScrollTranscriptToQuestion').Success
-if (-not $rebuildThenAnchor) { throw 'Reply completion must scroll to the rebuilt question entry after canonical transcript rebuild.' }
+$latestButton = $mainPage.SelectSingleNode("//xaml:Button[@AutomationProperties.AutomationId='GoToLatestTranscriptButton']", $pageNs)
+if ($null -eq $latestButton) { throw 'Readers of older messages need a way to return to the latest message.' }
 foreach ($automationId in @('TextImportButton', 'ReleaseTextModelButton', 'VideoImportButton', 'ReleaseVideoModelButton', 'StartupModelSetting', 'StartupPageSetting')) {
     $node = $settingsPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $settingsNs)
     if ($null -eq $node) { throw "Required model-card control is missing: $automationId" }
@@ -1188,11 +1276,10 @@ Require-Equal $baseline.interaction.exitPrompt.secondaryAction $closeKeep.Conten
 Require-Equal $baseline.interaction.exitPrompt.cancelAction $closeCancel.Content 'The exit prompt must retain cancel.'
 if ($mainWindowSource -notmatch 'SetNativeCaptionOverlayLayers\(int layerCount\)' -or
     $mainWindowSource -notmatch 'ApplyModalScrim' -or
-    $mainWindowSource -notmatch 'titleBar\.ButtonBackgroundColor\s*=\s*Tint\(_titleBarBackground\)' -or
+    $mainWindowSource -notmatch 'titleBar\.ButtonBackgroundColor\s*=\s*Colors\.Transparent' -or
     $mainWindowSource -notmatch 'titleBar\.ButtonHoverBackgroundColor\s*=\s*Tint\(_titleBarAccent\)' -or
-    $mainWindowSource -notmatch 'titleBar\.InactiveBackgroundColor\s*=\s*Tint\(_titleBarBackground\)' -or
-    $mainWindowSource -notmatch 'titleBar\.ButtonInactiveBackgroundColor\s*=\s*Tint\(_titleBarBackground\)') {
-    throw 'Native caption buttons must retain the active theme or shared modal scrim when the window loses focus.'
+    $mainWindowSource -notmatch 'titleBar\.ButtonInactiveBackgroundColor\s*=\s*Colors\.Transparent') {
+    throw 'Native caption buttons must let the same XAML background and modal scrim show through in both activation states. Verify live changes with theme_caption.py.'
 }
 if ($mainPageSource -notmatch 'RefreshNativeCaptionOverlay\(\)' -or
     $mainPageSource -notmatch 'ClosePromptOverlay\.IsHitTestVisible\s*\?\s*1\s*:\s*0' -or

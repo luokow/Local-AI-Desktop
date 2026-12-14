@@ -93,7 +93,7 @@ class PrivateDesktopActivator:
             if desktop:
                 if original_desktop:
                     user32.SetThreadDesktop(original_desktop)
-                desktop.CloseDesktop()
+                run.close_desktop(desktop)
             return
 
         self._ready.set()
@@ -135,7 +135,7 @@ class PrivateDesktopActivator:
             if desktop:
                 if original_desktop and not user32.SetThreadDesktop(original_desktop):
                     raise ctypes.WinError(ctypes.get_last_error())
-                desktop.CloseDesktop()
+                run.close_desktop(desktop)
 
     def activate_helper(self):
         return self._activate("helper", self._window)

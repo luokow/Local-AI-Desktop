@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import unity_xuat
+import local_qwen
 
 TOOLS = Path(__file__).resolve().parent
 PACK = TOOLS.parent
@@ -15,6 +16,9 @@ CLICK = (TOOLS / "one_click_unity.py").read_text(encoding="utf-8")
 
 
 class UnityXuatTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.addCleanup(local_qwen.enable_progress, local_qwen.PROGRESS_JSONL)
+
     def test_tskt_typewriter_prefix_keeps_complete_and_unknown_keys(self) -> None:
         import json
         import tempfile
@@ -884,7 +888,7 @@ class UnityXuatTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertFalse((unity_xuat.text_dir(root) / "00_ui.txt").exists())
 
-    def test_default_main_fills_after_install(self) -> None:
+    def test_default_main_refuses_unverified_existing_runtime(self) -> None:
         import tempfile
         import one_click_unity
 
@@ -898,8 +902,8 @@ class UnityXuatTests(unittest.TestCase):
             (plugin / "XUnity.AutoTranslator.Plugin.BepInEx-IL2CPP.dll").write_bytes(b"x")
             (root / "winhttp.dll").write_bytes(b"x")
             rc = one_click_unity.main(["--progress-jsonl", str(root)])
-            self.assertEqual(rc, 0)
-            self.assertTrue((unity_xuat.text_dir(root) / "00_ui.txt").is_file())
+            self.assertEqual(rc, 1)
+            self.assertFalse((unity_xuat.text_dir(root) / "00_ui.txt").is_file())
 
     def test_fill_main_does_not_install_plugins(self) -> None:
         import tempfile

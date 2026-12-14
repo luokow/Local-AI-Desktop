@@ -77,6 +77,9 @@
                         </Grid>
                     </StackPanel>
                     <TextBlock x:Name="HanhuaStatusDetails" Grid.Row="1" Margin="0,4,0,0" Text="" Style="{StaticResource WorkspaceStatusTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <Button x:Name="RestoreQueuedButton" Grid.Column="1" Grid.RowSpan="2"
+                            AutomationProperties.AutomationId="HanhuaRestoreQueued" Visibility="Collapsed"
+                            VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" Click="RestoreQueued_Click" />
                     <Button x:Uid="HanhuaPanelHanhuaErrorDetailsButton" x:Name="HanhuaErrorDetailsButton" Grid.Column="1" Grid.RowSpan="2" AutomationProperties.AutomationId="HanhuaErrorDetailsButton" AutomationProperties.Name="复制完整汉化错误" Content="复制详情" Click="ErrorDetailsButton_Click" Visibility="Collapsed" VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" />
                 </Grid>
             </local:WorkspaceSurface>
@@ -232,6 +235,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button x:Uid="HanhuaPanelOpenHanhuaOutputButton" x:Name="OpenHanhuaOutputButton" AutomationProperties.AutomationId="OpenHanhuaOutputButton" AutomationProperties.Name="打开汉化结果" Content="打开结果" Click="OpenOutputButton_Click" IsEnabled="False" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Name="HanhuaSaveImageButton" AutomationProperties.AutomationId="HanhuaSaveImageButton" Visibility="Collapsed" Click="SaveImageButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                    <Button x:Name="HanhuaReviewButton" AutomationProperties.AutomationId="HanhuaReviewButton" Visibility="Collapsed" Click="ReviewGame_Click" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Uid="HanhuaPanelCatchUpHanhuaButton" x:Name="CatchUpHanhuaButton" AutomationProperties.AutomationId="HanhuaCatchUpButton" AutomationProperties.Name="补翻译" Content="补翻译" Click="CatchUpButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="为图片补未译对白和缺页，或为旧版 Unity 汉化补填已有记录。" />
                     <Button x:Uid="HanhuaPanelCancelHanhuaButton" x:Name="CancelHanhuaButton" AutomationProperties.AutomationId="CancelHanhuaButton" AutomationProperties.Name="取消汉化" Content="取消" Click="StartOrCancel_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                 </StackPanel>
@@ -242,6 +246,11 @@
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreGlossaryItem" x:Name="HanhuaMoreGlossaryItem" AutomationProperties.AutomationId="HanhuaMoreGlossaryItem" Text="编辑本任务术语表" Click="HanhuaGlossaryButton_Click" />
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreOptionsItem" x:Name="HanhuaMoreOptionsItem" AutomationProperties.AutomationId="HanhuaMoreOptionsItem" Text="设置本任务选项" Click="FocusHanhuaTaskOptions_Click" />
                                 <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="HanhuaScreenshotItem" AutomationProperties.AutomationId="HanhuaScreenshotItem" Visibility="Collapsed" Click="ReviewGame_Click" />
+                                <MenuFlyoutItem x:Name="HanhuaUnityInspectItem" AutomationProperties.AutomationId="HanhuaUnityInspectItem" Visibility="Collapsed" Click="UnityAction_Click" />
+                                <MenuFlyoutItem x:Name="HanhuaUnityCatchUpItem" AutomationProperties.AutomationId="HanhuaUnityCatchUpItem" Visibility="Collapsed" Click="CatchUpButton_Click" />
+                                <MenuFlyoutItem x:Name="HanhuaUnityTermsItem" AutomationProperties.AutomationId="HanhuaUnityTermsItem" Visibility="Collapsed" Click="UnityAction_Click" />
+                                <MenuFlyoutItem x:Name="HanhuaUnityRestoreItem" AutomationProperties.AutomationId="HanhuaUnityRestoreItem" Visibility="Collapsed" Click="UnityAction_Click" />
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreResultItem" x:Name="HanhuaMoreResultItem" AutomationProperties.AutomationId="HanhuaMoreResultItem" Text="打开已有结果" Click="OpenOutputButton_Click" />
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreLogItem" x:Name="HanhuaMoreLogItem" AutomationProperties.AutomationId="HanhuaMoreLogItem" Text="查看任务日志" Click="FocusHanhuaJobLog_Click" />
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreInfoItem" AutomationProperties.AutomationId="HanhuaMoreInfoItem" Text="汉化目录说明" Click="ShowHanhuaComposerInfoFromMore_Click" />

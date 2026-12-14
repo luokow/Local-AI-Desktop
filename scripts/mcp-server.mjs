@@ -201,6 +201,7 @@ const tools = [
   },
   {
     name: "memos_health",
+    annotations: { readOnlyHint: true },
     description: "Report local MemOS, embedding, model, and D-drive data paths without making a cloud request.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },

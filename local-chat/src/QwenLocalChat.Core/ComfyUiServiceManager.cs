@@ -184,10 +184,30 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
 
     public async Task StopServiceAsync(CancellationToken cancellationToken = default)
     {
-        await StopOwnedAsync(cancellationToken);
-        if (LocalServicePort.HasNoListener(configuration.Port)) return;
+        // On Windows the venv launcher may exit before its Python child has released
+        // the socket. Never interpret a replacement listener as our old process.
+        await _startGate.WaitAsync(cancellationToken);
+        try
+        {
+            var wasOwned = OwnsModel;
+            await StopOwnedCoreAsync(cancellationToken);
+            if (LocalServicePort.HasNoListener(configuration.Port)) return;
+            if (wasOwned)
+            {
+                for (var retry = 0; retry < 20; retry++)
+                {
+                    await Task.Delay(100, cancellationToken);
+                    if (LocalServicePort.HasNoListener(configuration.Port)) return;
+                }
+                throw new InvalidOperationException($"视频进程已退出，但端口 {configuration.Port} 仍被占用，未关闭其他服务。");
+            }
+        }
+        finally { _startGate.Release(); }
         if (!await IsHealthyAsync(cancellationToken))
+        {
+            if (LocalServicePort.HasNoListener(configuration.Port)) return;
             throw new InvalidOperationException($"端口 {configuration.BindHost}:{configuration.Port} 仍有未能确认的服务，未执行关闭。");
+        }
 
         var pid = await QwenServiceManager.TryFindListeningPidAsync(configuration.Port, cancellationToken);
         if (pid is null)

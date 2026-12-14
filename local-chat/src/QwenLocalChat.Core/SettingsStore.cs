@@ -85,6 +85,10 @@ public sealed record VideoGenerationSettings
     [JsonPropertyName("lora_strength")]
     public double LoraStrength { get; init; } = 0.8;
 
+    [JsonPropertyName("workflow")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VideoWorkflowTuning? Workflow { get; init; }
+
     public static VideoGenerationSettings SafeDefaults { get; } = new();
 
     public VideoGenerationSettings Normalized()
@@ -131,6 +135,15 @@ public sealed record VideoGenerationOverrides
     public bool? LoraEnabled { get; init; }
     public double? LoraStrength { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VideoWorkflowTuning? Workflow { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QualityMode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AutomaticMedia { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AutomaticDuration { get; init; }
+
     public VideoGenerationSettings ApplyTo(VideoGenerationSettings defaults)
     {
         ArgumentNullException.ThrowIfNull(defaults);
@@ -144,6 +157,7 @@ public sealed record VideoGenerationOverrides
             RandomSeed = RandomSeed ?? defaults.RandomSeed,
             LoraEnabled = LoraEnabled ?? defaults.LoraEnabled,
             LoraStrength = LoraStrength ?? defaults.LoraStrength,
+            Workflow = Workflow,
         };
     }
 }

@@ -6,6 +6,8 @@
     <DebugType>none</DebugType>
 </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="VideoClipWorker.py" LogicalName="VideoClipWorker.py" />
+    <EmbeddedResource Include="VideoCreationInspectWorker.py" LogicalName="VideoCreationInspectWorker.py" />
     <PackageReference Include="Markdig" Version="1.1.2" />
     <PackageReference Include="PdfPig" Version="0.1.15" />
   </ItemGroup>

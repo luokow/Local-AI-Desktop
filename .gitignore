@@ -16,6 +16,8 @@ package-static-2.0.12/
 local-chat/data/
 local-chat/diagnostics/
 hanhua/work/
+hanhua/tools/vendor/repak/oo2core_9_win64.dll
+hanhua/tools/vendor/retoc/oo2core_9_win64.dll
 hanhua/**/__pycache__/
 hanhua/*-cn/
 local-chat/QwenLocalChat.exe

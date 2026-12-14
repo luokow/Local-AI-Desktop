@@ -50,6 +50,7 @@ public sealed class ConversationSessionStore(string path)
                 activeId = sessions[0].Id;
 
             workspace.ReplaceAll(sessions, activeId);
+            workspace.LoadRules(document.ChatRules ?? []);
             return new(true, sessions.Count, null, null);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
@@ -82,6 +83,7 @@ public sealed class ConversationSessionStore(string path)
         {
             Version = CurrentVersion,
             ActiveId = workspace.Active.Id,
+            ChatRules = workspace.ChatRules.ToList(),
             Sessions = workspace.Sessions.Select(ToDto).ToList(),
         };
 
@@ -115,6 +117,15 @@ public sealed class ConversationSessionStore(string path)
         SystemInstruction = session.SystemInstruction,
         DraftInput = session.DraftInput,
         DraftAttachmentPaths = session.DraftAttachmentPaths,
+        DraftReference = session.DraftReference,
+        ReviewedCorrection = session.ReviewedCorrection,
+        ProgressDismissed = session.ProgressDismissed,
+        Manuscript = session.Manuscript is {HasWork:true} ? session.Manuscript : null,
+        TaskProgress = session.TaskProgress is {IsEmpty:false} ? session.TaskProgress : null,
+        RetryEdit = session.RetryEdit,
+        Project = session.Project,
+        SkippedRuleIds = session.SkippedRuleIds.ToList(),
+        Revisions = session.Revisions.ToList(),
         PendingRecoveries = session.PendingRecoveries
             .Where(recovery => recovery.HasContent)
             .Select(recovery => new DraftRecoveryDto
@@ -122,13 +133,14 @@ public sealed class ConversationSessionStore(string path)
                 Input = recovery.Input,
                 AttachmentPaths = recovery.AttachmentPaths,
                 IsFailedSubmission = recovery.IsFailedSubmission,
+                Reference = recovery.Reference,
             })
             .ToList(),
         History = session.History
-            .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content })
+            .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content, TurnId = m.TurnId, Sources = m.Sources })
             .ToList(),
         Transcript = session.Transcript
-            .Select(t => new TranscriptTurnDto { Label = t.Label, Text = t.Text })
+            .Select(t => new TranscriptTurnDto { Label = t.Label, Text = t.Text, TurnId = t.TurnId })
             .ToList(),
         LongForm = session.LongFormPlan is null
             ? null
@@ -153,12 +165,13 @@ public sealed class ConversationSessionStore(string path)
         var updated = dto.UpdatedAt == default ? created : dto.UpdatedAt;
         var history = (dto.History ?? [])
             .Where(m => !string.IsNullOrWhiteSpace(m.Role))
-            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty))
+            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty) { TurnId = m.TurnId, Sources = m.Sources })
             .ToList();
         var transcript = (dto.Transcript ?? [])
             .Where(t => !string.IsNullOrWhiteSpace(t.Label) && !string.IsNullOrWhiteSpace(t.Text))
-            .Select(t => new ConversationTurn(t.Label!.Trim(), t.Text!))
+            .Select(t => new ConversationTurn(t.Label!.Trim(), t.Text!) { TurnId = t.TurnId })
             .ToList();
+        LinkLegacyTurns(history, transcript);
         var title = string.IsNullOrWhiteSpace(dto.Title) ? ConversationSession.DefaultTitle : dto.Title.Trim();
         // Old files have no provenance flag. An untouched empty legacy session is
         // the only safe backward-compatible default; a titled session with content
@@ -176,6 +189,19 @@ public sealed class ConversationSessionStore(string path)
             LastFinishReason = dto.LastFinishReason,
             SystemInstruction = dto.SystemInstruction ?? string.Empty,
             DraftInput = dto.DraftInput ?? string.Empty,
+            DraftReference = dto.DraftReference,
+            ReviewedCorrection = dto.ReviewedCorrection,
+            ProgressDismissed = dto.ProgressDismissed,
+            Manuscript = ChatManuscript.Restore(dto.Manuscript),
+            TaskProgress = dto.TaskProgress is { IsEmpty:false } progress
+                ? progress.Mode is "use" or "once" or "pause" ? progress : progress with { Mode="pause" } : null,
+            Project = dto.Project?.Trim() ?? "",
+            SkippedRuleIds = (dto.SkippedRuleIds ?? []).ToHashSet(),
+            Revisions = (dto.Revisions ?? []).Where(r => r is { Id.Length: > 0, TurnId.Length: > 0,
+                Before: not null, AfterHash.Length: > 0 }).ToList(),
+            RetryEdit = dto.RetryEdit is { Sources: not null, Message: not null } retry
+                && history.Any(m => m.Role == "user" && m.TurnId == retry.TurnId && !string.IsNullOrWhiteSpace(retry.TurnId))
+                ? retry : null,
             DraftAttachmentPaths = (dto.DraftAttachmentPaths ?? [])
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .ToList(),
@@ -183,7 +209,7 @@ public sealed class ConversationSessionStore(string path)
                 .Select(recovery => ConversationDraftRecovery.FromSubmission(
                     recovery.Input ?? string.Empty,
                     recovery.AttachmentPaths,
-                    recovery.IsFailedSubmission))
+                    recovery.IsFailedSubmission, recovery.Reference))
                 .Where(recovery => recovery is not null)
                 .Cast<ConversationDraftRecovery>()
                 .ToList(),
@@ -209,6 +235,34 @@ public sealed class ConversationSessionStore(string path)
         };
     }
 
+    // Never reconstruct a display transcript from raw model input. In a damaged
+    // legacy session even equal row counts need not imply a matching conversation.
+    private static void LinkLegacyTurns(List<ChatMessage> history, List<ConversationTurn> transcript)
+    {
+        if (history.Count == 0 || history.Count % 2 != 0 || history.All(m => m.TurnId is not null)) return;
+        var rows = transcript.Select((turn, index) => (turn, index))
+            .Where(row => row.turn.Label == "你" || TranscriptPresentationPolicy.IsAssistant(row.turn.Label)).ToArray();
+        if (rows.Length != history.Count) return;
+        for (var i = 0; i < rows.Length; i += 2)
+        {
+            var (question, q) = rows[i];
+            var (answer, a) = rows[i + 1];
+            if (question.TurnId is not null || answer.TurnId is not null
+                || history[i].TurnId is not null || history[i + 1].TurnId is not null
+                || question.Label != "你" || !TranscriptPresentationPolicy.IsAssistant(answer.Label)
+                || history[i].Role != "user" || history[i + 1].Role != "assistant"
+                || history[i + 1].Content != answer.Text) continue;
+            if (history[i].Content != question.Text
+                && ChatTurnInput.Restore(question.Text, history[i]) is not { Missing: false, Files.Count: > 0 })
+                continue;
+            var id = Guid.NewGuid().ToString("N");
+            history[i] = history[i] with { TurnId = id };
+            history[i + 1] = history[i + 1] with { TurnId = id };
+            transcript[q] = question with { TurnId = id };
+            transcript[a] = answer with { TurnId = id };
+        }
+    }
+
     private sealed class SessionsDocument
     {
         [JsonPropertyName("version")]
@@ -219,6 +273,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("sessions")]
         public List<SessionDto> Sessions { get; set; } = [];
+
+        [JsonPropertyName("chatRules")]
+        public List<ChatRule>? ChatRules { get; set; }
     }
 
     private sealed class SessionDto
@@ -253,6 +310,33 @@ public sealed class ConversationSessionStore(string path)
         [JsonPropertyName("draftAttachmentPaths")]
         public List<string>? DraftAttachmentPaths { get; set; }
 
+        [JsonPropertyName("draftReference")]
+        public ChatReference? DraftReference { get; set; }
+
+        [JsonPropertyName("reviewedCorrection")]
+        public string? ReviewedCorrection { get; set; }
+
+        [JsonPropertyName("progressDismissed"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ProgressDismissed { get; set; }
+
+        [JsonPropertyName("manuscript")]
+        public ChatManuscript? Manuscript { get; set; }
+
+        [JsonPropertyName("taskProgress")]
+        public ChatProgress? TaskProgress { get; set; }
+
+        [JsonPropertyName("retryEdit")]
+        public ChatEditRetry? RetryEdit { get; set; }
+
+        [JsonPropertyName("project")]
+        public string? Project { get; set; }
+
+        [JsonPropertyName("skippedRuleIds")]
+        public List<string>? SkippedRuleIds { get; set; }
+
+        [JsonPropertyName("revisions")]
+        public List<ChatRevision>? Revisions { get; set; }
+
         [JsonPropertyName("pendingRecoveries")]
         public List<DraftRecoveryDto>? PendingRecoveries { get; set; }
 
@@ -286,6 +370,9 @@ public sealed class ConversationSessionStore(string path)
 
     private sealed class DraftRecoveryDto
     {
+        [JsonPropertyName("reference")]
+        public ChatReference? Reference { get; set; }
+
         [JsonPropertyName("input")]
         public string? Input { get; set; }
 
@@ -298,6 +385,12 @@ public sealed class ConversationSessionStore(string path)
 
     private sealed class HistoryMessageDto
     {
+        [JsonPropertyName("sources")]
+        public ChatSourceMap? Sources { get; set; }
+
+        [JsonPropertyName("turnId")]
+        public string? TurnId { get; set; }
+
         [JsonPropertyName("role")]
         public string? Role { get; set; }
 
@@ -307,6 +400,9 @@ public sealed class ConversationSessionStore(string path)
 
     private sealed class TranscriptTurnDto
     {
+        [JsonPropertyName("turnId")]
+        public string? TurnId { get; set; }
+
         [JsonPropertyName("label")]
         public string? Label { get; set; }
 

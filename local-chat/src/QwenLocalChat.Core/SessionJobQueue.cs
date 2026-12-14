@@ -100,4 +100,10 @@ public sealed record ChatQueuedTurn(
     IReadOnlyList<string>? SubmittedAttachmentPaths = null,
     ConversationEdit.RegenerationRollback? RegenerationRollback = null,
     string? RegenerationDraftInput = null,
-    IReadOnlyList<ConversationTurn>? RegenerationTranscriptBase = null);
+    IReadOnlyList<ConversationTurn>? RegenerationTranscriptBase = null,
+    ChatReference? Reference = null,
+    string? PlainPrompt = null,
+    ChatProgress? SubmittedProgress = null)
+{
+    public string TurnId { get; } = Guid.NewGuid().ToString("N");
+}

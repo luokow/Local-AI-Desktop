@@ -1,0 +1,239 @@
+using System.Text.RegularExpressions;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using QwenLocalChat.Core;
+
+namespace QwenLocalChat_WinUI;
+
+internal sealed record VideoShotView(string Prompt, string Summary, string Files, string Warning, bool CanRebind,
+    bool CameraConflict, string? EditAction = null, bool DurationConflict = false);
+
+public sealed partial class VideoGenerationPanel
+{
+    private readonly Dictionary<string, string> _shotSources = new(StringComparer.Ordinal);
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _shotTimer;
+    private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
+
+    private void RestoreShotSources(VideoSession session)
+    {
+        _shotSources.Clear();
+        if (session.PromptTagSources is not null)
+        {
+            foreach (var pair in session.PromptTagSources) _shotSources[pair.Key] = pair.Value;
+            return;
+        }
+        // Before soundtrack-aware numbering, an existing Audio 1 label meant the first external file.
+        // Don't silently relabel that old draft as a request for the video's own sound.
+        if (!VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)) return;
+        for (var i = 0; i < _referenceAudioPaths.Count; i++)
+            _shotSources[$"<Audio {i + 1}>"] = _referenceAudioPaths[i];
+    }
+
+    private string AuthoredTags => !string.IsNullOrWhiteSpace(_assembledOverride)
+        ? _assembledOverride : (_appliedTemplate ?? "") + "\n" + ComposerText;
+
+    private void RememberShotSources(bool confirm = false)
+        => VideoShotRequirements.RememberSources(_shotSources, AuthoredTags, MentionCandidates(), confirm);
+
+    private void ScheduleShotPreview()
+    {
+        if (_detaching || _applyingSession || _profileProvider is null || VideoShotPreviewButton is null) return;
+        if (_shotTimer is null)
+        {
+            _shotTimer = DispatcherQueue.CreateTimer();
+            _shotTimer.IsRepeating = false;
+            _shotTimer.Interval = TimeSpan.FromMilliseconds(90);
+            _shotTimer.Tick += (_, _) => RefreshShotPreview();
+        }
+        _shotTimer.Stop();
+        _shotTimer.Start();
+    }
+
+    private void RefreshShotPreview()
+    {
+        if (_detaching || _profileProvider is null || _applyingSession || VideoShotPreviewButton is null) return;
+        _shotTimer?.Stop();
+        if (DescribeEdit(ComposerText) is null)
+        {
+            _ = UpdateAutomaticParametersAsync();
+            RememberShotSources();
+        }
+        ShowShotPreview();
+    }
+
+    private void ShowShotPreview()
+    {
+        if (_detaching || _applyingSession || _profileProvider is null || VideoShotPreviewButton is null) return;
+        var view = DescribeShot();
+        var action = view.EditAction ?? UiLanguage.Pick("生成视频", "Generate video");
+        StartVideoButton.Content = action;
+        AutomationProperties.SetName(StartVideoButton, action);
+        var visible = !string.IsNullOrWhiteSpace(view.Prompt);
+        VideoShotPreviewButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        VideoPromptTagHintText.Visibility = !visible && VideoPromptTagHintText.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        VideoShotLabel.Text = view.EditAction != null ? UiLanguage.Pick("修改成片", "Edit take")
+            : view.Warning.Length == 0 ? UiLanguage.Pick("拍摄要求", "Shot plan")
+            : view.DurationConflict ? UiLanguage.Pick("检查片长", "Check duration")
+            : view.CameraConflict ? UiLanguage.Pick("检查运镜", "Check camera") : UiLanguage.Pick("检查素材", "Check media");
+        VideoShotSummary.Text = view.Warning.Length == 0 ? view.Summary : view.Warning;
+        AutomationProperties.SetName(VideoShotPreviewButton, $"{VideoShotLabel.Text}  {VideoShotSummary.Text}");
+        ToolTipService.SetToolTip(VideoShotPreviewButton, string.Join("\n", new[]
+        {
+            view.Summary, view.Files, view.Warning, UiLanguage.Pick("展开修改并查看实际指令", "Edit and inspect the submitted prompt")
+        }.Where(line => line.Length > 0)));
+    }
+
+    private string AssembleShot(string? expanded = null)
+    {
+        var authored = expanded is not null && !HasAppliedTemplate ? expanded : ComposerText;
+        var fullPrompt = expanded is not null && HasAppliedTemplate ? expanded : _assembledOverride;
+        var creation = CreationFor(authored);
+        var duration = creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds();
+        var text = creation is null ? VideoPromptComposer.Compose(authored, _appliedTemplate, CurrentPhrases(),
+            fullPrompt, duration, _conditioningMode) :
+            VideoCreationPrompt.Enhance(authored, creation, CurrentPhrases(), _appliedTemplate, fullPrompt);
+        // WinUI TextBox returns CR for a line break. Keep one representation so
+        // inspecting a template does not change what is queued or create an override.
+        return VideoPromptComposer.ForSubmission(text, duration, _conditioningMode).ReplaceLineEndings("\n");
+    }
+
+    internal VideoShotView DescribeShot(string? expanded = null)
+    {
+        if (DescribeEdit(expanded ?? ComposerText) is { } edit) return EditView(edit);
+        var creation = CreationFor(expanded ?? ComposerText);
+        var shot = VideoPromptComposer.Inspect(AssembleShot(expanded));
+        var media = MentionCandidates();
+        var changed = shot.FindConflict(media, _shotSources);
+        var warning = "";
+        if (!AudioTagsReady && VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
+            && (_referenceAudioPaths.Count != 0 || shot.Prompt.Contains("<Audio ", StringComparison.Ordinal)))
+            warning = CurrentReferenceHint();
+        else if (changed is { Current: null })
+            warning = UiLanguage.IsEnglish ? $"{changed.Tag} is missing. Reselect the file or edit the reference."
+                : $"{changed.Tag} 没有对应素材，请重新选择或修改引用。";
+        else if (changed is not null)
+        {
+            var before = Path.GetFileName(changed.Original);
+            var after = Path.GetFileName(changed.Current);
+            if (string.Equals(before, after, StringComparison.OrdinalIgnoreCase))
+            {
+                before = changed.Original;
+                after = changed.Current;
+            }
+            warning = UiLanguage.IsEnglish
+                ? $"{changed.Tag} changed from {before} to {after}. Check the sources."
+                : $"{changed.Tag} 已从 {before} 换成 {after}，请核对。";
+        }
+
+        if (warning.Length == 0 && _conditioningMode is (VideoConditioningMode.FirstFrame or VideoConditioningMode.FirstLastFrame)
+            && string.IsNullOrWhiteSpace(_firstFramePath))
+            warning = UiLanguage.Pick("还未选择首帧图片。", "Select an opening image.");
+        if (warning.Length == 0 && _conditioningMode is (VideoConditioningMode.LastFrame or VideoConditioningMode.FirstLastFrame)
+            && string.IsNullOrWhiteSpace(_lastFramePath))
+            warning = UiLanguage.Pick("还未选择尾帧图片。", "Select a closing image.");
+        var lengthIssue = warning.Length == 0 && creation is not null ? CreationWarning(creation) : "";
+        if (lengthIssue.Length != 0) warning = lengthIssue;
+        var cameraConflict = warning.Length == 0 && shot.HasCameraConflict;
+        if (cameraConflict)
+            warning = UiLanguage.Pick("同时要求固定机位和移动镜头。请保留一项，或写明先后顺序。",
+                "The camera is both fixed and moving. Choose one or specify the order.");
+        var files = string.Join("   /   ", media.Select(item => $"{item.Tag}  {item.FileName}"));
+        if (creation is not null) files = CreationDetails(files, creation);
+        return new(shot.Prompt, ShotCaption(shot, creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds(), creation), files, warning,
+            changed?.Current is not null && AudioTagsReady, cameraConflict, DurationConflict: lengthIssue.Length != 0);
+    }
+
+    internal void AcceptShotSources(string expanded)
+    {
+        ApplyExpandedPrompt(expanded);
+        RememberShotSources(confirm: true);
+        RefreshShotPreview();
+        FlushActiveDraft();
+    }
+
+    private string ShotCaption(VideoShotRequirements shot, int seconds, VideoCreationPlan? creation)
+    {
+        var parts = new List<string> { UiLanguage.IsEnglish ? $"{seconds} s" : $"{seconds} 秒" };
+        var route = _conditioningMode switch
+        {
+            VideoConditioningMode.FirstLastFrame => UiLanguage.Pick("图 1 → 图 2", "Image 1 → 2"),
+            VideoConditioningMode.FirstFrame => UiLanguage.Pick("首帧起拍", "From opening frame"),
+            VideoConditioningMode.LastFrame => UiLanguage.Pick("尾帧收束", "To ending frame"),
+            _ when VideoMediaCapabilities.IsReferenceFamily(_conditioningMode) => UiLanguage.Pick("参考素材", "References"),
+            _ => "",
+        };
+        if (route.Length > 0) parts.Add(route);
+        var body = shot.Picture.Replace("[Shot 1]", "", StringComparison.Ordinal).Trim();
+        var stock = VideoPromptTemplatePhrases.OfficialDefaults;
+        if (body.StartsWith(stock.StyleLine, StringComparison.Ordinal))
+        {
+            parts.Add(UiLanguage.Pick("电影实拍", "Live action"));
+            body = body[stock.StyleLine.Length..].Trim();
+        }
+        var camera = CameraSummary(body);
+        var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var narrative = lines.Where(line => !line.StartsWith("The camera ", StringComparison.Ordinal)
+            && line != VideoPromptComposer.DirectorNotesHeading);
+        // Enhancement notes follow the user's own description. Keep the subject
+        // and action in the compact preview, even after a continuity note is added.
+        var action = (creation is null ? narrative.LastOrDefault() : narrative.FirstOrDefault()) ?? body;
+        var clauses = action.Split(['，','。','；',',',';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // Retain linked clauses ("先固定，随后推进") and a separate style followed by the action.
+        var visible = clauses.Where(item => item != shot.Sound && item != shot.Music &&
+            !(creation != null && Regex.IsMatch(item, @"^(?:(?:生成|拍|制作|做)(?:一个|个)?|时长|片长)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*秒(?:的)?(?:短片|视频|片子)?$|^(?:正方形画幅|横屏|竖屏)$")) &&
+            !(shot.Music == "N/A" && item is "无配乐" or "无音乐" or "不要配乐" or "不要音乐") &&
+            (camera.Length == 0 || (!item.StartsWith("镜头", StringComparison.Ordinal) &&
+                item is not ("固定机位" or "固定镜头" or "不要推进")))).Distinct();
+        var excerpt = string.Join(UiLanguage.IsEnglish ? ", " : "，", visible);
+        if (excerpt.Length > 0) parts.Add(Brief(excerpt, 40));
+        if (camera.Length > 0) parts.Add(camera);
+        if (shot.Sound.Length > 0)
+            parts.Add(shot.Sound switch
+            {
+                "Natural ambient sound consistent with the visible scene and action." or
+                "Natural ambient sound consistent with the described scene and action." => UiLanguage.Pick("自然环境声", "Ambient sound"),
+                "Quiet room tone and soft fabric movement." => UiLanguage.Pick("室内底噪、衣料声", "Room tone and fabric"),
+                _ => Brief(shot.Sound, 24)
+            });
+        if (shot.Music.Length > 0)
+            parts.Add(shot.Music == "N/A" ? UiLanguage.Pick("无配乐", "No score")
+                : UiLanguage.Pick("配乐 ", "Music ") + Brief(shot.Music, 18));
+        if (SupportsH3Lora)
+        {
+            var job = creation?.SuggestedSettings ?? ReadJobOverrides().ApplyTo(CurrentSettings);
+            parts.Add(WorkflowCaption(job));
+        }
+        return string.Join("  /  ", parts.Distinct());
+
+        static string Brief(string value, int limit)
+        {
+            value = Spaces.Replace(value, " ").Trim();
+            var text = new System.Globalization.StringInfo(value);
+            return text.LengthInTextElements <= limit ? value : text.SubstringByTextElements(0, limit) + "…";
+        }
+    }
+
+    private static string CameraSummary(string body)
+    {
+        var instruction = body.Split('\n', StringSplitOptions.TrimEntries)
+            .FirstOrDefault(line => line.StartsWith("The camera ", StringComparison.Ordinal));
+        if (instruction is null) return "";
+        var line = instruction.Split('.', 2)[0]["The camera ".Length..];
+        if (UiLanguage.IsEnglish) return line;
+        var speed = line.Contains("at slow speed") ? "缓慢" : line.Contains("at fast speed") ? "快速" : "";
+        var movement = line.Split(" at ", 2)[0].Split(" with ", 2)[0].Split(" from ", 2)[0].Split(" toward ", 2)[0].Split(" on ", 2)[0];
+        var label = movement switch
+        {
+            "holds a static shot" => "固定机位", "pushes in" => "推进", "pulls out" => "拉远",
+            "zooms in" => "变焦拉近", "zooms out" => "变焦拉远", "pans left" => "左摇", "pans right" => "右摇",
+            "pedestals up" => "机位升起", "pedestals down" => "机位下降", "trucks right" => "向右横移",
+            "trucks left" => "向左横移", "shakes slightly" => "轻微晃动", "shakes strongly" => "剧烈晃动",
+            "tracks the subject" => "跟拍", "arcs around the subject" => "环绕", "tilts down" => "下摇",
+            "tilts up" => "上摇", "rolls clockwise" => "顺时针滚转", "rolls counterclockwise" => "逆时针滚转",
+            _ => "",
+        };
+        return label.Length == 0 ? "" : speed + label;
+    }
+}

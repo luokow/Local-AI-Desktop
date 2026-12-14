@@ -12,18 +12,24 @@ namespace QwenLocalChat_WinUI;
 internal static class AppearanceController
 {
     private static AppearanceStore? _store;
+    private static string? _loadedRoot;
     private static AppearanceStore Store => _store ?? throw new InvalidOperationException(UiLanguage.Pick("外观设置尚未加载。", "Appearance settings have not loaded."));
 
     public static AppearancePreferences Current { get; private set; } = new();
     public static event Action? Changed;
     public static string? Warning { get; private set; }
 
-    public static void Initialize(string localChatRoot)
+    public static void Initialize(string localChatRoot, Task<StartupAppearance>? pending = null)
     {
-        _store = new AppearanceStore(Path.Combine(localChatRoot, "data"));
-        Current = Store.Load(out var warning);
-        Warning = warning;
+        // The launch surface and MainPage share one read. Workspace recovery can
+        // still switch roots or retry a failed read.
+        if (string.Equals(_loadedRoot, localChatRoot, StringComparison.OrdinalIgnoreCase)) return;
+        var loaded = pending?.GetAwaiter().GetResult() ?? StartupAppearance.Load(localChatRoot);
+        _store = loaded.Store;
+        Current = loaded.Preferences;
+        Warning = loaded.Warning;
         AppearanceTheme.Apply(Current.Colors);
+        _loadedRoot = localChatRoot;
         Changed?.Invoke();
     }
 

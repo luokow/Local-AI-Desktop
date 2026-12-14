@@ -25,7 +25,7 @@ public sealed record VideoSessionSnapshot(
 /// <summary>
 /// One video window: prompt/media draft, last clip, and job overrides.
 /// </summary>
-public sealed class VideoSession
+public sealed partial class VideoSession
 {
     public const string EmptyTitle = "新会话";
 
@@ -53,6 +53,8 @@ public sealed class VideoSession
     public string ExtraMusic { get; set; } = "";
     public string ExtraIdentity { get; set; } = "";
     public string? AssembledOverride { get; set; }
+    // Only explicit tags in a draft are pinned. Automatically inserted alignment headers follow the selected frames.
+    public Dictionary<string, string>? PromptTagSources { get; set; }
 
     public static VideoSession Create(string? title = null)
     {
@@ -118,6 +120,11 @@ public sealed class VideoSession
         ReferenceAudioPaths = [];
         JobOverrides = null;
         LastOutputPath = null;
+        _versions.Clear();
+        SelectedVersionId = null;
+        DraftSourceId = null;
+        DraftContinuation = null;
+        PreviousDraft = null;
         LastStatus = null;
         LastError = null;
         LastPrompt = null;
@@ -128,6 +135,7 @@ public sealed class VideoSession
         ExtraMusic = "";
         ExtraIdentity = "";
         AssembledOverride = null;
+        PromptTagSources = null;
         Title = EmptyTitle;
         UpdatedAt = DateTimeOffset.Now;
     }

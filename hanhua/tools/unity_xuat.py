@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import uuid
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -99,6 +100,12 @@ TERMS_STUB = (
 )
 UNMATCHED_PREFIX = "unmatched "
 RUNTIME_UNMATCHED_LEDGER = "AutoTranslator.BruteForceFix.unmatched-v1.tsv"
+MANAGED_STATE_NAME = ".localai-unity-managed.json"
+MANAGED_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024
+MANAGED_ROOT_FILES = frozenset({
+    "winhttp.dll", "doorstop_config.ini", "doorstop_version", "changelog.txt",
+    "hanhua_unity.txt", ".hanhua-unity-runtime.json", "点我启动汉化版.bat",
+})
 ELLIPSIS_PREFIXES = ("……", "…", "⋯", "...")
 TRAILING_PUNCT = ("?", "？", "!", "！")
 SPRITE_TAIL_RE = re.compile(r"[\ue000-\uf8ff♡♥❤]+$")
@@ -1065,6 +1072,221 @@ def find_game_exe(root: Path) -> Path | None:
 
 def text_dir(root: Path) -> Path:
     return root / "BepInEx" / "Translation" / "zh-CN" / "Text"
+
+
+def managed_state_path(root: Path) -> Path:
+    """The narrow ownership record for one Local AI Unity installation."""
+    return root / MANAGED_STATE_NAME
+
+
+def managed_registry_path(root: Path) -> Path:
+    """Return the Local-AI-owned companion record outside an untrusted game.
+
+    A game directory (including an old marker left by another package) is not
+    an authority boundary.  The companion record is deliberately stored in the
+    user's Local AI state and binds the exact manifest hash to this canonical
+    game path.  Tests may redirect it with ``LOCALAI_UNITY_STATE_ROOT``.
+    """
+    base = os.environ.get("LOCALAI_UNITY_STATE_ROOT")
+    if base:
+        state_root = Path(base)
+    else:
+        state_root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "LocalAI" / "unity-install-state"
+    key = hashlib.sha256(str(root.resolve()).casefold().encode("utf-8")).hexdigest()
+    return state_root / f"{key}.json"
+
+
+def _managed_reparse_point(path: Path) -> bool:
+    try:
+        attributes = path.stat(follow_symlinks=False).st_file_attributes
+    except (AttributeError, OSError):
+        return path.is_symlink()
+    return bool(attributes & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def managed_has_reparse_points(root: Path) -> bool:
+    """Detect links/junctions without descending into their targets."""
+    if _managed_reparse_point(root):
+        return True
+    for current, dirs, files in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current)
+        retained: list[str] = []
+        for name in dirs:
+            child = current_path / name
+            if _managed_reparse_point(child):
+                return True
+            retained.append(name)
+        dirs[:] = retained
+        for name in files:
+            if _managed_reparse_point(current_path / name):
+                return True
+    return False
+
+
+def _managed_candidate_files(root: Path):
+    """List only files setup_game may write.  Never traverse a linked Mod tree."""
+    root = root.resolve()
+    for name in MANAGED_ROOT_FILES:
+        path = root / name
+        if path.is_file() and not _managed_reparse_point(path):
+            yield path
+    bepinex = root / "BepInEx"
+    if not bepinex.is_dir() or _managed_reparse_point(bepinex):
+        return
+    for current, dirs, files in os.walk(bepinex, topdown=True, followlinks=False):
+        current_path = Path(current)
+        dirs[:] = [name for name in dirs if not _managed_reparse_point(current_path / name)]
+        for name in files:
+            path = current_path / name
+            if not _managed_reparse_point(path):
+                yield path
+
+
+def _managed_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class ManagedSnapshot(dict):
+    """Before-image plus the one directory-ownership fact needed for cleanup."""
+
+    bepinex_existed_before: bool
+
+
+def capture_managed_snapshot(root: Path) -> dict[str, dict[str, str | None]]:
+    """Keep an in-memory, bounded before-image for a forthcoming setup_game call.
+
+    This is deliberately not a game backup.  Unchanged files never enter the
+    durable state, and an oversized changed file is reported as manual-only.
+    """
+    root = root.resolve()
+    snapshot = ManagedSnapshot()
+    snapshot.bepinex_existed_before = (root / "BepInEx").exists()
+    for path in _managed_candidate_files(root):
+        relative = path.relative_to(root).as_posix()
+        size = path.stat().st_size
+        snapshot[relative] = {
+            "sha256": _managed_digest(path),
+            "before": path.read_bytes().hex() if size <= MANAGED_SNAPSHOT_MAX_BYTES else None,
+        }
+    return snapshot
+
+
+def record_managed_install(root: Path, before: dict[str, dict[str, str | None]]) -> dict:
+    """Persist exact changed files so a later restore cannot touch user changes."""
+    root = root.resolve()
+    after = {path.relative_to(root).as_posix(): path for path in _managed_candidate_files(root)}
+    prior_state = trusted_managed_state(root)
+    prior_entries = {
+        entry.get("path"): entry for entry in (prior_state or {}).get("entries", [])
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+    }
+    entries_by_path: dict[str, dict] = dict(prior_entries)
+    for relative in sorted(set(before) | set(after)):
+        prior = before.get(relative)
+        path = after.get(relative)
+        if prior is None and path is not None:
+            old = prior_entries.get(relative)
+            if old:
+                entry = dict(old)
+                entry["after_sha256"] = _managed_digest(path)
+                entries_by_path[relative] = entry
+            else:
+                entries_by_path[relative] = {"path": relative, "kind": "created", "after_sha256": _managed_digest(path)}
+            continue
+        if prior is None or path is None:
+            # A setup run should not delete pre-existing BepInEx files.  Leave
+            # that anomaly unowned rather than invent a restoration action.
+            continue
+        current = _managed_digest(path)
+        if current == prior["sha256"]:
+            continue
+        entry = dict(prior_entries.get(relative, {}))
+        entry.update({"path": relative, "kind": entry.get("kind", "modified"), "after_sha256": current})
+        if not prior_entries.get(relative):
+            if prior.get("before") is not None:
+                entry["before"] = str(prior["before"])
+            else:
+                entry["restore"] = "manual"
+        entries_by_path[relative] = entry
+    entries = [entries_by_path[path] for path in sorted(entries_by_path)]
+    state = {
+        "schema": 2,
+        "root": str(root),
+        "install_id": (prior_state or {}).get("install_id", uuid.uuid4().hex),
+        "bepinex_existed_before": (prior_state or {}).get(
+            "bepinex_existed_before", getattr(before, "bepinex_existed_before", True)
+        ),
+        "entries": entries,
+    }
+    rendered = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
+    write_utf8_atomic(managed_state_path(root), rendered)
+    registry = managed_registry_path(root)
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry_value = {
+        "schema": 1,
+        "root": str(root),
+        "install_id": state["install_id"],
+        "manifest_sha256": hashlib.sha256(managed_state_path(root).read_bytes()).hexdigest(),
+    }
+    write_utf8_atomic(registry, json.dumps(registry_value, ensure_ascii=False, indent=2) + "\n")
+    return state
+
+
+def trusted_managed_state(root: Path) -> dict | None:
+    """Read a manifest only when the external Local AI binding confirms it."""
+    root = root.resolve()
+    manifest = managed_state_path(root)
+    registry = managed_registry_path(root)
+    try:
+        raw = manifest.read_bytes()
+        state = json.loads(raw.decode("utf-8-sig"))
+        record = json.loads(registry.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(state, dict) or not isinstance(record, dict):
+        return None
+    if state.get("schema") != 2 or record.get("schema") != 1:
+        return None
+    if state.get("root") != str(root) or record.get("root") != str(root):
+        return None
+    if not isinstance(state.get("entries"), list) or state.get("install_id") != record.get("install_id"):
+        return None
+    if hashlib.sha256(raw).hexdigest() != record.get("manifest_sha256"):
+        return None
+    return state
+
+
+def installation_preflight(root: Path) -> tuple[bool, str]:
+    """Refuse to mix an unknown BepInEx tree with a new Local AI install."""
+    root = root.resolve()
+    if managed_has_reparse_points(root):
+        return False, "游戏目录含链接或联接点，无法确认写入仍在所选目录内。"
+    if detect_backend(root) not in {"mono", "il2cpp"} or find_game_exe(root) is None:
+        return False, "不是可识别的 Unity 游戏目录，未进行任何写入。"
+    bepinex = root / "BepInEx"
+    state = trusted_managed_state(root)
+    known = state is not None
+    sensitive_root = tuple(MANAGED_ROOT_FILES - {"hanhua_unity.txt", ".hanhua-unity-runtime.json"})
+    foreign_root_files = [name for name in sensitive_root if (root / name).exists()]
+    if (bepinex.exists() or foreign_root_files) and not known:
+        return False, "检测到未验证的 BepInEx、代理 DLL 或残留清单，无法确认归属，拒绝与现有 Mod 或配置混写。"
+    if known:
+        protected_root = set(MANAGED_ROOT_FILES)
+        for entry in state["entries"]:
+            relative = entry.get("path") if isinstance(entry, dict) else None
+            if not isinstance(relative, str) or not (
+                relative.startswith("BepInEx/config/") or relative in protected_root
+            ):
+                continue
+            path = root / relative
+            expected = entry.get("after_sha256")
+            if path.is_file() and isinstance(expected, str) and _managed_digest(path) != expected:
+                return False, "检测到安装后人工修改的受管配置或启动文件；为保护用户设置，未覆盖。请先保留副本或手动处理。"
+    return True, "预检通过。"
 
 
 def xuat_unescape(s: str) -> str:

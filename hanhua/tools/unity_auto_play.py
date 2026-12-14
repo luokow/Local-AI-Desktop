@@ -258,7 +258,9 @@ def xuat_is_still_starting(root: Path, started_at: float, now: float) -> bool:
 
 def acquire_lock(root: Path) -> BinaryIO | None:
     """Use a Windows-held per-game byte lock which releases on process death."""
-    path = root / "BepInEx" / "config" / LOCK_NAME
+    # Lock acquisition must not manufacture BepInEx before the install
+    # preflight has decided that its existing files are ours to touch.
+    path = root / LOCK_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+b")
     try:

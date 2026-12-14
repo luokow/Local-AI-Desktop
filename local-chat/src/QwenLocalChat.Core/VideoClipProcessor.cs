@@ -1,0 +1,67 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+namespace QwenLocalChat.Core;
+
+public sealed record VideoClipInfo(int Width, int Height, double DurationSeconds, bool HasAudio,
+    int FrameIndex = -1, double FrameSeconds = 0);
+
+/// <summary>Run only the embedded local processor with the configured H3 runtime, without starting a server.</summary>
+public sealed class VideoClipProcessor(string comfyUiRoot)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public Task<VideoClipInfo> FrameAsync(VideoClipVersion clip, string target, TimeSpan position, CancellationToken token)
+        => RunAsync(clip, target, new { positionSeconds = position.TotalSeconds }, token);
+
+    public Task<VideoClipInfo> ExportAsync(VideoClipVersion clip, string target, VideoClipChanges changes, CancellationToken token)
+        => RunAsync(clip, target, changes, token);
+
+    private async Task<VideoClipInfo> RunAsync(VideoClipVersion clip, string target, object options, CancellationToken token)
+    {
+        var python = Path.Combine(comfyUiRoot, ".venv", "Scripts", "python.exe");
+        if (!Path.IsPathFullyQualified(python) || !File.Exists(python))
+            throw new InvalidOperationException("no-runtime");
+        using var original = File.OpenRead(clip.OutputPath);
+        if (clip.OutputSha256 is { } expected && !string.Equals(expected,
+                await VideoVersionFiles.DigestAsync(clip.OutputPath, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("source-changed");
+        if (File.Exists(target)) throw new IOException("Output already exists.");
+        using var script = typeof(VideoClipProcessor).Assembly.GetManifestResourceStream("VideoClipWorker.py")
+            ?? throw new InvalidOperationException("no-worker");
+        var start = new ProcessStartInfo(python)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = comfyUiRoot,
+            ArgumentList = { "-I", "-B", "-X", "utf8", "-", clip.OutputPath, target, JsonSerializer.Serialize(options, Json) },
+        };
+        token.ThrowIfCancellationRequested();
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("no-runtime");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await script.CopyToAsync(process.StandardInput.BaseStream, token).ConfigureAwait(false);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (process.HasExited) { }
+                await process.WaitForExitAsync().ConfigureAwait(false);
+            }
+        }
+        var stderr = (await error.ConfigureAwait(false)).Trim();
+        if (process.ExitCode != 0)
+            throw new InvalidDataException(stderr.Contains("ModuleNotFoundError", StringComparison.Ordinal)
+                ? "no-runtime" : stderr.Split('\n').Last());
+        return JsonSerializer.Deserialize<VideoClipInfo>(await output.ConfigureAwait(false), Json)
+            ?? throw new InvalidDataException("invalid-video");
+    }
+}

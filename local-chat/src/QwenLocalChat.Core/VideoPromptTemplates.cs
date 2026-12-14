@@ -32,6 +32,7 @@ public enum VideoPromptPictureDuty
 
 public sealed record VideoPromptMediaChoice(string Kind, int Index, string FileName)
 {
+    public bool IsSoundtrack { get; init; }
     public string Display
     {
         get
@@ -397,7 +398,8 @@ public static class VideoPromptTemplates
         var extras = ordered.Where(item =>
             item.Duty is VideoPromptPictureDuty.Style or VideoPromptPictureDuty.WeakReference).ToArray();
         var videoIds = (videos ?? []).Where(id => id >= 1 && id <= NodeMaxVideos).Distinct().ToArray();
-        var audioIds = (audios ?? []).Where(id => id >= 1 && id <= NodeMaxAudios).Distinct().ToArray();
+        // Standalone tracks follow any embedded video soundtracks in H3's tag space.
+        var audioIds = (audios ?? []).Where(id => id >= 1 && id <= NodeMaxAudios + NodeMaxVideos).Distinct().ToArray();
 
         var definitions = new List<string>();
         var summary = new List<string>();
@@ -646,7 +648,7 @@ public static class VideoPromptTemplates
             integrated_multimodal_description:
             {FormatDetailedDescription(
                 copy.StyleLine,
-                $"The opening frame matches {pic} in appearance, pose, and framing. {VideoPromptComposer.FirstFrameGenericMotion}")}
+                $"The opening frame matches {pic} in appearance, position, and framing.")}
 
             overall_soundscape: {copy.Soundscape}
             non_diegetic_music: {copy.Music}
@@ -667,7 +669,7 @@ public static class VideoPromptTemplates
             integrated_multimodal_description:
             {FormatDetailedDescription(
                 copy.StyleLine,
-                $"The shot begins in the pose and framing of {first}. The person then moves continuously until they settle into the pose, spacing, and composition of {last}.")}
+                $"The shot starts with the composition of {first} and transitions continuously to the composition of {last}.")}
 
             overall_soundscape: {copy.Soundscape}
             non_diegetic_music: {copy.Music}

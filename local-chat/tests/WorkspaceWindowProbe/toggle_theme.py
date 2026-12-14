@@ -94,11 +94,11 @@ def verify(client, root: Path, out: Path | None = None):
 
     observed = {"initialCustom": initial, "initialContrast": _require_thumb_contrast(initial_snapshot)}
     # Exercise every shipped palette. Pine and Coast prove same-light changes,
-    # Folio covers the reported paper theme, and Orbit/Cinema/Tempo cover dark
+    # Folio covers the reported paper theme, and Orbit/Cinema/Gilt cover dark
     # templates with distinct accents.
-    presets = (("pine", "#24624F"), ("coast", "#27648B"), ("apricot", "#A73E70"),
+    presets = (("pine", "#24624F"), ("coast", "#27648B"), ("lemon", "#694309"),
                ("orbit", "#BDACEB"), ("folio", "#C96B45"), ("cinema", "#E45A4E"),
-               ("tempo", "#F2B35D"), ("monotype", "#202020"))
+               ("gilt", "#F4CB75"), ("monotype", "#202020"))
     for preset, accent in presets:
         track, selector_indicator = _apply_preset(client, preset)
         contrast = _require_thumb_contrast(client.toggle_track_colors(TOGGLE))

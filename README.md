@@ -56,6 +56,8 @@ Local AI 是一款 Windows 桌面应用，适合希望把文档留在自己电�
 
 ## 源码与可选集成
 
+维护当前分支时，从 [Local AI 维护与更新总 SOP](local-chat/docs/local-ai-maintenance-sop.md) 查找功能验收、安装包构建、升级回退和每版记录模板。
+
 - **构建桌面客户端**　查看 [1.0.12 发行版源码](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12) 和[安装包构建说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包)。从当前分支配置 llama.cpp、模型目录和 WinUI 开发环境，见[源码部署指南](docs/deploy-local-ai.md)。
 - **接入 Codex 记忆**　需要跨会话检索和保存记忆时，可选配本地 MemOS，通过 MCP 向 Codex 提供记忆工具。[MemOS 配置与启动](docs/deploy-local-ai.md#8-可选功能)
 - **许可**　项目源码采用 [MIT 许可](LICENSE)。另行下载的模型和工具遵循各自的许可。

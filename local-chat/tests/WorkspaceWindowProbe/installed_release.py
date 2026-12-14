@@ -93,7 +93,10 @@ class InstalledClient:
             try: windows = self.desk.EnumDesktopWindows()
             except pywintypes.error: windows = []
             for window in windows:
-                if proc.GetWindowThreadProcessId(window)[1] == pid and gui.GetClassName(window) == "WinUIDesktopWin32WindowClass":
+                # WinUI can create an HWND well before the root is attached.
+                if (proc.GetWindowThreadProcessId(window)[1] == pid
+                        and gui.GetClassName(window) == "WinUIDesktopWin32WindowClass"
+                        and gui.IsWindowVisible(window)):
                     self.hwnd = int(window)
                     time.sleep(.8)
                     return

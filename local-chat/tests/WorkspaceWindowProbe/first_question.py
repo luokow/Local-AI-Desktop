@@ -22,6 +22,34 @@ def close_test_server(client):
         raise TimeoutError("The test client did not finish closing")
 
 
+def normalize_newlines(value):
+    return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def verify_reopened_reply(client, sessions_file, session_id, answer):
+    document = run.get(sessions_file)
+    assert document["activeId"] == session_id, "The first conversation did not reopen"
+    saved = next(s for s in document["sessions"] if s["id"] == session_id)
+    assert saved["history"][-1]["role"] == "assistant" and saved["history"][-1]["content"] == answer
+    assert saved["transcript"][-1]["text"] == answer, "The displayed record lost part of the first reply"
+    if client.req("contains", answer)["contains"]:
+        return "displayed-text"
+    if len(answer.splitlines()) == 1:
+        raise AssertionError("The first reply is missing from the reopened chat")
+    # 'contains' only sees an individual paragraph. A formatted or multiline
+    # answer can span several, and reading view intentionally renders Markdown.
+    # Verify the complete backing message through the visible edit action.
+    wait_until(client, lambda: "ReviseAssistantMessage" in client.req("rects")["bounds"])
+    client.click("ReviseAssistantMessage")
+    try:
+        draft = wait_until(client, lambda: client.req("value", "ChatRevisionDraft")["value"])
+        assert normalize_newlines(draft) == normalize_newlines(answer), "The reopened message differs from the first reply"
+    finally:
+        client.req("dialog-choice", "cancel")
+    wait_until(client, lambda: "ChatRevisionDraft" not in client.req("rects")["bounds"])
+    return "complete-message-in-editor"
+
+
 def check(exe, out, model=None, prompt="只回复这两个字：春天。", expected="春天"):
     report = {"status": "FAIL", "emptyUserRoot": True, "checks": []}
     name = "LocalAIFirstQuestion" + run.uuid.uuid4().hex[:8]
@@ -138,7 +166,8 @@ def check(exe, out, model=None, prompt="只回复这两个字：春天。", expe
                     client.start()
                     wait_for_workspace(client)
                     wait_for(client, "MessageInput")
-                    assert client.req("contains", report["answer"])["contains"]
+                    report["verifiedAfterRestart"] = verify_reopened_reply(
+                        client, sessions_file, session["id"], report["answer"])
                     assert Path(run.get(user / "runtime/model-service.json")["model_path"]) == selected_file
                     report["checks"].append("the first chat and selected model remain available after reopening the app")
                     client.click("SettingsButton")

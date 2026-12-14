@@ -19,14 +19,14 @@
       "sha256": "f0830e64c5e86a853cdd748088fc8fdfd9bc32787e7a2faf5a2f6845beb9baf4"
     }
   },
-  "apricot": {
+  "lemon": {
     "artwork": {
-      "path": "Assets/ConversationApricot.png",
-      "sha256": "9f76625487f61445aee8baba782476e2c6b83747ce71470b2e2ab46f33bb6b1b"
+      "path": "Assets/ConversationLemon.png",
+      "sha256": "a8c2470edcdba844196b4036ea3f918a6ffdef6d8d03c6680bd6329c382bc54c"
     },
     "brand": {
-      "path": "Assets/BrandApricot.png",
-      "sha256": "c71b597b9d73fc117bbcd384037fb638424ecd9af04695a3842df4bada710cf6"
+      "path": "Assets/BrandLemon.png",
+      "sha256": "a2b3b520c58447b65dfce6cd5593f53b91470f8bba502691d06cfcefe3129947"
     }
   },
   "orbit": {
@@ -59,14 +59,14 @@
       "sha256": "283a3f6ae35ed704cea83baddba5e9c0d52e07c3d51f0540e8832b7fdf273253"
     }
   },
-  "tempo": {
+  "gilt": {
     "artwork": {
-      "path": "Assets/ConversationTempo.png",
-      "sha256": "4953b190b6d4e2bc98ccf5020e8a6887b835d0f1113e0461109d82c53b175c72"
+      "path": "Assets/ConversationGilt.png",
+      "sha256": "ddd453826cc3b5bf0eb629eef1a0060acde9b90ba9be190987fb24ce1d1d65f1"
     },
     "brand": {
-      "path": "Assets/BrandTempo.png",
-      "sha256": "8c40f0c49c808150a899d959e2fa11011386638f9b2ce57c449a7e2372ee9018"
+      "path": "Assets/BrandGilt.png",
+      "sha256": "eb133b2a050b23afd558dae482b2e309fcd206a3fa41002c6e94ab17bf1bf822"
     }
   },
   "monotype": {

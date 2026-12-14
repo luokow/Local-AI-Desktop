@@ -36,7 +36,11 @@ public static class AppearanceTheme
         if (Ratio(railText, railSelected) < 4.5) railSelected = rail;
         var railSecondary = Subtle(railText, rail, 0.24, railSelected);
         var railDivider = Mix(railText, rail, 0.76);
-        var railAction = Mix(accent, railText, dark ? 0.40 : 0.76);
+        // With a light rail the text is dark. Keep the secondary new-session
+        // action on a light surface rather than mixing two dark inks together.
+        var railAction = !dark && Luminance(rail) >= 0.179
+            ? Mix(rail, canvas, 0.82)
+            : Mix(accent, railText, dark ? 0.40 : 0.76);
         var videoCanvas = dark ? Mix(rail, Colors.Black, 0.28) : Mix(accent, Colors.Black, 0.50);
 
         Set("ChapterRuleBrush", accent);
@@ -71,6 +75,10 @@ public static class AppearanceTheme
         Set("AccentFillColorDefaultBrush", accent);
         Set("AccentFillColorSecondaryBrush", Mix(accent, canvas, 0.80));
         Set("AccentFillColorTertiaryBrush", Mix(accent, canvas, 0.66));
+        // WinUI renders selected text with a light foreground.  A pale accent
+        // wash looks pleasant at rest but makes that foreground unreadable, so
+        // darken only the selection surface until white keeps text contrast.
+        Set("SelectionHighlightBrush", ReadableSelection(accent));
         Set("DangerBrush", dark ? ColorHelper.FromArgb(255, 235, 118, 111) : ColorHelper.FromArgb(255, 185, 74, 72));
         Set("WarningBrush", dark ? ColorHelper.FromArgb(255, 239, 183, 102) : ColorHelper.FromArgb(255, 139, 83, 24));
         var userMessage = Mix(accent, canvas, dark ? 0.85 : 0.89);
@@ -90,7 +98,7 @@ public static class AppearanceTheme
 
         var requestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         if (App.Window is MainWindow window)
-            window.ApplyAppearanceTheme(requestedTheme, primary, canvas, accent);
+            window.ApplyAppearanceTheme(requestedTheme, primary, accent);
     }
 
     public static Color Color(string key) =>
@@ -147,6 +155,16 @@ public static class AppearanceTheme
                 return color;
         }
         return ink;
+    }
+
+    private static Color ReadableSelection(Color accent)
+    {
+        for (var darkening = 0d; darkening <= 0.80; darkening += 0.04)
+        {
+            var candidate = Mix(accent, Colors.Black, darkening);
+            if (Ratio(Colors.White, candidate) >= 4.5) return candidate;
+        }
+        return Colors.Black;
     }
 
     private static double Ratio(Color first, Color second)

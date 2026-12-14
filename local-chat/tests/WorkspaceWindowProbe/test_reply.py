@@ -22,6 +22,23 @@ def lock_reply(path):
             handle.Close()
 
 
+class DesktopLifetimeTests(unittest.TestCase):
+    def test_stop_releases_only_its_own_desktop(self):
+        # No application is launched. A released handle must not be closed
+        # again when its wrapper is collected during the next fixture.
+        with tempfile.TemporaryDirectory() as folder:
+            app=run.Client(None,Path(folder),False)
+            first=app.desk
+            app.stop()
+            self.assertEqual(0,int(first))
+            other=run.Client(None,Path(folder),False)
+            try:
+                app.stop()
+                self.assertTrue(int(other.desk))
+            finally:
+                other.stop()
+
+
 class ReplyTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -46,6 +63,22 @@ class ReplyTests(unittest.TestCase):
         self.reply.write_text("{", encoding="utf-8")
         with self.assertRaises(json.JSONDecodeError):
             run.await_reply(self.reply, lambda: None, context="invalid")
+
+    def test_queue_snapshot_retries_only_read_and_preserves_file(self):
+        import hanhua_queue
+        from unittest.mock import patch
+        with lock_reply(self.reply) as handle, patch.object(hanhua_queue.time, "sleep", lambda _: handle.Close()):
+            value = hanhua_queue.read_snapshot(self.reply)
+        self.assertEqual(value, {"value": 17})
+        self.assertTrue(self.reply.exists())
+
+    def test_queue_snapshot_reports_persistent_lock_or_bad_json(self):
+        import hanhua_queue
+        with lock_reply(self.reply), self.assertRaises(PermissionError):
+            hanhua_queue.read_snapshot(self.reply, seconds=.05)
+        self.reply.write_text("{", encoding="utf-8")
+        with self.assertRaises(json.JSONDecodeError):
+            hanhua_queue.read_snapshot(self.reply)
 
 
 if __name__ == "__main__":

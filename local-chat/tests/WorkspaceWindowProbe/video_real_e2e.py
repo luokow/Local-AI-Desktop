@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -84,7 +85,7 @@ def read_mp4_prompt_metadata(comfy: Path, video: Path) -> dict:
         "assert prompt, 'MP4 has no Comfy prompt metadata'; print(prompt)"
     )
     result = subprocess.run(
-        [str(comfy / ".venv" / "Scripts" / "python.exe"), "-c", code, str(video)],
+        [str(comfy / ".venv" / "Scripts" / "python.exe"), "-I", "-B", "-X", "utf8", "-c", code, str(video)],
         check=False, capture_output=True, text=True, encoding="utf-8")
     if result.returncode:
         raise AssertionError(f"Could not read MP4 Comfy metadata: {result.stderr.strip()}")
@@ -161,17 +162,36 @@ def mp4s(root: Path) -> set[Path]:
     return {path.resolve() for path in root.rglob("*.mp4") if path.is_file()}
 
 
-def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt: str = PROMPT) -> dict:
+def wait_for_selection(client, path: Path) -> None:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if any(path.name in item for item in client.req("video-plan")["choices"]):
+            return
+        time.sleep(.1)
+    raise AssertionError(f"The video panel did not accept {path.name}")
+
+
+def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt: str = PROMPT,
+           last: Path | None = None, check_plan: bool = False, close_owned: bool = False,
+           insert_template: bool = False) -> dict:
+    if close_owned:
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", 8188)) == 0:
+                raise RuntimeError("--close-owned requires an unused video service port.")
     if not (comfy / "main.py").is_file() or not (comfy / ".venv" / "Scripts" / "python.exe").is_file():
         raise FileNotFoundError(f"ComfyUI runtime is incomplete: {comfy}")
     if not asset.is_file():
         raise FileNotFoundError(f"First frame does not exist: {asset}")
+    if last is not None and (not last.is_file() or digest(last) == digest(asset)):
+        raise ValueError("Use two different files for the two-keyframe check")
     out.mkdir(parents=True, exist_ok=True)
     before = mp4s(comfy / "output")
     started = time.time()
     run_id = time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + f"-{int(started * 1000) % 1000:03d}"
     receipt = {
-        "kind": "real-local-ai-minimax-h3-first-frame-e2e",
+        "kind": "real-local-ai-minimax-h3-first-last-e2e" if last else "real-local-ai-minimax-h3-first-frame-e2e",
+        "executable": str(exe), "coreSha256": digest(exe.parent / "QwenLocalChat.Core.dll"),
+        "uiSha256": digest(exe.parent / "QwenLocalChat.WinUI.dll"),
         "runId": run_id,
         "startedAtEpoch": started,
         "asset": str(asset),
@@ -180,7 +200,7 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
         "parameters": {"width": 256, "height": 256, "durationSeconds": 5, "steps": 10, "seed": 20261207},
         "preexistingMp4Count": len(before),
     }
-    input_copy = out / "input-h3-lora-paper-boat.png"
+    input_copy = out / asset.name
     shutil.copy2(asset, input_copy)
     receipt["artifactInput"] = str(input_copy)
     with tempfile.TemporaryDirectory(prefix="localai-video-real-") as temporary:
@@ -200,16 +220,30 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
             if initial_mode.get("id") != "Text":
                 raise AssertionError(f"Video mode did not initially show text-to-video: {initial_mode}")
             # Use the real popup selection route rather than assigning SelectedItem.
-            mode_switch = client.popup_select("VideoConditioningMode", "FirstFrame")
+            mode = "FirstLastFrame" if last else "FirstFrame"
+            mode_switch = client.popup_select("VideoConditioningMode", mode)
             selected_mode = client.req("selected", "VideoConditioningMode")
-            if selected_mode.get("id") != "FirstFrame":
+            if selected_mode.get("id") != mode:
                 raise AssertionError(f"First-frame mode was not selected through the UI: {selected_mode}")
             receipt["modeSelection"] = {"initial": initial_mode, "popup": mode_switch, "selected": selected_mode}
             client.click("PickFirstFrameButton")
             receipt["nativePicker"] = drive_native_file_picker(client, asset)
             if receipt["nativePicker"] != "selected":
                 raise RuntimeError("The native first-frame picker did not select the input")
+            if check_plan or last:
+                wait_for_selection(client, asset)
+            if last:
+                client.click("PickLastFrameButton")
+                receipt["lastPicker"] = drive_native_file_picker(client, last)
+                if receipt["lastPicker"] != "selected":
+                    raise RuntimeError("The native last-frame picker did not select the input")
+                wait_for_selection(client, last)
             client.set_value("VideoPromptInput", prompt)
+            if insert_template:
+                client.click("InsertVideoPromptTemplateButton")
+                client.click("ConfirmVideoTemplateButton")
+                assert "ExtraActionBox" in client.req("rects")["bounds"], "Template was not applied"
+                receipt["insertedTemplate"] = True
             client.click("VideoJobParametersExpander")
             client.set_value("VideoJobWidthSetting", "256")
             client.set_value("VideoJobHeightSetting", "256")
@@ -226,12 +260,40 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
             if seed_control != "20261207":
                 raise AssertionError(f"Seed control did not retain the requested seed: {seed_control!r}")
             receipt["seedControl"] = {"randomBefore": random_seed_before, "randomAfter": random_seed_after, "value": seed_control}
+            if check_plan:
+                client.click("VideoJobParametersExpander")
+                time.sleep(.3)
+                plan = client.req("video-plan")
+                receipt["preview"] = plan
+                if not plan["preview"] or "5" not in plan["preview"]:
+                    raise AssertionError(f"Missing current plan: {plan}")
+                client.click("VideoShotPreviewButton")
+                client.click("ExpandedShotDetailButton")
+                full = client.req("video-plan")
+                receipt["expandedPreview"] = full
+                if full["actual"] != plan["assembled"] or full["warning"]:
+                    raise AssertionError(f"Invalid review: {full}")
+                if last and not ("Picture 1 (from Shot 1) aligns with the 0.00-second mark" in full["actual"]
+                                 and "Picture 2 (from Shot 1) aligns with the 5.00-second mark" in full["actual"]):
+                    raise AssertionError("Invalid alignment before generating")
+                if "不要推进" in prompt and "The camera pushes in" in full["actual"]:
+                    raise AssertionError("The submission would contradict the requested lock")
+                if "只有轻微水声" in prompt and "overall_soundscape: 只有轻微水声" not in full["actual"]:
+                    raise AssertionError("The submission would ignore the sound restriction")
+                if "水彩" in prompt and "live-action" in full["actual"].lower():
+                    raise AssertionError("The watercolor request was overridden by the default style")
+                client.shot(out / f"{run_id}-review.png")
+                client.click("ExpandedEditorCloseButton")
             client.shot(out / f"{run_id}-before-start.png")
+            receipt["clickedAtEpoch"] = time.time()
             client.click("StartVideoButton")
             queued_at = time.time()
             session_path = root / "local-chat" / "data" / "video-sessions.json"
             session = read_session(session_path)
             receipt.update({"queuedAtEpoch": queued_at, "sessionId": session["id"], "queuedStatus": session.get("lastStatus")})
+            if check_plan:
+                receipt["visibleAtQueue"] = client.req("value", "VideoJobStatus").get("value")
+                receipt["responsiveAfterClickSeconds"] = round(time.time() - receipt["clickedAtEpoch"], 3)
             print("QUEUED " + json.dumps({key: receipt[key] for key in ("sessionId", "queuedStatus", "parameters")}, ensure_ascii=False), flush=True)
             deadline = time.monotonic() + timeout
             last_status = None
@@ -239,7 +301,12 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
             runtime_path = root / "local-chat" / "data" / "video-job-runtime.json"
             while time.monotonic() < deadline:
                 client.ensure_running()
-                prompt_id = prompt_id or read_running_prompt_id(runtime_path)
+                if prompt_id is None:
+                    prompt_id = read_running_prompt_id(runtime_path)
+                    if prompt_id is not None:
+                        receipt["backendAcceptedAtEpoch"] = time.time()
+                        if check_plan:
+                            receipt["visibleDuringJob"] = client.req("value", "VideoJobStatus").get("value")
                 session = read_session(session_path)
                 status = session.get("lastStatus")
                 if status != last_status:
@@ -263,6 +330,7 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
             if history_seed != 20261207:
                 raise AssertionError(f"ComfyUI history seed {history_seed} differs from the UI seed 20261207")
             receipt["runtime"] = {"promptId": prompt_id, "historySamplerSeed": history_seed}
+            receipt["outputDetectedAtEpoch"] = time.time()
             client.shot(out / f"{run_id}-result.png")
             playback = {}
             limit = time.monotonic() + 10
@@ -278,9 +346,22 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
             playback_advance = advanced.get("positionAfterMilliseconds", 0) - advanced.get("positionBeforeMilliseconds", 0)
             if not advanced.get("advanced") or playback_advance < 100:
                 raise AssertionError(f"The built-in player did not advance: {advanced}")
-            saved = out / f"local-ai-real-i2v-{session['id']}.mp4"
+            kind = "fl2v" if last else "i2v"
+            saved = out / f"local-ai-real-{kind}-{session['id']}.mp4"
             shutil.copy2(output, saved)
             first_frame_metadata = verify_first_frame_metadata(comfy, saved, asset)
+            if check_plan and first_frame_metadata["resolvedPrompt"].strip() != receipt["expandedPreview"]["actual"].strip():
+                raise AssertionError("The MP4 workflow differs from the inspected submission")
+            if last:
+                graph = read_mp4_prompt_metadata(comfy, saved)
+                link = graph["5"]["inputs"]["last_frame"]
+                last_node = graph[link[0]]
+                if link[1] != 0 or last_node["class_type"] != "LoadImage" or link == first_frame_metadata["firstFrameLink"]:
+                    raise AssertionError("Bad closing image link")
+                uploaded = (comfy / "input" / last_node["inputs"]["image"]).resolve()
+                if not uploaded.is_relative_to((comfy / "input").resolve()) or digest(uploaded) != digest(last):
+                    raise AssertionError("The selected last image was not used")
+                receipt["lastFrameMetadata"] = dict(source=str(last), link=link, sha256=digest(last), uploaded=uploaded.name)
             receipt.update({
                 "finishedAtEpoch": time.time(), "backendOutput": str(output), "artifact": str(saved),
                 "artifactBytes": saved.stat().st_size, "artifactSha256": digest(saved),
@@ -288,6 +369,19 @@ def verify(exe: Path, comfy: Path, asset: Path, out: Path, timeout: int, prompt:
                 "firstFrameMetadata": first_frame_metadata,
                 "playback": {"loaded": playback, "advanced": advanced, "actualAdvanceMilliseconds": playback_advance},
             })
+            if close_owned:
+                with urllib.request.urlopen("http://127.0.0.1:8188/queue", timeout=10) as response:
+                    queue = json.load(response)
+                if queue.get("queue_running") == [] and queue.get("queue_pending") == []:
+                    from first_question import close_test_server
+                    closing = time.monotonic()
+                    close_test_server(client)
+                    receipt["closeSeconds"] = round(time.monotonic() - closing, 2)
+                    if run.proc.GetExitCodeProcess(client.process) != 0:
+                        raise AssertionError("The private client did not exit normally")
+                    receipt["closedAfterEmptyQueue"] = True
+            if check_plan:
+                receipt["completedTestSession"] = read_session(session_path)
         except Exception as error:
             receipt["failure"] = {"type": type(error).__name__, "message": str(error), "traceback": traceback.format_exc()}
             try:
@@ -310,12 +404,17 @@ def main() -> None:
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--comfy-root", type=Path, required=True)
     parser.add_argument("--asset", type=Path, required=True)
+    parser.add_argument("--last", type=Path, help="Also choose and verify this distinct ending image.")
+    parser.add_argument("--check-plan", action="store_true", help="Compare live preview, final submission and MP4 graph.")
+    parser.add_argument("--insert-template", action="store_true", help="Use the keyframe template before generation.")
+    parser.add_argument("--close-owned", action="store_true", help="Close a fresh private client and its idle service normally.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=2700)
     parser.add_argument("--prompt", default=PROMPT,
                         help="Video prompt for this run; defaults to the established paper-boat case.")
     args = parser.parse_args()
-    receipt = verify(args.exe, args.comfy_root, args.asset, args.out, args.timeout, args.prompt)
+    receipt = verify(args.exe, args.comfy_root, args.asset, args.out, args.timeout, args.prompt, args.last,
+                     args.check_plan, args.close_owned, args.insert_template)
     print("PASS " + json.dumps({"artifact": receipt["artifact"], "elapsedSeconds": receipt["elapsedSeconds"], "sessionId": receipt["sessionId"]}, ensure_ascii=False), flush=True)
 
 

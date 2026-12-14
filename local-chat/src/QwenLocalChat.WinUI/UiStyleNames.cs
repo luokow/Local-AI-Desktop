@@ -10,11 +10,13 @@ internal static class UiStyleNames
     {
         ["pine"] = new("Pine Ridge", "Pine green and warm paper", "Mountain woodcut"),
         ["coast"] = new("Sea Breeze", "Ocean blue and ice white", "Coastal papercut"),
-        ["apricot"] = new("Wisteria Court", "Mulberry, wisteria and berry", "Wisteria window"),
+        ["apricot"] = new("Wisteria Court (legacy)", "Legacy wisteria artwork and icon", "Wisteria window (legacy)"),
+        ["lemon"] = new("Lemon Summer", "Sunny yellow, vanilla and dark brown", "Lemon woodcut"),
         ["orbit"] = new("Starry Night", "Indigo and moonlit violet", "Orbital screenprint"),
         ["folio"] = new("Paper and Ink", "Graphite, ivory and terracotta", "Folio print"),
         ["cinema"] = new("Cinema", "Charcoal, silver and coral", "Projector beam"),
-        ["tempo"] = new("Tempo", "Deep indigo, magenta and amber", "Indigo vinyl"),
+        ["tempo"] = new("Tempo (legacy)", "Legacy indigo vinyl artwork and icon", "Indigo vinyl (legacy)"),
+        ["gilt"] = new("Gilded Pavilion", "Ink black, warm black and gilt", "Gold-line pavilion"),
         ["monotype"] = new("Monotype", "Charcoal, mist grey and white", "Monochrome arcade")
     };
 

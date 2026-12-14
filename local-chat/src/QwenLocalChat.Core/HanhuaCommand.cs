@@ -10,6 +10,7 @@ public static class HanhuaCommand
     public const string GlossaryEnv = "HANHUA_GLOSSARY";
     public const string WorkRootEnv = "LOCAL_AI_HANHUA_WORK_ROOT";
     public const string UnityRuntimeMarker = ".hanhua-unity-runtime.json";
+    public const string ElectronRuntimeMarker = ".hanhua-electron-runtime.json";
 
     public static string? ResolveFillModel(LocalChatSettings settings, string? localModel = null)
     {
@@ -51,6 +52,21 @@ public static class HanhuaCommand
         return null;
     }
 
+    public static string? ValidateElectron(LocalChatSettings settings, string gamePath)
+    {
+        var missing = Validate(settings, HanhuaKind.Game);
+        if (missing is not null) return missing;
+        var tools = Path.Combine(settings.HanhuaPackRoot, "tools");
+        if (!File.Exists(Path.Combine(tools, "one_click_electron.py")))
+            return "汉化工具包缺少 tools/one_click_electron.py。";
+        var root = ResolveElectronCandidateRoot(gamePath);
+        if (root is not null
+            && File.Exists(Path.Combine(root, "resources", "app.asar"))
+            && !File.Exists(Path.Combine(tools, "hinano_asar_inspect.py")))
+            return "汉化工具包缺少 tools/hinano_asar_inspect.py。";
+        return null;
+    }
+
     public static string ImageWorkPath(string packRoot, string jobId)
     {
         var configured = Environment.GetEnvironmentVariable(WorkRootEnv);
@@ -62,6 +78,30 @@ public static class HanhuaCommand
 
     public static bool LooksLikeUnity(string path)
         => ResolveUnityRoot(path) is not null;
+
+    /// <summary>Recognizes the Electron layout supported by one_click_electron.py.
+    /// The check deliberately requires the app's game i18n table so arbitrary Node or Electron folders
+    /// cannot be handed to a text rewriter.</summary>
+    public static bool LooksLikeElectronGame(string path)
+        => ResolveElectronRoot(path) is not null;
+
+    public static string? ResolveElectronRoot(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var root = Path.GetFullPath(path);
+        if (!Directory.Exists(root)) return null;
+        if (IsElectronGameRoot(root)) return root;
+        try
+        {
+            var hits = Directory.EnumerateDirectories(root)
+                .Where(IsElectronGameRoot)
+                .Take(2)
+                .ToList();
+            return hits.Count == 1 ? hits[0] : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
 
     public static string? ResolveUnityRoot(string path)
     {
@@ -101,6 +141,28 @@ public static class HanhuaCommand
         return Directory.EnumerateFiles(folder, "*.txt").Any(path => new FileInfo(path).Length > 0);
     }
 
+    public static bool UsesTextInspector(LocalChatSettings settings, string path)
+    {
+        if (LooksLikeUnity(path)) return false;
+        if (LooksLikeElectronCandidate(path)) return true;
+        if (!Directory.Exists(path) || !HasTextTool(settings)) return false;
+        // Preserve normal MV/MZ launches, including a selection one level above the game.
+        static bool HasRpgData(string folder) =>
+            File.Exists(Path.Combine(folder, "data", "System.json")) ||
+            File.Exists(Path.Combine(folder, "www", "data", "System.json")) ||
+            (string.Equals(Path.GetFileName(folder), "data", StringComparison.OrdinalIgnoreCase) &&
+             File.Exists(Path.Combine(folder, "System.json")));
+        return !HasRpgData(path) && !Directory.EnumerateDirectories(path).Any(HasRpgData);
+    }
+
+    private static bool HasTextTool(LocalChatSettings settings)
+        => File.Exists(Path.Combine(settings.HanhuaPackRoot, "tools", "one_click_game_text.py"));
+
+    public static HanhuaLaunch TextInspect(LocalChatSettings settings, string gamePath)
+        => HasTextTool(settings)
+            ? Python(settings, "one_click_game_text.py", ["--progress-jsonl", "--inspect-only", Path.GetFullPath(gamePath)])
+            : ElectronInspect(settings, gamePath);
+
     public static HanhuaLaunch Game(
         LocalChatSettings settings,
         HanhuaEngine engine,
@@ -110,6 +172,17 @@ public static class HanhuaCommand
     {
         if (LooksLikeUnity(gamePath))
             return UnityCommand(settings, engine, gamePath, null, localModel, localPort, glossary);
+        if (HasTextTool(settings) && UsesTextInspector(settings, gamePath))
+        {
+            var arguments = new List<string> { "--progress-jsonl", Path.GetFullPath(gamePath) };
+            if (engine == HanhuaEngine.LocalQwen) arguments.Add("--local");
+            var runner = Python(settings, "one_click_game_text.py", arguments);
+            return WithGlossary(engine == HanhuaEngine.LocalQwen
+                ? AttachLocalPort(WithFillModel(runner, settings, localModel), localPort)
+                : WithCloudConfig(runner, settings), glossary);
+        }
+        if (LooksLikeElectronCandidate(gamePath))
+            return Electron(settings, engine, gamePath, localModel, localPort, glossary);
         var launch = Python(
             settings,
             "one_click_rm.py",
@@ -118,6 +191,58 @@ public static class HanhuaCommand
                 : ["--progress-jsonl", gamePath]);
         var configured = engine != HanhuaEngine.LocalQwen ? WithCloudConfig(launch, settings) : WithFillModel(launch, settings, localModel, localPort);
         return WithGlossary(configured, glossary);
+    }
+
+    public static HanhuaLaunch Electron(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
+        string? localModel, int? localPort, string? glossary)
+    {
+        var root = ResolveElectronRoot(gamePath) ?? Path.GetFullPath(gamePath);
+        var arguments = new List<string> { "--progress-jsonl" };
+        if (engine == HanhuaEngine.LocalQwen) arguments.Add("--local");
+        arguments.Add(root);
+        var launch = Python(settings, "one_click_electron.py", arguments);
+        var configured = engine == HanhuaEngine.LocalQwen
+            ? AttachLocalPort(WithFillModel(launch, settings, localModel), localPort)
+            : WithCloudConfig(launch, settings);
+        return WithGlossary(configured, glossary);
+    }
+
+    /// <summary>
+    /// Reads the supported Electron game's text tables without creating a copy or
+    /// contacting a local or cloud translation service. The UI uses this before
+    /// a local launch so an already-localized game does not displace the chat
+    /// model merely to discover that no translation is needed.
+    /// </summary>
+    public static HanhuaLaunch ElectronInspect(LocalChatSettings settings, string gamePath)
+    {
+        var root = ResolveElectronCandidateRoot(gamePath) ?? Path.GetFullPath(gamePath);
+        return Python(settings, "one_click_electron.py", ["--progress-jsonl", "--inspect-only", root]);
+    }
+
+    /// <summary>
+    /// Identifies Electron candidates for the read-only inspector. A candidate
+    /// is not a promise of support. The Python inspector remains the authority
+    /// for unpacked layouts and the explicitly supported ASAR package.
+    /// </summary>
+    public static bool LooksLikeElectronCandidate(string path)
+        => ResolveElectronCandidateRoot(path) is not null;
+
+    public static string? ResolveElectronCandidateRoot(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var root = Path.GetFullPath(path);
+        if (!Directory.Exists(root)) return null;
+        if (IsElectronCandidateRoot(root)) return root;
+        try
+        {
+            var hits = Directory.EnumerateDirectories(root)
+                .Where(IsElectronCandidateRoot)
+                .Take(2)
+                .ToList();
+            return hits.Count == 1 ? hits[0] : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     public static HanhuaLaunch Unity(
@@ -201,6 +326,24 @@ public static class HanhuaCommand
     public static HanhuaLaunch ImageTypesetCatchUp(LocalChatSettings settings, string workPath)
         => Python(settings, "typeset_ocr_local.py", ["--progress-jsonl", "--changed-only", workPath], includeMit: true);
 
+    public static string? ImageReviewWork(string? output, string? work)
+    {
+        if (string.IsNullOrWhiteSpace(output) || !Directory.Exists(output)) return null;
+        var result = new DirectoryInfo(output);
+        if (!result.Name.Equals("out", StringComparison.OrdinalIgnoreCase) || result.Parent is not { } parent
+            || result.Attributes.HasFlag(FileAttributes.ReparsePoint)
+            || !string.IsNullOrWhiteSpace(work) && !HanhuaCatchUp.SameSource(work, parent.FullName)) return null;
+        return Directory.Exists(Path.Combine(parent.FullName, "typeset_in"))
+            && File.Exists(Path.Combine(parent.FullName, "translations.json")) ? parent.FullName : null;
+    }
+
+    public static HanhuaLaunch ReviewImage(LocalChatSettings settings, string work, int? localPort,
+        string? localModel = null, string? glossary = null)
+    {
+        var launch = Python(settings, "image_text_review.py", ["--work", Path.GetFullPath(work)], includeMit: true);
+        return WithGlossary(AttachLocalPort(WithFillModel(launch, settings, localModel), localPort), glossary);
+    }
+
     public static HanhuaGpuNeed GpuNeed(HanhuaKind kind, HanhuaEngine engine, HanhuaPhase phase)
     {
         if (kind == HanhuaKind.Game)
@@ -245,6 +388,21 @@ public static class HanhuaCommand
         }
     }
 
+    private static bool IsElectronGameRoot(string root)
+    {
+        var game = Path.Combine(root, "resources", "app", "game");
+        return File.Exists(Path.Combine(game, "src", "i18n.js"))
+            && Directory.Exists(Path.Combine(game, "content", "vn"));
+    }
+
+    private static bool IsElectronCandidateRoot(string root)
+    {
+        if (IsElectronGameRoot(root)) return true;
+        var resources = Path.Combine(root, "resources");
+        return File.Exists(Path.Combine(resources, "app.asar"))
+            || File.Exists(Path.Combine(resources, "app", "package.json"));
+    }
+
     private static HanhuaLaunch WithFillModel(HanhuaLaunch launch, LocalChatSettings settings, string? localModel, int? localPort = null)
     {
         var model = ResolveFillModel(settings, localModel);
@@ -286,6 +444,34 @@ public static class HanhuaCommand
             [CloudConfigEnv] = Path.GetFullPath(path),
         };
         return launch with { Environment = env };
+    }
+
+    public static HanhuaLaunch UnityManagement(LocalChatSettings settings, string action, string root,
+        string? query = null, string? glossary = null)
+    {
+        if (action is not ("--inspect" or "--copy" or "--restore" or "--trace" or "--terms-impact"))
+            throw new ArgumentException(nameof(action));
+        var args = new List<string> { action, Path.GetFullPath(root) };
+        if (action == "--trace") args.Add(query ?? throw new ArgumentNullException(nameof(query)));
+        return WithGlossary(Python(settings, "unity_manage.py", args), glossary);
+    }
+
+    public static string ReviewWork(LocalChatSettings settings, string output)
+        => Path.Combine(Path.GetFullPath(settings.HanhuaPackRoot), "work", new DirectoryInfo(output).Name);
+
+    public static HanhuaLaunch ReviewScreenshot(LocalChatSettings settings, string glossary)
+        => WithGlossary(Python(settings, "vision_window.py", ["--game"], includeMit: true), glossary);
+
+    public static HanhuaLaunch ReviewGame(LocalChatSettings settings, HanhuaEngine engine, string output,
+        string? localModel, int? localPort, string glossary)
+    {
+        var args = new List<string> { "--review", Path.GetFullPath(output), "--work", ReviewWork(settings, output) };
+        args.Add("--engine");
+        args.Add(engine == HanhuaEngine.LocalQwen ? "local" : "mt");
+        var launch = Python(settings, "rm_text_review.py", args, includeMit: true);
+        return WithGlossary(engine == HanhuaEngine.LocalQwen
+            ? WithFillModel(launch, settings, localModel, localPort)
+            : WithCloudConfig(launch, settings), glossary);
     }
 
     private static HanhuaLaunch Python(

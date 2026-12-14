@@ -15,7 +15,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     private bool _isEditing;
     private ImageSource? _brandIconSource;
 
-    public TranscriptEntry(string label, string text, Brush labelBrush, double labelFontSize, bool canCopy, bool isStreaming = false)
+    public TranscriptEntry(string label, string text, Brush labelBrush, double labelFontSize, bool isStreaming = false)
     {
         Label = label;
         _text = text;
@@ -23,10 +23,10 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         _isStreaming = isStreaming;
         LabelBrush = labelBrush;
         LabelFontSize = labelFontSize;
-        CopyVisibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
         CanEdit = TranscriptPresentationPolicy.CanEdit(label);
     }
 
+    internal string? TurnId { get; init; }
     public string Label { get; set; }
     public string Text
     {
@@ -57,7 +57,29 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         : (Brush)Application.Current.Resources["TransparentBrush"];
     public Thickness MessagePadding => CanEdit ? new Thickness(16, 9, 16, 11) : new Thickness(0);
     public CornerRadius MessageCornerRadius => CanEdit ? new CornerRadius(12) : new CornerRadius(0);
-    public Visibility CopyVisibility { get; }
+    public bool IsAssistant => TranscriptPresentationPolicy.IsAssistant(Label);
+    public Visibility AssistantVisibility => IsAssistant ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility CopyVisibility => !_isEditing && TranscriptPresentationPolicy.CanCopy(Label)
+        ? Visibility.Visible : Visibility.Collapsed;
+    public string CopyLabel => IsAssistant
+        ? UiLanguage.Pick("复制回复", "Copy response") : UiLanguage.Pick("复制提问", "Copy message");
+    public string CopyAutomationId => IsAssistant ? "AssistantMessageCopyAction" : "UserMessageCopyAction";
+    public string ReferenceAutomationId => IsAssistant ? "QuoteAssistantMessage" : "QuoteUserMessage";
+    public string ReferenceLabel => UiLanguage.Pick("选段引用到新对话", "Quote in a new chat");
+    public string ReviseLabel => UiLanguage.Pick("修改回答、预览关联或撤销", "Revise, review related changes or undo");
+    public Visibility ReviseVisibility => IsAssistant && !_isStreaming ? Visibility.Visible : Visibility.Collapsed;
+    internal string? SelectedExcerpt { get; set; }
+    internal ChatReference? SentReference { get; private set; }
+    public Visibility SourceVisibility => SentReference is null ? Visibility.Collapsed : Visibility.Visible;
+    public string SourceLabel => UiLanguage.Pick("查看引用原文", "View quoted passage");
+    internal void SetSource(ChatReference? source)
+    {
+        SentReference = source;
+        OnPropertyChanged(nameof(SourceVisibility));
+    }
+    public Visibility ReadVisibility => IsAssistant && !_isEditing ? Visibility.Visible : Visibility.Collapsed;
+    public string ReadLabel => UiLanguage.Pick("展开阅读", "Read full response");
+    public string ReadAutomationLabel => UiLanguage.Pick("阅读完整回复", "Read full response");
     public bool CanEdit { get; }
     public bool IsEditing => _isEditing;
     public Visibility EditVisibility
@@ -88,6 +110,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         Text = text;
         if (_isStreaming) return;
         _isStreaming = true;
+        OnPropertyChanged(nameof(ReviseVisibility));
         OnPropertyChanged(nameof(IsStreaming));
         OnPropertyChanged(nameof(StreamingVisibility));
         OnPropertyChanged(nameof(FormattedVisibility));
@@ -98,6 +121,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         Text = text;
         if (!_isStreaming) return;
         _isStreaming = false;
+        OnPropertyChanged(nameof(ReviseVisibility));
         OnPropertyChanged(nameof(IsStreaming));
         // Visibility props stay constant (always Markdown); still notify for any binding that watches them.
         OnPropertyChanged(nameof(StreamingVisibility));
@@ -105,10 +129,31 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(EditVisibility));
     }
 
-    public void BeginEdit()
+    public System.Collections.ObjectModel.ObservableCollection<EditableChatFile> EditFileRows { get; } = [];
+    internal IReadOnlyList<ChatAttachment> EditFiles => EditFileRows.Select(row => row.File).ToArray();
+    internal ChatReference? EditQuote { get; private set; }
+    internal bool ReviewedSavedQuote { get; private set; }
+    public Visibility EditQuoteVisibility => EditQuote is null ? Visibility.Collapsed : Visibility.Visible;
+    public string EditQuoteSummary => EditQuote is { } quote
+        ? quote.Count > 1 ? UiLanguage.Pick($"核对 {quote.Count} 段引用", $"Review {quote.Count} passages")
+            : UiLanguage.Pick("引用", "Quote") + $"《{quote.Title}》  " + ConversationSession.ShortTitle(quote.Excerpt,42) : "";
+    public string RemoveQuoteLabel => UiLanguage.Pick("移除引用", "Remove quote");
+
+    internal void SetEditQuote(ChatReference? quote, bool reviewed = true)
+    {
+        EditQuote = quote;
+        ReviewedSavedQuote = reviewed;
+        OnPropertyChanged(nameof(EditQuoteSummary));
+        OnPropertyChanged(nameof(EditQuoteVisibility));
+    }
+
+    internal void BeginEdit(ChatTurnInput input)
     {
         if (!CanEdit || _isStreaming) return;
-        EditText = Text;
+        EditText = input.Prompt;
+        SetEditQuote(input.Reference,reviewed:false);
+        EditFileRows.Clear();
+        foreach (var file in input.Files) EditFileRows.Add(new EditableChatFile(this, file, false));
         if (_isEditing) return;
         _isEditing = true;
         NotifyEditState();
@@ -117,6 +162,8 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public void CancelEdit()
     {
         EditText = Text;
+        SetEditQuote(null,reviewed:false);
+        EditFileRows.Clear();
         if (!_isEditing) return;
         _isEditing = false;
         NotifyEditState();
@@ -124,6 +171,8 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
 
     private void NotifyEditState()
     {
+        OnPropertyChanged(nameof(CopyVisibility));
+        OnPropertyChanged(nameof(ReadVisibility));
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(EditVisibility));
         OnPropertyChanged(nameof(EditingVisibility));

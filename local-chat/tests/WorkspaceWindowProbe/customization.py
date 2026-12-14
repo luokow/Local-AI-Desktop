@@ -31,33 +31,9 @@ def _workspace_checkbox_mark(client, identifier):
     client.shot(capture)
     image = Image.open(capture).convert("RGB")
     scale = image.width / layout["window"]["w"]
-    square = round(20 * scale)
     x = round(rect["x"] * scale)
     y = round((rect["y"] + (rect["h"] - 20) / 2) * scale)
-    pixels = image.crop((x, y, x + square, y + square))
-    # Four DIP excludes the checked/unchecked outline itself. The visual
-    # contract concerns the interior tick, so an empty outlined box is blank.
-    inset = max(1, round(4 * scale))
-    inner = pixels.crop((inset, inset, square - inset, square - inset))
-    colors = inner.getcolors(maxcolors=inner.width * inner.height)
-    fill = max(colors, key=lambda entry: entry[0])[1]
-    mark = []
-    for row in range(inset, square - inset):
-        for column in range(inset, square - inset):
-            color = pixels.getpixel((column, row))
-            if sum(abs(channel - base) for channel, base in zip(color, fill)) > 70:
-                mark.append((column, row))
-    if not mark:
-        return {"count": 0, "width": 0, "height": 0, "widthDip": 0, "heightDip": 0, "scale": scale}
-    xs, ys = zip(*mark)
-    return {
-        "count": len(mark),
-        "width": max(xs) - min(xs) + 1,
-        "height": max(ys) - min(ys) + 1,
-        "widthDip": (max(xs) - min(xs) + 1) / scale,
-        "heightDip": (max(ys) - min(ys) + 1) / scale,
-        "scale": scale,
-    }
+    return run.checkbox_mark(image, scale, x, y)
 
 
 def _assert_workspace_checkbox_glyphs(client):
@@ -241,11 +217,12 @@ def navigation(client, root):
     client.click("PinCurrentWorkspaceItem")
     assert "chat/chat-same-title" not in run.get(layout)["Workspaces"]["Pins"]
     client.click("ChatInputInfoButton")
-    chat_hint = client.req("value", "ChatSendKeyHint")["value"]
+    # Flyouts open asynchronously. Wait for the actual text without clicking twice.
+    chat_hint = wait_until(client, lambda: client.req("value", "ChatSendKeyHint")["value"])
     assert chat_hint.startswith("Enter 发送") and "Shift+Enter 换行" in chat_hint
     client.click("VideoModeItem")
     client.click("VideoComposerInfoButton")
-    video_hint = client.req("value", "VideoSendKeyHint")["value"]
+    video_hint = wait_until(client, lambda: client.req("value", "VideoSendKeyHint")["value"])
     assert video_hint.startswith("Ctrl+Enter 生成") and "Enter 换行" in video_hint
     return dict(allHiddenRecovery=True, hiddenStartupFallback=True, generalSettingsOwner=True,
                 unsavedGeneralDraftSurvivesTabChange=True, generalResetIsScoped=True,

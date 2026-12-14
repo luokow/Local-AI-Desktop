@@ -55,6 +55,8 @@ These screenshots show the **Paper and Ink** (纸墨) theme in the Windows 1.0.9
 
 ## Source and optional integrations
 
+For maintenance of this branch, see the [Local AI update and release guide (Chinese)](local-chat/docs/local-ai-maintenance-sop.md) for feature checks, installer builds, upgrades, rollback and the release record template.
+
 - **Build the desktop app.** The [1.0.12 release source](https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12) corresponds to the current installer release. See the [installer build instructions (Chinese)](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包) to package it, or the [source setup guide (Chinese)](docs/deploy-local-ai.md) to configure llama.cpp, model directories, and the WinUI development environment for this branch.
 - **Use local memory with Codex.** The optional MemOS integration lets Codex save and retrieve memories across conversations through the Model Context Protocol (MCP). [MemOS setup (Chinese)](docs/deploy-local-ai.md#8-可选功能)
 - **License.** The source code is available under the [MIT License](LICENSE). Models and tools you download separately have their own licenses.

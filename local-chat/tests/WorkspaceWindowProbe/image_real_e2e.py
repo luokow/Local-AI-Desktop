@@ -14,7 +14,7 @@ import traceback
 from pathlib import Path
 
 import run
-from image_single_file_export import _dialog, hash_file
+from image_single_file_export import _dialog, hash_file, wait_for_export
 from operations import wait_for_workspace
 
 
@@ -62,15 +62,6 @@ def wait_for_job(path, seconds):
                 return jobs[-1]
         time.sleep(.5)
     raise TimeoutError("image job did not finish")
-
-
-def wait_for_path(path, seconds=15):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if path.is_file():
-            return
-        time.sleep(.1)
-    raise AssertionError(f"expected file was not saved: {path}")
 
 
 def verify_empty_glossary(client):
@@ -138,8 +129,7 @@ def main(executable, source, saved, out, pack, python, mit, server, model, timeo
                 assert client.info("HanhuaSaveImageButton")["enabled"], "completed single image has no export action"
                 client.click("HanhuaSaveImageButton")
                 receipt["savePicker"] = _dialog(client, saved)
-                wait_for_path(saved)
-                assert hash_file(saved) == hash_file(rendered), "saved image differs from actual rendered output"
+                wait_for_export(client, saved, hash_file(rendered))
                 receipt["saved"] = str(saved)
                 receipt["savedSha256"] = hash_file(saved)
             finally:

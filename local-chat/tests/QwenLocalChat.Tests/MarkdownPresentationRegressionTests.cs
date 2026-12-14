@@ -4,6 +4,18 @@ namespace QwenLocalChat.Tests;
 
 public static class MarkdownPresentationRegressionTests
 {
+    public static void CodeBlockPreservesExactCopyText()
+    {
+        const string markdown = "解释文字\n\n```csharp\n    var 标识 = \"值\";  \n\tConsole.WriteLine(标识);  \n```\n\n后续说明";
+
+        var code = MarkdownPresentation.Parse(markdown).Single(block => block.Kind == MarkdownBlockKind.Code);
+        var copyText = string.Concat(code.Inlines.Select(inline => inline.Text));
+
+        Require("    var 标识 = \"值\";  \n\tConsole.WriteLine(标识);  ", copyText,
+            "code-block copy text must retain indentation and trailing whitespace without its language, fences, or surrounding prose");
+        Require("csharp", code.Language, "the language stays metadata rather than code copy text");
+    }
+
     public static void NestedListsKeepHierarchyAndCopyText()
     {
         const string markdown = "3. 准备\n    - 子步骤\n        1. 例外条件\n\n            ~~~text\n            保留代码缩进\n            ~~~\n4. 完成";

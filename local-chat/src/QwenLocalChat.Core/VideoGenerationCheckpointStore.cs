@@ -32,7 +32,8 @@ public sealed record VideoGenerationCheckpoint(
     [property: JsonPropertyName("prompt_sha256")] string? PromptSha256 = null,
     [property: JsonPropertyName("media_sha256")] string? MediaSha256 = null,
     [property: JsonPropertyName("lora_enabled")] bool LoraEnabled = false,
-    [property: JsonPropertyName("lora_strength")] double LoraStrength = 0.8)
+    [property: JsonPropertyName("lora_strength")] double LoraStrength = 0.8,
+    [property: JsonPropertyName("workflow"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoWorkflowTuning? Workflow = null)
 {
     public const int CurrentSchemaVersion = 2;
     public const string H3NestedTensorFormat = "h3_nested_tensor_v1";
@@ -116,7 +117,8 @@ public sealed record VideoGenerationCheckpoint(
             binding.PromptSha256,
             binding.MediaSha256,
             binding.LoraEnabled,
-            binding.LoraStrength);
+            binding.LoraStrength,
+            binding.Workflow);
     }
 }
 
@@ -139,7 +141,8 @@ public sealed record H3CheckpointBinding(
     long Seed,
     string Prompt = "",
     bool LoraEnabled = false,
-    double LoraStrength = 0.8)
+    double LoraStrength = 0.8,
+    VideoWorkflowTuning? Workflow = null)
 {
     public bool IsValid =>
         IsHex(RunId, 32)
@@ -173,7 +176,8 @@ public sealed record H3CheckpointBinding(
             settings.Seed,
             prompt,
             settings.LoraEnabled,
-            settings.LoraStrength);
+            settings.LoraStrength,
+            settings.Workflow);
 
     public static string NewRunId() => Guid.NewGuid().ToString("N");
 

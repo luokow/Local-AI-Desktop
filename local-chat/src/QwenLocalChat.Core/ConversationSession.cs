@@ -40,6 +40,15 @@ public sealed class ConversationSession
     /// <summary>Unsent composer text preserved when switching away from this session.</summary>
     public string DraftInput { get; set; } = string.Empty;
     public List<string> DraftAttachmentPaths { get; set; } = [];
+    public ChatReference? DraftReference { get; set; }
+    public string? ReviewedCorrection { get; set; }
+    public bool ProgressDismissed { get; set; }
+    public ChatManuscript? Manuscript { get; set; }
+    public ChatProgress? TaskProgress { get; set; }
+    public ChatEditRetry? RetryEdit { get; set; }
+    public string Project { get; set; } = "";
+    public HashSet<string> SkippedRuleIds { get; set; } = [];
+    public List<ChatRevision> Revisions { get; set; } = [];
     /// <summary>Failed submissions retained separately so none overwrites a newer draft.</summary>
     public List<ConversationDraftRecovery> PendingRecoveries { get; set; } = [];
     /// <summary>Instruction that applies to every normal turn in this conversation.</summary>
@@ -61,11 +70,21 @@ public sealed class ConversationSession
         };
     }
 
+    private static string? FirstPrompt(IReadOnlyList<ChatMessage> history)
+    {
+        var message = history.FirstOrDefault(m => m.Role == "user");
+        return message?.Sources is { } sources
+            ? string.IsNullOrWhiteSpace(sources.Prompt) && sources.Reference is { } quote
+                ? $"引用《{quote.Title}》" : string.IsNullOrWhiteSpace(sources.Prompt)
+                    ? "附件：" + string.Join("、", (sources.Files ?? []).Select(f => f.Name))
+                    : sources.Prompt.Trim()
+            : message?.Content?.Trim();
+    }
+
     public static string SuggestTitle(IReadOnlyList<ChatMessage> history, int maxChars = 18)
     {
-        var firstUser = history.FirstOrDefault(m => m.Role == "user")?.Content?.Trim();
-        if (string.IsNullOrWhiteSpace(firstUser)) return DefaultTitle;
-        return ShortTitle(firstUser, maxChars);
+        var firstUser = FirstPrompt(history);
+        return string.IsNullOrWhiteSpace(firstUser) ? DefaultTitle : ShortTitle(firstUser, maxChars);
     }
 
     public static string ShortTitle(string text, int maxChars = 18)
@@ -88,7 +107,9 @@ public sealed class ConversationSession
         string? draftInput = null,
         IReadOnlyList<string>? draftAttachmentPaths = null)
     {
-        History = history.Select(m => new ChatMessage(m.Role, m.Content)).ToList();
+        History = history.ToList();
+        PruneRevisions();
+        if (RetryEdit is { } retry && !History.Any(m => m.Role == "user" && m.TurnId == retry.TurnId)) RetryEdit = null;
         Transcript = ConversationExport.FromTranscript(transcript).ToList();
         LastFinishReason = lastFinishReason;
         if (draftInput is not null)
@@ -97,6 +118,13 @@ public sealed class ConversationSession
             DraftAttachmentPaths = draftAttachmentPaths.Where(path => !string.IsNullOrWhiteSpace(path)).ToList();
         UpdatedAt = DateTimeOffset.Now;
         SuggestTitleWhenDefault();
+    }
+
+    public void PruneRevisions()
+    {
+        if (Revisions.Count == 0) return;
+        var ids = History.Where(m => m.Role == "assistant").Select(m => m.TurnId).ToHashSet();
+        Revisions.RemoveAll(r => !ids.Contains(r.TurnId));
     }
 
     public void ResetToDefaultTitle()
@@ -132,8 +160,9 @@ public sealed class ConversationSession
         var current = ConversationDraftRecovery.FromSubmission(
             DraftInput,
             DraftAttachmentPaths,
-            isFailedSubmission: false);
+            isFailedSubmission: false, reference: DraftReference);
         DraftInput = recovery.Input;
+        DraftReference = recovery.Reference;
         DraftAttachmentPaths = recovery.AttachmentPaths
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToList();
@@ -148,7 +177,7 @@ public sealed class ConversationSession
     public void SuggestTitleWhenDefault()
     {
         if (!IsDefaultTitle && !string.IsNullOrWhiteSpace(Title)) return;
-        var firstUser = History.FirstOrDefault(message => message.Role == "user")?.Content?.Trim();
+        var firstUser = FirstPrompt(History);
         if (string.IsNullOrWhiteSpace(firstUser))
         {
             ResetToDefaultTitle();
@@ -157,7 +186,7 @@ public sealed class ConversationSession
 
         // A user's first message may itself be "新会话". It is no longer the
         // product default once it has been derived from non-empty content.
-        Title = SuggestTitle(History);
+        Title = ShortTitle(firstUser);
         IsDefaultTitle = false;
     }
 }
@@ -165,7 +194,7 @@ public sealed class ConversationSession
 /// <summary>
 /// Multi-session workspace for the desktop chat window (in-memory; persisted via ConversationSessionStore).
 /// </summary>
-public sealed class ConversationSessionWorkspace
+public sealed partial class ConversationSessionWorkspace
 {
     private readonly List<ConversationSession> _sessions = [];
     private string _activeId = string.Empty;
@@ -229,6 +258,28 @@ public sealed class ConversationSessionWorkspace
 
     public ConversationSession? Find(string id)
         => _sessions.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>Keep the original path when a successful edit would discard later turns.
+    /// Drafts, pending submissions and the MemOS key stay with their own session.</summary>
+    public void KeepPreviousBranch(ConversationSession source, ConversationEdit.RegenerationRollback before, string title)
+    {
+        var previous = new ConversationSession
+        {
+            Id = Guid.NewGuid().ToString("N")[..12],
+            Title = title,
+            CreatedAt = source.CreatedAt > DateTimeOffset.MinValue ? source.CreatedAt.AddTicks(-1) : source.CreatedAt,
+            UpdatedAt = source.UpdatedAt,
+            History = before.History.ToList(),
+            Transcript = before.Transcript.ToList(),
+            SystemInstruction = source.SystemInstruction,
+            Project = source.Project,
+            Revisions = source.Revisions.ToList(),
+            LastFinishReason = before.LastFinishReason,
+            LongFormPlan = before.LongFormPlan,
+        };
+        _sessions.Add(previous);
+        ApplySort();
+    }
 
     public bool TryActivate(string id, Action<ConversationSession> captureActive, out ConversationSession session)
     {

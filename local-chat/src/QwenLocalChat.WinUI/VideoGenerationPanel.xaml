@@ -28,7 +28,7 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Grid x:Name="VideoLayoutRoot" SizeChanged="VideoLayoutRoot_SizeChanged">
+    <Grid x:Name="VideoLayoutRoot" AllowDrop="True" DragOver="VideoWorkflow_DragOver" Drop="VideoWorkflow_Drop" SizeChanged="VideoLayoutRoot_SizeChanged">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
                 <VisualState x:Name="VideoNarrowComposer">
@@ -146,11 +146,51 @@
                                    Style="{StaticResource CaptionTextStyle}" MaxLines="1" TextWrapping="NoWrap"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <Button x:Uid="VideoGenerationPanelVideoPreviewOpenOutputButton" x:Name="VideoPreviewOpenOutputButton" Grid.Column="1"
-                            AutomationProperties.AutomationId="VideoPreviewOpenOutputButton"
-                            AutomationProperties.Name="打开当前成片所在位置"
-                            Content="打开所在位置" Click="VideoPreviewOpenOutputButton_Click"
-                            VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" />
+                    <Grid x:Name="VideoVersionActions" Grid.Column="1" VerticalAlignment="Center" ColumnSpacing="6" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ComboBox x:Uid="VideoVersionPicker" x:Name="VideoVersionPicker"
+                                      AutomationProperties.AutomationId="VideoVersionPicker"
+                                      AutomationProperties.Name="选择成片版本" MinWidth="0" Width="106"
+                                      SelectionChanged="VideoVersionPicker_SelectionChanged" />
+                            <Button x:Uid="ReuseVideoVersionButton" x:Name="ReuseVideoVersionButton"
+                                    AutomationProperties.AutomationId="ReuseVideoVersionButton" Content="沿用这版"
+                                    ToolTipService.ToolTip="将这一版的拍摄要求、素材和参数放入草稿，确认后再生成"
+                                    Click="ReuseVideoVersionButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="RestoreVideoDraftButton" x:Name="RestoreVideoDraftButton"
+                                    AutomationProperties.AutomationId="RestoreVideoDraftButton" Content="换回草稿"
+                                    ToolTipService.ToolTip="交换当前草稿和上一次保留的草稿"
+                                    Visibility="Collapsed" Click="RestoreVideoDraftButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="VideoGenerationPanelVideoPreviewOpenOutputButton" x:Name="VideoPreviewOpenOutputButton"
+                                    AutomationProperties.AutomationId="VideoPreviewOpenOutputButton"
+                                    AutomationProperties.Name="打开当前成片所在位置"
+                                    Click="VideoPreviewOpenOutputButton_Click" MinWidth="32" Padding="8"
+                                    VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}">
+                                <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel x:Name="VideoClipActions" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                            <Button x:Uid="MuteVideoClipButton" x:Name="MuteVideoClipButton" AutomationProperties.AutomationId="MuteVideoClipButton"
+                                    Content="静音另存" ToolTipService.ToolTip="移除音轨，保留原片和所有画面"
+                                    Click="MuteVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="EditVideoClipButton" x:Name="EditVideoClipButton" AutomationProperties.AutomationId="EditVideoClipButton"
+                                    Content="剪辑" ToolTipService.ToolTip="截取片段或裁剪画面，另存为新版本"
+                                    Click="EditVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="ContinueVideoClipButton" x:Name="ContinueVideoClipButton" AutomationProperties.AutomationId="ContinueVideoClipButton"
+                                    Content="从这里接拍" ToolTipService.ToolTip="取当前画面作下一镜首帧，先写入草稿"
+                                    Click="ContinueVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="CancelVideoClipButton" x:Name="CancelVideoClipButton" AutomationProperties.AutomationId="CancelVideoClipButton"
+                                    Content="取消处理" ToolTipService.ToolTip="取消本次本机处理，保留原片" Visibility="Collapsed"
+                                    Click="CancelVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                        </StackPanel>
+                    </Grid>
                 </Grid>
             </Border>
             <Border x:Uid="VideoGenerationPanelVideoJobParametersDetails" x:Name="VideoJobParametersDetails" Grid.Row="1" Visibility="Collapsed"
@@ -237,6 +277,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -312,35 +353,76 @@
                 <!-- Only expands when an image mode is selected; text mode stays chat-height. -->
                 <Border x:Name="VideoMediaCard" Grid.Row="1" Grid.ColumnSpan="2" Background="Transparent" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,4,0,0" Margin="0,6,0,0" Visibility="Collapsed">
                     <StackPanel Spacing="6">
-                        <Grid x:Name="VideoMediaSlots" ColumnSpacing="12">
+                        <Grid x:Name="VideoMediaSlots" ColumnSpacing="12" RowSpacing="4" SizeChanged="VideoMediaSlots_SizeChanged">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel x:Name="FirstFrameSlot" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
+                            <Grid x:Name="FirstFrameSlot" ColumnSpacing="5" VerticalAlignment="Center" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <Border x:Name="FirstFrameThumbHost" Width="36" Height="36" CornerRadius="6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" VerticalAlignment="Center" Visibility="Collapsed">
                                     <Image x:Name="FirstFrameThumb" Stretch="UniformToFill" />
                                 </Border>
-                                <TextBlock x:Uid="VideoGenerationPanelTextBlockFirstFrame" Text="首帧" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" Width="32" />
-                                <TextBlock x:Uid="VideoGenerationPanelFirstFramePathText" x:Name="FirstFramePathText" AutomationProperties.AutomationId="FirstFramePathText" Text="未选择" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" MinWidth="64" />
-                                <Button x:Uid="VideoGenerationPanelPickFirstFrameButton" x:Name="PickFirstFrameButton" AutomationProperties.AutomationId="PickFirstFrameButton" AutomationProperties.Name="选择首帧图片" Content="选择" Click="PickFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                                <Button x:Uid="VideoGenerationPanelClearFirstFrameButton" x:Name="ClearFirstFrameButton" AutomationProperties.AutomationId="ClearFirstFrameButton" Content="清除" Click="ClearFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                            </StackPanel>
-                            <StackPanel x:Name="LastFrameSlot" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock Grid.Column="1" x:Uid="VideoGenerationPanelTextBlockFirstFrame" Text="首帧" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" MinWidth="32" />
+                                <TextBlock Grid.Column="2" x:Uid="VideoGenerationPanelFirstFramePathText" x:Name="FirstFramePathText" AutomationProperties.AutomationId="FirstFramePathText" Text="未选择" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                <Button Grid.Column="3" x:Uid="VideoGenerationPanelPickFirstFrameButton" x:Name="PickFirstFrameButton" AutomationProperties.AutomationId="PickFirstFrameButton" AutomationProperties.Name="选择首帧图片" Content="选择" Click="PickFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                                <Button Grid.Column="4" x:Uid="VideoGenerationPanelClearFirstFrameButton" x:Name="ClearFirstFrameButton" AutomationProperties.AutomationId="ClearFirstFrameButton" Content="清除" Click="ClearFirstFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            </Grid>
+                            <Grid x:Name="LastFrameSlot" Grid.Column="1" ColumnSpacing="5" VerticalAlignment="Center" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <Border x:Name="LastFrameThumbHost" Width="36" Height="36" CornerRadius="6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" VerticalAlignment="Center" Visibility="Collapsed">
                                     <Image x:Name="LastFrameThumb" Stretch="UniformToFill" />
                                 </Border>
-                                <TextBlock x:Uid="VideoGenerationPanelTextBlockLastFrame" Text="尾帧" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" Width="32" />
-                                <TextBlock x:Uid="VideoGenerationPanelLastFramePathText" x:Name="LastFramePathText" AutomationProperties.AutomationId="LastFramePathText" Text="未选择" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" MinWidth="64" />
-                                <Button x:Uid="VideoGenerationPanelPickLastFrameButton" x:Name="PickLastFrameButton" AutomationProperties.AutomationId="PickLastFrameButton" AutomationProperties.Name="选择尾帧图片" Content="选择" Click="PickLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                                <Button x:Uid="VideoGenerationPanelClearLastFrameButton" x:Name="ClearLastFrameButton" AutomationProperties.AutomationId="ClearLastFrameButton" Content="清除" Click="ClearLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                            </StackPanel>
+                                <TextBlock Grid.Column="1" x:Uid="VideoGenerationPanelTextBlockLastFrame" Text="尾帧" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" MinWidth="32" />
+                                <TextBlock Grid.Column="2" x:Uid="VideoGenerationPanelLastFramePathText" x:Name="LastFramePathText" AutomationProperties.AutomationId="LastFramePathText" Text="未选择" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                <Button Grid.Column="3" x:Uid="VideoGenerationPanelPickLastFrameButton" x:Name="PickLastFrameButton" AutomationProperties.AutomationId="PickLastFrameButton" AutomationProperties.Name="选择尾帧图片" Content="选择" Click="PickLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                                <Button Grid.Column="4" x:Uid="VideoGenerationPanelClearLastFrameButton" x:Name="ClearLastFrameButton" AutomationProperties.AutomationId="ClearLastFrameButton" Content="清除" Click="ClearLastFrameButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            </Grid>
                         </Grid>
                         <ItemsControl
                             x:Name="ReferenceMediaHost"
                             Style="{StaticResource ReferenceWrapHostStyle}"
                             Visibility="Collapsed" />
-                        <StackPanel Orientation="Horizontal" Spacing="10">
+                    </StackPanel>
+                </Border>
+                <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="6">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="VideoWorkflowsButton" AutomationProperties.AutomationId="VideoWorkflowsButton"
+                                Grid.Column="4" MinHeight="32" Padding="8,2" VerticalAlignment="Center"
+                                Click="VideoWorkflowsButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
+                        <Button x:Name="VideoShotPreviewButton" AutomationProperties.AutomationId="VideoShotPreviewButton"
+                            Visibility="Collapsed" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Style="{StaticResource QuietToolbarButtonStyle}" MinHeight="32" Padding="4,2"
+                            Click="ExpandVideoInputButton_Click">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="VideoShotLabel" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" x:Name="VideoShotSummary" AutomationProperties.AutomationId="VideoShotSummary"
+                                    Style="{StaticResource ComposerHintTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                    MaxLines="1" VerticalAlignment="Center" />
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="10" />
+                            </Grid>
+                        </Button>
                         <TextBlock
                             x:Name="VideoPromptTagHintText"
                             AutomationProperties.AutomationId="VideoPromptTagHint"
@@ -351,6 +433,7 @@
                             Visibility="Collapsed"
                             VerticalAlignment="Center" />
                         <Button x:Uid="VideoGenerationPanelInsertVideoPromptTemplateButton"
+                            Grid.Column="1"
                             x:Name="InsertVideoPromptTemplateButton"
                             AutomationProperties.AutomationId="InsertVideoPromptTemplateButton"
                             AutomationProperties.Name="插入提示词模板"
@@ -361,6 +444,7 @@
                             VerticalAlignment="Center" />
                         <TextBlock
                             x:Name="AppliedTemplateText"
+                            Grid.Column="2" MaxWidth="112"
                             AutomationProperties.AutomationId="AppliedTemplateText"
                             Style="{StaticResource ComposerHintTextStyle}"
                             TextWrapping="NoWrap"
@@ -369,6 +453,7 @@
                             Visibility="Collapsed"
                             VerticalAlignment="Center" />
                         <Button x:Uid="VideoGenerationPanelClearAppliedTemplateButton"
+                            Grid.Column="3"
                             x:Name="ClearAppliedTemplateButton"
                             AutomationProperties.AutomationId="ClearAppliedTemplateButton"
                             AutomationProperties.Name="清除已套模板"
@@ -377,14 +462,13 @@
                             Style="{StaticResource ToolbarButtonStyle}"
                             Visibility="Collapsed"
                             VerticalAlignment="Center" />
-                        </StackPanel>
+                    </Grid>
                         <local:VideoPromptTemplatePicker
                             x:Name="VideoTemplatePicker"
                             Visibility="Collapsed"
                             InsertRequested="VideoTemplatePicker_InsertRequested"
                             Cancelled="VideoTemplatePicker_Cancelled" />
-                    </StackPanel>
-                </Border>
+                </StackPanel>
 
                 </Grid>
 
@@ -464,5 +548,80 @@
                 </StackPanel>
             </Grid>
         </local:WorkspaceSurface>
+        <Grid x:Name="VideoWorkflowOverlay" Grid.RowSpan="5" Grid.ColumnSpan="2" Visibility="Collapsed"
+              Background="{StaticResource SurfaceBrush}" KeyDown="VideoWorkflowOverlay_KeyDown">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Padding="12,6" ColumnSpacing="10">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock x:Name="WorkflowTitle" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"
+                           FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="1" x:Name="WorkflowClose" AutomationProperties.AutomationId="WorkflowClose"
+                        Click="WorkflowClose_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
+            </Grid>
+            <ScrollViewer Grid.Row="1" x:Name="WorkflowOverview" SizeChanged="WorkflowOverview_SizeChanged" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" IsTabStop="False">
+                <StackPanel Spacing="14" Padding="14,6,14,12" x:Name="WorkflowBody" MaxWidth="636" HorizontalAlignment="Center">
+                    <Border BorderThickness="1" BorderBrush="{StaticResource StrongBorderBrush}" CornerRadius="9" Padding="14,12">
+                        <StackPanel Spacing="9">
+                            <TextBlock x:Name="WorkflowSummary" AutomationProperties.AutomationId="WorkflowSummary"
+                                       FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="WorkflowExplanation" AutomationProperties.AutomationId="WorkflowExplanation"
+                                       Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <ComboBox x:Name="WorkflowQualityPicker" AutomationProperties.AutomationId="WorkflowQualityPicker"
+                                          HorizontalAlignment="Stretch" SelectionChanged="WorkflowQuality_Changed" />
+                                <Button x:Name="WorkflowAddMedia" AutomationProperties.AutomationId="WorkflowAddMedia"
+                                        Grid.Column="1" Click="WorkflowAddMedia_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Spacing="7">
+                        <TextBlock x:Name="WorkflowLibraryTitle" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <ComboBox x:Name="WorkflowTemplatePicker" AutomationProperties.AutomationId="WorkflowTemplatePicker"
+                                      HorizontalAlignment="Stretch" SelectionChanged="WorkflowTemplate_Changed" />
+                            <Button Grid.Column="1" x:Name="WorkflowImport" AutomationProperties.AutomationId="WorkflowImport"
+                                    Style="{StaticResource ToolbarButtonStyle}" Click="WorkflowImport_Click" />
+                            <Button Grid.Column="2" x:Name="WorkflowDelete" AutomationProperties.AutomationId="WorkflowDelete"
+                                    Style="{StaticResource QuietToolbarButtonStyle}" Click="WorkflowDelete_Click" />
+                        </Grid>
+                        <TextBlock x:Name="WorkflowDetails" AutomationProperties.AutomationId="WorkflowDetails"
+                                   TextWrapping="Wrap" Style="{StaticResource ComposerHintTextStyle}" IsTextSelectionEnabled="True" />
+                        <Grid x:Name="WorkflowSaveRow" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBox x:Name="WorkflowName" AutomationProperties.AutomationId="WorkflowName" MaxLength="96"
+                                     VerticalAlignment="Center" />
+                            <Button Grid.Column="1" x:Name="WorkflowSave" AutomationProperties.AutomationId="WorkflowSave"
+                                    Click="WorkflowSave_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                        </Grid>
+                        <TextBlock x:Name="WorkflowScope" TextWrapping="Wrap" Style="{StaticResource ComposerHintTextStyle}" />
+                    </StackPanel>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Button x:Name="WorkflowEdit" AutomationProperties.AutomationId="WorkflowEdit"
+                                Click="WorkflowEdit_Click" HorizontalAlignment="Stretch" Style="{StaticResource ToolbarButtonStyle}" />
+                        <Button Grid.Column="1" x:Name="WorkflowViewVersion" AutomationProperties.AutomationId="WorkflowViewVersion"
+                                Click="WorkflowEdit_Click" HorizontalAlignment="Stretch" Style="{StaticResource ToolbarButtonStyle}" />
+                    </Grid>
+                    <TextBlock x:Name="WorkflowEditorHint" TextWrapping="Wrap" Style="{StaticResource ComposerHintTextStyle}" />
+                </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Row="1" x:Name="WorkflowCanvasHost" Visibility="Collapsed" />
+            <Grid Grid.Row="2" ColumnSpacing="8" Padding="12,7">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <ProgressRing x:Name="WorkflowBusy" Height="18" Width="18" IsActive="False" Visibility="Collapsed" />
+                <TextBlock x:Name="WorkflowNotice" AutomationProperties.AutomationId="WorkflowNotice" Grid.Column="1"
+                           Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" IsTextSelectionEnabled="True" />
+                <Button Grid.Column="2" x:Name="WorkflowReadGraph" AutomationProperties.AutomationId="WorkflowReadGraph"
+                        Click="WorkflowReadGraph_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
+            </Grid>
+        </Grid>
     </Grid>
 </UserControl>

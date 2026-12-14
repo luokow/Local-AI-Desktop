@@ -72,6 +72,38 @@ class LocalQwenRoutingTests(unittest.TestCase):
         self.assertIn("@@RPG0@@", protected[0])
         self.assertEqual(local_qwen.restore_batch(protected, helds), src)
 
+    def test_sakura_recover_only_complete_unambiguous_placeholders_in_game_replies(self):
+        def reply(source, value):
+            with patch.object(local_qwen,"post_chat",return_value={"choices":[{"message":{"content":value}}]}):
+                return local_qwen.translate_chat("local","","Sakura-GalTransl-7B", [source], local_qwen.GAME_SYSTEM)[0]
+        for src, raw, expected in [
+            ("%1の攻撃！","@@@@RPG0@的攻击！","%1的攻击！"),
+            ("%1の攻撃！","@@@@RPG0@@的攻击！","%1的攻击！"),
+            ("%1を手に入れた！","获得了RPG0！","获得了%1！"),
+            ("%1は逃げてしまった。","RPG0逃跑了。","%1逃跑了。"),
+            ("%1の%2が上がった！","ＲＰＧ０的＠RPG１＠提升了！","%1的%2提升了！"),
+            ("%1の%2","RPG1属于RPG0","%2属于%1"),
+            (r"\C[6]装備\C[0]","＠RPG0＠装备RPG1",r"\C[6]装备\C[0]"),
+            ("%1の攻撃！","@@RPG0@@的攻击！","%1的攻击！"),
+        ]:
+            with self.subTest(raw=raw):
+                result=reply(src,raw)
+                self.assertEqual(expected,result)
+                self.assertIsNone(translate_direct._quality_reason(src,result))
+        for src, raw in [
+            ("%1の%2","RPG0的技能"), ("%1の%2","RPG0对RPG0施法"),
+            ("%1の%2","RPG2对RPG0施法"), ("%1の攻撃！","@@RPG0@@的RPG7攻击！"),
+            (r"\C[6]装備\C[0]","RPG1装备RPG0"), ("%1のRPG0","RPG0的装备"),
+            ("%1の攻撃！","NewRPG0的攻击！"), ("%1の攻撃！","RPG00的攻击！"),
+            ("%1の攻撃！","RPG0%1的攻击！"),
+        ]:
+            with self.subTest(raw=raw):
+                self.assertIsNotNone(translate_direct._quality_reason(src,reply(src,raw)))
+        self.assertEqual("RPG0游戏",reply("RPG0ゲーム","RPG0游戏"))
+        self.assertFalse(local_qwen.translation_ok("おはよう！","早上好1！"))
+        self.assertFalse(local_qwen.translation_ok("%1を手に入れた！","获得了%1和物品1！"))
+        self.assertEqual("RPG0原样",local_qwen._restore_codes("RPG0原样",["%1"]))
+
     def test_parse_reply_json_and_fences(self) -> None:
         self.assertEqual(
             local_qwen.parse_reply('["你好","牧场"]', 2),
@@ -2397,7 +2429,8 @@ class ImagePipelineQualityTests(unittest.TestCase):
             cfg = root / "cfg.json"
             cfg.write_text("{}", encoding="utf-8")
             with (
-                patch.object(local_qwen, "probe", return_value=(False, "")),
+                patch.object(typeset_ocr_local, "mit_paths", return_value=(root, Path(sys.executable), root / "font.ttc")),
+                patch.object(local_qwen, "probe_port", return_value=(False, "")),
                 patch.object(
                     local_qwen, "run_mit_with_page_progress", side_effect=fake_run
                 ),
@@ -2405,15 +2438,9 @@ class ImagePipelineQualityTests(unittest.TestCase):
                 rc = typeset_ocr_local.run_mit_folder(
                     root, src, dest, trans=trans, config_file=cfg
                 )
-            self.assertEqual(rc, 0)
-            self.assertEqual(captured["env"].get("MIT_SKIP_EMPTY_DEST"), "1")
-            captured.clear()
-            with (
-                patch.object(local_qwen, "probe", return_value=(False, "")),
-                patch.object(
-                    local_qwen, "run_mit_with_page_progress", side_effect=fake_run
-                ),
-            ):
+                self.assertEqual(rc, 0)
+                self.assertEqual(captured["env"].get("MIT_SKIP_EMPTY_DEST"), "1")
+                captured.clear()
                 rc = typeset_ocr_local.run_mit_folder(
                     root,
                     src,

@@ -1,0 +1,410 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using QwenLocalChat.Core;
+using Windows.Media.Editing;
+using Windows.Storage;
+
+namespace QwenLocalChat_WinUI;
+
+public sealed partial class VideoGenerationPanel
+{
+    private bool _updatingVersionPicker;
+    private bool _checkingVersion;
+    private bool _preparingTake;
+
+    private static string TakeLabel(int number) => UiLanguage.IsEnglish ? $"Version {number}" : $"第 {number} 版";
+
+    private void ShowVersionMessage(string message)
+    {
+        VideoJobStatus.Text = message;
+        VideoJobStatus.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshVersionActions()
+    {
+        if (VideoVersionPicker is null || _sessions.Sessions.Count == 0) return;
+        var session = _sessions.Active;
+        var versions = session.Versions;
+        var version = session.SelectedVersion;
+        _updatingVersionPicker = true;
+        try
+        {
+            VideoVersionPicker.Items.Clear();
+            var index = -1;
+            for (var i = 0; i < versions.Count; i++)
+            {
+                var clip = versions[i];
+                var label = TakeLabel(i + 1);
+                var title = TakeTitle(clip);
+                var notes = !string.IsNullOrWhiteSpace(title)
+                    ? VideoSession.SuggestTitle(title, 46) : Path.GetFileName(clip.OutputPath);
+                var item = new ComboBoxItem { Tag = clip.Id, Content = label };
+                AutomationProperties.SetName(item, $"{label}  {notes}");
+                ToolTipService.SetToolTip(item, notes);
+                VideoVersionPicker.Items.Add(item);
+                if (clip.Id == version?.Id) index = i;
+            }
+            VideoVersionPicker.SelectedIndex = index;
+            VideoVersionPicker.IsEnabled = versions.Count > 1;
+            ToolTipService.SetToolTip(VideoVersionPicker, UiLanguage.IsEnglish
+                ? $"{versions.Count} saved. Switching playback leaves the draft alone."
+                : $"共 {versions.Count} 版，切换播放不会改动草稿");
+        }
+        finally { _updatingVersionPicker = false; }
+
+        var busy = _checkingVersion || IsActiveSessionGenerating || IsActiveSessionQueued || _preparingTake || _clipOperation is not null;
+        RefreshClipActions(version, busy);
+        ReuseVideoVersionButton.Content = version?.Edit is null ? UiLanguage.Pick("沿用这版", "Reuse version")
+            : UiLanguage.Pick("沿用原指令", "Reuse original");
+        ToolTipService.SetToolTip(ReuseVideoVersionButton, version?.Edit is null
+            ? UiLanguage.Pick("将这一版的拍摄要求、素材和参数放入草稿，确认后再生成", "Copy the shot, media and settings into your draft. Generate when ready.")
+            : UiLanguage.Pick("恢复原片的生成要求，剪辑不会重复应用", "Use the original recipe without reapplying the edits."));
+        ReuseVideoVersionButton.IsEnabled = !busy && version is not null && (version.Request?.Origin is not null
+            || File.Exists(version.OutputPath));
+        RestoreVideoDraftButton.Visibility = session.PreviousDraft is null ? Visibility.Collapsed : Visibility.Visible;
+        RestoreVideoDraftButton.IsEnabled = !busy;
+        ToolTipService.SetToolTip(VideoPreviewOpenOutputButton,
+            UiLanguage.Pick("打开当前成片所在位置", "Show the selected file in its folder"));
+    }
+
+    private static string? TakeTitle(VideoClipVersion clip)
+    {
+        if (clip.Edit is { } edit) return EditName(edit.Changes);
+        var editor = clip.Request?.Origin?.Editor;
+        return !string.IsNullOrWhiteSpace(editor?.Template) && !string.IsNullOrWhiteSpace(editor.Extras?.Action)
+            ? editor.Extras.Action : editor?.Text;
+    }
+
+    private void ShowVersionDetail()
+    {
+        if (_sessions.Sessions.Count == 0 || _sessions.Active.SelectedVersion is not { } selected) return;
+        var versions = _sessions.Active.Versions;
+        var file = Path.GetFileName(selected.OutputPath);
+        var job = selected.Request;
+        var parent = versions.ToList().FindIndex(v => v.Id == (selected.Edit?.ParentId ?? job?.Origin?.ParentId));
+        var parentLabel = parent < 0 ? "" : UiLanguage.IsEnglish ? $"  ·  From {TakeLabel(parent + 1)}" : $"  ·  沿用{TakeLabel(parent + 1)}";
+        if (job?.Origin?.Continuation is { } frame && parent >= 0)
+            parentLabel = UiLanguage.IsEnglish ? $"  ·  From {TakeLabel(parent + 1)} at {frame.FrameSeconds:0.###} s"
+                : $"  ·  接拍自{TakeLabel(parent + 1)} {frame.FrameSeconds:0.###} 秒";
+        VideoResultNameText.Text = file;
+        if (selected.Edit is { } edit)
+        {
+            VideoResultNameText.Text = EditName(edit.Changes) + (parent < 0 ? "" :
+                (UiLanguage.IsEnglish ? "  ·  From " : "  ·  来自") + TakeLabel(parent + 1));
+            var note = $"{edit.Width} × {edit.Height}  ·  {edit.DurationSeconds:0.###} " + UiLanguage.Pick("秒", "s")
+                + (edit.HasAudio ? "" : UiLanguage.Pick("  ·  无声", "  ·  Silent"));
+            if (!IsActiveSessionGenerating && !IsActiveSessionQueued) VideoResultDetailText.Text = note;
+            ToolTipService.SetToolTip(VideoResultDetailText, note);
+        }
+        else if (job?.Origin is not null && job.Settings is { } settings)
+        {
+            var s = TakeTitle(selected);
+            if (!string.IsNullOrWhiteSpace(s)) VideoResultNameText.Text = VideoSession.SuggestTitle(s, 60);
+            var dimensions = _mediaWidth > 0 && _mediaHeight > 0
+                ? $"{_mediaWidth} × {_mediaHeight}" : $"{settings.Width} × {settings.Height}";
+            var caption = $"{dimensions}  ·  {settings.DurationSeconds} " + UiLanguage.Pick("秒", "s") + parentLabel;
+            if (_previewOutputPath is not null && !IsActiveSessionGenerating && !IsActiveSessionQueued)
+                VideoResultDetailText.Text = caption;
+            ToolTipService.SetToolTip(VideoResultDetailText, $"{caption}\n{job.Origin.ProfileId}  ·  " +
+                UiLanguage.Pick($"种子 {settings.Seed}  ·  {settings.Steps} 步", $"Seed {settings.Seed}  ·  {settings.Steps} steps"));
+        }
+        else
+        {
+            ToolTipService.SetToolTip(VideoResultDetailText, UiLanguage.Pick("旧成片，尚未核对生成参数", "Legacy clip. Generation settings have not been verified."));
+        }
+        ToolTipService.SetToolTip(VideoResultNameText, selected.OutputPath);
+        if (_previewOutputPath is null)
+            VideoResultDetailText.Text = File.Exists(selected.OutputPath)
+                ? UiLanguage.Pick("正在打开成片…", "Opening video…")
+                : UiLanguage.Pick("成片已移动，可重新定位", "File missing. Locate the video to play it.");
+    }
+
+    private async void VideoVersionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingVersionPicker || VideoVersionPicker.SelectedItem is not ComboBoxItem { Tag: string id }
+            || _sessions.Sessions.Count == 0) return;
+        var session = _sessions.Active;
+        if (session.SelectedVersionId == id || !session.SelectVersion(id)) return;
+        if (_commandTarget != null && _commandTarget != id) RestoreComposerText(session);
+        // Only playback changes. In particular, don't reload the editor or save its values into this take.
+        ClearVideoPreview();
+        UpdateVideoResultPresentation();
+        PersistSessions();
+        SessionsChanged?.Invoke(this, EventArgs.Empty);
+        if (!IsActiveSessionGenerating && !IsActiveSessionQueued)
+            ShowVersionMessage(UiLanguage.Pick("已切换成片，草稿保持不变。", "Switched playback. Your draft is unchanged."));
+        if (session.LastOutputPath is { } path && File.Exists(path))
+            await TryOpenVersionAsync(path, session.Id);
+    }
+
+    private string WorkflowFile(VideoModelProfile profile)
+    {
+        var root = _projectRoot ?? throw new InvalidOperationException(UiLanguage.Pick("尚未设置视频工作区。", "No video workspace configured."));
+        return new VideoModelProfileCatalogStore(root, Path.Combine(root, "runtime", "video-model-profiles.json"))
+            .ResolveWorkflowPath(profile.WorkflowPath);
+    }
+
+    private bool StillSelected(VideoSession session, VideoClipVersion version)
+        => IsViewingSession(session.Id) && session.SelectedVersion == version;
+
+    private async void ReuseVideoVersionButton_Click(object sender, RoutedEventArgs e)
+        => await ReuseSelectedVersionAsync();
+
+    private async Task ReuseSelectedVersionAsync(string? revision = null)
+    {
+        if (_checkingVersion || IsActiveSessionGenerating || IsActiveSessionQueued) return;
+        var session = _sessions.Active;
+        if (session.SelectedVersion is not { } version) return;
+        var priorText = ComposerText;
+        _checkingVersion = true;
+        RefreshVersionActions();
+        try
+        {
+            ShowVersionMessage(UiLanguage.Pick("正在核对这一版的素材…", "Checking the original inputs…"));
+            if (version.Edit is null && version.Request?.Origin is null)
+            {
+                using var held = File.OpenRead(version.OutputPath);
+                var recovered = await VideoLegacyTake.RecoverAsync(CurrentProfile, session.Id, version.OutputPath,
+                    [_firstFramePath, _lastFramePath, .. _referenceImagePaths]);
+                var hash = recovered is null ? null : await VideoVersionFiles.DigestAsync(version.OutputPath);
+                if (!StillSelected(session, version)) return;
+                if (recovered is not null && hash is not null)
+                    version = session.AttachRecoveredRequest(version.Id, hash, recovered) ?? version;
+            }
+            var generated = session.GenerationFor(version);
+            if (generated?.Request is not { Origin: { } origin } request)
+            {
+                ShowVersionMessage(UiLanguage.Pick("旧成片的参数或原图无法核对。可重新选择原图后再试，草稿已保留。",
+                    "The clip settings or frames could not be verified. Select the original frames to retry. Draft kept."));
+                return;
+            }
+            if (CurrentProfile.Id != origin.ProfileId)
+            {
+                ShowVersionMessage(UiLanguage.IsEnglish ? $"Choose the original profile {origin.ProfileId} before reusing."
+                    : $"请先切回原视频模型 {origin.ProfileId} 再沿用。");
+                return;
+            }
+            var hashes = await VideoVersionFiles.InputsAsync(request.Media);
+            if (_detaching || !StillSelected(session, version) || IsActiveSessionGenerating || IsActiveSessionQueued
+                || priorText != ComposerText) return;
+            if (VideoVersionFiles.ChangedInput(origin.MediaHashes, hashes) is { } changed)
+            {
+                ShowVersionMessage(InputReplaced(changed));
+                return;
+            }
+            var workflowChanged = origin.WorkflowSha256 is { Length: > 0 } recorded
+                && !string.Equals(recorded, VideoGenerationCheckpointStore.ComputeWorkflowSha256(WorkflowFile(CurrentProfile)),
+                    StringComparison.OrdinalIgnoreCase);
+            FlushActiveDraft();
+            if (revision is null && session.DraftSourceId == generated.Id && request.Prompt.Trim() == AssembleShot().Trim()
+                && ReadJobOverrides().ApplyTo(request.Settings) == request.Settings
+                && hashes.Count == origin.MediaHashes.Count && ReadMediaInputs().Mode == request.Media.Mode
+                && ReadMediaInputs().FirstFramePath == request.Media.FirstFramePath
+                && ReadMediaInputs().LastFramePath == request.Media.LastFramePath
+                && !VideoMediaCapabilities.IsReferenceFamily(request.Media.Mode))
+            {
+                ShowVersionMessage(UiLanguage.Pick("草稿已沿用这一版，可以直接修改。", "The draft already uses this version. Edit it directly."));
+                return;
+            }
+            if (!session.ReuseVersion(generated.Id))
+            {
+                ShowVersionMessage(UiLanguage.Pick("这版的参数不完整，已保留草稿。", "Some settings are missing. Draft kept."));
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(revision))
+            {
+                var updated = VideoShotRevision.Apply(request.Prompt, revision);
+                if (string.IsNullOrWhiteSpace(session.DraftTemplate)) session.DraftPrompt = updated;
+                else session.AssembledOverride = updated;
+            }
+            await ApplySessionToUiAsync(session, preservePreview: true);
+            if (!StillSelected(session, version)) return;
+            // A customized template may have changed since generation. In that case preserve the
+            // recorded instruction rather than silently rebuilding it from today's defaults.
+            var exact = request.Prompt.ReplaceLineEndings("\n").Trim();
+            if (revision is null && AssembleShot().Trim() != exact)
+            {
+                if (HasAppliedTemplate)
+                {
+                    _assembledOverride = request.Prompt;
+                    UpdateAppliedTemplateUi();
+                }
+                else VideoPromptInput.Text = request.Prompt;
+            }
+            FlushActiveDraft();
+            RefreshVersionActions();
+            RefreshShotPreview();
+            var index = session.Versions.ToList().FindIndex(v => v.Id == generated.Id);
+            var note = revision is not null ? UiLanguage.Pick("已更新拍摄要求。重拍会重新生成画面，请核对后点生成。", "Shot updated. Review the new draft before generating.")
+                : origin.Recovered ? UiLanguage.Pick("已从原片读取指令，请核对后再生成。", "Recovered the embedded prompt. Review it before generating.")
+                : workflowChanged ? UiLanguage.Pick("工作流有变化，请核对拍摄要求。", "The workflow changed. Check the shot plan.")
+                : UiLanguage.Pick("只改需要调整的地方，再点「生成视频」。", "Edit what you want, then choose Generate.");
+            ShowVersionMessage(UiLanguage.IsEnglish ? $"{TakeLabel(index + 1)} copied to draft. {note}"
+                : $"已沿用{TakeLabel(index + 1)}，{note}");
+            (HasAppliedTemplate ? ExtraActionBox : VideoPromptInput).Focus(FocusState.Programmatic);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            if (StillSelected(session, version))
+                ShowVersionMessage(UiLanguage.Pick("未能沿用，请检查原素材和工作流。", "Cannot reuse. Check the original media and workflow.") + " " + error.Message);
+        }
+        finally
+        {
+            _checkingVersion = false;
+            RefreshVersionActions();
+        }
+    }
+
+    private async void RestoreVideoDraftButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_checkingVersion || IsActiveSessionGenerating || IsActiveSessionQueued) return;
+        var session = _sessions.Active;
+        FlushActiveDraft();
+        if (!session.RestoreDraft()) return;
+        await ApplySessionToUiAsync(session, preservePreview: true);
+        if (!IsViewingSession(session.Id)) return;
+        FlushActiveDraft();
+        RefreshVersionActions();
+        ShowVersionMessage(UiLanguage.Pick("已换回上一份草稿。再次点击可切回。", "Previous draft restored. Choose again to switch back."));
+    }
+
+    private static string InputReplaced(string path) => UiLanguage.IsEnglish
+        ? $"{Path.GetFileName(path)} has changed. Restore the original, or choose the new file under a different name."
+        : $"{Path.GetFileName(path)} 的内容已变。请找回原素材，或将新素材另存后重新选择。";
+
+    private static string InvalidOutput => UiLanguage.Pick("无法读取视频。请确认文件完整且包含可播放的画面。", "Cannot read this video. Check that it contains playable frames.");
+
+    // A picker accepting a path, a nonempty file or an audio stream alone is not evidence of a clip.
+    private static async Task<string> CheckOutputAsync(string path)
+    {
+        try
+        {
+            using var held = File.OpenRead(path);
+            if (held.Length == 0) throw new InvalidDataException(InvalidOutput);
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            var clip = await MediaClip.CreateFromFileAsync(file);
+            var props = clip.GetVideoEncodingProperties();
+            if (clip.OriginalDuration <= TimeSpan.Zero || props.Width == 0 || props.Height == 0)
+                throw new InvalidDataException(InvalidOutput);
+            var composition = new MediaComposition();
+            composition.Clips.Add(clip);
+            using var frame = await composition.GetThumbnailAsync(clip.OriginalDuration / 2, 96, 0, VideoFramePrecision.NearestFrame);
+            if (frame.Size == 0) throw new InvalidDataException(InvalidOutput);
+            return await VideoVersionFiles.DigestAsync(path);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            throw new InvalidDataException(InvalidOutput, error);
+        }
+    }
+
+    private async Task TryOpenVersionAsync(string path, string sessionId)
+    {
+        var serial = _previewLoadVersion;
+        try
+        {
+            if (_sessions.Active.SelectedVersion?.OutputSha256 is { } expected)
+            {
+                var digest = await VideoVersionFiles.DigestAsync(path);
+                if (!IsViewingSession(sessionId) || _previewLoadVersion != serial) return;
+                if (!string.Equals(digest, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    VideoResultDetailText.Text = UiLanguage.Pick("原文件已被替换", "File replaced");
+                    ShowVersionMessage(UiLanguage.Pick("成片与原记录不符，已停止预览。请找回原文件。", "The file no longer matches the saved version. Restore the original to preview."));
+                    return;
+                }
+            }
+            await LoadVideoPreviewAsync(path, sessionId);
+        }
+        catch (Exception)
+        {
+            if (!IsViewingSession(sessionId) || !string.Equals(path, SessionOutputPath, StringComparison.Ordinal)) return;
+            VideoResultDetailText.Text = UiLanguage.Pick("成片预览失败", "Preview unavailable");
+            ShowVersionMessage(UiLanguage.Pick("成片预览失败。可打开所在位置检查原文件。", "Could not preview this clip. Check the file in its folder."));
+        }
+    }
+
+    private async Task<VideoQueuedJob?> PrepareTakeAsync(string prompt, VideoGenerationSettings settings,
+        VideoMediaInputs media, bool resume)
+    {
+        if (_preparingTake || _clipOperation is not null) return null;
+        FlushActiveDraft();
+        var session = _sessions.Active;
+        var source = session.Versions.FirstOrDefault(v => v.Id == session.DraftSourceId);
+        var continuation = resume ? null : session.DraftContinuation;
+        if (continuation is not null && (media.Mode != VideoConditioningMode.FirstFrame
+            || !string.Equals(continuation.FramePath, media.FirstFramePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            source = null;
+            continuation = null;
+        }
+        var editor = resume ? new VideoDraftText(prompt) : session.EditorText();
+        var profile = CurrentProfile;
+        _preparingTake = true;
+        StartVideoButton.IsEnabled = false;
+        try
+        {
+            var workflow = VideoGenerationCheckpointStore.ComputeWorkflowSha256(WorkflowFile(profile));
+            if (!resume && continuation is null && source?.Request is { Origin: { } original } saved)
+            {
+                if (original.ProfileId != profile.Id)
+                {
+                    ShowVersionMessage(UiLanguage.Pick("沿用的成片使用了其他模型，请先切回原模型。", "Switch back to the original model to reuse this version."));
+                    return null;
+                }
+                settings = settings with { OutputFormat = saved.Settings.OutputFormat, VideoCodec = saved.Settings.VideoCodec };
+                if (media.Mode == saved.Media.Mode)
+                    media = media with { RefImageSize = saved.Media.RefImageSize };
+            }
+            if (media.Mode != VideoConditioningMode.Text && !IsActiveSessionGenerating)
+                ShowVersionMessage(UiLanguage.Pick("正在核对素材…", "Checking media…"));
+            var hashes = await VideoVersionFiles.InputsAsync(media);
+            if (_detaching || !IsViewingSession(session.Id) || CurrentProfile.Id != profile.Id) return null;
+            if (continuation is not null && (!hashes.TryGetValue(continuation.FramePath, out var expected)
+                || !string.Equals(expected, continuation.Sha256, StringComparison.OrdinalIgnoreCase)))
+            {
+                ShowVersionMessage(InputReplaced(continuation.FramePath));
+                return null;
+            }
+            if (source?.Request?.Origin is { } basis && VideoVersionFiles.ChangedInput(basis.MediaHashes, hashes) is { } changed)
+            {
+                ShowVersionMessage(InputReplaced(changed));
+                return null;
+            }
+            return new VideoQueuedJob(session.Id, prompt, settings, media, resume)
+            {
+                Origin = new(editor, resume ? null : source?.Id, profile.Id, workflow, hashes, Continuation: continuation),
+            };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            if (IsViewingSession(session.Id))
+                ShowVersionMessage(UiLanguage.Pick("请检查素材和视频工作流。", "Check the input files and workflow.") + " " + error.Message);
+            return null;
+        }
+        finally
+        {
+            _preparingTake = false;
+            StartVideoButton.IsEnabled = true;
+        }
+    }
+
+    private VideoGenerationRequest TakeRequest(string prompt, VideoGenerationSettings settings, VideoMediaInputs media)
+        => new(prompt, settings, media) { ExpectedMediaHashes = _runningRequest?.Origin?.MediaHashes };
+
+    private void SaveSubmittedTake(long seed, System.Text.Json.Nodes.JsonObject graph)
+    {
+        if (_runningRequest is not { } job) return;
+        var origin = job.Origin;
+        _runningRequest = job with
+        {
+            Settings = job.Settings with { RandomSeed = false, Seed = seed },
+            Origin = origin is null ? null : origin with
+            {
+                GraphSha256 = H3CheckpointWorkflowBuilder.ComputeEffectiveWorkflowSha256(graph, origin.ProfileId, job.Media)
+            },
+        };
+        PersistRuntime(clearPromptId: true);
+    }
+}

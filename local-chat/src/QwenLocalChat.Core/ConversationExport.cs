@@ -2,7 +2,10 @@ using System.Text;
 
 namespace QwenLocalChat.Core;
 
-public sealed record ConversationTurn(string Label, string Text);
+public sealed record ConversationTurn(string Label, string Text)
+{
+    public string? TurnId { get; init; }
+}
 
 /// <summary>
 /// Continue-generation is assistant prefill: the last incomplete assistant message stays the
@@ -40,17 +43,9 @@ public static class AssistantContinuation
             result.Insert(0, new ChatMessage("system", systemInstruction.Trim()));
             protectedPrefix = 1;
         }
-        var promptTokens = await tokens.CountAsync(result, cancellationToken);
-        while (result.Count - protectedPrefix >= 3
-               && promptTokens > ContextBudget.InputTokenBudget(policy))
-        {
-            result.RemoveRange(protectedPrefix, 2);
-            promptTokens = await tokens.CountAsync(result, cancellationToken);
-        }
-
         if (result.Count == 0 || result[^1].Role is not "assistant")
             throw new InvalidOperationException("上下文预算不足，无法保留待续写的回复，请提高上下文窗口或缩短前文。");
-        return new FittedPrompt(result, promptTokens);
+        return await ConversationContext.FitRoundsAsync(result, protectedPrefix, 2, tokens, policy, cancellationToken);
     }
 
     /// <summary>
@@ -76,7 +71,7 @@ public static class AssistantContinuation
         if (history.Count == 0 || history[^1].Role is not "assistant")
             throw new InvalidOperationException("历史末尾不是助手回复，无法合并续写结果");
         var next = history.Take(history.Count - 1).ToList();
-        next.Add(new ChatMessage("assistant", mergedAssistantContent));
+        next.Add(history[^1] with { Content = mergedAssistantContent });
         return next;
     }
 }

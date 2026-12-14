@@ -148,13 +148,18 @@ public sealed record ChatAttachment(
     string? Error = null)
 {
     public bool HasTextForModel => Kind == ChatAttachmentKind.Text && !string.IsNullOrEmpty(TextContent);
+    // The queued request owns the bytes, never a session, export, diagnostic or template request.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte[]? ImageBytes { get; init; }
+    public bool HasImageForModel => Kind == ChatAttachmentKind.Image && ImageBytes is { Length: > 0 };
+    public bool IsReadable => (HasTextForModel || HasImageForModel) && string.IsNullOrEmpty(Error);
 }
 
 public sealed record ChatAttachmentLoadResult(
     IReadOnlyList<ChatAttachment> Attachments,
     IReadOnlyList<string> Errors)
 {
-    public IReadOnlyList<ChatAttachment> Readable => Attachments.Where(item => item.HasTextForModel).ToArray();
+    public IReadOnlyList<ChatAttachment> Readable => Attachments.Where(item => item.IsReadable).ToArray();
 }
 
 public sealed record ChatAttachmentBudget(int ReadableCharacters, int IncludedCharacters, int OmittedCharacters, int TruncatedFiles);
@@ -204,9 +209,21 @@ public static class ChatAttachmentComposer
     }
 
     public static string BuildModelMessage(string prompt, IReadOnlyList<ChatAttachment> attachments)
+        => BuildModelMessage(prompt, attachments, out _);
+
+    public static string BuildModelMessage(string prompt, IReadOnlyList<ChatAttachment> attachments, out ChatSourceMap? sources)
     {
+        sources = null;
         var readable = (attachments ?? []).Where(item => item.HasTextForModel).ToArray();
+        var images = (attachments ?? []).Where(item => item.Kind == ChatAttachmentKind.Image)
+            .Select(item => item.FileName).ToArray();
         var body = prompt?.Trim() ?? "";
+        if (images.Length > 0)
+        {
+            sources = new ChatSourceMap(body, []) { ImageNames = images };
+            if (body.Length == 0 && readable.Length == 0)
+                return "请描述图片中可见的内容，按原语言读出能看清的文字，无法确定的地方请说明。";
+        }
         if (readable.Length == 0) return body;
 
         var blocks = new System.Text.StringBuilder();
@@ -215,16 +232,19 @@ public static class ChatAttachmentComposer
             blocks.AppendLine(body);
             blocks.AppendLine();
         }
+        var files = new List<ChatFileSlice>(readable.Length);
         foreach (var file in readable)
         {
             blocks.Append("<attached_file name=\"");
             blocks.Append(file.FileName);
             blocks.AppendLine("\">");
+            files.Add(new(file.FileName, blocks.Length, file.TextContent!.Length, file.Truncated));
             blocks.AppendLine(file.TextContent);
             if (file.Truncated)
                 blocks.AppendLine("[truncated]");
             blocks.AppendLine("</attached_file>");
         }
+        sources = new ChatSourceMap(body, files) { ImageNames = images.Length == 0 ? null : images };
         return blocks.ToString().TrimEnd();
     }
 
@@ -257,6 +277,8 @@ public static class ChatAttachmentComposer
             return new(fullPath, name, kind, Error: message);
         }
 
+        if (kind == ChatAttachmentKind.Image && policy.AllowImage)
+            return ReadImage(fullPath, name, policy, errors);
         if (kind != ChatAttachmentKind.Text)
         {
             var message = $"当前文本模型不能读取{DisplayKind(kind)}，已跳过 {name}。";
@@ -308,6 +330,36 @@ public static class ChatAttachmentComposer
             truncated = true;
         }
         return new(fullPath, name, kind, text, truncated);
+    }
+
+    private static ChatAttachment ReadImage(string path, string name, ChatAttachmentPolicy policy, List<string> errors)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length > policy.MaxBytesPerFile)
+                throw new InvalidDataException($"超过单文件上限 {policy.MaxBytesPerFile / 1024} KB");
+            var bytes = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(bytes);
+            var data = bytes.AsSpan();
+            bool valid = Path.GetExtension(name).ToLowerInvariant() switch
+            {
+                ".png" => data.Length >= 33 && data.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) && data[12..16].SequenceEqual("IHDR"u8),
+                ".jpg" or ".jpeg" => data.Length >= 12 && data[0] == 255 && data[1] == 216 && data[2] == 255,
+                ".bmp" => data.Length >= 26 && data.StartsWith("BM"u8),
+                ".webp" => data.Length >= 20 && data.StartsWith("RIFF"u8) && data[8..12].SequenceEqual("WEBP"u8),
+                _ => false
+            };
+            if (!valid) throw new InvalidDataException("文件与图片格式不符");
+            return new(path, name, ChatAttachmentKind.Image) { ImageBytes = bytes };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            var reason = ex is InvalidDataException ? ex.Message : "请检查文件是否可读";
+            var error = $"无法读取图片 {name}，{reason}。";
+            errors.Add(error);
+            return new(path, name, ChatAttachmentKind.Image, Error: error);
+        }
     }
 
     private static ChatAttachment ReadPdf(string fullPath, string name, ChatAttachmentKind kind, ChatAttachmentPolicy policy, List<string> errors)

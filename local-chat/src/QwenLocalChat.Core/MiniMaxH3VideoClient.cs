@@ -13,6 +13,7 @@ public sealed record VideoGenerationRequest(
     VideoGenerationSettings? Settings = null,
     VideoMediaInputs? Media = null)
 {
+    public IReadOnlyDictionary<string, string>? ExpectedMediaHashes { get; init; }
     public VideoGenerationSettings EffectiveSettings => Settings ?? VideoGenerationSettings.SafeDefaults;
     public VideoMediaInputs EffectiveMedia => Media ?? VideoMediaInputs.TextOnly;
 }
@@ -244,6 +245,16 @@ public static class ComfyUiJobResponseParser
             }
             switch (type)
             {
+                case "execution_start":
+                case "executing" when data.TryGetProperty("node", out var activeNode)
+                    && activeNode.ValueKind is JsonValueKind.String or JsonValueKind.Number:
+                    // H3 can spend minutes preparing inputs before the first sampling event.
+                    // Ignore the global current-node notice sent when a socket first connects.
+                    if (!data.TryGetProperty("prompt_id", out var owner) || owner.ValueKind != JsonValueKind.String
+                        || !string.Equals(owner.GetString(), promptId, StringComparison.Ordinal))
+                        return false;
+                    effect = new ComfySocketEffect("in_progress", null, null);
+                    return true;
                 case "progress":
                     double? fraction = null;
                     if (data.TryGetProperty("value", out var valueElement)
@@ -385,7 +396,9 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         async Task EnsureUpload(string key, string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
-            uploads[key] = await UploadImageAsync(path, cancellationToken).ConfigureAwait(false);
+            string? expected = null;
+            request.ExpectedMediaHashes?.TryGetValue(path, out expected);
+            uploads[key] = await UploadMediaAsync(path, expected, cancellationToken).ConfigureAwait(false);
         }
 
         switch (media.Mode)
@@ -415,7 +428,17 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
                 break;
         }
 
-        return BuildGraphObjectCore(request, uploads, mutate);
+        var graph = BuildGraphObjectCore(request, uploads, mutate);
+        if (request.EffectiveSettings.Workflow is { } selected)
+        {
+            // Dependencies may have been removed since import or while the job waited in the queue.
+            var catalog = await VideoWorkflowImport.DiscoverAsync(_profile.Service.BaseUri, cancellationToken).ConfigureAwait(false);
+            var check = VideoWorkflowImport.Inspect(graph.ToJsonString(), selected.Name, _profile, _workflowPath, catalog);
+            if (check.Template == null)
+                throw new InvalidOperationException("工作流无法使用，已停止提交。 " +
+                    string.Join("、", check.MissingNodes.Concat(check.MissingModels).Concat(check.Incompatible)));
+        }
+        return graph;
     }
 
     private JsonObject BuildGraphObjectCore(
@@ -446,11 +469,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         var seed = settings.RandomSeed
             ? Random.Shared.NextInt64(0, (long)int.MaxValue + 1)
             : settings.Seed;
-        Set(graph, mapping.Prompt, VideoPromptComposer.Compose(
-            extras: "",
-            template: request.Prompt,
-            durationSeconds: settings.DurationSeconds,
-            conditioningMode: media.Mode));
+        Set(graph, mapping.Prompt, VideoPromptComposer.ForSubmission(request.Prompt, settings.DurationSeconds, media.Mode));
         Set(graph, mapping.Width, settings.Width);
         Set(graph, mapping.Height, settings.Height);
         Set(graph, mapping.Frames, _profile.Capabilities.AlignFrames(settings.DurationSeconds));
@@ -460,7 +479,9 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         Set(graph, mapping.OutputPrefix, $"local-ai/{_profile.Id}_{settings.Width}x{settings.Height}_{seed}");
         Set(graph, mapping.Format, settings.OutputFormat);
         Set(graph, mapping.Codec, settings.VideoCodec);
-        ApplyWorkflowParameters(graph, mapping, _profile.EffectiveWorkflow);
+        settings.Workflow?.Verify(_profile, _workflowPath);
+        ApplyWorkflowParameters(graph, mapping, settings.Workflow?.Parameters ?? _profile.EffectiveWorkflow);
+        settings.Workflow?.ConnectOutput(graph);
         ApplyMediaConditioning(graph, media, uploadedImages);
         ApplyMiniMaxH3Lora(graph, mapping, _profile.SupportsH3Lora, settings);
         mutate?.Invoke(graph);
@@ -768,11 +789,21 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         return name;
     }
 
-    public async Task<string> UploadImageAsync(string localPath, CancellationToken cancellationToken = default)
+    public Task<string> UploadImageAsync(string localPath, CancellationToken cancellationToken = default)
+        => UploadMediaAsync(localPath, null, cancellationToken);
+
+    private async Task<string> UploadMediaAsync(string localPath, string? expectedSha256, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(localPath) || !File.Exists(localPath))
             throw new FileNotFoundException("要上传的图片不存在。", localPath);
         await using var stream = File.OpenRead(localPath);
+        if (expectedSha256 is not null)
+        {
+            var digest = await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(Convert.ToHexString(digest), expectedSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"排队期间素材内容已变，请重新选择：{Path.GetFileName(localPath)}");
+            stream.Position = 0;
+        }
         using var content = new MultipartFormDataContent();
         var fileContent = new StreamContent(stream);
         var ext = Path.GetExtension(localPath).ToLowerInvariant();
@@ -995,6 +1026,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         }.Uri;
         await socket.ConnectAsync(wsUri, cancellationToken).ConfigureAwait(false);
         var buffer = new byte[64 * 1024];
+        var executionObserved = false;
         while (socket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
         {
             using var message = new MemoryStream();
@@ -1013,6 +1045,12 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
             var text = Encoding.UTF8.GetString(message.ToArray());
             if (!ComfyUiJobResponseParser.TryReadSocket(text, promptId, out var effect))
                 continue;
+            // A later node-start event must not erase a sampler fraction or publish a fake step.
+            if (effect.Status == "in_progress")
+            {
+                if (executionObserved && effect.Progress is null) continue;
+                executionObserved = true;
+            }
             VideoJob job;
             if (effect.Status == "completed")
             {

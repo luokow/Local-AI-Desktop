@@ -2,6 +2,8 @@ namespace QwenLocalChat.Core;
 
 public sealed record VideoPromptMention(string Tag, string Kind, int Index, string FileName = "")
 {
+    public string SourcePath { get; init; } = "";
+    public bool IsSoundtrack { get; init; }
     public string Label => Kind switch
     {
         "Picture" => $"图{Index}",
@@ -21,6 +23,35 @@ public sealed record VideoPromptMention(string Tag, string Kind, int Index, stri
 /// </summary>
 public static class VideoPromptMentions
 {
+    public static IReadOnlyList<VideoPromptMention> ForMedia(
+        VideoMediaInputs inputs, IReadOnlySet<string>? videoSoundtracks = null, bool audioKnown = true)
+    {
+        var media = inputs.ActiveInputs();
+        string[] pictures = media.Mode switch
+        {
+            VideoConditioningMode.FirstFrame => [media.FirstFramePath ?? ""],
+            VideoConditioningMode.LastFrame => [media.LastFramePath ?? ""],
+            VideoConditioningMode.FirstLastFrame => [media.FirstFramePath ?? "", media.LastFramePath ?? ""],
+            _ => media.ResolvedReferenceImages().ToArray(),
+        };
+        var videos = media.ResolvedReferenceVideos();
+        var result = Candidates(media.Mode, pictures, videos, []).ToList();
+        // H3 enumerates each video's own soundtrack before all standalone audio.
+        // Never guess an external tag while the decoder is still inspecting a reference.
+        if (videos.Count > 0 && (!audioKnown || videoSoundtracks is null)) return result;
+        int audioIndex = 0;
+        foreach (var path in videos)
+            if (videoSoundtracks?.Contains(path) == true)
+                result.Add(Audio(path, ++audioIndex, true));
+        foreach (var path in media.ResolvedReferenceAudios())
+            result.Add(Audio(path, ++audioIndex, false));
+        return result;
+
+        static VideoPromptMention Audio(string path, int index, bool embedded)
+            => new($"<Audio {index}>", "Audio", index, Path.GetFileName(path))
+                { SourcePath = path, IsSoundtrack = embedded };
+    }
+
     public static IReadOnlyList<VideoPromptMention> Candidates(
         VideoConditioningMode mode,
         int imageCount,
@@ -38,12 +69,13 @@ public static class VideoPromptMentions
         if (!VideoMediaCapabilities.IsReferenceFamily(mode)
             && !VideoMediaCapabilities.IsKeyframeFamily(mode))
             return [];
+        if (VideoMediaCapabilities.IsKeyframeFamily(mode))
+            return Build("Picture", imagePaths).Where(item =>
+                item.Index <= (mode == VideoConditioningMode.FirstLastFrame ? 2 : 1)).ToArray();
         var items = new List<VideoPromptMention>();
-        items.AddRange(Build("Picture", imagePaths, includeDummyWhenEmpty: true));
-        items.AddRange(Build("Video", videoPaths, includeDummyWhenEmpty: false));
-        items.AddRange(Build("Audio", audioPaths, includeDummyWhenEmpty: false));
-        if (items.Count == 0)
-            items.AddRange(Build("Picture", imagePaths, includeDummyWhenEmpty: true));
+        items.AddRange(Build("Picture", imagePaths));
+        items.AddRange(Build("Video", videoPaths));
+        items.AddRange(Build("Audio", audioPaths));
         return items;
     }
 
@@ -110,23 +142,15 @@ public static class VideoPromptMentions
                && stem.Contains(needle, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static IReadOnlyList<VideoPromptMention> Build(
-        string kind,
-        IReadOnlyList<string>? paths,
-        bool includeDummyWhenEmpty = true)
+    private static IEnumerable<VideoPromptMention> Build(string kind, IReadOnlyList<string>? paths)
     {
-        var files = (paths ?? [])
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .ToArray();
-        if (files.Length == 0)
-            return includeDummyWhenEmpty ? [new VideoPromptMention($"<{kind} 1>", kind, 1, "")] : [];
-        return files
-            .Select((path, offset) => new VideoPromptMention(
-                $"<{kind} {offset + 1}>",
-                kind,
-                offset + 1,
-                string.IsNullOrWhiteSpace(path) ? "" : Path.GetFileName(path)))
-            .ToArray();
+        if (paths is null) yield break;
+        for (var i = 0; i < paths.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(paths[i])) continue;
+            yield return new VideoPromptMention($"<{kind} {i + 1}>", kind, i + 1, Path.GetFileName(paths[i]))
+                { SourcePath = paths[i] };
+        }
     }
 
     private static IReadOnlyList<string> DummyPaths(int count)

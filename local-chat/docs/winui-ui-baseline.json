@@ -67,8 +67,8 @@
       "hanhua": "While running, the current phase and known percentage appear together. An unknown total never produces a fabricated percentage."
     },
     "busyComposer": "Input remains enabled and editable; only sending is disabled.",
-    "replyAnchor": "The submitted question is aligned to the leading edge when sent and remains the viewport anchor after its reply completes.",
-    "scrollOwnership": "Transcript content uses the ListView native scroll owner; fixed decoration remains outside scrolling content.",
+    "replyAnchor": "Start at the submitted question. Completing the reply preserves the reader's position. Away from the bottom, Go to latest reveals the end of the final turn.",
+    "scrollOwnership": "Native scrollbar thumb travel tracks the reader's position through mixed-height replies in both directions. The conversation start and individual question marks navigate within the active chat. Each mark previews its own prompt.",
     "starterModules": "Settings lists built-in and custom chat shortcuts. Users can add, rename, edit the multiline prompt, confirm deletion and selectively restore any built-in module. Saved overrides live in data/starter-modules.json. The empty chat composer offers the current shortcuts and an overflow menu when needed. Selecting a module fills an editable draft. Sending requires a separate action.",
     "appearance": "The active appearance applies across all three workspaces. Discover built-in styles and their paired artwork and marks from AppearanceCatalog. Users can create, edit or remove a named style, restore built-in defaults, select or upload a separate artwork and icon, or use no artwork. Applying a saved style restores its colors, artwork, placement and icon. The desktop identity, reading settings, models and workspace histories are independent.",
     "modeLayout": "Chat, video, and hanhua share task status, primary content, input card, and a 64-DIP command area. WorkspaceRail owns brand, NewSessionButton, ModeSelector, per-workspace recent history and SettingsButton; WorkspaceLayoutHost owns page content with 24-DIP horizontal margins and a 1440-DIP maximum. The rail continues beneath the 32-DIP transparent, text-free draggable title bar so its deep-pine surface reaches the window top. Windows maximize and restore preserve content edges. The rail is 186–200 DIP in wide layouts and contracts to icon navigation in narrow layouts. ModeSelector is a native ListView whose ChatModeItem, VideoModeItem and HanhuaModeItem retain their automation IDs. SettingsButton is the single persistent settings entry, at the rail bottom, and opens the current mode's setting section. Video and hanhua do not duplicate a settings command. The selector also has one General page, which is the only owner of startup/residency and cross-workspace preferences; all-hidden startup opens General directly. Wide-rail history exposes the substantive entries for the active workspace; narrow layouts use a continuation strip only when that workspace has actual prior work.",
@@ -102,12 +102,9 @@
       "cancelAction": "取消",
       "rule": "The inline rounded prompt appears before any model health probe and always offers keep services, close services, and cancel choices."
     },
-    "wholeMessageCopy": {
-      "automationName": "复制整条回复",
-      "style": "CopyMessageButtonStyle",
-      "visibilityBinding": "{x:Bind CopyVisibility}",
-      "rule": "Only assistant replies expose one copy action, placed beside the Qwen label, that copies all rendered Markdown blocks as readable plain text. System and user messages expose no copy button."
-    },
+  "wholeMessageCopy": {
+    "rule": "Show a compact copy icon at the footer of user and assistant messages. When that footer is out of view, entering any visible prose, Markdown, or code area in the same long message temporarily exposes one compact whole-message copy icon; leaving the message hides it. The action must not reserve a persistent left text gutter, cover selectable prose, or depend on finding a fixed hotspot. Readers can copy a code block independently. Copy the user's displayed source verbatim and assistant Markdown as readable text. System notices have no copy action."
+  },
     "toggleHover": {
       "mode": "platform-default",
       "forbiddenResourceKeys": [

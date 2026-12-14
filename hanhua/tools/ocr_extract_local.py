@@ -135,6 +135,11 @@ def retry_missing_ocr(
     retry_in = work / "ocr_retry_in"
     retry_out = work / "ocr_retry_out"
     if retry_in.exists():
+        # Older packs kept region geometry only in the retry directory.
+        # Preserve it before the next incremental run replaces that directory.
+        for old in retry_in.glob("*_translations.txt"):
+            if not (dump / old.name).exists():
+                shutil.copy2(old, dump / old.name)
         shutil.rmtree(retry_in)
     if retry_out.exists():
         shutil.rmtree(retry_out)
@@ -160,6 +165,8 @@ def retry_missing_ocr(
     for folder in (retry_in, retry_out):
         for ocr in folder.glob("*_ocr.json"):
             shutil.copy2(ocr, dump / ocr.name)
+        for coords in folder.glob("*_translations.txt"):
+            shutil.copy2(coords, dump / coords.name)
 
 
 def mit_ocr_command(
@@ -223,6 +230,15 @@ def main() -> int:
         return 1
 
     typeset_in = work / "typeset_in"
+    if (work / "图片复核.json").is_file() or (work / "图片出图索引.json").is_file():
+        from translation_memory import file_revision
+        for image in images:
+            existing = typeset_in / image.name
+            if existing.is_file() and file_revision(existing) != file_revision(image):
+                msg = f"同名原图已变化，未替换已复核的页面。请另建图片任务。{image.name}"
+                local_qwen.log(msg)
+                local_qwen.emit("error","ocr",message=msg)
+                return 1
     copied = copy_pngs(src, typeset_in)
     trans = work / "translations.json"
     dump = work / "ocr_dump"

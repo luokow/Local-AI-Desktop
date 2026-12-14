@@ -15,6 +15,31 @@ public sealed class MarkdownPresenter : Grid
     private readonly List<TableLayout> _tableLayouts = [];
     private string _markdown = string.Empty;
 
+    private static readonly DependencyProperty CodeCopyTextProperty = DependencyProperty.RegisterAttached(
+        "CodeCopyText", typeof(string), typeof(MarkdownPresenter), new PropertyMetadata(null));
+
+    internal static bool TryFindCodeHost(DependencyObject? source, out FrameworkElement? host, out string codeText)
+    {
+        for (var current = source; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is FrameworkElement element && GetCodeCopyText(element) is { Length: > 0 } text)
+            {
+                host = element;
+                codeText = text;
+                return true;
+            }
+        }
+        host = null;
+        codeText = string.Empty;
+        return false;
+    }
+
+    private static string? GetCodeCopyText(DependencyObject target)
+        => target.GetValue(CodeCopyTextProperty) as string;
+
+    private static void SetCodeCopyText(DependencyObject target, string text)
+        => target.SetValue(CodeCopyTextProperty, text);
+
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(
         nameof(Text), typeof(string), typeof(MarkdownPresenter), new PropertyMetadata(string.Empty, OnTextChanged));
 
@@ -38,8 +63,21 @@ public sealed class MarkdownPresenter : Grid
             IsTextSelectionEnabled = true,
             TextWrapping = TextWrapping.Wrap,
         };
+        WatchSelection(_content);
         Children.Add(_content);
         SizeChanged += (_, _) => FitTableViewports();
+    }
+
+    internal event Action<MarkdownPresenter, RichTextBlock>? PassageChanged;
+
+    private void WatchSelection(RichTextBlock block)
+    {
+        block.SelectionChanged += (_, _) =>
+        {
+            if (DataContext is not TranscriptEntry entry || entry.Text != Text) return;
+            entry.SelectedExcerpt = string.IsNullOrWhiteSpace(block.SelectedText) ? null : block.SelectedText;
+            PassageChanged?.Invoke(this, block);
+        };
     }
 
     public string Text
@@ -191,6 +229,7 @@ public sealed class MarkdownPresenter : Grid
             FontSize = BodyFontSize,
             LineHeight = EffectiveParagraphLineHeight,
         };
+        WatchSelection(text);
         var paragraph = new Paragraph
         {
             FontSize = BodyFontSize,
@@ -329,6 +368,10 @@ public sealed class MarkdownPresenter : Grid
 
     private Paragraph CreateCodeParagraph(MarkdownBlock block)
     {
+        // MarkdownPresentation keeps the code block's original Lines text in its inlines.
+        // Keep that text separate from the action label so copying excludes the fence,
+        // optional language marker, and any surrounding explanation.
+        var codeText = string.Concat(block.Inlines.Select(inline => inline.Text));
         var code = new RichTextBlock
         {
             Style = (Style)Application.Current.Resources["MarkdownBodyTextStyle"],
@@ -339,6 +382,7 @@ public sealed class MarkdownPresenter : Grid
             LineHeight = Math.Max(18, BodyFontSize * 1.45),
             Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"],
         };
+        WatchSelection(code);
         var inner = new Paragraph
         {
             FontFamily = code.FontFamily,
@@ -359,8 +403,29 @@ public sealed class MarkdownPresenter : Grid
         };
         AutomationProperties.SetName(viewport, WrapCode ? UiLanguage.Pick("可换行代码块", "Wrapped code block") : UiLanguage.Pick("可横向滚动代码块", "Horizontally scrollable code block"));
 
+        var copyCodeButton = new MessageCopyButton
+        {
+            CopyText = codeText,
+            Label = UiLanguage.Pick("复制代码", "Copy code"),
+            AutomationLabel = UiLanguage.Pick("复制代码", "Copy code"),
+            CopiedLabel = UiLanguage.Pick("已复制", "Copied"),
+            Style = (Style)Application.Current.Resources["CopyMessageButtonStyle"],
+            IconGlyph = "\uE943",
+            IconOnly = true,
+        };
+        AutomationProperties.SetAutomationId(copyCodeButton, "CopyCodeButton");
+
+        var codeHost = new Grid();
+        codeHost.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        codeHost.Children.Add(viewport);
+        SetCodeCopyText(codeHost, codeText);
+
+        var host = new StackPanel { Spacing = 2 };
+        host.Children.Add(codeHost);
+        host.Children.Add(copyCodeButton);
+
         var paragraph = new Paragraph { Margin = new Thickness(12 + 20 * block.ListDepth, 4, 0, 8) };
-        paragraph.Inlines.Add(new InlineUIContainer { Child = viewport });
+        paragraph.Inlines.Add(new InlineUIContainer { Child = host });
         return paragraph;
     }
 

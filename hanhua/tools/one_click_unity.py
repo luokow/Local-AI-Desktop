@@ -572,19 +572,32 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
 
 
 def run_install(root: Path, *, emit_done: bool = True) -> int:
+    allowed, preflight = unity_xuat.installation_preflight(root)
+    if not allowed:
+        unity_xuat.log(preflight)
+        local_qwen.emit("error", "copy", message=preflight)
+        return 1
+    before_install = unity_xuat.capture_managed_snapshot(root)
     local_qwen.emit("phase", "copy", message="正在安装翻译插件")
     try:
         info = unity_xuat.setup_game(root)
-    except (RuntimeError, FileNotFoundError) as exc:
+    except (RuntimeError, FileNotFoundError, OSError) as exc:
+        try:
+            unity_xuat.record_managed_install(root, before_install)
+        except OSError as record_error:
+            unity_xuat.log(f"部分安装记录未写入：{record_error}")
         unity_xuat.log(str(exc))
         local_qwen.emit("error", "copy", message=str(exc))
         return 1
+    state = unity_xuat.record_managed_install(root, before_install)
     unity_xuat.log(
         f"backend={info['backend']} exe={info['exe']} "
         f"identities_removed={info['identities_removed']}"
     )
     unity_xuat.log("启动: 游戏目录里的 点我启动汉化版.bat")
     unity_xuat.log("词库: BepInEx\\Translation\\zh-CN\\Text\\")
+    if state["entries"]:
+        unity_xuat.log(f"本轮可安全撤回的文件: {len(state['entries'])} 个。")
     scene_manifest = {}
     try:
         scene_manifest = native_assets.stage(root, playing=False)

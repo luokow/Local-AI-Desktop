@@ -29,19 +29,25 @@ public static class Program
         if (instanceStartup == InstanceStartupResult.Redirected) return 0;
         if (instanceStartup == InstanceStartupResult.RedirectFailed) return 1;
 
-        Application.Start(_ =>
+        var startup = WorkspaceStartup.Discover();
+        StartupMark.Begin(startup);
+        try
         {
-            var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcherQueue));
-            new App();
-        });
+            Application.Start(_ =>
+            {
+                var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcherQueue));
+                new App(startup);
+                startup = null;
+            });
+        }
+        finally { StartupMark.Dismiss(); }
         return 0;
     }
 
     private static InstanceStartupResult HandleInstanceStartup()
     {
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-        var mainInstance = AppInstance.FindOrRegisterForKey(MainInstanceKey);
+        var mainInstance = AppInstance.FindOrRegisterForKey(GetInstanceKey());
 
         if (mainInstance.IsCurrent)
         {
@@ -49,10 +55,25 @@ public static class Program
             return InstanceStartupResult.Primary;
         }
 
+        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         _ = AllowSetForegroundWindow((uint)mainInstance.ProcessId);
         return RedirectActivationAndWait(activation, mainInstance)
             ? InstanceStartupResult.Redirected
             : InstanceStartupResult.RedirectFailed;
+    }
+
+    private static string GetInstanceKey()
+    {
+        // Each private UI fixture has its own data. A launch in that fixture
+        // must never redirect activation to the desktop window used for work.
+        var fixture = Environment.GetEnvironmentVariable("LOCAL_AI_FRAME_TEST");
+        var workspace = Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT");
+        if (string.IsNullOrWhiteSpace(fixture) || !Path.IsPathFullyQualified(fixture)
+            || !string.Equals(workspace, Path.Combine(fixture, "local-chat"), StringComparison.OrdinalIgnoreCase))
+            return MainInstanceKey;
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(fixture).ToUpperInvariant());
+        return MainInstanceKey + ".Fixture." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
     }
 
     private static void MainInstance_Activated(object? sender, AppActivationArguments args)

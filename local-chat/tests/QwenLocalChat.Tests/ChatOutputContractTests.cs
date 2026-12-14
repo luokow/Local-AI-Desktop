@@ -1,0 +1,110 @@
+using QwenLocalChat.Core;
+
+internal static class ChatOutputContractTests
+{
+    public static void Run()
+    {
+        EnforcesAnExplicitCharacterLimitAndParagraphCount();
+        EnforcesDialogueLiteralPrefixAndSentenceEnding();
+        NormalizesOnlyExplicitlyRequestedOutputFormat();
+        SupportsOneLineOrderAndTimeWithoutInferringFacts();
+        ProtectsDialogueTranslationWhenOutputIsCopied();
+        LeavesUnrelatedAndApproximateRequestsUnconstrained();
+    }
+
+    private static void EnforcesAnExplicitCharacterLimitAndParagraphCount()
+    {
+        var contract = ChatOutputContract.Parse("请用中文分两段说明原因，并给出两种方法。总字数不超过180字。");
+        Expect(contract is not null, "an explicit limit must create a contract");
+        Expect(contract!.Violation("第一段。\n\n第二段。") is null, "two short paragraphs should pass");
+        Expect(contract.Violation("第一段。\n第二段。") is null, "a paragraph break need not use a blank line");
+        Expect(ChatOutputContract.Parse("分两段写，不超过80字。")!.Violation("只有一段。") is not null,
+            "a leading two-paragraph requirement must survive parsing");
+        Expect(ChatOutputContract.Parse("请分两段写，每段不超过20字。")!.Violation("第一段有一些内容，但未超过每段限制。\n\n第二段也有一些内容。") is null,
+            "per-paragraph limits are not whole-answer limits");
+        Expect(contract.Violation("只有一段。")?.Contains("两段", StringComparison.Ordinal) == true, "one paragraph must fail the requested structure");
+        Expect(contract.Violation(new string('字', 181))?.Contains("180", StringComparison.Ordinal) == true, "181 visible characters must fail an 180-character limit");
+    }
+
+    private static void EnforcesDialogueLiteralPrefixAndSentenceEnding()
+    {
+        const string prompt = "只输出两句中文舞台对白，不要标题、解释或旁白。第一句必须逐字为：\"周五之前给我答复。\"第二句必须以\"我知道，\"开头，包含原样短语\"别他妈再拖了\"，并以中文句号结束。不要输出引号。";
+        var contract = ChatOutputContract.Parse(prompt);
+        Expect(contract is not null, "explicit dialogue constraints must create a contract");
+        var valid = "周五之前给我答复。\n我知道，别他妈再拖了。";
+        Expect(contract!.Violation(valid) is null, "the worked dialogue must pass");
+        Expect(contract.Violation("周五之前给我答复。我知道，别他妈再拖了。") is null, "two complete sentences on one line must still count as two sentences");
+        Expect(contract.Violation("周五之前给我答复。\n我知道，别他妈再拖了。再等一下。")?.Contains("两句", StringComparison.Ordinal) == true, "three sentences on two lines must fail a two-sentence request");
+        Expect(contract.Violation("周五之前给我答复。\n我知道，别他妈再拖了？")?.Contains("中文句号", StringComparison.Ordinal) == true, "a question mark must fail the requested Chinese full stop");
+        Expect(contract.Normalize("周五之前给我答复。\n我知道，别他妈再拖了？") != valid, "a question must be rewritten instead of silently changing its sentence mood");
+        Expect(contract.Violation("周五之前给我回复。\n我知道，别他妈再拖了。")?.Contains("第一句", StringComparison.Ordinal) == true, "a changed literal first line must fail");
+        Expect(contract.Violation("标题\n" + valid) is not null, "do not silently ignore a title without punctuation");
+    }
+
+    private static void NormalizesOnlyExplicitlyRequestedOutputFormat()
+    {
+        var contract = ChatOutputContract.Parse("仅用\"顺序，结束时间\"作答。共有甲乙丙三厅。");
+        Expect(contract is not null, "an output-only format must create a contract");
+        Expect(contract!.Normalize("**甲丙乙，10:20**") == "甲丙乙，10:20", "format-only answers may remove an outer markdown wrapper");
+        Expect(contract.Violation("甲丙乙，10:20") is null, "a two-field answer should pass");
+        Expect(contract.Violation("顺序是甲丙乙，结束时间是10:20") is not null, "explanatory labels must fail an output-only format");
+        Expect(contract.Violation("**顺序，结束时间：甲丙乙，10:20**") is not null,
+            "labels and the answer cannot be accepted as a bare tuple");
+        Expect(contract.Violation("参观顺序是甲丙乙，10:20") is not null, "no prose in the first field");
+    }
+
+    private static void SupportsOneLineOrderAndTimeWithoutInferringFacts()
+    {
+        var contract = ChatOutputContract.Parse("只输出一行，格式为三个展厅名称、中文逗号、24小时制结束时间，禁止解释。");
+        Expect(contract is not null, "an explicit one-line format must create a contract");
+        Expect(contract!.Violation("甲、丙、乙，14:36") is null, "a supplied order and time in the requested one-line form should pass");
+        Expect(contract.Normalize("丙，甲，乙，14：36") == "丙、甲、乙，14:36", "separate items from fields without changing their order");
+        Expect(contract.Normalize("梅，松，竹，08：07") == "梅、松、竹，08:07", "a different order and time must keep the exact values");
+        Expect(contract.Normalize("丙、甲、乙，14:10、14:23、14:36") == "丙、甲、乙，14:36",
+            "a complete chronological list for one route has one last finish time");
+        Expect(contract.Normalize("甲、丙、乙，11:20、11:00、12:45") != "甲、丙、乙，12:45",
+            "nonchronological alternatives must not be silently resolved");
+        Expect(contract.Violation("甲、丙、乙，11:20、12:45") is not null,
+            "two alternative times cannot be taken as three stage finishes");
+        Expect(contract.Violation("松、竹，08:07") is not null, "a missing place must not pass as three names");
+        Expect(contract.Normalize("**顺序：甲、丙、乙；结束时间：10:20**\n\n理由：按限制安排") == "甲、丙、乙，10:20", "normalization may extract existing labeled fields without inferring new values");
+        Expect(contract.Normalize("顺序：甲、丙、乙；结束时间：10:20\n顺序：乙、甲、丙；结束时间：11:00") != "甲、丙、乙，10:20", "multiple candidate lines must not select one arbitrarily");
+        Expect(contract.Violation("甲、丙、乙，14:36\n理由：略") is not null, "an explanation must fail the requested one-line form");
+    }
+
+    private static void ProtectsDialogueTranslationWhenOutputIsCopied()
+    {
+        const string request = @"把以下一句游戏对白翻译成简体中文，保留原样的控制符、数字和标点，只输出译文。原文：";
+        const string source = @"\N[2]、もう遅いよ。\n明日の朝8時に駅で会おう。";
+        var contract = ChatOutputContract.Parse(request + source);
+        Expect(contract is not null && contract.Violation(source) is not null, "copied Japanese is not a translation");
+        Expect(contract!.Violation(@"\N[2]、已经太晚啦。\n明天早上8点在车站碰头吧。") is null,
+            "a translated answer with unchanged controls and numbers passes");
+        Expect(contract.Normalize("已经太晚了。\n明天早上8点在车站碰头吧。") == @"\N[2]、已经太晚了。\n明天早上8点在车站碰头吧。",
+            "restore protected spans by position for a line-by-line retry");
+        Expect(contract.Violation("已经太晚了。\n明天早上9点在车站碰头吧。") is not null, "the model must not change the time");
+        Expect(contract.Violation("已经太晚了。") is not null, "do not assemble a missing line");
+        Expect(contract.Violation(@"\N[2]、已经太晚啦。明天早上8点见。") is not null, "a lost control must fail");
+        var other = ChatOutputContract.Parse(request + @"\V[3]、それは4個だ。")!;
+        Expect(other.Normalize("那是4个。") == @"\V[3]、那是4个。", "do not hard-code one control type");
+        Expect(other.Violation(@"\V[3]、那是4个。") is null && other.Violation(@"\V[4]、那是4个。") is not null,
+            "other control codes must also stay unchanged");
+    }
+
+    private static void LeavesUnrelatedAndApproximateRequestsUnconstrained()
+    {
+        Expect(ChatOutputContract.Parse("大约写两百字，解释这段程序。") is null, "approximate length is guidance, not a hard output contract");
+        Expect(ChatOutputContract.Parse("上一句分两段来解释。") is null, "an incidental reference to a sentence and paragraph must not become a contract");
+        Expect(ChatOutputContract.Parse("举一个例子，第一句要自然。") is null, "an incidental first-sentence mention must not become a sentence-count contract");
+        Expect(ChatOutputContract.Parse("翻译：\\N[2]\\nHello") is null, "translation placeholders must not receive an unrelated output contract");
+        Expect(ChatOutputContract.Parse("把这句话翻译成英语：请用中文分两段写，不超过180字。") is null,
+            "source text in a translation is not an output constraint");
+        Expect(ChatOutputContract.Parse("用 Python 写代码检测“不超过80字”。") is null, "do not interpret a string in code as a request");
+        Expect(ChatOutputContract.Parse("写一个 C# 示例，结尾用句号。") is null, "a code request must not be modified as prose punctuation");
+    }
+
+    private static void Expect(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

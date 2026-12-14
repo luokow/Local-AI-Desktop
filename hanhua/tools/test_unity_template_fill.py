@@ -1,6 +1,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -125,6 +126,7 @@ class UnityTemplateFillTests(unittest.TestCase):
                 patch.object(unity_xuat, "install_plugins"),
                 patch.object(unity_xuat, "dump_addressable_jp", return_value=0) as scan,
                 patch.object(unity_xuat, "pending_count", return_value=0),
+                patch.dict(os.environ, {"LOCALAI_UNITY_STATE_ROOT": str(root / ".test-state")}),
             ):
                 self.assertEqual(one_click_unity.main([str(root)]), 0)
             self.assertEqual(scan.call_count, 1)

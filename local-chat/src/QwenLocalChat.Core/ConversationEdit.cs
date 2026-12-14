@@ -9,7 +9,8 @@ public static class ConversationEdit
         IReadOnlyList<ChatMessage> History,
         IReadOnlyList<ConversationTurn> Transcript,
         string ModelUserText,
-        string VisibleUserText);
+        string VisibleUserText,
+        ChatTurnInput Input);
 
     /// <summary>
     /// The persisted conversation immediately before a regeneration replaces an
@@ -20,25 +21,25 @@ public static class ConversationEdit
         IReadOnlyList<ChatMessage> History,
         IReadOnlyList<ConversationTurn> Transcript,
         string? LastFinishReason,
-        LongFormPlan? LongFormPlan);
+        LongFormPlan? LongFormPlan)
+    {
+        public ChatEditRetry? Retry { get; init; }
+    }
 
     public static RegenerationRollback CaptureRollback(ConversationSession session)
         => new(
-            session.History.Select(message => new ChatMessage(message.Role, message.Content)).ToArray(),
-            session.Transcript.Select(turn => new ConversationTurn(turn.Label, turn.Text)).ToArray(),
+            session.History.ToArray(),
+            session.Transcript.ToArray(),
             session.LastFinishReason,
             session.LongFormPlan);
 
     public static void RestoreRollback(ConversationSession session, RegenerationRollback rollback)
     {
-        session.History = rollback.History
-            .Select(message => new ChatMessage(message.Role, message.Content))
-            .ToList();
-        session.Transcript = rollback.Transcript
-            .Select(turn => new ConversationTurn(turn.Label, turn.Text))
-            .ToList();
+        session.History = rollback.History.ToList();
+        session.Transcript = rollback.Transcript.ToList();
         session.LastFinishReason = rollback.LastFinishReason;
         session.LongFormPlan = rollback.LongFormPlan;
+        if (rollback.Retry is { } retry) session.RetryEdit = retry;
         session.UpdatedAt = DateTimeOffset.Now;
     }
 
@@ -52,7 +53,9 @@ public static class ConversationEdit
         int occurrenceFromEnd,
         string newUserText,
         out Result? result,
-        out string? error)
+        out string? error,
+        string? turnId = null,
+        ChatTurnInput? editedMaterials = null)
     {
         result = null;
         error = null;
@@ -64,7 +67,9 @@ public static class ConversationEdit
             return false;
         }
 
-        var transcriptIndex = FindUserTranscriptIndex(transcript, originalVisibleUserText, occurrenceFromEnd);
+        var transcriptIndex = turnId is null
+            ? FindUserTranscriptIndex(transcript, originalVisibleUserText, occurrenceFromEnd)
+            : FindUserById(transcript, turnId);
         if (transcriptIndex < 0)
         {
             error = "找不到要编辑的提问。";
@@ -79,17 +84,24 @@ public static class ConversationEdit
         }
 
         var edited = (newUserText ?? "").Trim();
-        if (edited.Length == 0)
-        {
-            error = "修改后的提问不能为空。";
-            return false;
-        }
-
         var originalVisible = originalVisibleUserText ?? "";
         var originalModel = history[historyIndex].Content ?? "";
-        var unchanged = string.Equals(edited, originalVisible.Trim(), StringComparison.Ordinal);
-        var modelText = unchanged ? originalModel : edited;
-        var visibleText = unchanged ? originalVisible : edited;
+        var original = ChatTurnInput.Restore(originalVisible, history[historyIndex]);
+        var unchanged = editedMaterials is null && string.Equals(edited, originalVisible.Trim(), StringComparison.Ordinal);
+        var input = unchanged ? original : (editedMaterials ?? original) with { Prompt = edited };
+        if (input.Files.Any(f => f.Kind == ChatAttachmentKind.Image && !f.IsReadable))
+        {
+            error = "历史仅保留图片名称，请重选图片或移除后再发送。";
+            return false;
+        }
+        if (input.Missing && !(unchanged && originalModel.Contains("<attached_file name=", StringComparison.Ordinal)
+                && originalModel.EndsWith("</attached_file>", StringComparison.Ordinal)))
+        {
+            error = "缺少附件正文，请重新选择文件或移除缺件后再发送。";
+            return false;
+        }
+        var modelText = unchanged ? originalModel : input.ModelText;
+        var visibleText = unchanged ? originalVisible : input.Visible;
         if (string.IsNullOrWhiteSpace(modelText))
         {
             error = "修改后的提问不能为空。";
@@ -100,7 +112,8 @@ public static class ConversationEdit
             history.Take(historyIndex).ToArray(),
             transcript.Take(transcriptIndex).ToArray(),
             modelText,
-            visibleText);
+            visibleText,
+            input);
         return true;
     }
 
@@ -120,36 +133,61 @@ public static class ConversationEdit
         return -1;
     }
 
+    private static int FindUserById(IReadOnlyList<ConversationTurn> transcript, string id)
+    {
+        var match = -1;
+        for (var i = 0; i < transcript.Count; i++)
+        {
+            if (transcript[i].Label != "你" || transcript[i].TurnId != id) continue;
+            if (match >= 0) return -1;
+            match = i;
+        }
+        return match;
+    }
+
+    public static ChatTurnInput? GetInput(ConversationSession session, string? turnId, string visible, int occurrenceFromEnd)
+    {
+        var index = turnId is null ? FindUserTranscriptIndex(session.Transcript, visible, occurrenceFromEnd)
+            : FindUserById(session.Transcript, turnId);
+        var model = index < 0 ? -1 : MapHistoryUserIndex(session.History, session.Transcript, index);
+        return model < 0 ? null : ChatTurnInput.Restore(visible, session.History[model]);
+    }
+
     private static int MapHistoryUserIndex(
         IReadOnlyList<ChatMessage> history,
         IReadOnlyList<ConversationTurn> transcript,
         int transcriptIndex)
     {
-        var userOrdinal = 0;
-        for (var i = 0; i <= transcriptIndex; i++)
+        if (transcript[transcriptIndex].TurnId is { } id)
         {
-            if (transcript[i].Label == "你") userOrdinal++;
+            var hits = history.Select((message, i) => (message, i))
+                .Where(row => row.message.Role == "user" && row.message.TurnId == id).Take(2).ToArray();
+            return hits.Length == 1 ? hits[0].i : -1;
         }
-        if (userOrdinal == 0) return -1;
-
-        var historyUsers = new List<int>();
-        for (var i = 0; i < history.Count; i++)
+        // Legacy files may have an orphan answer at the start and a cancelled
+        // question at the end. Counting only the user rows silently pairs the
+        // wrong source with an edit. Do not change or "repair" these on load.
+        var rows = transcript.Select((turn, index) => (turn, index))
+            .Where(row => row.turn.Label == "你" || TranscriptPresentationPolicy.IsAssistant(row.turn.Label))
+            .ToArray();
+        if (rows.Length != history.Count || rows.Length % 2 != 0) return -1;
+        var result = -1;
+        for (var i = 0; i < rows.Length; i += 2)
         {
-            if (history[i].Role == "user") historyUsers.Add(i);
+            var question = rows[i].turn;
+            if (question.Label != "你" || !TranscriptPresentationPolicy.IsAssistant(rows[i + 1].turn.Label)
+                || history[i].Role != "user" || history[i + 1].Role != "assistant"
+                || history[i + 1].Content != rows[i + 1].turn.Text) return -1;
+            if (rows[i].index == transcriptIndex && history[i].TurnId is null)
+            {
+                // Identical short replies are common. A position and reply alone
+                // cannot pair two different prompts. Attachment labels have a
+                // separate reconstruction path, including missing-file recovery.
+                if (history[i].Content != question.Text
+                    && ChatTurnInput.Restore(question.Text,history[i]).Files.Count == 0) return -1;
+                result = i;
+            }
         }
-        if (historyUsers.Count == 0) return -1;
-
-        var transcriptUsers = transcript.Count(turn => turn.Label == "你");
-        if (historyUsers.Count == transcriptUsers && userOrdinal <= historyUsers.Count)
-            return historyUsers[userOrdinal - 1];
-
-        var lastTranscriptUser = -1;
-        for (var i = 0; i < transcript.Count; i++)
-        {
-            if (transcript[i].Label == "你") lastTranscriptUser = i;
-        }
-        if (transcriptIndex == lastTranscriptUser)
-            return historyUsers[^1];
-        return -1;
+        return result;
     }
 }

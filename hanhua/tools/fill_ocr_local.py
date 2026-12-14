@@ -58,18 +58,20 @@ def collect_from_dir(root: Path) -> tuple[dict[str, str], Path]:
 
 
 def _translate_batch(
-    batch: list[str], *, engine: str, retry: bool = False, glossary: str = ""
+    batch: list[str], *, engine: str, retry: bool = False, glossary: str = "",
+    contexts: list[dict | None] | None = None,
 ) -> list[str]:
     if engine == "local":
         model = local_qwen.fill_local_model()
+        options = {"contexts": contexts} if contexts else {}
         if local_qwen.is_galtransl_model(model):
             return local_qwen.translate_texts(
-                batch, model=model, glossary=glossary, leftover=retry
+                batch, model=model, glossary=glossary, leftover=retry, **options
             )
         system = local_qwen.IMAGE_RETRY_SYSTEM if retry else local_qwen.IMAGE_SYSTEM
         if glossary:
             system = system + "译名表：" + glossary
-        return local_qwen.translate_texts(batch, system=system, model=model)
+        return local_qwen.translate_texts(batch, system=system, model=model, **options)
     url, key, model = translate_direct.load_upstream()
     return translate_direct.call(url, key, model, batch, engine="mt", glossary=glossary)
 
@@ -125,13 +127,16 @@ def empty_dest_keys(
 
 
 def _iter_batches(
-    keys: list[str], chunk: int, line_sources: dict[str, str]
+    keys: list[str], chunk: int, line_sources: dict[str, str], separate=(), pages=None
 ):
     batch: list[str] = []
     size = max(1, int(chunk))
     for key in keys:
         query = cjk_wrap.fill_query(key, line_sources)
-        if "\n" in query:
+        if pages and batch and pages.get(batch[-1]) != pages.get(key):
+            yield batch
+            batch = []
+        if "\n" in query or key in separate:
             if batch:
                 yield batch
                 batch = []
@@ -232,6 +237,7 @@ def translate_mapping(
         return finish()
 
     using_default = translate_fn is None
+    hints, pages = {}, {}
     model_name = local_qwen.LOCAL_MODEL
     custom_glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
     glossary = local_qwen.merge_glossaries(local_qwen.name_glossary(data), custom_glossary)
@@ -257,13 +263,6 @@ def translate_mapping(
             chunk = translate_direct.CHUNK
             print(f"translate {len(keys)}/{len(data)} {kind} engine=mt")
 
-        def translate_fn(batch: list[str]) -> list[str]:
-            return _translate_batch(
-                batch,
-                engine=engine,
-                retry=leftover_only,
-                glossary=glossary,
-            )
     else:
         chunk = local_qwen.fill_chunk()
         print(f"translate {len(keys)}/{len(data)} {kind} engine={engine}")
@@ -285,9 +284,21 @@ def translate_mapping(
             ]
         last_exc: Exception | None = None
         out: list[str] | None = None
+
+        def request(lines, keys):
+            if translate_fn is not None:
+                return translate_fn(lines)
+            # OCR repair can map one raw key to text from a different page.
+            # Supply hints only for the location that produced this exact query.
+            contexts = [hints.get(key) if key == line else None for key, line in zip(keys, lines)]
+            return _translate_batch(
+                lines, engine=engine, retry=leftover or leftover_only, glossary=glossary,
+                **({"contexts": contexts} if not leftover and any(contexts) else {}),
+            )
+
         for attempt in range(4):
             try:
-                out = translate_fn(queries)
+                out = request(queries, batch)
                 last_exc = None
                 break
             except Exception as exc:  # noqa: BLE001
@@ -298,9 +309,9 @@ def translate_mapping(
         if out is None:
             print(f"batch failed, trying one by one: {type(last_exc).__name__}: {last_exc}")
             out = []
-            for one in queries:
+            for original, one in zip(batch, queries):
                 try:
-                    out.extend(translate_fn([one]))
+                    out.extend(request([one], [original]))
                 except Exception as one_exc:  # noqa: BLE001
                     preview = one.replace("\n", " ")[:40]
                     print(f"skip {type(one_exc).__name__}: {preview}")
@@ -333,17 +344,21 @@ def translate_mapping(
             "progress", "fill", done=max(0, accepted), total=total, message=f"{accepted}/{total}"
         )
 
+    groups = {}
+    separate = set()
+    if using_default and engine == "local" and not rewrite and not leftover_only and dest.name == "translations.json":
+        fresh = {key for key in keys if not original_destinations.get(key)}
+        if fresh and (dest.parent / "typeset_in").is_dir():
+            import image_text_review
+            import position_translation
+            groups, hints, pages = image_text_review.initial_translation(dest.parent, fresh)
+            separate = position_translation.planned_sources(groups)
     if leftover_only:
         for one in keys:
             run_batch([one], leftover=True)
     else:
-        for batch in _iter_batches(keys, chunk, line_sources):
+        for batch in _iter_batches(keys, chunk, line_sources, separate, pages):
             run_batch(batch)
-    if using_default:
-        def translate_fn(batch: list[str]) -> list[str]:
-            return _translate_batch(
-                batch, engine=engine, retry=True, glossary=glossary
-            )
     for round_i in range(2):
         leftover = empty_dest_keys(
             data, originals, line_sources=line_sources, strict=leftover_only
@@ -354,6 +369,8 @@ def translate_mapping(
         for one in leftover:
             run_batch([one], leftover=True)
 
+    if groups:
+        image_text_review.prepare_initial_context(dest.parent, groups, glossary)
     return finish()
 
 

@@ -5,7 +5,11 @@ public sealed record VideoQueuedJob(
     string Prompt,
     VideoGenerationSettings Settings,
     VideoMediaInputs Media,
-    bool ResumeRequested = false);
+    bool ResumeRequested = false)
+{
+    // Kept with the queued/running job: the editor can switch or change while we wait.
+    public VideoTakeOrigin? Origin { get; init; }
+}
 
 /// <summary>
 /// FIFO waiting list for video windows. Only one job runs; others wait here.

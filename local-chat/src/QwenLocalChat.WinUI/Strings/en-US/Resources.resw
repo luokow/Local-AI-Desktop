@@ -182,7 +182,7 @@
   <data name="MainPageAttachChatFileButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Add chat attachments</value></data>
   <data name="MainPageAttachChatFileButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Add chat attachments</value></data>
   <data name="MainPageCancelEditUserMessageButton.Content" xml:space="preserve"><value>Cancel</value></data>
-  <data name="MainPageChatAttachmentsHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Selected chat attachments</value></data>
+  <data name="MainPageChatAttachmentsHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Attachments, references and current work</value></data>
   <data name="MainPageChatComposerHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat input area</value></data>
   <data name="MainPageChatComposerInstructionMenuItem.Text" xml:space="preserve"><value>Instructions for this conversation</value></data>
   <data name="MainPageChatComposerMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More chat input tools</value></data>
@@ -199,6 +199,7 @@
   <data name="MainPageChatInstructionPresetPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Instruction presets</value></data>
   <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat</value></data>
   <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chat  Ctrl+1</value></data>
+  <data name="MainPageChatModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chat  Ctrl+1</value></data>
   <data name="MainPageChatRailLabel.Text" xml:space="preserve"><value>Chat</value></data>
   <data name="MainPageChatSendKeyHint.Text" xml:space="preserve"><value>Enter to send    Shift+Enter for a new line</value></data>
   <data name="MainPageChatTaskStatusSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat status area</value></data>
@@ -217,8 +218,6 @@
   <data name="MainPageContinueButton.Content" xml:space="preserve"><value>Continue</value></data>
   <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Continue generating</value></data>
   <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Continue from the last interruption or write the next long-form segment</value></data>
-  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Copy full response</value></data>
-  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Copy full response</value></data>
   <data name="MainPageDeleteChatInstructionPresetButton.Content" xml:space="preserve"><value>Delete preset</value></data>
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Delete current translation task</value></data>
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Delete the current translation task. At least one task is kept, and a running task must be cancelled first.</value></data>
@@ -238,10 +237,15 @@
   <data name="MainPageExpandedEditorTitle.Text" xml:space="preserve"><value>Expand editor</value></data>
   <data name="MainPageExpandedInsertTemplateButton.Content" xml:space="preserve"><value>Insert template</value></data>
   <data name="MainPageExpandedMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Insert reference tag</value></data>
+  <data name="MainPageChatManuscriptMenuButton.Text" xml:space="preserve"><value>Current draft…</value></data>
+  <data name="MainPageChatProgressMenuButton.Text" xml:space="preserve"><value>Chat progress…</value></data>
+  <data name="MainPageChatRuleMenuButton.Text" xml:space="preserve"><value>Projects and rules…</value></data>
+  <data name="MainPageReferenceHistoryButton.Text" xml:space="preserve"><value>Quote another chat…</value></data>
   <data name="MainPageExportConversationButton.Text" xml:space="preserve"><value>Export conversation</value></data>
   <data name="MainPageSaveLatestReply.Text" xml:space="preserve"><value>Save latest reply as…</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game translation</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
+  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
   <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>Game translation</value></data>
   <data name="MainPageHanhuaSessionPicker.PlaceholderText" xml:space="preserve"><value>Translation task</value></data>
   <data name="MainPageHanhuaSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Translation task list</value></data>
@@ -250,7 +254,7 @@
   <data name="MainPageModeToolbar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Workspace mode toolbar</value></data>
   <data name="MainPageMoreButton.Content" xml:space="preserve"><value>More</value></data>
   <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More actions</value></data>
-  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Export or clear the current conversation</value></data>
+  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Draft, progress, rules and chat actions</value></data>
   <data name="MainPageNewChatRailLabel.Text" xml:space="preserve"><value>New chat</value></data>
   <data name="MainPageNewHanhuaSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>New translation task</value></data>
   <data name="MainPageNewHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Create a new translation task. If another task is running, it will queue.</value></data>
@@ -281,13 +285,15 @@
   <data name="MainPageTextBlockInstructions.Text" xml:space="preserve"><value>Instructions</value></data>
   <data name="MainPageTextBlockInstructionsForThisConversation.Text" xml:space="preserve"><value>Instructions for this conversation</value></data>
   <data name="MainPageTextBlockLocalWorkspace.Text" xml:space="preserve"><value>Local workspace</value></data>
-  <data name="MainPageTextBlockMessagesAfterThisOneWillBe.Text" xml:space="preserve"><value>Messages after this one will be deleted and the edited prompt will be regenerated.</value></data>
+  <data name="MainPageTextBlockMessagesAfterThisOneWillBe.Text" xml:space="preserve"><value>Regenerate from here. If there are later questions, the original chat is saved under “Before edit”.</value></data>
   <data name="MainPageTextBlockRecentChats.Text" xml:space="preserve"><value>Recent chats</value></data>
   <data name="MainPageTextBlockUsedAsASystemInstructionFor.Text" xml:space="preserve"><value>Used as a system instruction for every message. Leave empty to restore normal chat.</value></data>
   <data name="MainPageTextModelSummaryText.Text" xml:space="preserve"><value>Text model  Loading profile</value></data>
   <data name="MainPageTranscriptList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat history</value></data>
+  <data name="MainPageTranscriptNavigationRail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Browse prompts in this chat</value></data>
   <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video creation</value></data>
   <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video creation  Ctrl+2</value></data>
+  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video creation  Ctrl+2</value></data>
   <data name="MainPageVideoModelStatusText.Text" xml:space="preserve"><value>○ Video model not started</value></data>
   <data name="MainPageVideoModelSummaryText.Text" xml:space="preserve"><value>Video model  Loading profile</value></data>
   <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>Video creation</value></data>
@@ -432,7 +438,7 @@
   <data name="RuntimeSettingsPanelReasoningToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelReasoningToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Reasoning mode</value></data>
-  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Controls the model service's reasoning mode; restart the model after changing it.</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Always enables model reasoning. This turns off automatic reasoning. Restart the model after changing it.</value></data>
   <data name="RuntimeSettingsPanelReleaseTextModelButton.Content" xml:space="preserve"><value>Release model</value></data>
   <data name="RuntimeSettingsPanelReleaseTextModelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Release text model</value></data>
   <data name="RuntimeSettingsPanelReleaseVideoModelButton.Content" xml:space="preserve"><value>Release model</value></data>
@@ -565,6 +571,8 @@
   <data name="RuntimeSettingsPanelSettingsCardRandomSeed.Header" xml:space="preserve"><value>Random seed</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Description" xml:space="preserve"><value>Restart the model after changing this.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Header" xml:space="preserve"><value>Reasoning mode</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAutoReasoning.Description" xml:space="preserve"><value>Use low reasoning effort for multi-step questions and skip it for ordinary chat. Turns off fixed reasoning.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAutoReasoning.Header" xml:space="preserve"><value>Automatic reasoning by question</value></data>
   <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Description" xml:space="preserve"><value>Pinned items are always kept separately. Saves automatically.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Header" xml:space="preserve"><value>Recent item count</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReferenceImageSize.Header" xml:space="preserve"><value>Reference image size</value></data>
@@ -586,6 +594,10 @@
   <data name="RuntimeSettingsPanelSettingsCardScheduler.Header" xml:space="preserve"><value>Scheduler</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Description" xml:space="preserve"><value>Split into multiple parts at about 2,000 Chinese characters. Off by default.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Header" xml:space="preserve"><value>Segment long-form writing</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.OffContent" xml:space="preserve"><value>Off</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.OnContent" xml:space="preserve"><value>On</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Automatic reasoning by question</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chooses low-effort reasoning or no reasoning for this request. Ordinary chat, writing, and translation stay fast.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Description" xml:space="preserve"><value>The model file actually used to launch the current profile; an absolute path or path relative to the project root.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Header" xml:space="preserve"><value>Service model file path</value></data>
   <data name="RuntimeSettingsPanelSettingsCardStartupWaitSeconds.Header" xml:space="preserve"><value>Startup wait (seconds)</value></data>
@@ -886,7 +898,19 @@
   <data name="VideoGenerationPanelVideoMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More</value></data>
   <data name="VideoGenerationPanelVideoMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Clear current workspace</value></data>
   <data name="VideoGenerationPanelVideoMoreSendKeyHint.Text" xml:space="preserve"><value>Enter generates  Shift+Enter inserts a line break</value></data>
-  <data name="VideoGenerationPanelVideoPreviewOpenOutputButton.Content" xml:space="preserve"><value>Open file location</value></data>
+  <data name="VideoVersionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Select a finished version</value></data>
+  <data name="MuteVideoClipButton.Content" xml:space="preserve"><value>Mute copy</value></data>
+  <data name="MuteVideoClipButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Save a silent copy without changing any video frames</value></data>
+  <data name="EditVideoClipButton.Content" xml:space="preserve"><value>Edit</value></data>
+  <data name="EditVideoClipButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Trim time or crop the picture and save a new version</value></data>
+  <data name="ContinueVideoClipButton.Content" xml:space="preserve"><value>Continue here</value></data>
+  <data name="ContinueVideoClipButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Use the current frame to start the next shot in a draft</value></data>
+  <data name="CancelVideoClipButton.Content" xml:space="preserve"><value>Cancel</value></data>
+  <data name="CancelVideoClipButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Cancel this local operation and keep the original</value></data>
+  <data name="ReuseVideoVersionButton.Content" xml:space="preserve"><value>Reuse version</value></data>
+  <data name="ReuseVideoVersionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Copy the shot, media and settings into your draft. Generate when ready.</value></data>
+  <data name="RestoreVideoDraftButton.Content" xml:space="preserve"><value>Swap draft</value></data>
+  <data name="RestoreVideoDraftButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Swap the current and previously saved drafts</value></data>
   <data name="VideoGenerationPanelVideoPreviewOpenOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open the finished video in its folder</value></data>
   <data name="VideoGenerationPanelVideoPreviewRegion.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video preview area</value></data>
   <data name="VideoGenerationPanelVideoPreviewSizeButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Actual-size preview</value></data>

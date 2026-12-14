@@ -60,6 +60,28 @@ internal static class HanhuaSessionRegressionTests
             Check(queue.Enqueue(update) == 1, "resubmitting B must retain B's position");
             Check(queue.Items[0] == update && queue.Items[1] == later, "queue update must replace payload without moving later work");
             Check(queue.Remove("b") && queue.Dequeue() == later, "cancelling B must not cancel or reorder C");
+
+            // A later form edit is not a queue update, even across a restart.
+            var submitted = job with { Status = HanhuaJobStatus.Queued, Engine = HanhuaEngine.LocalQwen, OutputPath = null };
+            var queued = HanhuaSessionWorkspace.FromJobs([submitted]);
+            var entry = new HanhuaQueuedStart(queued.Active.Id, submitted.SourcePath, submitted.Kind, submitted.Engine, false, "");
+            queued.Remember(queued.Active with
+            {
+                SourcePath = @"D:\fixtures\lettering", Kind = HanhuaKind.Image,
+                Engine = HanhuaEngine.Aliyun, Glossary = "Alice = 艾丽丝"
+            });
+            store.Save(queued, [entry]);
+            var waiting = store.Load([submitted]);
+            Check(waiting.Workspace.Active is { SourcePath: @"D:\fixtures\lettering", Kind: HanhuaKind.Image,
+                Engine: HanhuaEngine.Aliyun, Glossary: "Alice = 艾丽丝" }, "restart lost unsubmitted folder, kind, engine or glossary");
+            Check(waiting.Queue.Single() == entry, "an edit leaked into the saved queue");
+            store.Save(queued, [entry with { Glossary = null }]);
+            var legacyQueue = store.Load([submitted]);
+            Check(legacyQueue.Queue.Single().Glossary == "Alice = 艾丽丝", "freeze a legacy queue glossary when loading it");
+            store.Save(queued, [entry]);
+            Check(store.Load([job]).Queue.Count == 0, "a completed job must never be replayed from a stale queue entry");
+            store.Save(queued, []);
+            Check(store.Load([submitted]).Queue.Count == 0, "an orphaned queued job must not silently run after restart");
         }
         finally
         {

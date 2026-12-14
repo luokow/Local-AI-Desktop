@@ -313,6 +313,16 @@ public sealed record VideoMediaInputs(
 {
     public static VideoMediaInputs TextOnly { get; } = new(VideoConditioningMode.Text);
 
+    /// <summary>Keep inactive picks in the draft only. Never queue or suggest them for a different mode.</summary>
+    public VideoMediaInputs ActiveInputs() => Mode switch
+    {
+        VideoConditioningMode.FirstFrame => new(Mode, FirstFramePath),
+        VideoConditioningMode.FirstLastFrame => new(Mode, FirstFramePath, LastFramePath),
+        VideoConditioningMode.LastFrame => new(Mode, LastFramePath: LastFramePath),
+        _ when VideoMediaCapabilities.IsReferenceFamily(Mode) => this with { FirstFramePath = null, LastFramePath = null },
+        _ => TextOnly,
+    };
+
     public IReadOnlyList<string> ResolvedReferenceImages()
         => ResolvePaths(ReferenceImagePaths, ReferenceImagePath);
 

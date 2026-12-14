@@ -87,7 +87,7 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
             {
                 VideoPromptTemplateKind.Characters => Pictures().Length,
                 VideoPromptTemplateKind.Videos => CountOf("Video"),
-                VideoPromptTemplateKind.Audios => CountOf("Audio"),
+                VideoPromptTemplateKind.Audios => _media.Count(item => item.Kind == "Audio" && !item.IsSoundtrack),
                 _ => spec.MinSize,
             };
             var selectedSize = Math.Clamp(Math.Max(uploaded, spec.MinSize), spec.MinSize, spec.MaxSize);
@@ -124,7 +124,7 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
 
         foreach (var role in spec.Roles)
         {
-            var choices = _media.Where(item => item.Kind == role.MediaKind).ToArray();
+            var choices = _media.Where(item => item.Kind == role.MediaKind).OrderBy(item => item.IsSoundtrack).ToArray();
             var box = new ComboBox
             {
                 Header = role.Label,
@@ -192,7 +192,8 @@ public sealed partial class VideoPromptTemplatePicker : UserControl
             }
             TemplateErrorText.Visibility = Visibility.Collapsed;
             var videos = _media.Where(item => item.Kind == "Video").Select(item => item.Index).Distinct().ToArray();
-            var audios = _media.Where(item => item.Kind == "Audio").Select(item => item.Index).Distinct().ToArray();
+            // The video already supplies its own audio. Don't automatically use it as an extra voice reference.
+            var audios = _media.Where(item => item.Kind == "Audio" && !item.IsSoundtrack).Select(item => item.Index).Distinct().ToArray();
             InsertRequested?.Invoke(this, new VideoPromptTemplateInsert(
                 spec.Title,
                 VideoPromptTemplates.RenderCustom(duties, _phrases, videos, audios)));

@@ -11,6 +11,25 @@ import theme_pairs
 import style_library
 
 
+# Apricot and Tempo remain selectable only in the asset galleries for saved
+# user combinations. They must not return as built-in preset cards.
+LEGACY_GALLERY_ASSETS = {"Apricot", "Tempo"}
+LEGACY_GALLERY_FILES = {
+    "BrandApricot.png", "BrandTempo.png",
+    "ConversationApricot.png", "ConversationTempo.png",
+}
+PALETTE_MOTIFS = {
+    "Lemon": {
+        "lemon": lambda r, g, b: r > 205 and g > 135 and b < 90,
+        "leaf": lambda r, g, b: g > r + 18 and g > b + 12 and g > 55,
+    },
+    "Gilt": {
+        "gold": lambda r, g, b: r > 185 and g > 135 and b < 145,
+        "ink": lambda r, g, b: max(r, g, b) < 64,
+    },
+}
+
+
 def choose_local_file(client, path):
     gui, con = run.gui, run.con
     for _ in range(100):
@@ -44,7 +63,8 @@ def inspect(exe, out, receipt, root):
         client.click('SettingsButton')
         client.click('AppearanceSettingsSectionItem')
 
-    assets = {path.stem[5:]:Image.open(path).convert('RGBA') for path in (exe.parent/'Assets').glob('Brand*.png')}
+    assets_root = exe.parent / 'Assets'
+    assets = {path.stem[5:]:Image.open(path).convert('RGBA') for path in assets_root.glob('Brand*.png')}
     matches = receipt['visibleIcons'] = {}
     def verify_home(name, expected, reject=()):
         frame = client.req('rects')
@@ -80,34 +100,78 @@ def inspect(exe, out, receipt, root):
             region = screenshot.crop((x+2, y+2, x+w-2, y+h-2))
             total = region.width * region.height
             histogram = region.getcolors(total)
-            if key == 'Tempo':
-                amber = sum(n for n,(r,g,b) in histogram if r > 185 and 120 < g < 215 and b < 135)
-                berry = sum(n for n,(r,g,b) in histogram if r > 145 and b > 90 and g < 130)
-                if identifier == 'BrandIconImage':
-                    assert min(amber, berry) > total * .004, f'{key}/{identifier}: amber cue label or berry equalizer is missing'
-                    stats[identifier] = dict(amberPixels=amber, berryPixels=berry)
-                else:
-                    # The approved generated artwork is allowed to vary in
-                    # brush texture and blended highlights. Its companion mark
-                    # above keeps the exact palette contract.
-                    vivid = sum(n for n,(r,g,b) in histogram if max(r,g,b) - min(r,g,b) > 24)
-                    assert vivid > total * .003, f'{key}/{identifier}: generated record artwork lost its coloured stage lighting'
-                    stats[identifier] = dict(amberPixels=amber, berryPixels=berry, vividPixels=vivid)
-            else:
+            if key in PALETTE_MOTIFS:
+                counts = {
+                    name: sum(n for n, color in histogram if matcher(*color))
+                    for name, matcher in PALETTE_MOTIFS[key].items()
+                }
+                minimum = .004 if identifier == 'BrandIconImage' else .003
+                missing = [name for name, count in counts.items() if count <= total * minimum]
+                assert not missing, f'{key}/{identifier}: missing palette cues {missing}: {counts}'
+                stats[identifier] = counts
+            elif key == 'Monotype':
                 neutral = sum(n for n,c in histogram if max(c)-min(c) <= 2)
                 assert neutral >= total*.99, f'{key}/{identifier}: the artwork or mark has a color cast'
                 stats[identifier] = dict(grayPixels=neutral)
         receipt.setdefault('paletteMotifs', {})[key] = stats
 
+    def verify_picker(frame, keys):
+        # ImageBrush decodes asynchronously. Inspect inside the 82-DIP artwork
+        # row, away from the card border, title and palette chips.
+        path = out / 'theme-picker.png'
+        scale = frame['scale']
+        deadline = time.monotonic() + 5
+        while True:
+            client.shot(path)
+            counts = {}
+            with Image.open(path) as image:
+                for key in keys:
+                    box = frame['bounds']['AppearancePreset' + key]
+                    x, y, w = (box[k] for k in ('x', 'y', 'w'))
+                    area = tuple(round(p * scale) for p in (x+17, y+16, x+w-17, y+88))
+                    region = image.crop(area).convert('RGB')
+                    counts[key] = len(region.getcolors(region.width * region.height))
+            if all(count > 8 for count in counts.values()):
+                receipt['pickerColorCounts'] = counts
+                return
+            if time.monotonic() >= deadline:
+                raise AssertionError(f'Artwork missing from theme picker: {counts}')
+            time.sleep(.12)
+
     try:
         client.start()
         client.resize(960, 740)
         open_appearance()
-        client.shot(out / 'theme-picker.png')
-        bounds=client.req('rects')['bounds']
+        frame=client.req('rects')
+        bounds=frame['bounds']
         keys={id.removeprefix('AppearancePreset') for id in bounds if id.startswith('AppearancePreset')}
-        required={key.capitalize() for key in theme_pairs.load_pairs()}
-        assert required.issubset(keys) and keys==set(assets), f'Theme choices {keys} and installed icon files {set(assets)} differ'
+        reviewed_pairs = theme_pairs.load_pairs()
+        required = {key.capitalize() for key in reviewed_pairs}
+        installed_assets = set(assets)
+        required_files = {
+            part['path'].split('/')[-1]
+            for pair in reviewed_pairs.values() for part in pair.values()
+        }
+        actual_files = {
+            path.name for pattern in ('Brand*.png', 'Conversation*.png')
+            for path in assets_root.glob(pattern)
+        }
+        assert actual_files == required_files | LEGACY_GALLERY_FILES, (
+            f'Artwork/mark files must be reviewed built-ins plus only legacy gallery files. '
+            f'Missing={(required_files | LEGACY_GALLERY_FILES) - actual_files}, '
+            f'unexpected={actual_files - required_files - LEGACY_GALLERY_FILES}')
+        missing_assets = required - installed_assets
+        unexpected_assets = installed_assets - required - LEGACY_GALLERY_ASSETS
+        missing_legacy = LEGACY_GALLERY_ASSETS - installed_assets
+        assert not missing_assets and not unexpected_assets and not missing_legacy, (
+            f'Built-in theme marks differ from reviewed pairs. Missing={missing_assets}, '
+            f'legacy missing={missing_legacy}, unexpected={unexpected_assets}, '
+            f'installed={installed_assets}, required={required}')
+        assert not (keys & LEGACY_GALLERY_ASSETS), (
+            f'Legacy gallery assets became preset cards: {keys & LEGACY_GALLERY_ASSETS}')
+        assert keys == required, f'Theme choices {keys} differ from reviewed pairs {required}'
+        assert {'Lemon', 'Gilt'}.issubset(keys), f'Refreshed Lemon/Gilt cards are missing: {keys}'
+        verify_picker(frame, keys)
         for key in sorted(keys-{'Orbit'})+['Orbit']:
             client.click('AppearancePreset'+key)
             prefs = run.get(config)
@@ -115,7 +179,7 @@ def inspect(exe, out, receipt, root):
             name = 'theme-'+key.lower()+'.png'
             client.click('CloseSettingsButton')
             verify_home(name, assets[key], [assets[k] for k in keys if k!=key])
-            if key in ('Tempo', 'Monotype'):
+            if key in ('Lemon', 'Gilt', 'Monotype'):
                 with Image.open(out / name) as image:
                     inspect_palette_motifs(key, client.req('rects'), image.convert('RGB'))
             open_appearance()

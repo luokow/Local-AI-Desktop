@@ -12,6 +12,7 @@ const fields = new Set([
   "context_size", "gpu_layers", "parallel_slots", "reasoning_enabled", "use_jinja",
   "startup_timeout_seconds", "auto_start_on_demand", "runtime_flags",
 ]);
+const runtimePathOptions = new Set(["--mmproj"]);
 
 function sorted(value) {
   if (Array.isArray(value)) return value.map(sorted);
@@ -49,7 +50,9 @@ function validateRuntimeFlags(value) {
   const integerOptions = new Map([
     ["-b", 1], ["-ub", 1], ["-t", 1], ["-tb", 1],
     ["--n-cpu-moe", 0], ["--cache-ram", 0], ["--ctx-checkpoints", 0],
+    ["--image-min-tokens", 1], ["--image-max-tokens", 1],
   ]);
+  const configuredPaths = [];
   const seen = new Set();
   for (let index = 0; index < value.length; index += 1) {
     const option = value[index];
@@ -64,7 +67,23 @@ function validateRuntimeFlags(value) {
     }
     if (integerOptions.has(option) && /^(0|[1-9]\d*)$/.test(argument) && Number(argument) >= integerOptions.get(option) && Number(argument) <= 32768) continue;
     if (integerOptions.has(option)) throw new Error(`model-service runtime_flags ${option} has an invalid integer value`);
+    if (runtimePathOptions.has(option)) {
+      if (!argument.trim()) throw new Error(`model-service runtime_flags ${option} requires a non-empty path`);
+      configuredPaths.push({ option, value: argument });
+      continue;
+    }
     throw new Error(`model-service runtime_flags has unsupported option: ${option}`);
+  }
+  return configuredPaths;
+}
+
+async function requireReadableFile(target, label) {
+  try {
+    const info = await fsp.stat(target);
+    if (!info.isFile()) throw new Error("not a file");
+    await fsp.access(target, fs.constants.R_OK);
+  } catch {
+    throw new Error(`${label} must be a readable regular file: ${target}`);
   }
 }
 
@@ -85,12 +104,16 @@ export async function validateModelServiceConfig(config, root, { checkFiles = tr
   if (typeof config.use_jinja !== "boolean") throw new Error("model-service use_jinja must be boolean");
   if (!integerInRange(config.startup_timeout_seconds, 30, 600)) throw new Error("model-service startup_timeout_seconds must be between 30 and 600");
   if (typeof config.auto_start_on_demand !== "boolean") throw new Error("model-service auto_start_on_demand must be boolean");
-  if (config.runtime_flags !== undefined) validateRuntimeFlags(config.runtime_flags);
+  const runtimePaths = config.runtime_flags === undefined ? [] : validateRuntimeFlags(config.runtime_flags);
   if (checkFiles) {
     const server = resolveConfiguredPath(root, config.server_executable);
     const model = resolveConfiguredPath(root, config.model_path);
-    await fsp.access(server, fs.constants.R_OK).catch(() => { throw new Error(`missing local LLM server: ${server}`); });
-    await fsp.access(model, fs.constants.R_OK).catch(() => { throw new Error(`missing local LLM model: ${model}`); });
+    await requireReadableFile(server, "local LLM server");
+    await requireReadableFile(model, "local LLM model");
+    for (const { option, value } of runtimePaths) {
+      const configuredPath = resolveConfiguredPath(root, value);
+      await requireReadableFile(configuredPath, `local runtime file for ${option}`);
+    }
   }
   return config;
 }
@@ -129,7 +152,11 @@ export function buildLaunchArguments(config, root) {
   if (config.use_jinja) args.push("--jinja");
   args.push("--parallel", String(config.parallel_slots));
   if (config.parallel_slots > 1) args.push("--kv-unified");
-  args.push(...(config.runtime_flags ?? EIGHT_GB_RUNTIME_FLAGS));
+  const runtimeFlags = [...(config.runtime_flags ?? EIGHT_GB_RUNTIME_FLAGS)];
+  for (let index = 0; index < runtimeFlags.length - 1; index += 1) {
+    if (runtimePathOptions.has(runtimeFlags[index])) runtimeFlags[index + 1] = resolveConfiguredPath(root, runtimeFlags[index + 1]);
+  }
+  args.push(...runtimeFlags);
   return args;
 }
 

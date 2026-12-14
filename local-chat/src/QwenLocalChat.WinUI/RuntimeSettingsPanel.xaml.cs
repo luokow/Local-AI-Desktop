@@ -48,6 +48,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private bool _isClosing;
     private bool _compositionReady;
     private bool _syncingCompactSettingsPagePicker;
+    private bool _syncingThinkingMode;
     private bool _populatingReadingLayout = true;
     private ReadingLayoutPreferences _readingLayout = ReadingLayoutPreferences.SafeDefaults;
     private string _layoutWorkspace = "chat";
@@ -55,22 +56,58 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private readonly Dictionary<Control, double> _controlScaleBaselines = [];
     private readonly Dictionary<string, TextBox> _phraseBoxes = new(StringComparer.Ordinal);
 
-    public RuntimeSettingsPanel()
+    private bool _contentReady;
+    private string? _pendingTextStatus;
+    private string? _pendingVideoStatus;
+    private bool _pendingModelBusy;
+
+    public RuntimeSettingsPanel() => InitializeComponent();
+
+    // x:Load parents precede their children. The hidden form is never populated
+    // with model profiles or a settings draft until the user actually opens it.
+    private static readonly string[] FormParts =
+    [
+        nameof(PanelShell), nameof(TextSettingsSection), nameof(TextSettingsAdvancedSection),
+        nameof(GenerationSettingsExpander), nameof(ContextControls), nameof(MemoryControls),
+        nameof(BackendControls), nameof(ReasoningControls), nameof(LocalServiceControls),
+        nameof(AttachmentTypes), nameof(AttachmentLimits), nameof(GeneralSettingsSection),
+        nameof(VideoSettingsSection), nameof(VideoProfileParametersExpander),
+        nameof(HanhuaSettingsSection), nameof(ReadingSettingsSection),
+        nameof(AppearanceSettingsSection), nameof(StarterSettingsSection)
+    ];
+    private int _nextPart;
+
+    internal bool ContentPrepared => _contentReady;
+
+    internal void PrepareNextPart()
     {
-        InitializeComponent();
+        if (_contentReady) return;
+        if (_nextPart < FormParts.Length)
+        {
+            _ = FindName(FormParts[_nextPart]);
+            _nextPart++;
+            return;
+        }
+        InitializeForm();
+    }
+
+    private void EnsureSettingsContent()
+    {
+        // A click takes over the remaining work without waiting for another timer.
+        while (!_contentReady) PrepareNextPart();
+    }
+
+    private void InitializeForm()
+    {
         LanguagePicker.SelectedIndex = UiLanguage.Selected == UiLanguage.English ? 1 : 0;
         SyncCompactSettingsPagePicker();
         ConfigureTemperatureBox();
         ConfigurePenaltyBoxes();
         ConfigureIntegerBoxes();
-        SetReadingLayout(ReadingLayoutPreferences.SafeDefaults);
-        Loaded += (_, _) =>
-        {
-            EnsureCompositionReady();
-            AttachNumberBoxEditDisplay();
-            CacheSettingsTypography();
-            ApplySettingsUiFontSize(_readingLayout.UiFontSize);
-        };
+        _contentReady = true;
+        SetReadingLayout(_readingLayout);
+        if (PanelShell.IsLoaded) InitializeLoadedForm();
+        else PanelShell.Loaded += (_, _) => InitializeLoadedForm();
         VideoProfileParametersExpander.Expanding += (_, _) => AttachNumberBoxEditDisplay();
         GenerationSettingsExpander.RegisterPropertyChangedCallback(
             SettingsExpander.IsExpandedProperty,
@@ -83,6 +120,16 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                     AttachNumberBoxEditDisplay);
             });
         EnsurePhraseEditors();
+        if (_pendingTextStatus is not null) SetModelOperationStatus(false, _pendingTextStatus, _pendingModelBusy);
+        if (_pendingVideoStatus is not null) SetModelOperationStatus(true, _pendingVideoStatus, _pendingModelBusy);
+        _pendingTextStatus = _pendingVideoStatus = null;
+    }
+
+    private void InitializeLoadedForm()
+    {
+        EnsureCompositionReady();
+        InitializeSettingsControls();
+        ApplySettingsUiFontSize(_readingLayout.UiFontSize);
     }
 
     public event EventHandler<SettingsSaveRequestedEventArgs>? SaveRequested;
@@ -100,11 +147,15 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     /// <summary>Updates independent reading controls without feeding a programmatic change back to the owner.</summary>
     public void SetReadingLayout(ReadingLayoutPreferences preferences)
-        => ApplyReadingLayout(preferences, raiseChanged: false);
+    {
+        if (!_contentReady) _readingLayout = preferences;
+        else ApplyReadingLayout(preferences, raiseChanged: false);
+    }
 
     public void SelectLayoutWorkspace(string key)
     {
         _layoutWorkspace = NormalizeLayoutWorkspace(key);
+        if (!_contentReady) return;
         foreach (var item in LayoutWorkspaceBox.Items.OfType<ComboBoxItem>())
         {
             if (string.Equals(item.Tag as string, _layoutWorkspace, StringComparison.OrdinalIgnoreCase))
@@ -121,6 +172,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         VideoModelProfileCatalog videoProfiles,
         string section = SettingsSectionKind.Text)
     {
+        EnsureSettingsContent();
         _isClosing = false;
         _textProfiles = textProfiles;
         _videoProfiles = videoProfiles;
@@ -245,6 +297,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void SettingsSectionSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
+        if (!_contentReady) return;
         SyncCompactSettingsPagePicker();
         ApplySectionVisibility(CurrentSection);
     }
@@ -338,10 +391,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         // Collapsed sections are not in the tree at startup, so their number boxes
         // never received the edit-display hook until the section is shown.
         AttachNumberBoxEditDisplay();
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AttachNumberBoxEditDisplay);
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
-            CacheSettingsTypography();
+            InitializeSettingsControls();
             ApplySettingsUiFontSize(_readingLayout.UiFontSize);
         });
     }
@@ -426,7 +478,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void MemoryAndLogToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_populatingProfiles) return;
+        if (!_contentReady || _populatingProfiles) return;
         MemoryAndLogFeedback.Text = "";
         var updated = _original with { UseMemos = UseMemosToggle.IsOn, SaveChatLogs = SaveLogsToggle.IsOn };
         _original = updated;
@@ -454,6 +506,29 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     public void ShowMemoryAndLogFeedback(string feedback) => MemoryAndLogFeedback.Text = feedback;
+
+    private void ThinkingModeToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_syncingThinkingMode || _populatingProfiles) return;
+        if (ReferenceEquals(sender, AutoReasoningToggle) && AutoReasoningToggle.IsOn)
+            SetThinkingModeControls(false, true);
+        else if (ReferenceEquals(sender, ReasoningToggle) && ReasoningToggle.IsOn)
+            SetThinkingModeControls(true, false);
+    }
+
+    private void SetThinkingModeControls(bool fixedReasoning, bool automaticReasoning)
+    {
+        _syncingThinkingMode = true;
+        try
+        {
+            ReasoningToggle.IsOn = fixedReasoning;
+            AutoReasoningToggle.IsOn = automaticReasoning;
+        }
+        finally
+        {
+            _syncingThinkingMode = false;
+        }
+    }
 
     private void ChatReadingWidthBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -570,12 +645,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         SettingsPageColumn.MaxWidth = maximumWidth;
     }
 
-    private void CacheSettingsTypography()
+    private void InitializeSettingsControls()
     {
-        foreach (var text in EnumerateDescendants<TextBlock>(this))
-            if (!_textScaleBaselines.ContainsKey(text)) _textScaleBaselines[text] = text.FontSize;
-        foreach (var control in EnumerateDescendants<Control>(this))
-            if (!_controlScaleBaselines.ContainsKey(control)) _controlScaleBaselines[control] = control.FontSize;
+        foreach (var element in EnumerateDescendants<FrameworkElement>(this))
+        {
+            if (element is NumberBox box) NumberBoxEditDisplay.Attach(box);
+            if (element is TextBlock text) _textScaleBaselines.TryAdd(text, text.FontSize);
+            if (element is Control control) _controlScaleBaselines.TryAdd(control, control.FontSize);
+        }
     }
 
     private void ApplySettingsUiFontSize(int size)
@@ -755,6 +832,13 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     public void SetModelOperationStatus(bool video, string message, bool busy)
     {
+        if (!_contentReady)
+        {
+            if (video) _pendingVideoStatus = message;
+            else _pendingTextStatus = message;
+            _pendingModelBusy = busy;
+            return;
+        }
         (video ? VideoModelOperationStatus : TextModelOperationStatus).Text = message;
         TextImportButton.IsEnabled = !busy;
         ReleaseTextModelButton.IsEnabled = !busy;
@@ -978,6 +1062,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         AutoTightenOutputToggle.IsOn = card.AutoTightenOutputTokens;
         SegmentedLongFormToggle.IsOn = card.SegmentedLongForm;
         ClientRepetitionGuardToggle.IsOn = card.ClientRepetitionGuard;
+        SetThinkingModeControls(ReasoningToggle.IsOn, card.AutoReasoning);
         RequestTimeoutBox.Value = card.RequestTimeoutSeconds;
         MaxHistoryRoundsBox.Value = card.MaxHistoryRounds;
         var attachments = card.EffectiveAttachments();
@@ -990,6 +1075,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ChatAttachMaxCharsBox.Value = attachments.MaxCharsPerFile;
         ChatAttachExtraExtensionsBox.Text = attachments.ExtraExtensions ?? "";
         SetSettingsRowVisible(ReasoningToggle, support.Reasoning);
+        SetSettingsRowVisible(AutoReasoningSettingsCard,
+            support.Reasoning && SelectedTextProfile is { } autoProfile && ChatThinkingPolicy.SupportsAutoReasoning(autoProfile));
         SetSettingsRowVisible(ChatAttachImageToggle, support.ImageAttachments);
         SetSettingsRowVisible(ChatAttachAudioToggle, support.AudioAttachments);
         SetSettingsRowVisible(ChatAttachVideoToggle, support.VideoAttachments);
@@ -1068,6 +1155,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             AutoTightenOutputTokens = AutoTightenOutputToggle.IsOn,
             SegmentedLongForm = SegmentedLongFormToggle.IsOn,
             ClientRepetitionGuard = ClientRepetitionGuardToggle.IsOn,
+            AutoReasoning = AutoReasoningToggle.IsOn,
             RequestTimeoutSeconds = Whole(RequestTimeoutBox),
             MaxHistoryRounds = Whole(MaxHistoryRoundsBox),
             ChatAttachments = attachments,
@@ -1681,7 +1769,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void LanguagePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string language } } picker) return;
+        if (!_contentReady || sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string language } } picker) return;
         try
         {
             UiLanguage.Save(language);

@@ -26,6 +26,18 @@ def put(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def read_snapshot(path, seconds=2):
+    """When Windows locks a queue file during replacement, retry only the read."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return run.get(path)
+        except PermissionError as error:
+            if not run.retryable_reply_lock(error) or time.monotonic() >= deadline:
+                raise
+            time.sleep(.035)
+
+
 def wait_until(predicate, seconds=8):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -47,7 +59,15 @@ def prepare(root):
     tools.mkdir(parents=True)
     # The panel validates both names for every Hanhua mode.  The test exercises
     # a non-Unity game, so only one_click_rm.py is executed.
-    runner = """import json, time\nprint(json.dumps({'type':'progress','phase':'translate','done':1,'total':2,'message':'fixture running'}), flush=True)\ntime.sleep(8)\nprint(json.dumps({'type':'done','phase':'inject','done':2,'total':2,'message':'fixture done','output':'ok'}), flush=True)\n"""
+    runner = """import json, time
+from pathlib import Path
+print(json.dumps({'type':'progress','phase':'translate','done':1,'total':2,'message':'fixture running'}), flush=True)
+release = Path(__file__).resolve().parents[2] / "queue-release"
+for _ in range(900):
+    if release.exists(): break
+    time.sleep(.1)
+print(json.dumps({'type':'done','phase':'inject','done':2,'total':2,'message':'fixture done','output':'ok'}), flush=True)
+"""
     (tools / "one_click_rm.py").write_text(runner, encoding="utf-8")
     (tools / "one_click_unity.py").write_text("", encoding="utf-8")
     sources = [root / name for name in ("source-a", "source-b", "source-c")]
@@ -115,19 +135,19 @@ def run_queue_probe(exe, out):
             assert client.info("HanhuaComposerStartButton")["label"] == "加入队列"
             client.click("HanhuaComposerStartButton")
             assert client.info("HanhuaComposerStartButton")["label"] == "更新队列"
-            sessions = run.get(root / "local-chat" / "data" / "hanhua-sessions.json")
+            sessions = read_snapshot(root / "local-chat" / "data" / "hanhua-sessions.json")
             assert sessions["queue"][0]["SessionId"] == b_id, "B was not persisted as the queue head"
 
             # Updating B leaves its FIFO place intact; cancelling B must leave
             # A's running record alone and preserve B's draft folder in sessions.
             client.select("HanhuaEngine", "local")
             client.click("HanhuaComposerStartButton")
-            updated = run.get(root / "local-chat" / "data" / "hanhua-sessions.json")
+            updated = read_snapshot(root / "local-chat" / "data" / "hanhua-sessions.json")
             assert updated["queue"][0]["Engine"] == "localQwen", "queue update did not save B's changed engine"
             client.click("CancelHanhuaButton")
-            jobs = run.get(root / "local-chat" / "data" / "hanhua-jobs.json")["jobs"]
+            jobs = read_snapshot(root / "local-chat" / "data" / "hanhua-jobs.json")["jobs"]
             assert any(job["status"] == "running" and job["source_path"] == str(a) for job in jobs), "cancelling B cancelled A"
-            cancelled = run.get(root / "local-chat" / "data" / "hanhua-sessions.json")
+            cancelled = read_snapshot(root / "local-chat" / "data" / "hanhua-sessions.json")
             b_session = next(item for item in cancelled["sessions"] if item["Id"] == b_id)
             assert b_session["SourcePath"] == str(b), "cancelling B lost its draft source"
             receipt["checks"].append("A runs while B is editable; B update/cancel is isolated")
@@ -141,13 +161,15 @@ def run_queue_probe(exe, out):
             choose_folder(client, c)
             client.click("HanhuaComposerStartButton")
             shutil.rmtree(b)
+            (root / "queue-release").touch()
             wait_until(lambda: any(job["source_path"] == str(c) and job["status"] in ("running", "succeeded")
-                               for job in run.get(root / "local-chat" / "data" / "hanhua-jobs.json")["jobs"]), seconds=12)
-            jobs = run.get(root / "local-chat" / "data" / "hanhua-jobs.json")["jobs"]
+                               for job in read_snapshot(root / "local-chat" / "data" / "hanhua-jobs.json")["jobs"]), seconds=12)
+            jobs = read_snapshot(root / "local-chat" / "data" / "hanhua-jobs.json")["jobs"]
             assert any(job["source_path"] == str(b) and job["status"] == "failed" for job in jobs), "bad B was swallowed instead of retained"
             assert c_id != bad_id, "fixture sessions collapsed"
             receipt["checks"].append("bad queue head becomes a retained failure and does not retry forever")
         finally:
+            (root / "queue-release").touch()
             client.stop()
     receipt["status"] = "PASS"
     put(out / "receipt.json", receipt)

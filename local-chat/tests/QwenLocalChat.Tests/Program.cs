@@ -110,6 +110,7 @@ var tests = new (string Name, Action Body)[]
     ("appearance-store-roundtrip-persists-combination-and-gallery", AppearanceStoreRoundTripPersistsCombinationAndGallery),
     ("built-in-appearance-catalog-keeps-stable-ids-and-distinct-palettes", BuiltInAppearanceCatalogKeepsStableIdsAndDistinctPalettes),
     ("appearance-icons-preserve-theme-migration-and-saved-combinations", AppearanceIconsPreserveThemeMigrationAndSavedCombinations),
+    ("appearance-refreshes-only-the-complete-legacy-default", AppearanceRefreshesOnlyTheCompleteLegacyDefault),
     ("legacy-named-theme-matches-original-palette", LegacyNamedThemeMatchesOriginalPalette),
     ("appearance-maintenance-rejects-invalid-or-in-use-artwork", AppearanceMaintenanceRejectsInvalidOrInUseArtwork),
     ("appearance-styles-edit-delete-restore-and-reload", AppearanceStylesEditDeleteRestoreAndReload),
@@ -128,8 +129,78 @@ var tests = new (string Name, Action Body)[]
     ("video-prompt-composes-extras-into-template-slots", VideoPromptComposesExtrasIntoTemplateSlots),
     ("video-prompt-promotes-user-shot-into-official-ir", VideoPromptPromotesUserShotIntoOfficialIr),
     ("video-prompt-compiles-shared-slots-and-duration", VideoPromptCompilesSharedSlotsAndDuration),
+    ("video-creation-request", VideoCreationTests.Run),
+    ("video-edit-request", VideoEditTests.Run),
+    ("video-shot-frame-timing", VideoShotRegression.FrameTiming),
+    ("video-shot-camera-subject", VideoShotRegression.CameraSubject),
+    ("video-shot-preview-conflicts", VideoShotRegression.PreviewConflicts),
+    ("video-shot-style-sound", VideoShotRegression.StyleSound),
+    ("video-shot-current-media", VideoShotRegression.CurrentMedia),
+    ("video-shot-external-audio", VideoShotRegression.ExternalAudio),
+    ("video-shot-review-source-identity", VideoShotRegression.ReviewSourceIdentity),
     ("conversation-edit-truncates-from-user-turn", ConversationEditTruncatesFromUserTurn),
     ("conversation-edit-rollback-keeps-existing-turns-after-failed-regenerate", ConversationEditRollbackKeepsExistingTurnsAfterFailedRegenerate),
+    ("chat-image-turn", ChatVisionTests.ImageTurn),
+    ("chat-image-fit", ChatVisionTests.FitImage),
+    ("chat-image-wire", ChatVisionTests.Wire),
+    ("chat-many-purposes", ChatReferenceSetTests.Purposes),
+    ("chat-multiple-sources", ChatReferenceSetTests.Multiple),
+    ("chat-reference-recheck", ChatReferenceSetTests.Recheck),
+    ("chat-progress-store", ChatProgressTests.RoundTrip),
+    ("chat-progress-continue", ChatProgressTests.Continue),
+    ("chat-progress-status", ChatProgressTests.StatusAndResume),
+    ("chat-progress-suggestions", ChatProgressTests.Suggestions),
+    ("chat-composition-reply", ChatCompositionTests.VerifyReply),
+    ("chat-composition-links", ChatCompositionTests.Links),
+    ("chat-composition-boundaries", ChatCompositionTests.Boundaries),
+    ("chat-composition-facts", ChatCompositionTests.Facts),
+    ("chat-composition-diff", ChatCompositionTests.Diff),
+    ("chat-composition-manuscript", ChatCompositionTests.Manuscript),
+    ("chat-composition-same-section", ChatCompositionTests.SameSection),
+    ("chat-quote-remaining-terms", ChatReferenceSetTests.Continuation),
+    ("chat-composition-preparation", ChatCompositionTests.Preparation),
+    ("chat-composition-preparation-from-prompt", ChatCompositionTests.PreparationFromPrompt),
+    ("chat-everyday-clauses", EverydayReferenceTests.ReuseAcrossClauses),
+    ("chat-everyday-precision", EverydayReferenceTests.AvoidLooseMatches),
+    ("chat-everyday-materials", EverydayReferenceTests.MissingMaterials),
+    ("chat-everyday-choices", EverydayReferenceTests.ShortChoices),
+    ("chat-everyday-qualifiers", EverydayReferenceTests.Qualifiers),
+    ("chat-everyday-related", EverydayReferenceTests.RelatedTurn),
+    ("chat-everyday-same-purpose", EverydayReferenceTests.RecallOrAdapt),
+    ("chat-everyday-topic-boundaries", EverydayReferenceTests.TopicBoundaries),
+    ("chat-everyday-phrasing", EverydayReferenceTests.Phrasing),
+    ("chat-everyday-topics", EverydayReferenceTests.DifferentTopics),
+    ("chat-everyday-competing", EverydayReferenceTests.Competing),
+    ("chat-everyday-recall", EverydayReferenceTests.Recall),
+    ("chat-everyday-boundaries", EverydayReferenceTests.Boundaries),
+    ("chat-everyday-locality", EverydayReferenceTests.Locality),
+    ("chat-everyday-control", EverydayReferenceTests.NormalConversation),
+    ("chat-auto-intent", ChatAutomaticTests.Intent),
+    ("chat-auto-style", ChatAutomaticTests.Style),
+    ("chat-auto-boundary", ChatAutomaticTests.Boundary),
+    ("chat-auto-corrections", ChatAutomaticTests.Corrections),
+    ("chat-auto-method-scope", ChatAutomaticTests.MethodScope),
+    ("chat-auto-names", ChatAutomaticTests.NaturalNames),
+    ("chat-auto-edit-source", ChatAutomaticTests.EditSource),
+    ("chat-auto-partial-numbers", ChatAutomaticTests.PartialNumbers),
+    ("chat-auto-tentative", ChatAutomaticTests.Tentative),
+    ("chat-stable-turns", ChatContinuityTests.StableTurns),
+    ("chat-legacy-attachment-edit", ChatContinuityTests.LegacyAttachmentEdit),
+    ("chat-attachment-snapshot-roundtrip", ChatContinuityTests.SnapshotRoundtrip),
+    ("chat-ambiguous-legacy-order", ChatContinuityTests.AmbiguousLegacyOrder),
+    ("chat-reference-roundtrip", ChatContinuityTests.ReferenceRoundtrip),
+    ("chat-reference-source", ChatContinuityTests.ReferenceSource),
+    ("chat-revision-roundtrip", ChatRevisionTests.RoundTrip),
+    ("chat-revision-semantic", ChatRevisionTests.Semantic),
+    ("chat-revision-evidence", ChatRevisionTests.Evidence),
+    ("chat-revision-guard", ChatRevisionTests.Guard),
+    ("chat-legacy-mismatch", ChatRevisionTests.LegacyMismatch),
+    ("chat-revision-meeting", ChatRevisionTests.Meeting),
+    ("chat-revision-boundaries", ChatRevisionTests.IndependentFacts),
+    ("chat-revision-time", ChatRevisionTests.TimeLinks),
+    ("chat-revision-price", ChatRevisionTests.MoneyLinks),
+    ("chat-revision-words", ChatRevisionTests.Wording),
+    ("chat-reference-search", ChatContinuityTests.ReferenceSearch),
     ("settings-defaults-and-legacy-migration", SettingsDefaultsAndLegacyMigration),
     ("startup-model-selection-persists-and-normalizes", StartupModelSelectionPersistsAndNormalizes),
     ("startup-page-stays-on-the-saved-choice", StartupPageStaysOnTheSavedChoice),
@@ -155,14 +226,22 @@ var tests = new (string Name, Action Body)[]
     ("owned-model-stop-records-lifecycle", OwnedModelStopRecordsLifecycle),
     ("reused-model-stop-rejects-different-alias", ReusedModelStopRejectsDifferentAlias),
     ("stop-skips-health-requests-to-inactive-services", StopSkipsHealthRequestsToInactiveServices),
+    ("video-close-listener-exit-race", VideoCloseListenerExitRace),
     ("model-restart-transaction-restores-previous-runtime", ModelRestartTransactionRestoresPreviousRuntime),
     ("settings-number-input-prefers-visible-uncommitted-text", SettingsNumberInputPrefersVisibleUncommittedText),
     ("generation-options-from-settings-carry-anti-repetition", GenerationOptionsFromSettingsCarryAntiRepetition),
     ("thinking-budget-uses-the-field-the-server-reads", ThinkingBudgetUsesTheFieldTheServerReads),
+    ("chat-per-turn-effort-uses-template-kwargs", ChatTurnTests.RequestMode),
+    ("chat-output-contract-honors-explicit-user-constraints", ChatOutputContractTests.Run),
+    ("chat-thinking-policy-respects-profile", QwenLocalChat.Tests.ChatThinkingPolicyTests.Run),
+    ("chat-repair-validates-once-and-preserves-draft", ChatTurnTests.Review),
     ("prompt-tokens-come-from-the-server-template", PromptTokensComeFromTheServerTemplate),
     ("context-keeps-latest-20-rounds", ContextKeepsLatest20Rounds),
     ("context-removes-oldest-complete-round-for-budget", ContextRemovesOldestCompleteRoundForBudget),
     ("context-budget-dynamically-reserves-output", ContextBudgetDynamicallyReservesOutput),
+    ("chat-general-follow-up", ChatGeneralTests.FollowUp),
+    ("chat-general-history-counts", ChatGeneralTests.ManyRounds),
+    ("chat-general-cancel-fit", ChatGeneralTests.CancelFit),
     ("input-history-navigates-newest-first", InputHistoryNavigatesNewestFirst),
     ("input-history-restores-unsent-draft", InputHistoryRestoresUnsentDraft),
     ("input-history-clear-removes-navigation-records", InputHistoryClearRemovesNavigationRecords),
@@ -176,6 +255,14 @@ var tests = new (string Name, Action Body)[]
     ("conversation-session-store-corrupt-falls-back", ConversationSessionStoreCorruptFallsBack),
     ("video-session-workspace-new-clear-and-switch", VideoSessionWorkspaceNewClearAndSwitch),
     ("video-session-store-roundtrip", VideoSessionStoreRoundTrip),
+    ("video-edit-and-continue", VideoVersionRegression.EditAndContinue),
+    ("video-workflow-plan", VideoWorkflowRegression.Plan),
+    ("video-workflow-import", VideoWorkflowRegression.Import),
+    ("video-continuation-history", VideoVersionRegression.ContinueHistory),
+    ("video-edited-history", VideoVersionRegression.EditHistory),
+    ("video-versions-lock-inputs-seed-and-parent", VideoVersionRegression.TakeHistory),
+    ("video-version-queue-retains-authored-input", VideoVersionRegression.Queue),
+    ("video-versions-survive-draft-save", VideoVersionRegression.RoundTrip),
     ("video-job-slot-policy-reserves-future-parallel", VideoJobSlotPolicyReservesFutureParallel),
     ("video-job-queue-is-fifo-and-one-per-window", VideoJobQueueIsFifoAndOnePerWindow),
     ("video-job-runtime-roundtrip-running-and-queue", VideoJobRuntimeRoundTripRunningAndQueue),
@@ -207,15 +294,14 @@ var tests = new (string Name, Action Body)[]
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
     ("markdown-strong-is-presented-without-markers", MarkdownStrongIsPresentedWithoutMarkers),
+    ("markdown-code-block-copy-keeps-exact-code-text", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.CodeBlockPreservesExactCopyText),
     ("markdown-nested-lists-keep-hierarchy-and-copy-text", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.NestedListsKeepHierarchyAndCopyText),
     ("video-relocates-only-the-missing-output-in-its-original-session", QwenLocalChat.Tests.VideoSessionOutputRelocationRegressionTests.OnlyMissingBoundOutputCanBeRelocatedInItsOriginalSession),
     ("markdown-html-is-shown-as-inert-text", MarkdownHtmlIsShownAsInertText),
     ("markdown-blocks-and-links-preserve-safe-semantics", MarkdownBlocksAndLinksPreserveSafeSemantics),
     ("markdown-copy-combines-the-whole-message", MarkdownCopyCombinesTheWholeMessage),
     ("clipboard-write-retries-transient-contention", ClipboardWriteRetriesTransientContention),
-    ("assistant-alone-exposes-whole-message-copy", AssistantAloneExposesWholeMessageCopy),
-    ("reply-completion-keeps-submitted-question-anchored", ReplyCompletionKeepsSubmittedQuestionAnchored),
-    ("reply-rebuild-resolves-latest-visible-question-anchor", ReplyRebuildResolvesLatestVisibleQuestionAnchor),
+    ("conversation-turns-expose-whole-message-copy", ConversationTurnsExposeWholeMessageCopy),
     ("window-close-waits-for-cleanup-before-approval", WindowCloseWaitsForCleanupBeforeApproval),
     ("exit-prompt-is-presented-without-a-model", ExitPromptIsPresentedWithoutAModel),
     ("system-notice-policy-filters-model-lifecycle", SystemNoticePolicyFiltersModelLifecycle),
@@ -277,8 +363,10 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-cloud-config-is-selected-in-settings", HanhuaCloudConfigIsSelectedInSettings),
     ("settings-section-follows-workspace", SettingsSectionFollowsWorkspace),
     ("hanhua-game-command-local-and-aliyun", HanhuaGameCommandLocalAndAliyun),
+    ("hanhua-legacy-toolkit-does-not-require-electron", HanhuaLegacyToolkitDoesNotRequireElectron),
     ("hanhua-composer-hint-follows-selected-engine", HanhuaComposerHintFollowsSelectedEngine),
     ("hanhua-unity-command-routes-without-rewriting-rm", HanhuaUnityCommandRoutesWithoutRewritingRm),
+    ("hanhua-electron-command-recognizes-only-supported-layout", HanhuaElectronCommandRecognizesOnlySupportedLayout),
     ("hanhua-unity-catch-up-fills-without-reinstall", HanhuaUnityCatchUpFillsWithoutReinstall),
     ("hanhua-image-commands-order-and-engine", HanhuaImageCommandsOrderAndEngine),
     ("hanhua-catch-up-reuses-work-and-skips-ocr-when-complete", HanhuaCatchUpReusesWorkAndSkipsOcrWhenComplete),
@@ -287,6 +375,7 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-progress-parses-jsonl-and-plain-lines", HanhuaProgressParsesJsonlAndPlainLines),
     ("hanhua-completion-uses-script-receipt-without-overclaiming", HanhuaCompletionUsesScriptReceiptWithoutOverclaiming),
     ("hanhua-progress-counter-only-log", HanhuaProgressCounterOnlyLog),
+    ("hanhua-game-progress-keeps-only-current-batch-and-warnings", HanhuaGameProgressLog),
     ("hanhua-progress-formats-elapsed-and-remaining-like-video", HanhuaProgressFormatsElapsedAndRemainingLikeVideo),
     ("hanhua-progress-keeps-book-total-when-retry-batch-is-smaller", HanhuaProgressKeepsBookTotalWhenRetryBatchIsSmaller),
     ("hanhua-progress-shows-only-reported-phase-counts", HanhuaProgressShowsOnlyReportedPhaseCounts),
@@ -299,7 +388,13 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-sessions-queue-when-the-running-slot-is-full", HanhuaSessionsQueueWhenTheRunningSlotIsFull),
     ("hanhua-session-store-roundtrip", HanhuaSessionStoreRoundtrip),
     ("hanhua-session-regressions-retain-results-and-queue", HanhuaSessionRegressionTests.Run),
+    ("hanhua-play-only-the-verified-game-copy", HanhuaGameCopyTests.Run),
+    ("hanhua-progress-survives-a-shared-reader", HanhuaPersistenceTests.BriefReader),
+    ("hanhua-recovered-eligibility-survives-history-pruning", HanhuaPersistenceTests.RecoverEligibility),
+    ("hanhua-client-keeps-running-if-progress-handler-fails", HanhuaPersistenceTests.ReportConsumerErrors),
+    ("hanhua-locked-history-never-overwrites-previous-jobs", HanhuaPersistenceTests.ProtectHistory),
     ("hanhua-single-image-to-saved-copy", HanhuaImageFileTests.SingleImageRoundTrip),
+    ("hanhua-vision-only-on-local-selection", HanhuaVisionTests.ReviewUsesSelectedLocalVisionOnly),
     ("chat-delivery-preserves-failed-submission-without-overwriting-newer-draft", ChatDeliveryRegressionTests.Run),
     ("chat-attachment-context-fitter-reports-actual-file-omissions", ChatAttachmentContextFitterRegressionTests.Run),
     ("hanhua-gpu-need-depends-on-engine-and-phase", HanhuaGpuNeedDependsOnEngineAndPhase),
@@ -1822,15 +1917,54 @@ static void AppearanceStoreRoundTripPersistsCombinationAndGallery()
     }
 }
 
+static void AppearanceRefreshesOnlyTheCompleteLegacyDefault()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-appearance-refresh-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var appearancePath = Path.Combine(directory, "appearance.json");
+        File.WriteAllText(appearancePath, """
+            {"PaletteId":"apricot","ArtworkId":"apricot","Placement":"header","IconId":"apricot","Library":[],"IconLibrary":[],"Saved":[]}
+            """);
+        var refreshed = new AppearanceStore(directory).Load(out _);
+        Equal("lemon", refreshed.PaletteId, "the complete former 杏庭 default must open as the new 柠夏 preset");
+        Equal("lemon", refreshed.ArtworkId, "the complete former 杏庭 default must follow the new 柠夏 artwork");
+        Equal("lemon", refreshed.IconId, "the complete former 杏庭 default must follow the new 柠夏 mark");
+
+        File.WriteAllText(appearancePath, """
+            {"PaletteId":"tempo","ArtworkId":"apricot","Placement":"background","IconId":"tempo","Library":[],"IconLibrary":[],"Saved":[]}
+            """);
+        var mixed = new AppearanceStore(directory).Load(out _);
+        Equal("gilt", mixed.PaletteId, "the former 律动 palette slot must refresh to 鎏金");
+        Equal("apricot", mixed.ArtworkId, "an independently selected old 紫藤 image must remain selected");
+        Equal("gilt", mixed.IconId, "the unchanged old 律动 mark must follow the new 鎏金 default independently of a mixed image");
+
+        File.WriteAllText(appearancePath, """
+            {"PaletteId":"saved-legacy","ArtworkId":"tempo","Placement":"background","IconId":"apricot","Library":[],"IconLibrary":[],
+             "WorkspaceArtworkOverrides":{"video":{"ArtworkId":"apricot","Placement":"header","Opacity":0.32}},
+             "Saved":[{"Id":"saved-legacy","Name":"我的旧搭配","Colors":{"Rail":"#4B284E","Canvas":"#F6EFF7","Accent":"#A73E70"},"ArtworkId":"tempo","Placement":"background","IconId":"apricot"}]}
+            """);
+        var saved = new AppearanceStore(directory).Load(out _);
+        Equal("saved-legacy", saved.PaletteId, "a saved legacy pairing must retain its own identity");
+        Equal("tempo", saved.ArtworkId, "a saved legacy pairing must retain its selected old artwork");
+        Equal("apricot", saved.IconId, "a saved legacy pairing must retain its selected old mark");
+        Equal("apricot", saved.ArtworkFor("video").ArtworkId, "a workspace-specific old artwork must remain independent of the global refresh");
+    }
+    finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+}
+
 static void BuiltInAppearanceCatalogKeepsStableIdsAndDistinctPalettes()
 {
     var catalog = AppearanceCatalog.Presets;
-    Equal("apricot", catalog.Single(item => item.Name == "杏庭").Id, "杏庭 must retain its stable saved-preference ID");
-    Equal(new AppearanceColors("#4B284E", "#F6EFF7", "#A73E70"), catalog.Single(item => item.Id == "apricot").Colors,
-        "杏庭 must remain the daylight wisteria preset rather than another warm paper or blue-coast palette");
-    Equal("tempo", catalog.Single(item => item.Name == "律动").Id, "律动 must retain its stable saved-preference ID");
-    Equal(new AppearanceColors("#17162C", "#211D38", "#F2B35D"), catalog.Single(item => item.Id == "tempo").Colors,
-        "律动 must keep its indigo-and-amber stage palette");
+    Equal("lemon", catalog.Single(item => item.Name == "柠夏").Id, "柠夏 must use its own preset ID rather than reusing the legacy 杏庭 asset ID");
+    Equal(new AppearanceColors("#F3BD30", "#FFFBEC", "#694309"), catalog.Single(item => item.Id == "lemon").Colors,
+        "柠夏 must remain the yellow, vanilla and dark-brown preset");
+    Equal("gilt", catalog.Single(item => item.Name == "鎏金").Id, "鎏金 must use its own preset ID rather than reusing the legacy 律动 asset ID");
+    Equal(new AppearanceColors("#151514", "#242321", "#F4CB75"), catalog.Single(item => item.Id == "gilt").Colors,
+        "鎏金 must remain the ink-black, warm-black and gilt preset");
+    Equal(true, AppearanceCatalog.Artworks.Any(item => item.Id == "apricot"), "the old 紫藤 artwork remains selectable for existing mixed pairings");
+    Equal(true, AppearanceCatalog.BrandIcons.Any(item => item.Id == "tempo"), "the old 唱片 mark remains selectable for existing mixed pairings");
     Equal(catalog.Count, catalog.Select(item => item.Colors).Distinct().Count(), "built-in themes must not duplicate a full palette");
 }
 
@@ -1895,6 +2029,10 @@ static void AppearanceIconsPreserveThemeMigrationAndSavedCombinations()
             "old 杏庭 colors without an icon must recover 杏庭 rather than silently falling back to pine");
         Equal("tempo", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#191414", "#242424", "#1ed760")),
             "old 律动 colors without an icon must recover 律动 rather than silently falling back to pine");
+    Equal("apricot", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#4B284E", "#F6EFF7", "#A73E70")),
+        "the immediately preceding 杏庭 palette without an icon must recover its old mark");
+    Equal("tempo", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#17162C", "#211D38", "#F2B35D")),
+        "the immediately preceding 律动 palette without an icon must recover its old mark");
         Equal("apricot", AppearanceCatalog.DefaultIcon("apricot", new AppearanceColors("#603C36", "#FCF4E9", "#A54F3B")),
             "the current preset ID must win over a historical matching color tuple");
         Equal("pine", AppearanceCatalog.DefaultIcon(null, new AppearanceColors("#112233", "#FDFBF5", "#445566")),
@@ -3645,39 +3783,13 @@ static void ClipboardWriteRetriesTransientContention()
     Equal(2, delays, "the retry loop must wait only between failed attempts");
 }
 
-static void AssistantAloneExposesWholeMessageCopy()
+static void ConversationTurnsExposeWholeMessageCopy()
 {
     Equal(false, TranscriptPresentationPolicy.CanCopy("SYSTEM"), "system notices must not add a decorative copy action");
-    Equal(false, TranscriptPresentationPolicy.CanCopy("你"), "the submitted question must remain directly selectable without a duplicate copy action");
+    Equal(true, TranscriptPresentationPolicy.CanCopy("你"), "a submitted question can be copied for reuse");
     Equal(true, TranscriptPresentationPolicy.CanCopy(TranscriptPresentationPolicy.AssistantLabel), "the generic assistant reply must expose one whole-message copy action");
     Equal(true, TranscriptPresentationPolicy.CanCopy("Qwen"), "legacy assistant replies must retain their copy action");
     Equal(true, TranscriptPresentationPolicy.CanCopy("QWEN"), "copy detection remains case-insensitive for legacy labels");
-}
-
-static void ReplyCompletionKeepsSubmittedQuestionAnchored()
-{
-    var submittedQuestion = new object();
-    var assistantReply = new object();
-
-    Equal(submittedQuestion, TranscriptPresentationPolicy.AnchorAfterReply(submittedQuestion, assistantReply),
-        "reply completion must retain the submitted question as the viewport anchor");
-}
-
-static void ReplyRebuildResolvesLatestVisibleQuestionAnchor()
-{
-    var turns = new[]
-    {
-        new ConversationTurn("SYSTEM", "开始"),
-        new ConversationTurn("你", "重复问题"),
-        new ConversationTurn(TranscriptPresentationPolicy.AssistantLabel, "旧回答"),
-        new ConversationTurn("你", "重复问题"),
-        new ConversationTurn(TranscriptPresentationPolicy.AssistantLabel, "新回答"),
-    };
-
-    Equal(3, TranscriptPresentationPolicy.FindLatestQuestionIndex(turns, "重复问题"),
-        "after rebuilding the transcript, the viewport anchor must resolve to the newest matching question instance");
-    Equal(-1, TranscriptPresentationPolicy.FindLatestQuestionIndex(turns, "不存在"),
-        "a missing submitted question must not fall back to the first transcript row");
 }
 
 static void WindowCloseWaitsForCleanupBeforeApproval()
@@ -4107,6 +4219,27 @@ static void StopSkipsHealthRequestsToInactiveServices()
     Equal("", string.Join(", ", http.Paths), "exit must skip HTTP requests when the model port has no listener");
 }
 
+static void VideoCloseListenerExitRace()
+{
+    foreach (var disappears in new[] { true, false })
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var gate = new VideoClosingHandler(() => { if (disappears) listener.Stop(); });
+        using var service = new AsyncComfyUiAdapter(new ComfyUiServiceManager(
+            VideoFixtureConfig() with { Port = port }, new HttpClient(gate)));
+        if (disappears) service.Value.StopServiceAsync().GetAwaiter().GetResult();
+        else
+        {
+            Throws<InvalidOperationException>(() => service.Value.StopServiceAsync().GetAwaiter().GetResult(),
+                "a different live listener must be left running");
+            Equal(true, listener.Server.IsBound, "an unknown listener must not be killed");
+        }
+        Equal(true, gate.Probed, "exercise port disappearance during health check");
+    }
+}
+
 static void OwnedModelStopRecordsLifecycle()
 {
     var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"qwen-owned-stop-log-{Guid.NewGuid():N}");
@@ -4291,6 +4424,21 @@ static void MiniMaxH3LoraIsOptionalAndWiredBeforeShift()
 
 static void ComfyUiSocketProgressAndInterrupt()
 {
+    // On low-VRAM H3, encoding the input can take minutes before the first sampling step.
+    foreach (var preparing in new[]
+    {
+        """{"type":"execution_start","data":{"prompt_id":"job-a","timestamp":1797155056593}}""",
+        """{"type":"executing","data":{"node":"5","display_node":"5","prompt_id":"job-a"}}"""
+    })
+    {
+        Equal(true, ComfyUiJobResponseParser.TryReadSocket(preparing, "job-a", out var active), "the matching workflow started before its first sample");
+        Equal("in_progress", active.Status, "a running workflow must not be called pending");
+        Equal(true, active.Progress is null, "starting a node is not numeric progress");
+        Equal(false, ComfyUiJobResponseParser.TryReadSocket(preparing, "other", out _), "do not move another prompt out of the queue");
+    }
+    Equal(true, ComfyUiJobResponseParser.TryReadSocket("""{"type":"executing","data":{"node":null,"prompt_id":"job-a"}}""", "job-a", out var ended), "terminal node notification");
+    Equal("completed", ended.Status, "end-of-graph notification still completes the job");
+    Equal(false, ComfyUiJobResponseParser.TryReadSocket("""{"type":"executing","data":{"node":"5"}}""", "job-a", out _), "require explicit prompt identity");
     var progress = """{"type":"progress","data":{"value":3,"max":12,"prompt_id":"job-a"}}""";
     Equal(true, ComfyUiJobResponseParser.TryReadSocket(progress, "job-a", out var step), "progress frames are applied");
     Equal("in_progress", step.Status, "progress is not terminal");
@@ -4853,6 +5001,18 @@ static void VideoMediaAsyncUploadCoversReferenceFamily()
             "direct first-frame graph must retain the first-frame alignment at submission");
         Equal(false, firstFramePrompt.Contains("Cinematic live-action", StringComparison.Ordinal),
             "direct first-frame graph must not add a live-action style to a paper boat");
+
+        var pair = VideoPromptComposer.Compose("纸船靠岸。", durationSeconds: 5, conditioningMode: VideoConditioningMode.FirstLastFrame);
+        var pairGraph = client.BuildGraphObjectAsync(new VideoGenerationRequest(pair, settings,
+            new VideoMediaInputs(VideoConditioningMode.FirstLastFrame, FirstFramePath: image, LastFramePath: imageTwo)))
+            .GetAwaiter().GetResult();
+        var pairInputs = pairGraph["5"]!["inputs"]!;
+        var pairPrompt = pairInputs["prompt"]!.GetValue<string>();
+        Equal(true, pairPrompt.Contains("Picture 1 (from Shot 1) aligns with the 0.00-second mark") &&
+            pairPrompt.Contains("Picture 2 (from Shot 1) aligns with the 5.00-second mark"),
+            "final workflow must keep both end points at their own times");
+        Equal(false, pairInputs["first_frame"]![0]!.GetValue<string>() == pairInputs["last_frame"]![0]!.GetValue<string>(),
+            "opening and ending must use distinct image loaders");
 
         var rawReference = "<Picture 1> supplies the paper boat's appearance only.";
         var referenceGraph = client.BuildGraphObjectAsync(new VideoGenerationRequest(rawReference, settings,
@@ -5672,6 +5832,8 @@ static LocalChatSettings HanhuaFixtureSettings(string root)
     Directory.CreateDirectory(Path.Combine(pack, "tools"));
     File.WriteAllText(Path.Combine(pack, "tools", "one_click_rm.py"), "#");
     File.WriteAllText(Path.Combine(pack, "tools", "one_click_unity.py"), "#");
+    File.WriteAllText(Path.Combine(pack, "tools", "one_click_electron.py"), "#");
+    File.WriteAllText(Path.Combine(pack, "tools", "hinano_asar_inspect.py"), "#");
     File.WriteAllText(Path.Combine(pack, "tools", "ocr_extract_local.py"), "#");
     File.WriteAllText(Path.Combine(pack, "tools", "fill_ocr_local.py"), "#");
     File.WriteAllText(Path.Combine(pack, "tools", "typeset_ocr_local.py"), "#");
@@ -5839,6 +6001,25 @@ static void HanhuaGameCommandLocalAndAliyun()
     finally { Directory.Delete(root, recursive: true); }
 }
 
+static void HanhuaLegacyToolkitDoesNotRequireElectron()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"hanhua-legacy-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(root);
+    try
+    {
+        var settings = HanhuaFixtureSettings(root);
+        File.Delete(Path.Combine(settings.HanhuaPackRoot, "tools", "one_click_electron.py"));
+        Equal(null, HanhuaCommand.Validate(settings, HanhuaKind.Game), "RPG Maker and Unity must keep accepting a legacy toolkit without Electron support");
+
+        var electron = Path.Combine(root, "electron");
+        Directory.CreateDirectory(Path.Combine(electron, "resources", "app", "game", "src"));
+        Directory.CreateDirectory(Path.Combine(electron, "resources", "app", "game", "content", "vn"));
+        File.WriteAllText(Path.Combine(electron, "resources", "app", "game", "src", "i18n.js"), "export default {};");
+        Equal("汉化工具包缺少 tools/one_click_electron.py。", HanhuaCommand.ValidateElectron(settings, electron), "Electron selection must name its own missing script");
+    }
+    finally { Directory.Delete(root, recursive: true); }
+}
+
 static void HanhuaComposerHintFollowsSelectedEngine()
 {
     var local = HanhuaProgressStatus.ComposerHint(HanhuaKind.Game, HanhuaEngine.LocalQwen);
@@ -5905,9 +6086,76 @@ static void HanhuaUnityCommandRoutesWithoutRewritingRm()
         Equal(HanhuaGpuNeed.GalTransl, HanhuaCommand.GpuNeed(HanhuaKind.Game, HanhuaEngine.LocalQwen, HanhuaPhase.Translate), "Unity fill still uses GalTransl");
         Equal(2, HanhuaCommand.UnityPhases.Count, "Unity is install then fill");
         Equal(
-            "选择 RPG Maker 或 Unity 游戏目录，开始后自动处理。",
+            "选择 RPG Maker、Unity 或受支持的 Electron 游戏目录，开始后自动处理。",
             HanhuaProgressStatus.EmptyHint(HanhuaKind.Game),
-            "empty hint must mention Unity");
+            "empty hint must name the supported game roots");
+    }
+    finally { Directory.Delete(root, recursive: true); }
+}
+
+static void HanhuaElectronCommandRecognizesOnlySupportedLayout()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"hanhua-electron-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(root);
+    try
+    {
+        var settings = HanhuaFixtureSettings(root);
+        var electron = Path.Combine(root, "electron");
+        Directory.CreateDirectory(Path.Combine(electron, "resources", "app", "game", "src"));
+        Directory.CreateDirectory(Path.Combine(electron, "resources", "app", "game", "content", "vn"));
+        File.WriteAllText(Path.Combine(electron, "resources", "app", "game", "src", "i18n.js"), "export default {};");
+        var incomplete = Path.Combine(root, "incomplete-electron");
+        Directory.CreateDirectory(Path.Combine(incomplete, "resources", "app", "game", "src"));
+        File.WriteAllText(Path.Combine(incomplete, "resources", "app", "game", "src", "i18n.js"), "export default {};");
+
+        Equal(true, HanhuaCommand.LooksLikeElectronGame(electron), "Electron game requires the known i18n and VN layout");
+        Equal(electron, HanhuaCommand.ResolveElectronRoot(root), "a parent containing one supported Electron game resolves to it");
+        Equal(false, HanhuaCommand.LooksLikeElectronGame(incomplete), "a generic Electron app must not be routed to the writer");
+        var local = HanhuaCommand.Game(settings, HanhuaEngine.LocalQwen, electron, localPort: 18136);
+        Equal(true, local.Arguments.Any(a => a.EndsWith("one_click_electron.py", StringComparison.OrdinalIgnoreCase)), "supported Electron game uses its dedicated script");
+        Equal(true, local.Arguments.Contains("--local"), "local Electron translation uses the selected fill service");
+        Equal("18136", local.Environment[HanhuaCommand.LocalPortEnv], "Electron launch keeps the selected fill port");
+        var directLocal = HanhuaCommand.Electron(settings, HanhuaEngine.LocalQwen, electron, "selected-fill", 18136, null);
+        Equal(true, directLocal.Arguments.Contains("--local"), "the ready Electron path preserves the local engine entry");
+        Equal("selected-fill", directLocal.Environment[HanhuaCommand.LocalModelEnv], "the ready Electron path passes the selected local model");
+        Equal("18136", directLocal.Environment[HanhuaCommand.LocalPortEnv], "the ready Electron path passes the selected local port");
+        var cloud = HanhuaCommand.Game(settings, HanhuaEngine.Aliyun, electron);
+        Equal(false, cloud.Arguments.Contains("--local"), "cloud Electron translation does not start the local fill service");
+        var inspect = HanhuaCommand.ElectronInspect(settings, electron);
+        Equal(true, inspect.Arguments.Contains("--inspect-only"), "Electron inspection is an explicit no-write preflight");
+        Equal(false, inspect.Arguments.Contains("--local"), "Electron inspection cannot start local translation");
+        Equal(false, inspect.Environment.ContainsKey(HanhuaCommand.LocalModelEnv), "Electron inspection does not select a local model");
+        Equal(false, inspect.Environment.ContainsKey(HanhuaCommand.LocalPortEnv), "Electron inspection does not connect to a local model service");
+        Equal(false, inspect.Environment.ContainsKey(HanhuaCommand.CloudConfigEnv), "Electron inspection does not authorize cloud translation");
+        Equal(HanhuaGpuNeed.None, HanhuaCommand.GpuNeed(HanhuaKind.Game, HanhuaEngine.LocalQwen, HanhuaPhase.Extract), "Electron inspection uses no GPU need");
+
+        var asarCandidate = Path.Combine(root, "asar-candidate");
+        Directory.CreateDirectory(Path.Combine(asarCandidate, "resources"));
+        File.WriteAllText(Path.Combine(asarCandidate, "resources", "app.asar"), "fixture");
+        Equal(true, HanhuaCommand.LooksLikeElectronCandidate(asarCandidate), "an Electron ASAR reaches the read-only inspector");
+        Equal(false, HanhuaCommand.LooksLikeElectronGame(asarCandidate), "an ASAR is not declared writable before inspection proves support");
+        var asarInspect = HanhuaCommand.ElectronInspect(settings, asarCandidate);
+        Equal(asarCandidate, asarInspect.Arguments[^1], "Electron ASAR inspection retains the selected root");
+        Equal(false, asarInspect.Environment.ContainsKey(HanhuaCommand.LocalModelEnv), "ASAR inspection also has no local model dependency");
+
+        var textTool = Path.Combine(settings.HanhuaPackRoot, "tools", "one_click_game_text.py");
+        Directory.CreateDirectory(Path.GetDirectoryName(textTool)!);
+        File.WriteAllText(textTool, "");
+        var novel = Path.Combine(root, "The Question");
+        Directory.CreateDirectory(Path.Combine(novel, "game"));
+        File.WriteAllText(Path.Combine(novel, "game", "script.rpy"), "label start:");
+        Equal(true, HanhuaCommand.UsesTextInspector(settings, novel), "source games get a content preflight");
+        var novelInspect = HanhuaCommand.TextInspect(settings, novel);
+        Equal(true, novelInspect.Arguments.Contains(textTool) && novelInspect.Arguments.Contains("--inspect-only"), "preflight uses the same toolkit as writeback");
+        Equal(false, novelInspect.Environment.ContainsKey(HanhuaCommand.LocalPortEnv), "text inspection doesn't need a translator");
+        var novelRun = HanhuaCommand.Game(settings, HanhuaEngine.LocalQwen, novel, "selected-fill", 18136, "A=B");
+        Equal(true, novelRun.Arguments.Contains(textTool) && novelRun.Arguments.Contains("--local"), "ready source uses the selected engine");
+        Equal("18136", novelRun.Environment[HanhuaCommand.LocalPortEnv], "writer keeps the chosen local service");
+        Equal("A=B", novelRun.Environment[HanhuaCommand.GlossaryEnv], "writer keeps the glossary");
+        var rpg = Path.Combine(root, "RPG");
+        Directory.CreateDirectory(Path.Combine(rpg, "www", "data"));
+        File.WriteAllText(Path.Combine(rpg, "www", "data", "System.json"), "{}");
+        Equal(false, HanhuaCommand.UsesTextInspector(settings, rpg), "MV retains the RPG Maker pipeline");
     }
     finally { Directory.Delete(root, recursive: true); }
 }
@@ -5971,6 +6219,22 @@ static void HanhuaImageCommandsOrderAndEngine()
         var catchUpLocal = HanhuaCommand.ImageFillCatchUp(settings, HanhuaEngine.LocalQwen, work);
         var catchUpCloud = HanhuaCommand.ImageFillCatchUp(settings, HanhuaEngine.Aliyun, work);
         var typeset = HanhuaCommand.ImageTypeset(settings, work);
+        var reviewOutput = Path.Combine(work, "out");
+        Directory.CreateDirectory(reviewOutput);
+        Equal<string?>(null, HanhuaCommand.ImageReviewWork(reviewOutput, work), "missing image review files");
+        Directory.CreateDirectory(Path.Combine(work, "typeset_in"));
+        File.WriteAllText(Path.Combine(work, "translations.json"), "{}");
+        Equal(work, HanhuaCommand.ImageReviewWork(reviewOutput, null), "history can recover work from the output directory");
+        Equal<string?>(null, HanhuaCommand.ImageReviewWork(reviewOutput, src), "mismatched task cannot review this album");
+        Equal<string?>(null, HanhuaCommand.ImageReviewWork(src, work), "an arbitrary folder is not a review result");
+        var reviewImage = HanhuaCommand.ReviewImage(settings, work, 18136, "my-fill", "ユキ = 雪");
+        Equal("my-fill", reviewImage.Environment[HanhuaCommand.LocalModelEnv], "use the active local translation model for the selected bubble");
+        Equal("ユキ = 雪", reviewImage.Environment[HanhuaCommand.GlossaryEnv], "only the current project's glossary is passed");
+        Equal(true, reviewImage.Arguments.Any(a => a.EndsWith("image_text_review.py", StringComparison.OrdinalIgnoreCase)), "image review entry point");
+        Equal(true, reviewImage.Arguments.Contains(work), "review the displayed job only");
+        Equal(settings.HanhuaMitRoot, reviewImage.Environment[HanhuaCommand.MitRootEnv], "image review requires the configured renderer");
+        Equal("18136", reviewImage.Environment[HanhuaCommand.LocalPortEnv], "image review honors the actual model port");
+        Equal(false, reviewImage.Arguments.Contains("--mt"), "image review stays local");
         Equal(true, ocr.Arguments.Any(a => a.EndsWith("ocr_extract_local.py", StringComparison.OrdinalIgnoreCase)), "first image stage is OCR extract");
         Equal(true, fillLocal.Arguments.Any(a => a.EndsWith("fill_ocr_local.py", StringComparison.OrdinalIgnoreCase)), "second image stage is fill");
         Equal(false, fillLocal.Arguments.Contains("--mt"), "local fill must not pass --mt");
@@ -6136,6 +6400,94 @@ static void HanhuaProgressCounterOnlyLog()
     Equal(false, HanhuaProgressStatus.IsCounterOnlyLog("progress 192/725 翻译完成"), "keep meaningful phase details");
 }
 
+static void HanhuaGameProgressLog()
+{
+    const string final = "已处理 32/32，有效 1，待复核 0，同形短词 31";
+    var job = SampleHanhuaJob(HanhuaPhase.Translate, 32, 32) with
+    {
+        Kind = HanhuaKind.Game, Message = final + "，预计剩余 0 秒"
+    };
+    var elapsed = TimeSpan.FromSeconds(4);
+    var detail = HanhuaProgressStatus.FromJob(job, elapsed).DetailText;
+    Equal(final + "  已用时 00:00:04", detail, "translation is done, other stages still run");
+    var early = job with { Done = 16, Message = "已处理 16/32，有效 1，待复核 0，同形短词 15，预计剩余 14 秒" };
+    Equal(true, HanhuaProgressStatus.FromJob(early, elapsed).DetailText.Contains("翻译预计剩余 14 秒"),
+        "keep useful translation estimate");
+
+    List<string> lines = [];
+    void Show(string text) => HanhuaProgressStatus.AppendVisibleLog(lines, text, HanhuaKind.Game);
+    const string raw = "done filled=1 attention=31 total=743";
+    Show("已处理 8/32，有效 1，待复核 0，同形短词 7");
+    Show(early.Message!);
+    Show(job.Message!);
+    Show(raw);
+    Show("正在写回游戏文件…");
+    Show("正在写回游戏文件");
+    Equal(final + "|正在写回游戏文件", string.Join('|', lines), "one batch and one write phase");
+
+    lines.Clear();
+    Show("已处理 8/24，有效 8，待复核 0");
+    Show("第 9 句变量缺失");
+    Show("已处理 16/24，有效 15，待复核 1");
+    Show("已处理 24/24，有效 22，待复核 2，预计剩余 0 秒");
+    Show("done filled=22 attention=2 total=24");
+    Equal("已处理 8/24，有效 8，待复核 0|第 9 句变量缺失|已处理 24/24，有效 22，待复核 2",
+        string.Join('|', lines), "retain real warning and cumulative count");
+    Show("done filled=21 attention=3 total=24");
+    Equal(4, lines.Count, "mismatched summary is not redundant");
+    Show("已处理 1/5，有效 0，待复核 1");
+    Show("已处理 2/5，有效 2，待复核 0");
+    Show("已处理 1/5，有效 1，待复核 0");
+    Show("已处理 2/6，有效 2，待复核 0");
+    Show("已处理 3/6，有效 2，待复核 1，预计剩余 0 秒，缺少变量");
+    Equal(9, lines.Count, "keep restart, change of total, change of result and custom messages");
+    Show("正在本机识别第 1 张游戏贴图");
+    Show("正在本机识别第 2 张游戏贴图");
+    Show("正在本机识别第 3 张游戏贴图，文件读取失败");
+    Equal(11, lines.Count, "texture error stays next to last counter");
+    Equal("正在本机识别第 2 张游戏贴图", lines[^2], "only latest texture index");
+    lines.Clear();
+    foreach (var text in new[] { early.Message!, job.Message!, raw })
+        HanhuaProgressStatus.AppendVisibleLog(lines, text, HanhuaKind.Image);
+    Equal(3, lines.Count, "do not apply game log rules to image tasks");
+    Equal(job.Message, lines[1], "image text unchanged");
+    var scan = job with { Phase = HanhuaPhase.Inject, GameReady = true, Done = 0, Total = 0, Message = "正在本机识别第 1 张游戏贴图" };
+    var scanDetail = HanhuaProgressStatus.FromJob(scan, TimeSpan.FromSeconds(8)).DetailText;
+    Equal("已用时 00:00:08", scanDetail, "scan duration is not inferred by counting the previous stages");
+    var copy = scan with { GameReady = null, Phase = HanhuaPhase.Extract, Done = 0, Total = 0 };
+    Equal("已用时 00:00:08", HanhuaProgressStatus.FromJob(copy, TimeSpan.FromSeconds(8)).DetailText,
+        "extraction speed cannot predict the length of translation");
+    HanhuaLaunch Worker(params string[] args) => new("python", args, ".", new Dictionary<string, string>());
+    Equal(true, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "tools/one_click_rm.py", "--local", "--progress-jsonl", "dir")), "paired local worker");
+    Equal(true, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "one_click_rm.py", "--progress-jsonl", "dir")), "paired cloud worker");
+    Equal(false, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "one_click_rm.py", "dir")), "plain worker");
+    Equal(false, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "one_click_game_text.py", "--progress-jsonl", "one_click_rm.py")), "other game worker");
+    foreach (var text in new[] { new string('=', 60), "data: data", @"data: www\data", "复制完成。", "正在抽文本…",
+        "联接媒体目录: img", "联接媒体目录: Audio", "翻译走填字口 127.0.0.1:7770。先开 Local AI，不要同时开 MiniMax H3。",
+        "开始翻译 456 句，可以去干别的，别关这个窗口。", "translate 456/743 empty keys engine=local model=sakura-galtransl-7b-v3-7",
+        $"中文副本: {Path.GetFullPath("My Game-cn")}" })
+        Equal(true, HanhuaProgressStatus.RpgWorkerMessage(text) is null, "console only: " + text);
+    foreach (var text in new[] { "联接失败，改为复制 img: access denied", "复制完成。请检查未写入的文件。",
+        "原版: 路径无效", "translate 456/743 empty keys engine=local model=foo failed", "联接媒体目录: audio 文件读取失败",
+        "batch failed, trying one by one: Timeout", "未能生成复核入口：权限不足" })
+        Equal(text, HanhuaProgressStatus.RpgWorkerMessage(text), "retain diagnostics");
+    Equal("批量回复的句数不符，正在逐条重试。", HanhuaProgressStatus.RpgWorkerMessage(
+        "batch failed, trying one by one: GaltranslLineCountError: unexpected galtransl reply length"), "explain known retry");
+    lines.Clear();
+    const string receipt = "已写入 714 条译文，覆盖游戏中 919 处。";
+    const string index = @"贴图复核页：D:\work\demo\ui-review\0ea6995543fb429c9ec3cfef0bbc2c4b\index.html";
+    const string link = "扫描贴图 23 张，候选 8 张。可在中文副本中双击「复核游戏贴图」校对或撤销。";
+    Show(index);
+    Show("未能生成复核入口：权限不足");
+    Equal(index, lines[0], "keep path when a link is unavailable");
+    lines.Clear();
+    Show(index);
+    Show(receipt);
+    Show(link);
+    Show(receipt);
+    Equal(link + "|" + receipt, string.Join('|', lines), "cross-stream receipt and successful shortcut");
+}
+
 static void HanhuaProgressFormatsElapsedAndRemainingLikeVideo()
 {
     var live = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Fill, 3, 9), TimeSpan.FromMinutes(10));
@@ -6221,6 +6573,12 @@ static void HanhuaCatchUpProgressUsesActualPhaseList()
 
 static void HanhuaProgressWaitsBeforeEtaAndUsesPageUnits()
 {
+    var quality = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Translate, 8, 100) with
+    {
+        Message = "已处理 8/100，有效 6，待复核 2，预计剩余 29 秒",
+    }, TimeSpan.FromSeconds(18));
+    Equal(true, quality.DetailText.Contains("有效 6，待复核 2"), "show usable translations and review count during translation");
+    Equal(true, quality.DetailText.Contains("29 秒") && !quality.DetailText.Contains("预计总剩余"), "only one estimate for measured translation throughput");
     var early = HanhuaProgressStatus.FromJob(SampleHanhuaJob(HanhuaPhase.Translate, 1, 100), TimeSpan.FromSeconds(4));
     Equal(false, early.StatusText.Contains("剩余约", StringComparison.Ordinal), "ETA waits for the same 8s floor as video");
 
@@ -6293,6 +6651,12 @@ static void HanhuaProgressParsesJsonlAndPlainLines()
     Equal(2, done.Empty, "empty count");
     Equal("writeback_complete", done.Outcome, "done preserves script outcome");
     Equal(3, done.ImagePages, "done preserves changed image-page count");
+
+    var asarDone = HanhuaProgress.ParseLine("{\"event\":\"done\",\"phase\":\"inspect\",\"outcome\":\"already_zh\",\"output\":\"D:\\\\game\"}");
+    Equal(true, asarDone.IsJson, "ASAR inspector event jsonl must parse");
+    Equal("done", asarDone.Type, "event field is normalized to type");
+    Equal("already_zh", asarDone.Outcome, "ASAR outcome is preserved");
+    Equal(@"D:\game", asarDone.Output, "ASAR output path is preserved");
 
     var error = HanhuaProgress.ParseLine("{\"type\":\"error\",\"phase\":\"ocr\",\"message\":\"boom\"}");
     Equal("error", error.Type, "error type");
@@ -6688,6 +7052,18 @@ sealed class ToggleHealthHandler : HttpMessageHandler
     public bool Healthy { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => Task.FromResult(new HttpResponseMessage(Healthy ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable));
+}
+
+sealed class VideoClosingHandler(Action close) : HttpMessageHandler
+{
+    public bool Probed { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Probed = true;
+        close();
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+    }
 }
 
 sealed class VideoHttpHandler(string responseBody) : HttpMessageHandler

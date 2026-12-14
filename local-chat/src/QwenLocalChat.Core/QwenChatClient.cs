@@ -43,8 +43,22 @@ public sealed record ChatGenerationOptions(
     /// llama.cpp prompt-cache reuse. false after switching Local AI threads so
     /// the previous conversation's KV is not treated as a prefix of the new one.
     /// </summary>
-    bool? CachePrompt = null)
+    bool? CachePrompt = null,
+    string? ReasoningEffort = null)
 {
+    // Already decoded, oriented and re-encoded locally. These belong to this request only.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<byte[]> Images { get; init; } = [];
+    /// <summary>Set only for callers that require a structured response. Free-form chat omits this key.</summary>
+    public object? ResponseFormat { get; init; }
+
+    internal object? TemplateArguments => EnableThinking switch
+    {
+        true when ReasoningEffort == "low" => new { enable_thinking = true, reasoning_effort = "low" },
+        bool enabled => new { enable_thinking = enabled },
+        _ => null,
+    };
+
     public static ChatGenerationOptions FromSettings(
         LocalChatSettings settings,
         string modelAlias,
@@ -89,13 +103,29 @@ public sealed record ChatGenerationOptions(
         return FromSettings(settings, profile.Service.ModelAlias, maxOutputTokens, enableThinking, profile.Service.ReasoningEnabled);
     }
 
+    private object WireMessages(IReadOnlyList<ChatMessage> messages)
+    {
+        if (Images.Count == 0)
+            return messages.Select(m => new { role = m.Role, content = m.Content }).ToArray();
+        if (messages.Count == 0 || messages[^1].Role != "user")
+            throw new InvalidOperationException("请在本次提问中添加图片。");
+        var parts = new List<object>(Images.Count + 1);
+        foreach (var png in Images)
+            parts.Add(new { type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(png) } });
+        parts.Add(new { type = "text", text = messages[^1].Content });
+        return messages.Select((m, i) => new
+        {
+            role = m.Role, content = i == messages.Count - 1 ? (object)parts : m.Content
+        }).ToArray();
+    }
+
     /// <summary>JSON body shared by streaming and non-streaming completions.</summary>
     public object ToRequestBody(IReadOnlyList<ChatMessage> messages)
     {
         var payload = new Dictionary<string, object?>
         {
             ["model"] = ModelAlias,
-            ["messages"] = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray(),
+            ["messages"] = WireMessages(messages),
             ["temperature"] = Temperature,
             ["max_tokens"] = MaxOutputTokens,
             ["stream"] = Stream,
@@ -111,8 +141,8 @@ public sealed record ChatGenerationOptions(
             payload["stream_options"] = new { include_usage = true };
         // Qwen3 / llama.cpp: thinking tokens arrive as reasoning_content, not content.
         // Forcing enable_thinking=false on continue avoids emptying the whole max_tokens budget.
-        if (EnableThinking is { } enableThinking)
-            payload["chat_template_kwargs"] = new { enable_thinking = enableThinking };
+        if (TemplateArguments is { } arguments)
+            payload["chat_template_kwargs"] = arguments;
         // thinking_budget_tokens is the chat alias; reasoning_budget_tokens is the canonical field.
         // The old reasoning_budget name is ignored, so thinking runs until max_tokens.
         if (ReasoningBudget is int thinkingBudget)
@@ -126,6 +156,8 @@ public sealed record ChatGenerationOptions(
             payload["id_slot"] = slotId;
         if (CachePrompt is bool cachePrompt)
             payload["cache_prompt"] = cachePrompt;
+        if (ResponseFormat is not null)
+            payload["response_format"] = ResponseFormat;
         return payload;
     }
 }
@@ -144,22 +176,74 @@ public interface IPromptTokenCounter
 
 public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) : ILocalChatClient, IPromptTokenCounter
 {
-    private readonly HttpClient _http = httpClient ?? new HttpClient(new SocketsHttpHandler { UseProxy = false });
+    private readonly HttpClient _http = httpClient ?? new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+
+    private void RequireLocalImages(ChatGenerationOptions options)
+    {
+        if (options.Images.Count > 0 && !endpoint.IsLoopback)
+            throw new InvalidOperationException("聊天图片只能发送到本机看图模型。");
+    }
 
     public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
         => CountPromptTokensAsync(messages, cancellationToken);
+
+    public IPromptTokenCounter ForTemplate(ChatGenerationOptions options)
+    {
+        if (options.Images.Count != 0)
+        {
+            RequireLocalImages(options);
+            return new VisionTokenCounter(_http, new Uri(endpoint, "/v1/chat/completions/input_tokens"), options);
+        }
+        return options.TemplateArguments is { } args ? new TemplateCounter(this, args) : this;
+    }
+
+    // /apply-template followed by /tokenize only counts text. Ask the same local model
+    // to count the actual image parts. Reuse repeated fits of the same turn only.
+    private sealed class VisionTokenCounter(HttpClient http, Uri uri, ChatGenerationOptions options) : IPromptTokenCounter
+    {
+        private ChatMessage[]? _last;
+        private int _count;
+
+        public async Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_last is not null && _last.SequenceEqual(messages)) return _count;
+            using var response = await http.PostAsJsonAsync(uri, options.ToRequestBody(messages), cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"本机模型无法核对图片所需的上下文（HTTP {(int)response.StatusCode}）。请切换到看图模型，或减少图片后重试。");
+            using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken),
+                cancellationToken: cancellationToken);
+            if (!body.RootElement.TryGetProperty("input_tokens", out var value)
+                || !value.TryGetInt32(out var count) || count < 1)
+                throw new InvalidOperationException("本机模型没有返回图文用量，未发送本次提问。");
+            _last = messages.ToArray();
+            return _count = count;
+        }
+    }
+
+    private sealed class TemplateCounter(QwenChatClient client, object args) : IPromptTokenCounter
+    {
+        public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+            => client.CountPromptTokensAsync(messages, cancellationToken, args);
+    }
 
     /// <summary>
     /// Token count of the prompt llama-server would actually score:
     /// /apply-template renders the chat template, /tokenize counts that string.
     /// add_special stays false because the template already includes special tokens.
     /// </summary>
-    public async Task<int> CountPromptTokensAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+    public async Task<int> CountPromptTokensAsync(IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellationToken = default, object? templateArguments = null)
     {
         var root = new Uri(endpoint.GetLeftPart(UriPartial.Authority) + "/");
+        var body = new Dictionary<string, object>
+        {
+            ["messages"] = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray(),
+        };
+        if (templateArguments is not null) body["chat_template_kwargs"] = templateArguments;
         using var templateResponse = await _http.PostAsJsonAsync(
             new Uri(root, "apply-template"),
-            new { messages = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray() },
+            body,
             cancellationToken);
         var templateRaw = await templateResponse.Content.ReadAsStringAsync(cancellationToken);
         if (!templateResponse.IsSuccessStatusCode)
@@ -190,10 +274,13 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
         CancellationToken cancellationToken = default)
     {
         if (options.Stream) throw new NotSupportedException("流式响应必须通过 CompleteStreamingAsync 调用");
+        RequireLocalImages(options);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.RequestTimeout);
         using var response = await _http.PostAsJsonAsync(endpoint, options.ToRequestBody(messages), timeout.Token);
         var raw = await response.Content.ReadAsStringAsync(timeout.Token);
+        if (!response.IsSuccessStatusCode && options.Images.Count > 0)
+            throw new HttpRequestException($"本机看图请求失败（HTTP {(int)response.StatusCode}），请检查模型或减少图片后重试。");
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"文本模型返回 HTTP {(int)response.StatusCode}: {raw}");
 
@@ -240,6 +327,7 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.RequestTimeout);
+        RequireLocalImages(options);
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = JsonContent.Create(options.ToRequestBody(messages)),
@@ -247,6 +335,8 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if (!response.IsSuccessStatusCode)
         {
+            if (options.Images.Count > 0)
+                throw new HttpRequestException($"本机看图请求失败（HTTP {(int)response.StatusCode}），请检查模型或减少图片后重试。");
             var error = await response.Content.ReadAsStringAsync(timeout.Token);
             throw new HttpRequestException($"文本模型返回 HTTP {(int)response.StatusCode}: {error}");
         }

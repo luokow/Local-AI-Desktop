@@ -147,7 +147,7 @@ try {
     & $Python (Join-Path $probe 'close_prompt.py') --exe $exe --out $closePrompt
     if ($LASTEXITCODE -ne 0) { throw "Installed close-prompt native caption probe failed: $closePrompt\receipt.json" }
     $taskReceipts = [ordered]@{}
-    foreach ($task in 'task_recovery', 'hanhua_queue', 'video_relocation', 'first_question', 'workspace_reconnect', 'video_first_setup', 'edit_regeneration', 'export_roundtrip') {
+    foreach ($task in 'theme_caption', 'task_recovery', 'hanhua_queue', 'hanhua_submission', 'video_relocation', 'video_versions', 'first_question', 'workspace_reconnect', 'video_first_setup', 'edit_regeneration', 'chat_continuity', 'chat_reference', 'chat_sources', 'chat_progress', 'chat_revision', 'chat_manuscript', 'chat_automatic', 'export_roundtrip', 'chat_message_copy', 'chat_stream_reading') {
         $taskFolder = Join-Path $evidenceRoot $task
         $extraArgs = @()
         if ($task -eq 'first_question' -and $FirstChatModel) { $extraArgs = @('--model', $FirstChatModel) }

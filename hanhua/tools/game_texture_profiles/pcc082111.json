@@ -1,0 +1,373 @@
+{
+  "id": "pcc082111-rpgmv-system-labels-v1",
+  "rules": [
+    {
+      "path": "pictures/system/dungeon_map/status_00.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "1b5fcf36c6722dea97e894a4cfc7a4b2ffbc9a4e4a1ad87dec2a731490c88938",
+      "legacy_sha256": "1c4c76e515cac85c4e03b3b8681678690dfd4b6d06dd63b379bc28409f31eef9",
+      "current_sha256": "0cc68f959a4116fcb9d981ae7db89d142400b65c6897b3c8423bd506e010e051",
+      "current_rgba_sha256": "b548d9e9bd376e3315220b6394f3cf0b94b18b1b827a6c40fe348b341ba9400f",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "4bc532f1422a1eaceeb613e1566aca3ac6204a41af262047a3400c9bb3ee6410",
+        "box": [
+          9,
+          3,
+          47,
+          21
+        ],
+        "expected_size": [
+          38,
+          18
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/status_01.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "d3747410dd300f689d8083b2cb5a2cca165109e17b96a95ee32bad780f3ea6c5",
+      "legacy_sha256": "f6ef75118376b88fe13281e05e7b1819a7eaa3e5db1e52ca89771f9e9cd13c52",
+      "current_sha256": "9af36bafaad5f3ae647cf818f00ce7363a1a3d5066c815628ac1eeff16c2dae2",
+      "current_rgba_sha256": "77517f0d910c823e36b377d370f609e0189540f47532a4b1d78e03403c397087",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "4bc532f1422a1eaceeb613e1566aca3ac6204a41af262047a3400c9bb3ee6410",
+        "box": [
+          9,
+          3,
+          47,
+          21
+        ],
+        "expected_size": [
+          38,
+          18
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/status_02.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "7fdea671b0dc7694eb3bdd5181baa1ceba8332e3d8c7b1f4e38279a4b222c8ea",
+      "legacy_sha256": "6ec2f711bbd1a2d1f9e463a57baa94b400c453946b3395a927f999e5931c54fa",
+      "current_sha256": "cdca4474af9f86b98db39cbe14ac590a5405c680adb2a6d72a82a1cbf575d38d",
+      "current_rgba_sha256": "393408f7cce7e74ee8b6835ab1e43d3db75fdda73b5bec9e841c58999ce9fb08",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "4bc532f1422a1eaceeb613e1566aca3ac6204a41af262047a3400c9bb3ee6410",
+        "box": [
+          9,
+          3,
+          47,
+          21
+        ],
+        "expected_size": [
+          38,
+          18
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/status_03.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "7beccc542a8da2007c1b3893d4fd77c504940f382b976f005852b413c353d313",
+      "legacy_sha256": "833f6ede2c15daa34bd7d75d16803418e30f324c833e9c4ba3f09e46e3fa849b",
+      "current_sha256": "f3d5ec0780272d2382db5af34dd12dd000ccf2e89e9e16a9d49dcb931ef9f656",
+      "current_rgba_sha256": "d40f92e71b16d21d45c03b6a7be4d8397a8cf6ae1682f9619d7d9a1669eb3f0b",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "4bc532f1422a1eaceeb613e1566aca3ac6204a41af262047a3400c9bb3ee6410",
+        "box": [
+          9,
+          3,
+          47,
+          21
+        ],
+        "expected_size": [
+          38,
+          18
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/status_04.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "eb7998f20b0a806d5f13cef7a71db2c88338ee227bef6a4808c0a25a00b1b660",
+      "legacy_sha256": "23f4abbd01e60dbfd696e046fdaed6228d4f44156c73bc6ea20f1c1f5cf946af",
+      "current_sha256": "46ca93e68508cd123ccb83149001070f68cbbf5865c9443c83a165f9eab3e2a6",
+      "current_rgba_sha256": "c5d70b3544070d32c60959479dd7a037a87a9e03da25d3fae108830d4baf6341",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "4bc532f1422a1eaceeb613e1566aca3ac6204a41af262047a3400c9bb3ee6410",
+        "box": [
+          9,
+          3,
+          47,
+          21
+        ],
+        "expected_size": [
+          38,
+          18
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/status_05.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "261d9863795d98188105c961cfcbae37a8d6a4463c0f2c0cb4bdce245d6ac72a",
+      "legacy_sha256": "955d04b1d224a6bb0c97ce6233d1b23ad3d5cf6413a9186745174b51103e9b0c",
+      "current_sha256": "7e8c3c0b980d271fb5dc79fdd1dff2bfd18c23f7c7576bbf2d3968d68bd7c374",
+      "current_rgba_sha256": "2baa779efc63730e90a9dc71adaeafee6836fee7514e88eeb355f0dc7490c0bd",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAACYAAAASCAYAAAA31qwVAAAF40lEQVR42r2Wa1CTVxrHf2/yJiGQoFwqIvECKQav3ESBih3BW9muFbu74467Lm6t037oVDs7OzuOO2VaRzq9d7uzO/Yy64Xt4nTtrowzhSoUtVxUUMASuQqBEIMQAgRIuCTphzivYKwy/dDz7Zzn/5zznOf5/59zhKqqKi8/wzA3VdNQeooIfQKrN+5GoQp8JF724ELhGzv48uhv/ID1F05QcHgbHfVljA31U3nmXfpMjbMOzOkYYOBOOzZzM3JR+Vi87KfcfmrShflWFeUFeYzae2flY7feBiA6PhOZXHwsXhwZuMP1ks8J1xlYnvHrWR0SHK4jNecgl/5zhIoz77DlhXdAEGi//g2Dd02IigAEQZjhY2mtBaDf3IzTMeC3p9fjZtzpIGFTLkq1BhFBoNtYQX/3LZY9tXPWWVu0Yj1L1z1LxJJVcC+IPlMjbbUlj/Rrf4x95dO7fIFpQuYTGZuMpaUGS2uNBDBe/pIuY4U0HxvqB6ChrIDm6iJpfcDSRlBIBOG6OBI255L8zH4fsadl7NIXb9JlrCAt5yDq4DDKThwm8skksnKPShiPewqnY4CAoLm+UgIsXrkBS0sN5lvVEnDEbqW/u8nvRg6bBYfNMmNt0jkKQIAmxA/f2XCRLmMFoZF6YpK2IAgCC2KTsbTW0lxdhCF1u4/scpGgufPucwxAZ1iHKjCYORGLJcPa7a+wdvsr0ry8IA9zUzWR+kSy9ubPqtzdxkqqvnoXVWAwT6Zk03KlCMO67aTmvEbJJwe5du4fjI8Ns3rj7hkZllSpCprD83/+N3FpO370kMG7nT4edRnxuCcfrdoJJ3Xnj3Op8AgyucjTu1+n21jJtXP/pOzkXxEVKrJy81FrQmgoK+Dc31+mq/EyXo9H2kO+b9++PABBJgfg+4uFyGRyVkxTqHtynBsln/u44HETEROPJmS+f/C9nbRcPUflmfewtFxDG7qATXvfIiwqluj4TARBoK22mAnXCPqkzcQkZDHYa6Kvy4jp+8s0V53F1tPKvOhViNPlevPbL3BPjvs1wDvtN/B6veji1mFuukJbzdfMj0mYybNxJ1eLPuauqREEAX3SZtZkv4QiIAgAQRBYnfk7wqKWMl+fKHEyc8+b3K67wM3yQhy2HsIXGlBrQnyB2XpauFr0Mbae1oeWprP+WwAMqc8xOthHV2MFTscAam2ohFGo1GT+4QjV//+QuLQcwhfGzdijreZrTDcvkZpzELmouG8QBGISNxMdn4Wl9RpRS9f6SplumJP33el8xoZtLF65gVG7FZlclEo54Rrhytm/IarUpDz7Ml6vh57mqzgdNhatWD+TsHIFi1ZkcLuulLFhG5qQCM5+8AI9TVewttdh62mmrbaE4Cd0zHlikdR460tPsiB2DXMjlkgikGnDoxAEGfFZvydj1yE/dTRePM3U5DixKdnIRSWxKdkEasPobCjH3FT9kDfRRkPZKSr++zbdxiqmJlxYO+rJ2ptPZu5REAS+O52Pw9aD1+Ph9o1v6Gwop/jYq4xMe95kurhUtu5/n1Ubd/sd0m9u4lblVyhUauLSnvOlWFQSv2kPANX/+4Dhvu4ZPnXnj+NxT7F8/a+ITshEVAagUAWi1oYSqU9k64vvseG3h9GGRVF64hDL0ncSn7WHobtdlBw7gP1Ouy8wQZARpjP4K8zaQfmpPDxuN0nb9qHWhkk2ffJWFi5LxzU6xIV//YURu1XiUfv182hDI3296R7pvR43Xq/vdzU3Ygm6uFTGhm1Y2+soPnYAQ+ovSc7ej9s9xdSE636DfdioLf4U1+ggi1dmEJvyCz972s7XcHxmYbC3kz5TI2pNKHZrBwpVIBm7DiFX+JSt1oYyYu+l+NiBey3Gy6RrDLu1A4CFy59CqdayLH0n+sQtKNUa34Ue/CgWvrEDuajkmZc+or70JOnP/0nqcQ+O8dEhjBVnSNzyx2nN1YWoDJDmfaZGaos/Zaivm6kJJ3i9yEUlAZoQ5i1ZxZrs/SjVWr+9fwALn0jiAcs74gAAAABJRU5ErkJggg==",
+        "sha256": "4bc532f1422a1eaceeb613e1566aca3ac6204a41af262047a3400c9bb3ee6410",
+        "box": [
+          9,
+          3,
+          47,
+          21
+        ],
+        "expected_size": [
+          38,
+          18
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_01.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "2609acf5ff2a2dbefb4f5feeab608e0652de08b8eb4128492478276c502c265a",
+      "legacy_sha256": "733f76ba6af2f2a9f825b66d2ac8dbabe6bbfb6edbc8a358baf4ba6712150f2c",
+      "current_sha256": "3ad7245ca2574de37649e4cdad562b080a5dc318aeba99aede27358be232a621",
+      "current_rgba_sha256": "e4c5e566abb75c538683b6446054c5c61fc47e004426584c8c5dfe1b96e558e4",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAE8AAAAVCAYAAAAHIbMXAAAFS0lEQVR42tWYe4iVRRjGf2fP7rrrNdG8JkjlihZlRahpEZNOlCmEkEyZWZkiZGUEoXmhrEAKtbRCu1ApTYRFgf801WClYQnVhiS5axe1tnKzvOzNPXtO/zwffBxcw9iFswPD+b73+2a+eZ/zPO/7zmToouasKfMh5p01Y4AdQA3wnA/xIWdNf6Ai9XrhDFNkUtdNPsTWovkN8A4wCJjnQ9wq+xDgG6AO2O5D3OSsyfoQO+jmVt6VkzlryopAqJItABPPYaqlwAaNHQWcBnoVg+6syQCzgBHq9c6acqDSWXO6aM5CVwPaZeD5EPNyqC1lbhYbTwL/AL0FQIuuO4As0CpwslpT4mQ/4FPgd+AtIJes21lT7kPMOWvmyPYnsN6HmEu91zOY56zpDVwIDATyMo9x1lwCPA08CVwNtAEbgF+A84BG4BrgDoF1QjJM1jcIqNf7STsm4C7SWAT4eGfNuE5Cwwkf4kelKtuLgXeBPWIWwC3AaIG3R46WAeOBLT7EBmdNDTAf6K8xq3yIu3RdAfSVJGcK3AIwOyXZKqAdGK6Y2Fk7CgwpVfCGCsD9KVsOuBS4HVgADADuBW4Dapw1O4C7FNcA1gObnTUVGjtc9nHqCaPuBG6VzEklo1aBiRjeK3X9cyknjIFAE3AEGCnb+0ADsM2H+AewwFlzFHgEmKCOEsIqH+LaolBwuUJAWVFWLoiRBd0/C0wCpgIvi8VzgKeAG/SspLPtUMWdxlTGrfchLnPWZJ01E4EbgesERuJ4h+5nOmtGSN77gV8Bq2drdL9OieYxsXIJsBdYC3ytxLIVuEnff0NhY5L+oJIFb6Rk05Cat9JZs1oyHZiSIcBh4DPFrX7AFPX5YvAaOT8I2AIMlvx6Az9I4tOBB/XuKGC3vj9V3+iTiqXtXQ1eWRfOdYHiVEMqFjWLMeNTwNXJYQusBgywDDig5/0F1A4f4ofAbB/iEYGYZPE+KqKvBaYBi2Tfrvh3hf7I5tRa2koZvIUK6nWpBQ/wIb4i5rwIXOZDrAE2AxuBWrHmVR/iWElsETDfh3jYWXOl5LwQmCeGArzkrGkCXgeWS/71wPMqxvsC3wLHgOpUXKVUi+TmVJGcKaq1libycdYME4uGSVbDgNHOmqwc/AA4rt3FA8rGxa2PfmekGH6/WDdLtn0+xEZnTXUqE5cm8+Rs8R41+XMelZyTvk8lDMq4X8n+m4L+Eu1YDqVY05qSbb1qugbgFLBSEp8M3Kwk9J3ere4Jsj1ba5Lz7XKiPcXKgu4TgDpSLNkFvK2YuBE4nvwZPsQ5wN3AYh/iOmdNL7GvUtn6E+1zy7qLeeXdDFpOctwFrJQjOcWkBcqQh4BtwN9ibQXwpU5pgg4VcNZMAe5JkoqzpkJsS9pcYLaud/oQv1eISMBr6WngoZOML9TTMp8u8H70Ia7oJBRktUtoF+BJ6/Ahtjtrqn2ILc6aySqI8yrS33TWVGlMRU8Fr8VZc5Xqt+SkJK+smWzJRjtrVigzJsVzAdjtQ6x11pzWIUD6OKmgM7sWZ80E4DUV6a3AWh/iXoE/VfviHinbkzocWC65ZlI7i6wYNVLPC6lkk5HMaztbtw+xw1kzDdgEjFUs3Q9cL1bnU2VLXvVmjwAvr54DzlcQrzzHOQac5dlxZ819Oq0ZLFut4uiWor1ssjfe2RPAy6g8KJNkngBeKKr7MmcYV3z+9tdZvlEFfAw8rvsDwFwfYp2z5nOBl5N/OeBhH+KBUi6SkxrsoGq3LNDmQzz1H0D8n1bpQ/zJWTNDhwKLfYgHdcb3DPCeQGsCjvoQG7tDXv8CYdvaqd7k6eIAAAAASUVORK5CYII=",
+        "sha256": "6cc3a9a4973614963bcfe075987575754e0c6e9befc197fe9cc1820f8b198c1f",
+        "box": [
+          11,
+          1,
+          90,
+          22
+        ],
+        "expected_size": [
+          79,
+          21
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_02.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "8f6e0e194fa45d56f1759bd0215d4a79f6af186cfa8a93cf5907e72fe5eba557",
+      "legacy_sha256": "d0933b9bf6a4e628bea7d29c7c091df0c390677d019f23900db4766e0b015a53",
+      "current_sha256": "37e8506208012e6c55e474fc2b8274607db16907028378b54ac0871a98ad1f04",
+      "current_rgba_sha256": "a822fce7fc54d2556e746f130081d15e6bb26137adf8d0c90d6bd62c48bd9299",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAE8AAAAVCAYAAAAHIbMXAAAFS0lEQVR42tWYe4iVRRjGf2fP7rrrNdG8JkjlihZlRahpEZNOlCmEkEyZWZkiZGUEoXmhrEAKtbRCu1ApTYRFgf801WClYQnVhiS5axe1tnKzvOzNPXtO/zwffBxcw9iFswPD+b73+2a+eZ/zPO/7zmToouasKfMh5p01Y4AdQA3wnA/xIWdNf6Ai9XrhDFNkUtdNPsTWovkN8A4wCJjnQ9wq+xDgG6AO2O5D3OSsyfoQO+jmVt6VkzlryopAqJItABPPYaqlwAaNHQWcBnoVg+6syQCzgBHq9c6acqDSWXO6aM5CVwPaZeD5EPNyqC1lbhYbTwL/AL0FQIuuO4As0CpwslpT4mQ/4FPgd+AtIJes21lT7kPMOWvmyPYnsN6HmEu91zOY56zpDVwIDATyMo9x1lwCPA08CVwNtAEbgF+A84BG4BrgDoF1QjJM1jcIqNf7STsm4C7SWAT4eGfNuE5Cwwkf4kelKtuLgXeBPWIWwC3AaIG3R46WAeOBLT7EBmdNDTAf6K8xq3yIu3RdAfSVJGcK3AIwOyXZKqAdGK6Y2Fk7CgwpVfCGCsD9KVsOuBS4HVgADADuBW4Dapw1O4C7FNcA1gObnTUVGjtc9nHqCaPuBG6VzEklo1aBiRjeK3X9cyknjIFAE3AEGCnb+0ADsM2H+AewwFlzFHgEmKCOEsIqH+LaolBwuUJAWVFWLoiRBd0/C0wCpgIvi8VzgKeAG/SspLPtUMWdxlTGrfchLnPWZJ01E4EbgesERuJ4h+5nOmtGSN77gV8Bq2drdL9OieYxsXIJsBdYC3ytxLIVuEnff0NhY5L+oJIFb6Rk05Cat9JZs1oyHZiSIcBh4DPFrX7AFPX5YvAaOT8I2AIMlvx6Az9I4tOBB/XuKGC3vj9V3+iTiqXtXQ1eWRfOdYHiVEMqFjWLMeNTwNXJYQusBgywDDig5/0F1A4f4ofAbB/iEYGYZPE+KqKvBaYBi2Tfrvh3hf7I5tRa2koZvIUK6nWpBQ/wIb4i5rwIXOZDrAE2AxuBWrHmVR/iWElsETDfh3jYWXOl5LwQmCeGArzkrGkCXgeWS/71wPMqxvsC3wLHgOpUXKVUi+TmVJGcKaq1libycdYME4uGSVbDgNHOmqwc/AA4rt3FA8rGxa2PfmekGH6/WDdLtn0+xEZnTXUqE5cm8+Rs8R41+XMelZyTvk8lDMq4X8n+m4L+Eu1YDqVY05qSbb1qugbgFLBSEp8M3Kwk9J3ere4Jsj1ba5Lz7XKiPcXKgu4TgDpSLNkFvK2YuBE4nvwZPsQ5wN3AYh/iOmdNL7GvUtn6E+1zy7qLeeXdDFpOctwFrJQjOcWkBcqQh4BtwN9ibQXwpU5pgg4VcNZMAe5JkoqzpkJsS9pcYLaud/oQv1eISMBr6WngoZOML9TTMp8u8H70Ia7oJBRktUtoF+BJ6/Ahtjtrqn2ILc6aySqI8yrS33TWVGlMRU8Fr8VZc5Xqt+SkJK+smWzJRjtrVigzJsVzAdjtQ6x11pzWIUD6OKmgM7sWZ80E4DUV6a3AWh/iXoE/VfviHinbkzocWC65ZlI7i6wYNVLPC6lkk5HMaztbtw+xw1kzDdgEjFUs3Q9cL1bnU2VLXvVmjwAvr54DzlcQrzzHOQac5dlxZ819Oq0ZLFut4uiWor1ssjfe2RPAy6g8KJNkngBeKKr7MmcYV3z+9tdZvlEFfAw8rvsDwFwfYp2z5nOBl5N/OeBhH+KBUi6SkxrsoGq3LNDmQzz1H0D8n1bpQ/zJWTNDhwKLfYgHdcb3DPCeQGsCjvoQG7tDXv8CYdvaqd7k6eIAAAAASUVORK5CYII=",
+        "sha256": "6cc3a9a4973614963bcfe075987575754e0c6e9befc197fe9cc1820f8b198c1f",
+        "box": [
+          11,
+          1,
+          90,
+          22
+        ],
+        "expected_size": [
+          79,
+          21
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_03.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "000ed528c36541c879a7b60bbf7eeb6ac8730dcb33c0f227f02b2c91c3072147",
+      "legacy_sha256": "801870196ec6631cd9be2b6fa50080a0c504c95097316fe5b53ff29188f261d3",
+      "current_sha256": "d80520b6e45cff324d2ffdb542d9b6eb697e50c1e32a7e8eccb508bf2cdc44c2",
+      "current_rgba_sha256": "be87a036ff5b9599a60f0289d31c99a78d5edd94955ba604a71d08c95ebc24cf",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAE8AAAAXCAYAAABK6RIcAAAFXklEQVR42u2Ye4iVRRjGf7tnd931mmheE6RyRZOyItS0iFEnyjRCSKbMrEwRsjKC0LxQViCFWlqRXaiUJsKiwH+aarDSsIRqQ5LctYtaW7lZXvbmnj2nf54PPg6uYezSWWhgON/3ft/MN+9znud935kSOqk5a0p9iDlnzShgO1ANPO1DvN9Z0xcoT72eP80UJanrRh9iS8H8BngLGADM8yFukX0Q8BVQC2zzIW5y1mR8iO10cSvrzMmcNaUFIFTKFoAJZzHVUmCDxo4ATgE9CkF31pQAs4Bh6nXOmjKgwllzqmDOfGcD2mng+RBzcqg1ZW4SG08AfwE9BUCzrtuBDNAicDJaU+JkH+Bj4FfgDSCbrNtZU+ZDzDpr5sj2O7Deh5hNvdc9mOes6QmcD/QHcjKPctZcBDwBPAZcAbQCG4CfgHOABuBK4FaBdVwyTNY3AKjT+0k7KuAu0FgE+FhnzZgOQsNxH+IHxSrbC4G3gd1iFsANwEiBt1uOlgJjgc0+xHpnTTUwH+irMat8iDt1XQ70liRnCtw8MDsl2UqgDRiqmNhROwIMKlbwBgvAfSlbFhgH3AIsAPoBdwE3A9XOmu3A7YprAOuBF5w15Ro7VPYx6gmjbgNuksxJJaMWgYkY3iN1/WMxJ4z+QCNwGBgu27tAPbDVh/gbsMBZcwR4EBivjhLCKh/i2oJQcIlCQGlBVs6LkXndPwVMBKYAL4rFc4DHgal6VtTZdrDiTkMq49b5EJc5azLOmgnAtcDVAiNxvF33M501wyTvfcDPgNWzNbpfp0TzsFi5BNgDrAW+VGLZAlyn77+msDFRf1DRgjdcsqlPzVvhrFktmfZPyRDgEPCJ4lYfYLL6fDF4jZwfAGwGBkp+PYHvJPHpwH16dwSwS9+fom/0SsXSts4Gr7QT5zpPcao+FYuaxJixKeBq5bAFVgMGWAbs1/O+Amq7D/F9YLYP8bBATLJ4LxXRVwHTgEWyb1P8u1R/ZFNqLa3FDN5CBfXa1IL7+RBfEnOeAy72IVYDLwAbgRqx5mUf4mhJbBEw34d4yFlzmeS8EJgnhgI876xpBF4Flkv+dcAzKsZ7A18DR4GqVFylWIvkplSRXFJQay1N5OOsGSIWDZGshgAjnTUZOfgecEy7i3uVjQtbL/3OSDH8HrFulmx7fYgNzpqqVCYuTubJ2cI9avLnPCQ5J32vShiUcb+Q/RcF/SXasRxMsaYlJds61XT1wElgpSQ+CbheSegbvVvVHWR7ptYo59vkRFuKlXndJwC1p1iyE3hTMXEjcCz5M3yIc4A7gMU+xHXOmh5iX4Wy9Ufa55Z2FfPKuhi0rOS4E1gpR7KKSQuUIQ8CW4E/xdpy4HOd0gQdKuCsmQzcmSQVZ0252Ja0ucBsXe/wIX6rEJGA19zdwEMnGZ+pp2U+XeB970Nc0UEoyGiX0CbAk9buQ2xz1lT5EJudNZNUEOdUpL/urKnUmPLuCl6zs+Zy1W/JSUlOWTPZko101qxQZkyK5zywy4dY46w5pUOA9HFSXmd2zc6a8cArKtJbgLU+xD0Cf4r2xd1Stid0OLBcci1J7SwyYtRwPc+nkk2JZF7T0bp9iO3OmmnAJmC0Yuk+4BqxOpcqW3KqN7sFeDn1LHCugnjFWc7R7wzPjjlr7tZpzUDZahRHNxfsZZO98Y7uAF6JyoNSSeZR4NmCuq/kNOMKz9/+OMM3KoEPgUd0vx+Y60OsddZ8KvCy8i8LPOBD3F/MRXJSgx1Q7ZYBWn2IJ/8BiH/TKnyIPzhrZuhQYLEP8YDO+J4E3hFojcARH2ID/7cibfl8vtP7jVPHlXXFvP/Vdwvb3x7CsGdgF+Z/AAAAAElFTkSuQmCC",
+        "sha256": "5292f4f5a4ef79817510f7459dfe9ca292069058a71b1f2e89bcd27ca3771344",
+        "box": [
+          11,
+          1,
+          90,
+          24
+        ],
+        "expected_size": [
+          79,
+          23
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_04.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "80790c1777dc41579b21da655a99bbc170baa44fd57eb00474aa18f4ea6752f5",
+      "legacy_sha256": "283ca93e913a5a8e84ac6c1f4787fef2bb20cbe2e7cce755c97cd98ed60f4fd4",
+      "current_sha256": "540b409515d65f9dd299dbe4e5c11a15ec9b6421fface821e7c535b9acdeeddb",
+      "current_rgba_sha256": "a1c93ecc3201816e71b7d7ccdc41884090077669eb13405baeeffd3beb9d15c3",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAE8AAAAXCAYAAABK6RIcAAAFXklEQVR42u2Ye4iVRRjGf7tnd931mmheE6RyRZOyItS0iFEnyjRCSKbMrEwRsjKC0LxQViCFWlqRXaiUJsKiwH+aarDSsIRqQ5LctYtaW7lZXvbmnj2nf54PPg6uYezSWWhgON/3ft/MN+9znud935kSOqk5a0p9iDlnzShgO1ANPO1DvN9Z0xcoT72eP80UJanrRh9iS8H8BngLGADM8yFukX0Q8BVQC2zzIW5y1mR8iO10cSvrzMmcNaUFIFTKFoAJZzHVUmCDxo4ATgE9CkF31pQAs4Bh6nXOmjKgwllzqmDOfGcD2mng+RBzcqg1ZW4SG08AfwE9BUCzrtuBDNAicDJaU+JkH+Bj4FfgDSCbrNtZU+ZDzDpr5sj2O7Deh5hNvdc9mOes6QmcD/QHcjKPctZcBDwBPAZcAbQCG4CfgHOABuBK4FaBdVwyTNY3AKjT+0k7KuAu0FgE+FhnzZgOQsNxH+IHxSrbC4G3gd1iFsANwEiBt1uOlgJjgc0+xHpnTTUwH+irMat8iDt1XQ70liRnCtw8MDsl2UqgDRiqmNhROwIMKlbwBgvAfSlbFhgH3AIsAPoBdwE3A9XOmu3A7YprAOuBF5w15Ro7VPYx6gmjbgNuksxJJaMWgYkY3iN1/WMxJ4z+QCNwGBgu27tAPbDVh/gbsMBZcwR4EBivjhLCKh/i2oJQcIlCQGlBVs6LkXndPwVMBKYAL4rFc4DHgal6VtTZdrDiTkMq49b5EJc5azLOmgnAtcDVAiNxvF33M501wyTvfcDPgNWzNbpfp0TzsFi5BNgDrAW+VGLZAlyn77+msDFRf1DRgjdcsqlPzVvhrFktmfZPyRDgEPCJ4lYfYLL6fDF4jZwfAGwGBkp+PYHvJPHpwH16dwSwS9+fom/0SsXSts4Gr7QT5zpPcao+FYuaxJixKeBq5bAFVgMGWAbs1/O+Amq7D/F9YLYP8bBATLJ4LxXRVwHTgEWyb1P8u1R/ZFNqLa3FDN5CBfXa1IL7+RBfEnOeAy72IVYDLwAbgRqx5mUf4mhJbBEw34d4yFlzmeS8EJgnhgI876xpBF4Flkv+dcAzKsZ7A18DR4GqVFylWIvkplSRXFJQay1N5OOsGSIWDZGshgAjnTUZOfgecEy7i3uVjQtbL/3OSDH8HrFulmx7fYgNzpqqVCYuTubJ2cI9avLnPCQ5J32vShiUcb+Q/RcF/SXasRxMsaYlJds61XT1wElgpSQ+CbheSegbvVvVHWR7ptYo59vkRFuKlXndJwC1p1iyE3hTMXEjcCz5M3yIc4A7gMU+xHXOmh5iX4Wy9Ufa55Z2FfPKuhi0rOS4E1gpR7KKSQuUIQ8CW4E/xdpy4HOd0gQdKuCsmQzcmSQVZ0252Ja0ucBsXe/wIX6rEJGA19zdwEMnGZ+pp2U+XeB970Nc0UEoyGiX0CbAk9buQ2xz1lT5EJudNZNUEOdUpL/urKnUmPLuCl6zs+Zy1W/JSUlOWTPZko101qxQZkyK5zywy4dY46w5pUOA9HFSXmd2zc6a8cArKtJbgLU+xD0Cf4r2xd1Stid0OLBcci1J7SwyYtRwPc+nkk2JZF7T0bp9iO3OmmnAJmC0Yuk+4BqxOpcqW3KqN7sFeDn1LHCugnjFWc7R7wzPjjlr7tZpzUDZahRHNxfsZZO98Y7uAF6JyoNSSeZR4NmCuq/kNOMKz9/+OMM3KoEPgUd0vx+Y60OsddZ8KvCy8i8LPOBD3F/MRXJSgx1Q7ZYBWn2IJ/8BiH/TKnyIPzhrZuhQYLEP8YDO+J4E3hFojcARH2ID/7cibfl8vtP7jVPHlXXFvP/Vdwvb3x7CsGdgF+Z/AAAAAElFTkSuQmCC",
+        "sha256": "5292f4f5a4ef79817510f7459dfe9ca292069058a71b1f2e89bcd27ca3771344",
+        "box": [
+          11,
+          1,
+          90,
+          24
+        ],
+        "expected_size": [
+          79,
+          23
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_05.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "f5abf6ce121126c05ce6ae9f545eb117698eed8d0218439dcfa2030d10926b19",
+      "legacy_sha256": "2d7335c85f4879ed74e683fded9dc366af21576e7b00c12ba9082f6e393142d5",
+      "current_sha256": "10d81c545fbf9117f9de3f40ceee14bafc377cd247bc8e4d186c6f9e455a9deb",
+      "current_rgba_sha256": "e5cbeca5881f27bf46935299722cc722a3d62f137e2801c563da50d4ce7aaf6a",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "3f541689f34f0b8c73abf0a83b90e1f8fc9020e16b653f167ef3d9c24708852f",
+        "box": [
+          11,
+          1,
+          90,
+          26
+        ],
+        "expected_size": [
+          79,
+          25
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_06.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "8dfbadd48f41db591c514f22e21297edc4f65e983b55bcf5fc4c782772c6ce4e",
+      "legacy_sha256": "7b4e41ef1230be7da51b9d19315047e0ac249268ad531e73a7999408074928f9",
+      "current_sha256": "53209d5fe486b072cb44af9ac6d66fec04566f5825ce0f1cbd2b83e9772ef3d2",
+      "current_rgba_sha256": "89a158d35ed9bea98c05844e402c2d948a91336a851d0ff19bdf4d591ecc90fa",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "a147018d1129b969b14cf75fccae622aaa6521f8fcd15dc9072a16925426f084",
+        "box": [
+          11,
+          1,
+          90,
+          26
+        ],
+        "expected_size": [
+          79,
+          25
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_07.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "3a747423708a7e74ad19d7fcedf44dc033d23c16452c49ff1e5cd890a5a16aec",
+      "legacy_sha256": "4bde7259a9f614ad30fd471991e2565414638a50ddcb570e3167d4a675b3d91f",
+      "current_sha256": "3923fa2068521dc5cb09a09ca2329cac1423928ba72f9fec54ab11b6f9e2e0dc",
+      "current_rgba_sha256": "bbbb04cbade77f9f28de2b224804a5f5a12bee0d56942ab2710a74d4836c6fb3",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAE8AAAAVCAYAAAAHIbMXAAAFS0lEQVR42tWYe4iVRRjGf2fP7rrrNdG8JkjlihZlRahpEZNOlCmEkEyZWZkiZGUEoXmhrEAKtbRCu1ApTYRFgf801WClYQnVhiS5axe1tnKzvOzNPXtO/zwffBxcw9iFswPD+b73+2a+eZ/zPO/7zmToouasKfMh5p01Y4AdQA3wnA/xIWdNf6Ai9XrhDFNkUtdNPsTWovkN8A4wCJjnQ9wq+xDgG6AO2O5D3OSsyfoQO+jmVt6VkzlryopAqJItABPPYaqlwAaNHQWcBnoVg+6syQCzgBHq9c6acqDSWXO6aM5CVwPaZeD5EPNyqC1lbhYbTwL/AL0FQIuuO4As0CpwslpT4mQ/4FPgd+AtIJes21lT7kPMOWvmyPYnsN6HmEu91zOY56zpDVwIDATyMo9x1lwCPA08CVwNtAEbgF+A84BG4BrgDoF1QjJM1jcIqNf7STsm4C7SWAT4eGfNuE5Cwwkf4kelKtuLgXeBPWIWwC3AaIG3R46WAeOBLT7EBmdNDTAf6K8xq3yIu3RdAfSVJGcK3AIwOyXZKqAdGK6Y2Fk7CgwpVfCGCsD9KVsOuBS4HVgADADuBW4Dapw1O4C7FNcA1gObnTUVGjtc9nHqCaPuBG6VzEklo1aBiRjeK3X9cyknjIFAE3AEGCnb+0ADsM2H+AewwFlzFHgEmKCOEsIqH+LaolBwuUJAWVFWLoiRBd0/C0wCpgIvi8VzgKeAG/SspLPtUMWdxlTGrfchLnPWZJ01E4EbgesERuJ4h+5nOmtGSN77gV8Bq2drdL9OieYxsXIJsBdYC3ytxLIVuEnff0NhY5L+oJIFb6Rk05Cat9JZs1oyHZiSIcBh4DPFrX7AFPX5YvAaOT8I2AIMlvx6Az9I4tOBB/XuKGC3vj9V3+iTiqXtXQ1eWRfOdYHiVEMqFjWLMeNTwNXJYQusBgywDDig5/0F1A4f4ofAbB/iEYGYZPE+KqKvBaYBi2Tfrvh3hf7I5tRa2koZvIUK6nWpBQ/wIb4i5rwIXOZDrAE2AxuBWrHmVR/iWElsETDfh3jYWXOl5LwQmCeGArzkrGkCXgeWS/71wPMqxvsC3wLHgOpUXKVUi+TmVJGcKaq1libycdYME4uGSVbDgNHOmqwc/AA4rt3FA8rGxa2PfmekGH6/WDdLtn0+xEZnTXUqE5cm8+Rs8R41+XMelZyTvk8lDMq4X8n+m4L+Eu1YDqVY05qSbb1qugbgFLBSEp8M3Kwk9J3ere4Jsj1ba5Lz7XKiPcXKgu4TgDpSLNkFvK2YuBE4nvwZPsQ5wN3AYh/iOmdNL7GvUtn6E+1zy7qLeeXdDFpOctwFrJQjOcWkBcqQh4BtwN9ibQXwpU5pgg4VcNZMAe5JkoqzpkJsS9pcYLaud/oQv1eISMBr6WngoZOML9TTMp8u8H70Ia7oJBRktUtoF+BJ6/Ahtjtrqn2ILc6aySqI8yrS33TWVGlMRU8Fr8VZc5Xqt+SkJK+smWzJRjtrVigzJsVzAdjtQ6x11pzWIUD6OKmgM7sWZ80E4DUV6a3AWh/iXoE/VfviHinbkzocWC65ZlI7i6wYNVLPC6lkk5HMaztbtw+xw1kzDdgEjFUs3Q9cL1bnU2VLXvVmjwAvr54DzlcQrzzHOQac5dlxZ819Oq0ZLFut4uiWor1ssjfe2RPAy6g8KJNkngBeKKr7MmcYV3z+9tdZvlEFfAw8rvsDwFwfYp2z5nOBl5N/OeBhH+KBUi6SkxrsoGq3LNDmQzz1H0D8n1bpQ/zJWTNDhwKLfYgHdcb3DPCeQGsCjvoQG7tDXv8CYdvaqd7k6eIAAAAASUVORK5CYII=",
+        "sha256": "6cc3a9a4973614963bcfe075987575754e0c6e9befc197fe9cc1820f8b198c1f",
+        "box": [
+          11,
+          1,
+          90,
+          22
+        ],
+        "expected_size": [
+          79,
+          21
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_08.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "8f6e0e194fa45d56f1759bd0215d4a79f6af186cfa8a93cf5907e72fe5eba557",
+      "legacy_sha256": "d0933b9bf6a4e628bea7d29c7c091df0c390677d019f23900db4766e0b015a53",
+      "current_sha256": "37e8506208012e6c55e474fc2b8274607db16907028378b54ac0871a98ad1f04",
+      "current_rgba_sha256": "a822fce7fc54d2556e746f130081d15e6bb26137adf8d0c90d6bd62c48bd9299",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAE8AAAAVCAYAAAAHIbMXAAAFS0lEQVR42tWYe4iVRRjGf2fP7rrrNdG8JkjlihZlRahpEZNOlCmEkEyZWZkiZGUEoXmhrEAKtbRCu1ApTYRFgf801WClYQnVhiS5axe1tnKzvOzNPXtO/zwffBxcw9iFswPD+b73+2a+eZ/zPO/7zmToouasKfMh5p01Y4AdQA3wnA/xIWdNf6Ai9XrhDFNkUtdNPsTWovkN8A4wCJjnQ9wq+xDgG6AO2O5D3OSsyfoQO+jmVt6VkzlryopAqJItABPPYaqlwAaNHQWcBnoVg+6syQCzgBHq9c6acqDSWXO6aM5CVwPaZeD5EPNyqC1lbhYbTwL/AL0FQIuuO4As0CpwslpT4mQ/4FPgd+AtIJes21lT7kPMOWvmyPYnsN6HmEu91zOY56zpDVwIDATyMo9x1lwCPA08CVwNtAEbgF+A84BG4BrgDoF1QjJM1jcIqNf7STsm4C7SWAT4eGfNuE5Cwwkf4kelKtuLgXeBPWIWwC3AaIG3R46WAeOBLT7EBmdNDTAf6K8xq3yIu3RdAfSVJGcK3AIwOyXZKqAdGK6Y2Fk7CgwpVfCGCsD9KVsOuBS4HVgADADuBW4Dapw1O4C7FNcA1gObnTUVGjtc9nHqCaPuBG6VzEklo1aBiRjeK3X9cyknjIFAE3AEGCnb+0ADsM2H+AewwFlzFHgEmKCOEsIqH+LaolBwuUJAWVFWLoiRBd0/C0wCpgIvi8VzgKeAG/SspLPtUMWdxlTGrfchLnPWZJ01E4EbgesERuJ4h+5nOmtGSN77gV8Bq2drdL9OieYxsXIJsBdYC3ytxLIVuEnff0NhY5L+oJIFb6Rk05Cat9JZs1oyHZiSIcBh4DPFrX7AFPX5YvAaOT8I2AIMlvx6Az9I4tOBB/XuKGC3vj9V3+iTiqXtXQ1eWRfOdYHiVEMqFjWLMeNTwNXJYQusBgywDDig5/0F1A4f4ofAbB/iEYGYZPE+KqKvBaYBi2Tfrvh3hf7I5tRa2koZvIUK6nWpBQ/wIb4i5rwIXOZDrAE2AxuBWrHmVR/iWElsETDfh3jYWXOl5LwQmCeGArzkrGkCXgeWS/71wPMqxvsC3wLHgOpUXKVUi+TmVJGcKaq1libycdYME4uGSVbDgNHOmqwc/AA4rt3FA8rGxa2PfmekGH6/WDdLtn0+xEZnTXUqE5cm8+Rs8R41+XMelZyTvk8lDMq4X8n+m4L+Eu1YDqVY05qSbb1qugbgFLBSEp8M3Kwk9J3ere4Jsj1ba5Lz7XKiPcXKgu4TgDpSLNkFvK2YuBE4nvwZPsQ5wN3AYh/iOmdNL7GvUtn6E+1zy7qLeeXdDFpOctwFrJQjOcWkBcqQh4BtwN9ibQXwpU5pgg4VcNZMAe5JkoqzpkJsS9pcYLaud/oQv1eISMBr6WngoZOML9TTMp8u8H70Ia7oJBRktUtoF+BJ6/Ahtjtrqn2ILc6aySqI8yrS33TWVGlMRU8Fr8VZc5Xqt+SkJK+smWzJRjtrVigzJsVzAdjtQ6x11pzWIUD6OKmgM7sWZ80E4DUV6a3AWh/iXoE/VfviHinbkzocWC65ZlI7i6wYNVLPC6lkk5HMaztbtw+xw1kzDdgEjFUs3Q9cL1bnU2VLXvVmjwAvr54DzlcQrzzHOQac5dlxZ819Oq0ZLFut4uiWor1ssjfe2RPAy6g8KJNkngBeKKr7MmcYV3z+9tdZvlEFfAw8rvsDwFwfYp2z5nOBl5N/OeBhH+KBUi6SkxrsoGq3LNDmQzz1H0D8n1bpQ/zJWTNDhwKLfYgHdcb3DPCeQGsCjvoQG7tDXv8CYdvaqd7k6eIAAAAASUVORK5CYII=",
+        "sha256": "6cc3a9a4973614963bcfe075987575754e0c6e9befc197fe9cc1820f8b198c1f",
+        "box": [
+          11,
+          1,
+          90,
+          22
+        ],
+        "expected_size": [
+          79,
+          21
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_09.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "b713c33db077a2e89df06fc01d748b09dd2f300109d3b366af45832ed9ff281a",
+      "legacy_sha256": "6de39e0fac90ad345406ba437475e3ad87153a6be895560b4a4949471adab928",
+      "current_sha256": "793cb87257416df90e5e3190feb1ddb38be9620d30e59f56fbbf2e14a0012c13",
+      "current_rgba_sha256": "b05202cc8682af8dcbcef5e7e44b8521d00b230d8713caa515d58a3eba961ebe",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "89372c6757e5f8e2b1d2a4d68d3c8345c9e9a5ca79a50e783518bc782f5c911b",
+        "box": [
+          11,
+          1,
+          90,
+          26
+        ],
+        "expected_size": [
+          79,
+          25
+        ]
+      }
+    },
+    {
+      "path": "pictures/system/dungeon_map/monster_10.rpgmvp",
+      "operation": "paste_patch",
+      "source_sha256": "8dfbadd48f41db591c514f22e21297edc4f65e983b55bcf5fc4c782772c6ce4e",
+      "legacy_sha256": "7b4e41ef1230be7da51b9d19315047e0ac249268ad531e73a7999408074928f9",
+      "current_sha256": "53209d5fe486b072cb44af9ac6d66fec04566f5825ce0f1cbd2b83e9772ef3d2",
+      "current_rgba_sha256": "89a158d35ed9bea98c05844e402c2d948a91336a851d0ff19bdf4d591ecc90fa",
+      "patch": {
+        "encoding": "base64-png",
+        "data": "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",
+        "sha256": "a147018d1129b969b14cf75fccae622aaa6521f8fcd15dc9072a16925426f084",
+        "box": [
+          11,
+          1,
+          90,
+          26
+        ],
+        "expected_size": [
+          79,
+          25
+        ]
+      }
+    }
+  ]
+}

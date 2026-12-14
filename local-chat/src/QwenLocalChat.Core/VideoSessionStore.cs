@@ -17,6 +17,7 @@ public sealed class VideoSessionStore(string path)
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
@@ -114,6 +115,11 @@ public sealed class VideoSessionStore(string path)
         ReferenceImagePaths = session.ReferenceImagePaths,
         ReferenceVideoPaths = session.ReferenceVideoPaths,
         ReferenceAudioPaths = session.ReferenceAudioPaths,
+        Versions = session.Versions.Count == 0 ? null : session.Versions,
+        SelectedVersionId = session.SelectedVersionId,
+        DraftSourceId = session.DraftSourceId,
+        DraftContinuation = session.DraftContinuation,
+        PreviousDraft = session.PreviousDraft,
         LastOutputPath = session.LastOutputPath,
         LastStatus = session.LastStatus,
         LastError = session.LastError,
@@ -125,6 +131,7 @@ public sealed class VideoSessionStore(string path)
         ExtraMusic = session.ExtraMusic,
         ExtraIdentity = session.ExtraIdentity,
         AssembledOverride = session.AssembledOverride,
+        PromptTagSources = session.PromptTagSources,
         Width = session.JobOverrides?.Width,
         Height = session.JobOverrides?.Height,
         DurationSeconds = session.JobOverrides?.DurationSeconds,
@@ -133,6 +140,10 @@ public sealed class VideoSessionStore(string path)
         RandomSeed = session.JobOverrides?.RandomSeed,
         LoraEnabled = session.JobOverrides?.LoraEnabled,
         LoraStrength = session.JobOverrides?.LoraStrength,
+        Workflow = session.JobOverrides?.Workflow,
+        QualityMode = session.JobOverrides?.QualityMode,
+        AutomaticMedia = session.JobOverrides?.AutomaticMedia,
+        AutomaticDuration = session.JobOverrides?.AutomaticDuration,
     };
 
     private static VideoSession? ToSession(SessionDto dto)
@@ -143,7 +154,7 @@ public sealed class VideoSessionStore(string path)
         VideoGenerationOverrides? overrides = null;
         if (dto.Width is not null || dto.Height is not null || dto.DurationSeconds is not null
             || dto.Steps is not null || dto.Seed is not null || dto.RandomSeed is not null
-            || dto.LoraEnabled is not null || dto.LoraStrength is not null)
+            || dto.LoraEnabled is not null || dto.LoraStrength is not null || dto.Workflow is not null || dto.QualityMode is not null)
         {
             overrides = new VideoGenerationOverrides
             {
@@ -155,10 +166,14 @@ public sealed class VideoSessionStore(string path)
                 RandomSeed = dto.RandomSeed,
                 LoraEnabled = dto.LoraEnabled,
                 LoraStrength = dto.LoraStrength,
+                Workflow = dto.Workflow,
+                QualityMode = dto.QualityMode,
+                AutomaticMedia = dto.AutomaticMedia,
+                AutomaticDuration = dto.AutomaticDuration,
             };
         }
 
-        return new VideoSession
+        var session = new VideoSession
         {
             Id = dto.Id.Trim(),
             Title = string.IsNullOrWhiteSpace(dto.Title) ? VideoSession.EmptyTitle : dto.Title.Trim(),
@@ -176,6 +191,9 @@ public sealed class VideoSessionStore(string path)
             ReferenceAudioPaths = VideoSession.NormalizeStoredPaths(dto.ReferenceAudioPaths, null),
             JobOverrides = overrides,
             LastOutputPath = dto.LastOutputPath,
+            DraftSourceId = dto.DraftSourceId,
+            DraftContinuation = dto.DraftContinuation,
+            PreviousDraft = dto.PreviousDraft,
             LastStatus = dto.LastStatus,
             LastError = dto.LastError,
             LastPrompt = dto.LastPrompt,
@@ -186,7 +204,10 @@ public sealed class VideoSessionStore(string path)
             ExtraMusic = dto.ExtraMusic ?? "",
             ExtraIdentity = dto.ExtraIdentity ?? "",
             AssembledOverride = dto.AssembledOverride,
+            PromptTagSources = dto.PromptTagSources,
         };
+        session.LoadVersions(dto.Versions, dto.SelectedVersionId);
+        return session;
     }
 
     private sealed class SessionsDocument
@@ -239,6 +260,12 @@ public sealed class VideoSessionStore(string path)
         [JsonPropertyName("referenceAudioPaths")]
         public List<string>? ReferenceAudioPaths { get; set; }
 
+        public IReadOnlyList<VideoClipVersion>? Versions { get; set; }
+        public string? SelectedVersionId { get; set; }
+        public string? DraftSourceId { get; set; }
+        public VideoContinuation? DraftContinuation { get; set; }
+        public VideoDraftState? PreviousDraft { get; set; }
+
         [JsonPropertyName("lastOutputPath")]
         public string? LastOutputPath { get; set; }
 
@@ -272,6 +299,9 @@ public sealed class VideoSessionStore(string path)
         [JsonPropertyName("assembledOverride")]
         public string? AssembledOverride { get; set; }
 
+        [JsonPropertyName("promptTagSources")]
+        public Dictionary<string, string>? PromptTagSources { get; set; }
+
         [JsonPropertyName("width")]
         public int? Width { get; set; }
 
@@ -295,5 +325,9 @@ public sealed class VideoSessionStore(string path)
 
         [JsonPropertyName("loraStrength")]
         public double? LoraStrength { get; set; }
+        public VideoWorkflowTuning? Workflow { get; set; }
+        public string? QualityMode { get; set; }
+        public bool? AutomaticMedia { get; set; }
+        public bool? AutomaticDuration { get; set; }
     }
 }

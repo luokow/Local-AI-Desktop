@@ -46,6 +46,8 @@ public sealed class QwenServiceManager(
     HttpClient? httpClient = null) : ILocalModelService
 {
     private readonly HttpClient _http = httpClient ?? new HttpClient(new SocketsHttpHandler { UseProxy = false });
+    private readonly bool _checkLocalListener = httpClient is null && options.HealthUri.IsLoopback
+        && options.HealthUri.Port == options.Port;
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private IOwnedModelProcess? _ownedProcess;
     private bool _lastIdentityPartial;
@@ -59,6 +61,7 @@ public sealed class QwenServiceManager(
     /// With --kv-unified this is typically the shared pool size; without it, often ctx/parallel.
     /// </summary>
     public int EffectiveContextSize { get; private set; } = options.ContextSize;
+    public bool SupportsVision { get; private set; }
 
     public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
     {
@@ -232,6 +235,7 @@ public sealed class QwenServiceManager(
     /// <summary>Read live n_ctx from llama-server /props (best-effort).</summary>
     public async Task RefreshEffectiveContextSizeAsync(CancellationToken cancellationToken = default)
     {
+        SupportsVision = false;
         try
         {
             var propsUri = new Uri(options.HealthUri, "/props");
@@ -241,6 +245,9 @@ public sealed class QwenServiceManager(
             if (!response.IsSuccessStatusCode) return;
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
+            SupportsVision = document.RootElement.TryGetProperty("modalities", out var modalities)
+                && modalities.ValueKind == JsonValueKind.Object && modalities.TryGetProperty("vision", out var vision)
+                && vision.ValueKind == JsonValueKind.True;
             if (document.RootElement.TryGetProperty("default_generation_settings", out var settings)
                 && settings.TryGetProperty("n_ctx", out var nCtx)
                 && nCtx.TryGetInt32(out var value)
@@ -345,6 +352,11 @@ public sealed class QwenServiceManager(
     private async Task<bool> IsHealthyTargetAsync(CancellationToken cancellationToken)
     {
         _lastIdentityPartial = false;
+        // On Windows a cold loopback connect can consume the full health timeout
+        // before and again inside the start lock. Only skip a known absent listener.
+        // Keep the final port-conflict check, startup lock and identity checks.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_checkLocalListener && LocalServicePort.HasNoListener(options.Port)) return false;
         if (!await IsHealthyAsync(cancellationToken)) return false;
         if (!options.VerifyServiceIdentity) return true;
 

@@ -50,6 +50,44 @@ def _wait_for_failed_request(client, data):
     raise AssertionError("The deliberately unavailable text model did not report failure")
 
 
+def _reply_visible_after_reading_to_end(client, reply):
+    """Treat a reopened conversation as a reader would, rather than querying an unrealized list item."""
+    initial_scroll = client.req("transcript-scroll-state")
+    initial_bounds = client.req("rects")["bounds"].get("TranscriptList")
+    initial_reply = client.req("text-bounds", value=reply)
+    reached_end = client.req("scroll-transcript-bottom")
+    tail_scroll = client.req("transcript-scroll-state")
+    reply_bounds = client.req("text-bounds", value=reply)
+    viewport = client.req("rects")["bounds"].get("TranscriptList")
+    visible = (initial_bounds is not None and viewport is not None
+               and reached_end["offset"] >= reached_end["maximum"] - 1
+               and reply_bounds["found"])
+    if visible:
+        visible = (reply_bounds["x"] >= viewport["x"]
+                   and reply_bounds["x"] + reply_bounds["w"] <= viewport["x"] + viewport["w"]
+                   and reply_bounds["y"] >= viewport["y"]
+                   and reply_bounds["y"] + reply_bounds["h"] <= viewport["y"] + viewport["h"])
+    return {
+        "visible": visible,
+        "initialScroll": initial_scroll,
+        "initialViewport": initial_bounds,
+        "initialReplyBounds": initial_reply,
+        "tailScroll": tail_scroll,
+        "tailViewport": viewport,
+        "replyBounds": reply_bounds,
+    }
+
+
+def _persisted_session(data):
+    session = run.get(data)["sessions"][0]
+    return {
+        "id": session.get("id"),
+        "title": session.get("title"),
+        "history": [row.get("content") for row in session.get("history", [])],
+        "transcript": [row.get("text") for row in session.get("transcript", [])],
+    }
+
+
 def verify_failed_regeneration(exe, expect_old_loss, close_before_failure):
     with tempfile.TemporaryDirectory(prefix="localai-edit-regenerate-", ignore_cleanup_errors=True) as temporary:
         root = Path(temporary)
@@ -76,7 +114,9 @@ def verify_failed_regeneration(exe, expect_old_loss, close_before_failure):
             transcript = failed.get("transcript", [])
             kept_later_turn = any(row.get("content") == "第二答" for row in history)
             kept_later_visible = any(row.get("text") == "第二答" for row in transcript)
-            visible = False if close_before_failure else client.req("contains", "第二答")["contains"]
+            visible_geometry = (None if close_before_failure
+                                else _reply_visible_after_reading_to_end(client, "第二答"))
+            visible = False if visible_geometry is None else visible_geometry["visible"]
             result = {
                 "status": status,
                 "historyCount": len(history),
@@ -86,6 +126,7 @@ def verify_failed_regeneration(exe, expect_old_loss, close_before_failure):
                 "keptLaterTurn": kept_later_turn,
                 "keptLaterVisible": kept_later_visible,
                 "visibleLaterReply": visible,
+                "visibleLaterReplyGeometry": visible_geometry,
                 "editedDraft": "" if close_before_failure else client.req("value", "MessageInput")["value"],
             }
             client.stop()
@@ -93,8 +134,10 @@ def verify_failed_regeneration(exe, expect_old_loss, close_before_failure):
             try:
                 reopened.start(preserve_settings=True)
                 wait_for_workspace(reopened)
-                result["reopenedLaterReply"] = reopened.req("contains", "第二答")["contains"]
+                result["reopenedLaterReplyGeometry"] = _reply_visible_after_reading_to_end(reopened, "第二答")
+                result["reopenedLaterReply"] = result["reopenedLaterReplyGeometry"]["visible"]
                 result["reopenedEditedDraft"] = reopened.req("value", "MessageInput")["value"]
+                result["reopenedPersistedSession"] = _persisted_session(root / "local-chat/data/sessions.json")
             finally:
                 reopened.stop()
             if expect_old_loss:
@@ -109,7 +152,7 @@ def verify_failed_regeneration(exe, expect_old_loss, close_before_failure):
             return result
         finally:
             client.stop()
-            desktop[1].CloseDesktop()
+            run.close_desktop(desktop[1])
 
 
 def _wait_for_file(path, seconds=12):
@@ -163,8 +206,8 @@ def verify_successful_regeneration(exe):
             try:
                 reopened.start(preserve_settings=True)
                 wait_for_workspace(reopened)
-                assert reopened.req("contains", "first-edited")["contains"]
-                assert reopened.req("contains", "private-window-ok")["contains"]
+                result = _reply_visible_after_reading_to_end(reopened, "private-window-ok")
+                assert result["visible"], result
                 assert not reopened.req("contains", "第二答")["contains"]
             finally:
                 reopened.stop()
@@ -174,10 +217,11 @@ def verify_successful_regeneration(exe):
                 "savedHistory": [row.get("content") for row in history],
                 "savedTranscript": [row.get("text") for row in transcript],
                 "reopenedReplacement": True,
+                "reopenedReplacementGeometry": result,
             }
         finally:
             client.stop()
-            desktop[1].CloseDesktop()
+            run.close_desktop(desktop[1])
 
 
 def verify_close_during_pending_regeneration(exe, expect_old_loss):
@@ -205,8 +249,10 @@ def verify_close_during_pending_regeneration(exe, expect_old_loss):
             try:
                 reopened.start(preserve_settings=True)
                 wait_for_workspace(reopened)
-                reopened_later = reopened.req("contains", "第二答")["contains"]
+                reopened_geometry = _reply_visible_after_reading_to_end(reopened, "第二答")
+                reopened_later = reopened_geometry["visible"]
                 reopened_draft = reopened.req("value", "MessageInput")["value"]
+                reopened_persisted = _persisted_session(root / "local-chat/data/sessions.json")
             finally:
                 reopened.stop()
             result = {
@@ -214,7 +260,9 @@ def verify_close_during_pending_regeneration(exe, expect_old_loss):
                 "keptLaterTurn": kept_later_turn,
                 "keptLaterVisible": kept_later_visible,
                 "reopenedLaterReply": reopened_later,
+                "reopenedLaterReplyGeometry": reopened_geometry,
                 "reopenedEditedDraft": reopened_draft,
+                "reopenedPersistedSession": reopened_persisted,
             }
             if expect_old_loss:
                 assert not kept_later_turn and not kept_later_visible and not reopened_later, result
@@ -224,7 +272,7 @@ def verify_close_during_pending_regeneration(exe, expect_old_loss):
             return result
         finally:
             client.stop()
-            desktop[1].CloseDesktop()
+            run.close_desktop(desktop[1])
 
 
 def main():

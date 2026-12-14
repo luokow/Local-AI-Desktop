@@ -43,12 +43,16 @@ public sealed partial class MainPage
             introduction.Section = copy.Section;
             introduction.Heading = copy.Heading;
             introduction.Description = copy.Description;
+            if (workspace == "hanhua")
+                HanhuaPanel.SetGameIntroduction(copy, prefs.PageTextOverrides.ContainsKey(workspace));
             var art = prefs.ArtworkFor(workspace);
             introduction.SetArtwork(art.Placement == "header" ? Image(art.ArtworkId, 640) : null);
         }
-        ApplyIntroduction(ChatIntroduction, "chat");
-        ApplyIntroduction(VideoPanel.Introduction, "video");
-        ApplyIntroduction(HanhuaPanel.Introduction, "hanhua");
+        // Mode selection calls ApplyArtwork again. Decode only the visible
+        // workspace's header, especially when each page has a custom image.
+        if (SelectedWorkspace == VideoModeItem) ApplyIntroduction(VideoPanel.Introduction, "video");
+        else if (SelectedWorkspace == HanhuaModeItem) ApplyIntroduction(HanhuaPanel.Introduction, "hanhua");
+        else ApplyIntroduction(ChatIntroduction, "chat");
         ApplyWorkspaceIdleStatus(prefs);
         _artworkImages = nextImages;
         UpdateChatLandingLayout();
@@ -70,7 +74,7 @@ public sealed partial class MainPage
         }
         _displayedChatIdle = chatIdle;
 
-        VideoPanel.SetIdleStatusText(UiWorkspaceText.For(prefs, "video").Idle);
-        HanhuaPanel.SetIdleStatusText(UiWorkspaceText.For(prefs, "hanhua").Idle);
+        VideoPanel?.SetIdleStatusText(UiWorkspaceText.For(prefs, "video").Idle);
+        HanhuaPanel?.SetIdleStatusText(UiWorkspaceText.For(prefs, "hanhua").Idle);
     }
 }

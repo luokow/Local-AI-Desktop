@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
+import html
 import json
 import re
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -56,6 +59,32 @@ def add_item(items: dict[str, str], locations: dict[str, list[dict[str, Any]]], 
     locations.setdefault(src, []).append(loc)
 
 
+def _history_id(speaker, preceding):
+    return hashlib.sha256(json.dumps([speaker, preceding], ensure_ascii=False).encode("utf8")).hexdigest()
+
+
+def prior_record_matches(live, saved):
+    """Migrate only a verifiable v1 history, without reusing it as model context."""
+    if "following" in saved or not live.get("legacy_history") or "before" not in saved:
+        return False
+    return live["legacy_history"] == _history_id(saved.get("speaker"), saved["before"])
+
+
+def _voice(params):
+    name = params[4].strip() if len(params) > 4 and isinstance(params[4], str) else ""
+    face = tuple(params[:2]) if len(params) >= 2 and params[0] else None
+    return name, face
+
+
+def _different_voice(left, right):
+    # Explicit MZ names outrank portrait expressions. In MV use the complete
+    # portrait reference when both commands identify one. Blank narration
+    # without a name or portrait is not proof of a change of speaker.
+    if left[0] and right[0]:
+        return left[0] != right[0]
+    return bool(left[1] and right[1] and left[1] != right[1])
+
+
 def extract_event_list(
     lst: list[Any],
     items: dict[str, str],
@@ -66,12 +95,39 @@ def extract_event_list(
     if not isinstance(lst, list):
         return
     i = 0
+    prior_messages = []
+    active_speaker: str | None = None
+    prior_indent = None
+    legacy_messages, legacy_speaker = [], None
+
+    def history():
+        values = {"speaker": active_speaker, "before": [text for _, text in prior_messages]}
+        if legacy_messages != values["before"] or legacy_speaker != active_speaker:
+            values["legacy_history"] = _history_id(legacy_speaker, legacy_messages)
+        return values
+
     while i < len(lst):
         cmd = lst[i] or {}
         code = cmd.get("code")
         params = cmd.get("parameters") or []
+        indent = cmd.get("indent", 0)
+        # Adjacent dialogue only. Conditional jumps, choices and their
+        # branches must not donate a previous line to a sibling branch.
+        if indent != prior_indent or code not in (101, 102):
+            prior_messages.clear()
+            active_speaker = None
+        prior_indent = indent
         if code == 101:
+            voice = _voice(params)
+            # Keep only the contiguous tail after the last known speaker
+            # change, including when an unnamed text command intervened.
+            for index in range(len(prior_messages) - 1, -1, -1):
+                if _different_voice(prior_messages[index][0], voice):
+                    del prior_messages[:index + 1]
+                    break
             speaker = params[4] if len(params) >= 5 else None
+            active_speaker = speaker if isinstance(speaker, str) else None
+            legacy_speaker = active_speaker
             if is_jp(speaker):
                 add_item(items, locations, speaker, {
                     "file": file_name, "kind": "speaker", "owner": owner, "index": i,
@@ -83,10 +139,27 @@ def extract_event_list(
                 lines.append(line if isinstance(line, str) else str(line))
                 j += 1
             if lines:
+                following = (lst[j] or {}) if j < len(lst) else {}
+                following_params = following.get("parameters") or []
+                adjacent = following.get("indent", 0) == indent
+                choices = following_params[0] if adjacent and following.get("code") == 102 and following_params and isinstance(following_params[0], list) else []
+                next_lines = []
+                if (adjacent and following.get("code") == 101
+                        and not _different_voice(voice, _voice(following_params))):
+                    k = j + 1
+                    while k < len(lst) and (lst[k] or {}).get("code") == 401:
+                        value = ((lst[k] or {}).get("parameters") or [""])[0]
+                        next_lines.append(str(value))
+                        k += 1
                 add_item(items, locations, "\n".join(lines), {
                     "file": file_name, "kind": "message", "owner": owner,
-                    "index": i, "count": len(lines),
+                    "index": i, "count": len(lines), **history(), "after": choices,
+                    "following": ["\n".join(next_lines)] if next_lines else [],
                 })
+                text = "\n".join(lines)
+                prior_messages.append((voice, text))
+                del prior_messages[:-2]
+                legacy_messages = (legacy_messages + [text])[-2:]
             i = j
             continue
         if code == 105:
@@ -108,8 +181,10 @@ def extract_event_list(
                 if is_jp(choice):
                     add_item(items, locations, choice, {
                         "file": file_name, "kind": "choice", "owner": owner,
-                        "index": i, "choice": ci,
+                        "index": i, "choice": ci, **history(), "after": list(params[0]),
                     })
+            prior_messages.clear()
+            active_speaker = None
             i += 1
             continue
         if code in (320, 324, 325) and len(params) >= 2 and is_jp(params[1]):
@@ -182,6 +257,78 @@ def extract_system(path: Path, items: dict[str, str], locations: dict[str, list[
                 add_item(items, locations, val, {
                     "file": path.name, "kind": "termMessage", "key": k,
                 })
+
+
+def _window_title(data: bytes, manifest: bool, original: str, title: str) -> bytes | None:
+    """Replace one plain RPG Maker title, preserving encodings, launch flags and save identity."""
+    text = data.decode("utf-8-sig")
+    if manifest:
+        package = json.loads(text)
+        window = package.get("window") if isinstance(package, dict) else None
+        if not isinstance(window, dict) or window.get("title") != original:
+            return None
+        matches = list(re.finditer(r'"title"\s*:\s*("(?:[^"\\]|\\.)*")', text))
+        if len(matches) != 1 or json.loads(matches[0][1]) != original:
+            return None
+        replacement = json.dumps(title, ensure_ascii=False)
+    else:
+        matches = list(re.finditer(r"<title>([^<]*)</title>", text, re.I))
+        if len(matches) != 1 or html.unescape(matches[0][1]) != original:
+            return None
+        prefix = text[:matches[0].start()].lower()
+        if "<head>" not in prefix or any(t in prefix for t in ("<script", "</head", "<!--", "<body")):
+            return None
+        replacement = html.escape(title, quote=False)
+    if original == title:
+        return data
+    start, end = matches[0].span(1)
+    updated = text[:start] + replacement + text[end:]
+    if manifest:
+        window["title"] = title
+        if json.loads(updated) != package:
+            return None
+    return updated.encode("utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf8")
+
+
+def sync_window_titles(source: Path, dest: Path, previous_data: Path | None = None) -> None:
+    """Only touch a copy identical to the original or our exact previous title edit."""
+    source, dest = source.resolve(), dest.resolve()
+    if dest.is_relative_to(source) or source.is_relative_to(dest):
+        return
+    def read_title(folder):
+        return json.loads((folder / "System.json").read_text(encoding="utf-8-sig")).get("gameTitle")
+    try:
+        src_data, dst_data = find_data_dir(source), find_data_dir(dest)
+        if not src_data or not dst_data or not dst_data.resolve().is_relative_to(dest):
+            return
+        original, current = read_title(src_data), read_title(dst_data)
+        previous = read_title(previous_data) if previous_data else original
+        if not all(isinstance(v, str) and v.strip() and len(v) <= 512 and v.isprintable()
+                   for v in (original, current, previous)):
+            return
+        index = src_data.parent.relative_to(source) / "index.html"
+    except (OSError, ValueError, AttributeError):
+        return
+    for relative in (Path("package.json"), index):
+        src, dst = source / relative, dest / relative
+        try:
+            if not all(p.is_file() and p.resolve() == p and p.stat().st_size <= 512 * 1024 for p in (src, dst)):
+                continue
+            raw, existing = src.read_bytes(), dst.read_bytes()
+            manifest = relative.name == "package.json"
+            if existing != raw and existing != _window_title(raw, manifest, original, previous):
+                continue
+            updated = _window_title(raw, manifest, original, current)
+            if not updated or updated == existing:
+                continue
+            with tempfile.TemporaryDirectory(dir=dst.parent) as temp:
+                pending = Path(temp) / dst.name
+                pending.write_bytes(updated)
+                if dst.resolve() == dst and dst.read_bytes() == existing:
+                    pending.replace(dst)
+        except (OSError, ValueError):
+            # A customized or unreadable window caption never invalidates translated data.
+            continue
 
 
 def find_data_dir(game: Path) -> Path | None:

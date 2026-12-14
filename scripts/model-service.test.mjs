@@ -116,6 +116,65 @@ test("runtime flags accept independent Qwen4 tuning options and reject unknown o
   );
 });
 
+test("runtime flags accept the configured vision projector and image-token limit", async () => {
+  await assert.doesNotReject(
+    validateModelServiceConfig({
+      ...fixture,
+      runtime_flags: [
+        "--mmproj", "models\\vision-projector.gguf",
+        "--image-max-tokens", "1600",
+      ],
+    }, "C:\\root", { checkFiles: false }),
+  );
+});
+
+test("configured vision projector stays subject to file validation", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "memos-model-vision-config-"));
+  try {
+    await fs.mkdir(path.join(root, "llama", "bin"), { recursive: true });
+    await fs.mkdir(path.join(root, "models"), { recursive: true });
+    await fs.writeFile(path.join(root, "llama", "bin", "llama-server.exe"), "fixture");
+    await fs.writeFile(path.join(root, "models", "model.gguf"), "fixture");
+    await assert.rejects(
+      validateModelServiceConfig({
+        ...fixture,
+        runtime_flags: ["--mmproj", "models\\missing-projector.gguf"],
+      }, root),
+      /local runtime file for --mmproj must be a readable regular file/i,
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("relative vision projector uses the same root for validation and launch", async () => {
+  const config = {
+    ...fixture,
+    runtime_flags: ["--mmproj", "models\\vision-projector.gguf"],
+  };
+  const args = buildLaunchArguments(config, "C:\\root");
+  assert.deepEqual(args.slice(-2), ["--mmproj", "C:\\root\\models\\vision-projector.gguf"]);
+});
+
+test("configured vision projector must be a readable regular file", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "memos-model-vision-directory-"));
+  try {
+    await fs.mkdir(path.join(root, "llama", "bin"), { recursive: true });
+    await fs.mkdir(path.join(root, "models", "vision-projector.gguf"), { recursive: true });
+    await fs.writeFile(path.join(root, "llama", "bin", "llama-server.exe"), "fixture");
+    await fs.writeFile(path.join(root, "models", "model.gguf"), "fixture");
+    await assert.rejects(
+      validateModelServiceConfig({
+        ...fixture,
+        runtime_flags: ["--mmproj", "models\\vision-projector.gguf"],
+      }, root),
+      /must be a readable regular file/i,
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("atomic lock recovers a dead owner but preserves a live owner", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "memos-model-lock-"));
   const lockPath = path.join(root, "model-service-start.lock");

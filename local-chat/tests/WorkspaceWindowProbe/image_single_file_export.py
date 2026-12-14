@@ -24,6 +24,25 @@ def hash_file(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def wait_for_export(client, destination, expected_hash, seconds=15):
+    """A native save picker can create the name before SaveCopy has replaced its bytes."""
+    end = time.monotonic() + seconds
+    status = ""
+    while time.monotonic() < end:
+        status = client.req("value", "HanhuaJobStatus").get("value") or ""
+        if destination.name in status and destination.is_file():
+            try:
+                actual = hash_file(destination)
+            except PermissionError:
+                time.sleep(.1)
+                continue
+            if actual != expected_hash:
+                raise AssertionError(f"Export completion reported but bytes differ: {actual} vs {expected_hash}")
+            return actual
+        time.sleep(.1)
+    raise AssertionError(f"No export completion for {destination.name}. Last status: {status}")
+
+
 def _dialog(client, destination=None, *, seconds=12):
     """Drive the modern native file dialog using its writable edit control."""
     deadline = time.monotonic() + seconds
@@ -119,11 +138,7 @@ def main(executable, image, replacement_image, rendered, saved, out):
                     "The completed image no longer offered export after returning from a new image")
                 client.click("HanhuaSaveImageButton")
                 report["savePicker"] = _dialog(client, saved)
-                deadline = time.monotonic() + 12
-                while not saved.is_file() and time.monotonic() < deadline:
-                    time.sleep(.1)
-                assert saved.is_file(), "save command did not create the chosen file"
-                assert hash_file(saved) == hash_file(rendered), "saved bytes differ from rendered result"
+                wait_for_export(client, saved, hash_file(rendered))
                 report.update({
                     "originalSession": original_session,
                     "replacementSession": replacement_session,

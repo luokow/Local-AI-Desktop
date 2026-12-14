@@ -60,8 +60,13 @@ public static class VideoPromptComposer
         @"The camera movement, blocking, and action follow\s+(<Video\s+\d+>)\.",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private static readonly Regex Fl2vaEndMark = new(
-        @"aligns with the (?:end of the target video|\d+\.\d+-second mark of the target video)",
+    // Only the EOL alignment in a built-in H3 instruction is a duration slot.
+    // The same words in a shot, subtitle or sound cue belong to the author.
+    private static readonly Regex KeyframeTimingHeader = new(
+        @"\A(?<heading>How the reference pictures align with the target video — )" +
+        @"(?:(?<opening>Picture 1 \(from Shot 1\) aligns with the )\d+\.\d+(?<closing>-second mark of the target video; Picture 2 \(from Shot \d+\) )" +
+        @"|(?<closing><Picture 1> \(from \[Shot \d+\]\) ))" +
+        @"aligns with the (?:end of the target video|\d+\.\d+-second mark of the target video)(?=\.?(?:\r?\n|\z))",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex QuotedSpeech = new(
@@ -85,6 +90,21 @@ public static class VideoPromptComposer
 
     public static string FormatDurationMark(int durationSeconds)
         => Math.Clamp(durationSeconds, 1, 300).ToString("0.00", CultureInfo.InvariantCulture);
+
+    // The preview and the workflow must agree on the second pass, including a manual full-prompt edit.
+    public static string ForSubmission(string text, int seconds, VideoConditioningMode mode)
+        => Compose("", text, durationSeconds: seconds, conditioningMode: mode);
+
+    public static VideoShotRequirements Inspect(string submitted)
+    {
+        var parts = Parse(submitted);
+        if (parts is null) return new(submitted, submitted.Trim(), "", "", "");
+        var blocks = parts.Blocks;
+        return new(submitted, (blocks.GetValueOrDefault("integrated_multimodal_description")
+            ?? blocks.GetValueOrDefault("detailed_description") ?? "").Trim(),
+            (blocks.GetValueOrDefault("overall_soundscape") ?? "").Trim(),
+            (blocks.GetValueOrDefault("non_diegetic_music") ?? "").Trim(), parts.Preamble.Trim());
+    }
 
     /// <summary>
     /// Merge free-form extras into an official template. Untagged lines go to the
@@ -234,9 +254,17 @@ public static class VideoPromptComposer
         var description = (slots.GetValueOrDefault("description") ?? "").Trim();
         if (description.Length == 0)
             description = extras;
+        VideoShotNotes.FillSoundSlots(slots, description);
         var sound = (slots.GetValueOrDefault("overall_soundscape") ?? "").Trim();
         var music = (slots.GetValueOrDefault("non_diegetic_music") ?? "").Trim();
         var identity = (slots.GetValueOrDefault("subject_definitions") ?? "").Trim();
+        var defaults = VideoPromptTemplatePhrases.OfficialDefaults.WithDefaults();
+        // A free-form outdoor, animation, or object request has no evidence for
+        // the stock indoor room/fabric sound. Keep an explicit configured
+        // default, but make the stock fallback match the described scene.
+        var fallbackSound = string.Equals(phrases.Soundscape, defaults.Soundscape, StringComparison.Ordinal)
+            ? "Natural ambient sound consistent with the described scene and action."
+            : phrases.Soundscape;
         var nl = "\n";
         var camera = TryEnglishCameraSentence(description);
         var payload = BuildShotPayload(
@@ -247,11 +275,13 @@ public static class VideoPromptComposer
         if (identity.Length > 0)
             payload += nl + "Keep identity: " + identity;
 
-        var body = phrases.StyleLine + nl + "[Shot 1] " + payload;
+        var style = phrases.StyleLine == VideoPromptTemplatePhrases.OfficialDefaults.StyleLine
+            && VideoShotNotes.HasNonLiveStyle(description) ? "" : phrases.StyleLine;
+        var body = style + nl + "[Shot 1] " + payload;
         var skeleton =
             "integrated_multimodal_description:" + nl +
             body + nl + nl +
-            "overall_soundscape: " + (sound.Length > 0 ? sound : phrases.Soundscape) + nl +
+            "overall_soundscape: " + (sound.Length > 0 ? sound : fallbackSound) + nl +
             "non_diegetic_music: " + (music.Length > 0 ? music : phrases.Music) + nl;
         return Finalize(skeleton, phrases, durationSeconds, wrapUnstructured: false);
     }
@@ -306,8 +336,18 @@ public static class VideoPromptComposer
     {
         var slots = SplitExtras(extras, phrases);
         var description = (slots.GetValueOrDefault("description") ?? "").Trim();
+        VideoShotNotes.FillSoundSlots(slots, description);
         if (description.Length > 0)
+        {
             IntegrateUserShot(parsed, description, nl, wrapDirectorNotes: NeedsDirectorOverride(description), phrases);
+            if (VideoShotNotes.HasNonLiveStyle(description))
+            {
+                foreach (var key in new[] { "detailed_description", "integrated_multimodal_description" })
+                    if (parsed.Blocks.TryGetValue(key, out var body))
+                        parsed.Blocks[key] = string.Join(nl, body.Split('\n').Where(line =>
+                            line.Trim() != VideoPromptTemplatePhrases.OfficialDefaults.StyleLine));
+            }
+        }
         if (slots.TryGetValue("overall_soundscape", out var sound) && !string.IsNullOrWhiteSpace(sound))
             parsed.Blocks["overall_soundscape"] = sound.Trim();
         if (slots.TryGetValue("non_diegetic_music", out var music) && !string.IsNullOrWhiteSpace(music))
@@ -549,9 +589,10 @@ public static class VideoPromptComposer
     {
         if (durationSeconds is not int seconds || seconds < 1) return;
         var mark = "aligns with the " + FormatDurationMark(seconds) + "-second mark of the target video";
-        parsed.Preamble = Fl2vaEndMark.Replace(parsed.Preamble ?? "", mark);
-        foreach (var key in parsed.Blocks.Keys.ToArray())
-            parsed.Blocks[key] = Fl2vaEndMark.Replace(parsed.Blocks[key], mark);
+        parsed.Preamble = KeyframeTimingHeader.Replace(parsed.Preamble ?? "", match =>
+            match.Groups["heading"].Value
+            + (match.Groups["opening"].Success ? match.Groups["opening"].Value + "0.00" : "")
+            + match.Groups["closing"].Value + mark, 1);
     }
 
     private static string EnsureShotMarker(string body, string nl)
@@ -753,7 +794,9 @@ public static class VideoPromptComposer
 
     internal static string? TryEnglishCameraSentence(string notes)
     {
-        if (string.IsNullOrWhiteSpace(notes)) return null;
+        var direction = VideoShotNotes.CameraClause(notes);
+        if (string.IsNullOrWhiteSpace(direction)) return null;
+        notes = direction;
 
         string? motion = null;
         if (ContainsAny(notes, "环绕")) motion = "Arc Shot";

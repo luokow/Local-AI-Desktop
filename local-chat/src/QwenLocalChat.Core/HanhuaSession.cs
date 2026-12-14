@@ -11,9 +11,13 @@ public sealed record HanhuaSession(
     string Glossary = "",
     string? ResultOutputPath = null,
     HanhuaJobStatus? ResultStatus = null,
-    string? ResultMessage = null)
+    string? ResultMessage = null,
+    bool IsUnsubmittedDraft = false)
 {
     public const string DraftTitle = "新任务";
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool? ResultGameReady { get; init; }
 
     public static string TitleFor(string? sourcePath)
     {
@@ -29,7 +33,21 @@ public sealed record HanhuaQueuedStart(
     HanhuaKind Kind,
     HanhuaEngine Engine,
     bool CatchUp,
-    string? Glossary = null);
+    string? Glossary = null,
+    string? CatchUpJobId = null)
+{
+    public bool HasEdits(HanhuaSession form) =>
+        !string.Equals(SourcePath, form.SourcePath, StringComparison.OrdinalIgnoreCase)
+        || Kind != form.Kind || Engine != form.Engine
+        || (Glossary is not null && Glossary != form.Glossary);
+
+    public HanhuaSession SubmittedForm(HanhuaSession form) => form with
+    {
+        SourcePath = SourcePath, Title = HanhuaSession.TitleFor(SourcePath),
+        Kind = Kind, Engine = Engine, Glossary = Glossary ?? form.Glossary,
+        IsUnsubmittedDraft = false
+    };
+}
 
 /// <summary>
 /// How many hanhua jobs may run at once. The default matches this machine.
@@ -77,6 +95,21 @@ public sealed class HanhuaSessionWorkspace
         _sessions.Insert(0, session);
         _activeId = session.Id;
         return session;
+    }
+
+    /// <summary>Keep unsent edits separate from the queue's durable job and its eventual result.</summary>
+    public void SeparateQueuedDraft(HanhuaQueuedStart submitted)
+    {
+        var form = _sessions.Single(item => item.Id == submitted.SessionId);
+        if (submitted.HasEdits(form) && !string.IsNullOrWhiteSpace(form.SourcePath))
+        {
+            _sessions.Insert(0, Draft(form.Engine) with
+            {
+                Kind = form.Kind, SourcePath = form.SourcePath, Title = HanhuaSession.TitleFor(form.SourcePath),
+                Glossary = form.Glossary, IsUnsubmittedDraft = true
+            });
+        }
+        Remember(submitted.SubmittedForm(form));
     }
 
     public bool Delete(string id)
@@ -141,7 +174,7 @@ public sealed class HanhuaSessionWorkspace
             job.UpdatedUtc,
             ResultOutputPath: job.IsActive ? null : job.OutputPath,
             ResultStatus: job.IsActive ? null : job.Status,
-            ResultMessage: job.IsActive ? null : job.Message);
+            ResultMessage: job.IsActive ? null : job.Message) { ResultGameReady = job.IsActive ? null : job.GameReady };
 
     /// <summary>
     /// Reconstructs the small terminal receipt kept with a session after the
@@ -165,7 +198,7 @@ public sealed class HanhuaSessionWorkspace
             session.ResultMessage,
             null,
             session.UpdatedAt,
-            session.UpdatedAt);
+            session.UpdatedAt) { GameReady = session.ResultGameReady };
     }
 
     private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)

@@ -120,7 +120,7 @@ def check_save_reply(exe, desktop):
             run.put(directory / "local-chat/data/sessions.json", dict(version=1, activeId="export", sessions=[session]))
         client = open_client(exe, root, desktop, prepare)
         try:
-            assert client.info("CopyMessageButton")["textArgument"] == reply
+            assert client.info("AssistantMessageCopyAction")["textArgument"] == reply
             menu_item(client, "MoreActionsButton", "ExportConversationButton", "导出对话")
             client.click("ExportConversationButton")
             run.drive_native_folder_picker(client)

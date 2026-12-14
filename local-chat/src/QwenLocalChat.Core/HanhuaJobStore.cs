@@ -28,17 +28,7 @@ public sealed class HanhuaJobStore
     {
         lock (_gate)
         {
-            if (!File.Exists(_path)) return HanhuaSnapshot.Empty;
-            try
-            {
-                var snapshot = JsonSerializer.Deserialize<HanhuaSnapshot>(File.ReadAllText(_path), JsonOptions);
-                if (snapshot is null || snapshot.SchemaVersion != HanhuaSnapshot.CurrentSchemaVersion)
-                    return HanhuaSnapshot.Empty;
-                var jobs = snapshot.Jobs?
-                    .Where(job => job is not null && !string.IsNullOrWhiteSpace(job.Id))
-                    .ToArray() ?? [];
-                return snapshot with { Jobs = jobs };
-            }
+            try { return ReadSnapshot(); }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
             {
                 return HanhuaSnapshot.Empty;
@@ -46,11 +36,23 @@ public sealed class HanhuaJobStore
         }
     }
 
+    // A busy or corrupt history can be unavailable to the UI. Never treat
+    // such a file as a new empty history during a read-modify-write.
+    private HanhuaSnapshot ReadSnapshot()
+    {
+        if (HanhuaStateFile.Read(_path) is not { } json) return HanhuaSnapshot.Empty;
+        var snapshot = JsonSerializer.Deserialize<HanhuaSnapshot>(json, JsonOptions);
+        if (snapshot?.SchemaVersion != HanhuaSnapshot.CurrentSchemaVersion || snapshot.Jobs is null)
+            throw new JsonException("Unrecognized translation history.");
+        var jobs = snapshot.Jobs.Where(job => job is not null && !string.IsNullOrWhiteSpace(job.Id)).ToArray();
+        return snapshot with { Jobs = jobs };
+    }
+
     public void Upsert(HanhuaJob job)
     {
         lock (_gate)
         {
-            var current = Load().Jobs.ToList();
+            var current = ReadSnapshot().Jobs.ToList();
             var index = current.FindIndex(existing => string.Equals(existing.Id, job.Id, StringComparison.Ordinal));
             if (index >= 0) current[index] = job;
             else current.Insert(0, job);
@@ -74,7 +76,7 @@ public sealed class HanhuaJobStore
     {
         lock (_gate)
         {
-            var snapshot = Load();
+            var snapshot = ReadSnapshot();
             Write(snapshot with
             {
                 Jobs = snapshot.Jobs.Where(job => !string.Equals(job.Id, id, StringComparison.Ordinal)).ToArray(),
@@ -92,7 +94,7 @@ public sealed class HanhuaJobStore
             var interrupted = running with
             {
                 Status = HanhuaJobStatus.Interrupted,
-                Message = "上次汉化未完成。",
+                Message = running.GameReady == true ? "贴图检查中断，已写入的中文副本仍可启动。" : "上次汉化未完成。",
                 UpdatedUtc = DateTimeOffset.UtcNow,
             };
             Upsert(interrupted);
@@ -100,11 +102,6 @@ public sealed class HanhuaJobStore
         }
     }
 
-    private void Write(HanhuaSnapshot snapshot)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temp = _path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(snapshot, JsonOptions));
-        File.Move(temp, _path, overwrite: true);
-    }
+    private void Write(HanhuaSnapshot snapshot) =>
+        HanhuaStateFile.Write(_path, JsonSerializer.Serialize(snapshot, JsonOptions));
 }

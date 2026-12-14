@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import local_qwen
@@ -90,6 +91,8 @@ def run_mit_folder(
     crop_queue: list[str] | None = None,
     lookup_log: Path | None = None,
     config_file: Path | None = None,
+    review_regions: Path | None = None,
+    context_regions: Path | None = None,
 ) -> int:
     """Run MIT Lama on src images into dest. Does not restore art or overlay."""
     trans = trans or (root / "translations.json")
@@ -115,6 +118,8 @@ def run_mit_folder(
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["MIT_TRANSLATIONS_JSON"] = str(trans)
+    for name in ("LOCALAI_CONTEXT_REGIONS", "LOCALAI_REVIEW_REGIONS"):
+        env.pop(name, None)
     if relaxed:
         env["MIT_LOOKUP_RELAXED"] = "1"
     if crop_queue:
@@ -144,6 +149,17 @@ def run_mit_folder(
         str(dest),
         *local_qwen.mit_dict_args(),
     ]
+    if context_regions is not None:
+        if review_regions is not None or crop_queue:
+            raise ValueError("初译和人工重绘不能混用。")
+        env["LOCALAI_CONTEXT_REGIONS"] = str(context_regions.resolve())
+        cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
+    elif review_regions is not None:
+        if len(local_qwen.list_image_files(src)) != 1:
+            raise ValueError("复核重绘每次只处理一页。")
+        env["LOCALAI_REVIEW_REGIONS"] = str(review_regions.resolve())
+        cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
+        cmd.remove("--ignore-errors")
     print("typeset", src, "->", dest)
     print("lookup", trans)
     images = local_qwen.list_image_files(src)
@@ -191,6 +207,29 @@ def stage_changed_input(root: Path, images: list[Path]) -> Path:
     return staged
 
 
+def render_initial(root, src, dest, images):
+    from image_text_review import initial_plan
+    plan = initial_plan(root, images)
+    if not plan:
+        return run_mit_folder(root, src, dest), {}
+    receipts = {row["id"]: None for rows in plan.values() for row in rows}
+    # Each run has a fresh directory. A stale match from a previous output
+    # cannot be mistaken for a successful new detection.
+    with tempfile.TemporaryDirectory(dir=root, prefix="context-render-") as folder:
+        request = Path(folder) / "regions.json"
+        request.write_text(json.dumps(plan, ensure_ascii=False), "utf8")
+        rc = run_mit_folder(root, src, dest, context_regions=request)
+        for digest, rows in plan.items():
+            receipt = request.parent / (digest + ".matched.json")
+            if not receipt.is_file():
+                continue
+            expected = {row["id"]: row["translation"] for row in rows}
+            for match in json.loads(receipt.read_text("utf8")):
+                if expected.get(match["id"]) == match["translation"]:
+                    receipts[match["id"]] = match["translation"]
+    return rc, receipts
+
+
 def main() -> int:
     argv = list(sys.argv[1:])
     argv, jsonl = local_qwen.take_flag(argv, "--progress-jsonl")
@@ -233,6 +272,24 @@ def main() -> int:
             if vocals:
                 print(f"short-vocal {len(vocals)}")
     src = find_input(root)
+    from image_text_review import protected_pages, record_outputs
+    protected = protected_pages(root)
+    if protected:
+        candidates = (select_changed_images(root, load_changed_keys(root)) if changed_only and not pages
+                      else local_qwen.list_image_files(src))
+        wanted = {s.casefold() for s in pages} if pages else None
+        candidates = [p for p in candidates if not wanted or p.stem.casefold() in wanted or p.name.casefold() in wanted]
+        remaining = [p.name for p in candidates if p.name not in protected]
+        skipped = len(candidates) - len(remaining)
+        if skipped:
+            message = f"已保留 {skipped} 页人工改译或外部变动，需在图片复核中处理。"
+            local_qwen.log(message)
+            if not remaining:
+                local_qwen.emit("done", "typeset", done=0, total=0, empty=0, output=str(root / "out"),
+                                outcome="no_changed_pages", image_pages=0, message=message)
+                return 0
+            pages = remaining
+            local_qwen.emit("phase", "typeset", done=0, total=len(remaining), message=message)
     restore_stems = pages
     if pages:
         wanted = {item.lower() for item in pages}
@@ -272,7 +329,7 @@ def main() -> int:
     images = local_qwen.list_image_files(src)
     expected_pages = len(images)
     baseline = local_qwen.snapshot_output_mtimes(images, [dest])
-    rc = run_mit_folder(root, src, dest)
+    rc, matches = render_initial(root, src, dest, images)
     import bubble_recall_local
 
     bubble_recall_local.restore_source_art(root, restore_stems)
@@ -296,6 +353,13 @@ def main() -> int:
                 message=message,
             )
             return 1
+        record_outputs(root, images, matches=matches)
+        message = f"嵌字完成 {image_pages} 页"
+        if matches:
+            applied = sum(bool(value) for value in matches.values())
+            message += f"，按语境嵌字 {applied} 处"
+            if applied < len(matches):
+                message += f"，另有 {len(matches) - applied} 处位置待核，沿用通用译文"
         local_qwen.emit(
             "done",
             "typeset",
@@ -305,7 +369,7 @@ def main() -> int:
             output=str(dest),
             outcome="completed",
             image_pages=image_pages,
-            message=f"嵌字完成 {image_pages} 页",
+            message=message,
         )
         return 0
     message = (

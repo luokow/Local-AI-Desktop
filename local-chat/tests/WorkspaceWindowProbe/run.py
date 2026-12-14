@@ -96,6 +96,35 @@ def drive_native_folder_picker(client, path=None):
     raise RuntimeError('Native folder picker was unavailable')
 
 
+def checkbox_mark(image, scale, x, y):
+    """Measure the native 20 DIP indicator's interior, independent of its label."""
+    square = round(20 * scale)
+    pixels = image.crop((x, y, x + square, y + square))
+    # Four DIP excludes the checked/unchecked outline itself. The visual
+    # contract concerns the interior tick, so an empty outlined box is blank.
+    inset = max(1, round(4 * scale))
+    inner = pixels.crop((inset, inset, square - inset, square - inset))
+    colors = inner.getcolors(maxcolors=inner.width * inner.height)
+    fill = max(colors, key=lambda entry: entry[0])[1]
+    mark = []
+    for row in range(inset, square - inset):
+        for column in range(inset, square - inset):
+            color = pixels.getpixel((column, row))
+            if sum(abs(channel - base) for channel, base in zip(color, fill)) > 70:
+                mark.append((column, row))
+    if not mark:
+        return {"count": 0, "width": 0, "height": 0, "widthDip": 0, "heightDip": 0, "scale": scale}
+    xs, ys = zip(*mark)
+    return {
+        "count": len(mark),
+        "width": max(xs) - min(xs) + 1,
+        "height": max(ys) - min(ys) + 1,
+        "widthDip": (max(xs) - min(xs) + 1) / scale,
+        "heightDip": (max(ys) - min(ys) + 1) / scale,
+        "scale": scale,
+    }
+
+
 def wait_value(client, identifier, expected, seconds=4):
     deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
@@ -121,6 +150,17 @@ def choose_and_cancel_again(client, identifier, folder):
                 afterCancel=after_cancel)
 
 
+def close_desktop(desktop):
+    """Release this probe's handle exactly once, even across nested fixtures."""
+    if not int(desktop):
+        return
+    desktop.CloseDesktop()
+    # Some PyHDESK versions leave a closed handle on the wrapper. If Windows
+    # reuses that value, finalizing this object can close the next desktop.
+    if int(desktop):
+        desktop.Detach()
+
+
 class Client:
     def __init__(self,exe,dir,dense,history=False,desktop=None):
         self.dir=dir
@@ -132,7 +172,8 @@ class Client:
         self.dense=dense
         self.history=history
         self.preserve_reading=False
-    def start(self, configure=None, *, preserve_settings=False):
+        self.extra_env={}
+    def prepare_fixture(self, configure=None, *, preserve_settings=False):
         d=self.dir/'local-chat/data'
         d.mkdir(parents=True,exist_ok=True)
         runtime=self.dir/'runtime'
@@ -169,6 +210,10 @@ class Client:
         if configure is not None:
             configure(self.dir)
         env=dict(os.environ, LOCAL_AI_FRAME_TEST=str(self.dir), QWEN_LOCAL_CHAT_ROOT=str(d.parent),DOTNET_STARTUP_HOOKS=str(HOOK))
+        env.update(self.extra_env)
+        return env
+    def start(self, configure=None, *, preserve_settings=False):
+        env=self.prepare_fixture(configure, preserve_settings=preserve_settings)
         st=proc.STARTUPINFO();st.lpDesktop=self.dname
         self.process,self.thread,pid,_=proc.CreateProcess(str(self.exe),f'"{self.exe}"',None,None,False,con.CREATE_UNICODE_ENVIRONMENT,env,str(self.exe.parent),st)
         for _ in range(160):
@@ -176,7 +221,8 @@ class Client:
             try: wins=self.desk.EnumDesktopWindows()
             except pywintypes.error:wins=[]
             for w in wins:
-                if proc.GetWindowThreadProcessId(w)[1]==pid and gui.GetClassName(w)=='WinUIDesktopWin32WindowClass':
+                if (proc.GetWindowThreadProcessId(w)[1]==pid and gui.GetClassName(w)=='WinUIDesktopWin32WindowClass'
+                        and gui.IsWindowVisible(w)):
                     self.hwnd=int(w)
                     self.dpi=u.GetDpiForWindow(self.hwnd)
                     time.sleep(.9)
@@ -200,7 +246,7 @@ class Client:
             if proc.GetExitCodeProcess(self.process)==259:
                 proc.TerminateProcess(self.process,0);event.WaitForSingleObject(self.process,5000)
             self.thread.Close();self.process.Close();self.thread=self.process=None
-        if self.owns_desk:self.desk.CloseDesktop()
+        if self.owns_desk:close_desktop(self.desk)
     def req(self,action,id='',value=None):
         f=self.dir/'reply.json'
         temp=self.dir/'req.tmp'
@@ -225,6 +271,15 @@ class Client:
     def toggle_track_colors(self,id):
         """Read the realized native ToggleSwitch tracks, rather than resource tokens."""
         return self.req('toggle-track-colors',id)
+    def text_selection_colors(self,id):
+        """Read the realized selection brush applied to a visible text input."""
+        return self.req('text-selection-colors',id)
+    def rich_text_selection_colors(self):
+        """Read every realized selectable markdown/text reading surface."""
+        return self.req('rich-text-selection-colors')
+    def select_text(self,id):
+        """Use the control's native SelectAll route before a selection screenshot."""
+        return self.req('select-text',id)
     def selector_active_indicator(self,id):
         return self.req('selector-active-indicator',id)
     def set_value(self,id,value):
@@ -235,6 +290,12 @@ class Client:
         return dict(route='uia-invoke-reset-button',result=self.click(id))
     def info(self,id):
         return self.req('info',id)
+    def focus(self,id):
+        """Move keyboard focus through the production control's native focus route."""
+        return self.req('focus',id)
+    def move_focus(self,direction='next'):
+        """Exercise XAML focus traversal without claiming to inject a physical key."""
+        return self.req('move-focus','',direction)
     def expand(self,id):
         self.req('expand',id);time.sleep(.15)
     def select(self,id,value):
@@ -267,6 +328,37 @@ class Client:
     def hit(self,x,y,scale):
         px,py=gui.ClientToScreen(self.hwnd,(round(x*scale),round(y*scale)))
         return gui.SendMessage(self.hwnd,con.WM_NCHITTEST,0,(px&0xffff)|((py&0xffff)<<16))
+    def move_pointer(self,x,y,scale):
+        """Attempt the native window mouse route on the probe's private desktop.
+
+        Some private-desktop WinUI surfaces do not promote this message to a
+        PointerEntered event.  Callers record that outcome separately from the
+        production keyboard-focus route instead of treating it as a hover proof.
+        """
+        px,py=round(x*scale),round(y*scale)
+        try:
+            # WinUI's pointer source usually lives below the top-level HWND in a
+            # DesktopChildSiteBridge/InputSite child. Route the native message to
+            # the deepest child under the requested client point, in coordinates
+            # that belong to that child.
+            screen=gui.ClientToScreen(self.hwnd,(px,py))
+            target=self.hwnd
+            chain=[]
+            flags=con.CWP_SKIPINVISIBLE | con.CWP_SKIPDISABLED | con.CWP_SKIPTRANSPARENT
+            while True:
+                local=gui.ScreenToClient(target,screen)
+                child=gui.ChildWindowFromPointEx(target,local,flags)
+                if not child or child == target:
+                    break
+                target=child
+                chain.append(dict(hwnd=target,className=gui.GetClassName(target)))
+            local=gui.ScreenToClient(target,screen)
+            lparam=(local[0]&0xffff)|((local[1]&0xffff)<<16)
+            gui.SendMessage(target,con.WM_MOUSEMOVE,0,lparam)
+            time.sleep(.28)
+            return dict(route='child-window-mousemove',x=x,y=y,targetClass=gui.GetClassName(target),chain=chain)
+        except Exception as error:
+            return dict(route='child-window-mousemove-error',x=x,y=y,error=str(error))
     def click_close_top_edge(self,close,scale):
         """Try the top edge through the real window message route before peer fallback."""
         x=close['x']+close['w']/2
@@ -883,7 +975,7 @@ def main():
     except Exception:record.update(status='FAIL',exception=traceback.format_exc())
     finally:
         try:
-            if desktop:desktop[1].CloseDesktop()
+            if desktop:close_desktop(desktop[1])
         finally:put(out/'receipt.json',record)
 
 if __name__=='__main__':main()
