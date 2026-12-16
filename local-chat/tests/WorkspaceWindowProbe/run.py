@@ -77,6 +77,16 @@ def _picker_text(hwnd):
     return buffer.value
 
 
+def _type_save_path(dialog, edit, path):
+    # WM_SETTEXT can read back correctly while the shell still accepts its
+    # default name. Use the edit's input path, scoped to this private dialog.
+    gui.SendMessage(dialog, con.WM_NEXTDLGCTL, edit, 1)
+    gui.SendMessage(edit, con.EM_SETSEL, 0, -1)
+    units = memoryview(str(path).encode("utf-16-le")).cast("H")
+    for unit in units:
+        gui.SendMessage(edit, con.WM_CHAR, unit, 1)
+
+
 def drive_native_folder_picker(client, path=None):
     """Drive the native picker on the probe's isolated desktop."""
     saving = path is not None and Path(path).suffix.lower() == '.md' and not Path(path).exists()
@@ -115,7 +125,7 @@ def drive_native_folder_picker(client, path=None):
                     filename_edit, = matches
                     confirmed = False
                 if _picker_text(filename_edit) != str(path):
-                    gui.SendMessage(filename_edit, con.WM_SETTEXT, 0, str(path))
+                    _type_save_path(window, filename_edit, path)
                     confirmed = False
                     continue
                 # Let the dialog process its pending initialization before committing the path.

@@ -65,6 +65,8 @@ class ReplyTests(unittest.TestCase):
         default = "local-ai-reply-20261216-014903.md"
         wrong = str(self.reply.parent / "other" / target.name)
         fields = {1: "search", 2: ""}
+        pending = [default]
+        selected = [None]
         clicks = []
         writes = []
         class Desktop:
@@ -73,12 +75,28 @@ class ReplyTests(unittest.TestCase):
                 self.polls += 1
                 if self.polls == 2:
                     fields[2] = default
+                if self.polls == 3 and selected[0] == 2:
+                    fields[2] = wrong
                 return [9]
 
         def send(hwnd, msg, size, data):
             if msg == win32con.WM_SETTEXT:
+                # A programmatic assignment can change only the displayed value.
+                fields[hwnd] = str(data)
+                return 1
+            if msg == win32con.WM_NEXTDLGCTL:
+                self.assertEqual((9, 2, 1), (hwnd, size, data))
+                selected[0] = size
+                return 1
+            if msg == win32con.EM_SETSEL:
+                self.assertEqual((selected[0], 0, -1), (hwnd, size, data))
                 writes.append(hwnd)
-                fields[hwnd] = wrong if len(writes) == 1 else str(data)
+                fields[hwnd] = ""
+                return 1
+            if msg == win32con.WM_CHAR:
+                self.assertEqual(selected[0], hwnd)
+                fields[hwnd] += chr(size)
+                pending[0] = fields[hwnd]
                 return 1
             if msg == win32con.WM_GETTEXT:
                 text = fields[hwnd][:size - 1]
@@ -91,11 +109,11 @@ class ReplyTests(unittest.TestCase):
             gui.GetParent.return_value = 3
             gui.GetDlgItem.return_value = 8
             gui.EnumChildWindows.side_effect = lambda w, fn, data: [fn(i, data) for i in (1, 2)]
-            gui.PostMessage.side_effect = lambda *args: clicks.append(fields[2])
+            gui.PostMessage.side_effect = lambda *args: clicks.append((fields[2], pending[0]))
             gui.SendMessage.side_effect = send
             client = type("TestClient", (), {"desk": Desktop()})()
             self.assertEqual("selected", run.drive_native_folder_picker(client, target))
-        self.assertEqual([str(target)], clicks)
+        self.assertEqual([(str(target), str(target))], clicks)
         self.assertEqual("search", fields[1])
         self.assertEqual([2, 2], writes)
 

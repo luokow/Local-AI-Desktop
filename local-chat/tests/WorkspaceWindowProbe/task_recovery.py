@@ -165,6 +165,7 @@ def check_save_reply(exe, desktop, evidence):
             evidence["afterStatus"] = _save_reply_snapshot(client, destination, reply, known_status=saved_status)
             assert destination.read_text(encoding="utf-8-sig") == reply
             evidence["status"] = "PASS"
+            print("Save reply verified:", json.dumps(evidence), flush=True)
             return destination.name
         except Exception:
             evidence["failureSnapshot"] = _save_reply_snapshot(client, root / "会议安排.md", reply)
