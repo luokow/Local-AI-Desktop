@@ -90,6 +90,23 @@ class ReplyTests(unittest.TestCase):
         with self.assertRaises(json.JSONDecodeError):
             hanhua_queue.read_snapshot(self.reply)
 
+    def test_save_reply_snapshot_distinguishes_written_wrong_body(self):
+        import task_recovery
+        test = self
+
+        class StatusClient:
+            def req(self, action, identifier=""):
+                if action == "rects":
+                    return {"bounds": {"ChatWorkspaceStatus": {}}}
+                test.assertEqual(("value", "ChatWorkspaceStatus"), (action, identifier))
+                return {"value": "已保存：C:\\test\\会议安排.md"}
+
+        actual = task_recovery._save_reply_snapshot(StatusClient(), self.reply, "independent expected body")
+        self.assertIn("visibleDialogCount", actual)
+        self.assertTrue(actual["exists"])
+        self.assertFalse(actual["contentMatches"])
+        self.assertEqual("已保存：C:\\test\\会议安排.md", actual["status"])
+
 
 if __name__ == "__main__":
     unittest.main()
