@@ -1,9 +1,11 @@
 """Exercise the Windows sharing mode used by the installed-window probe."""
 from contextlib import contextmanager
+import ctypes
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import win32con
 import win32file
@@ -55,6 +57,47 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(selected, run.picker_root(short))
         self.assertEqual(selected, run.picker_root(selected))
         self.assertNotEqual(run.picker_root(parent), run.picker_root(short))
+
+    def test_save_picker_waits_for_suggested_name_then_checks_actual_destination(self):
+        # A visible address edit and a late default filename reproduced a save to Documents.
+        # Only the filename box must be edited, including when the same basename occurs elsewhere.
+        target = self.reply.parent / "会议安排.md"
+        default = "local-ai-reply-20261216-014903.md"
+        wrong = str(self.reply.parent / "other" / target.name)
+        fields = {1: "search", 2: ""}
+        clicks = []
+        writes = []
+        class Desktop:
+            polls = 0
+            def EnumDesktopWindows(self):
+                self.polls += 1
+                if self.polls == 2:
+                    fields[2] = default
+                return [9]
+
+        def send(hwnd, msg, size, data):
+            if msg == win32con.WM_SETTEXT:
+                writes.append(hwnd)
+                fields[hwnd] = wrong if len(writes) == 1 else str(data)
+                return 1
+            if msg == win32con.WM_GETTEXT:
+                text = fields[hwnd][:size - 1]
+                ctypes.memmove(data, ctypes.create_unicode_buffer(text), (len(text) + 1) * 2)
+                return len(text)
+            raise AssertionError(msg)
+
+        with patch.object(run, "gui") as gui:
+            gui.GetClassName.side_effect = lambda w: {9: "#32770", 1: "Edit", 2: "Edit", 3: "ComboBox"}[w]
+            gui.GetParent.return_value = 3
+            gui.GetDlgItem.return_value = 8
+            gui.EnumChildWindows.side_effect = lambda w, fn, data: [fn(i, data) for i in (1, 2)]
+            gui.PostMessage.side_effect = lambda *args: clicks.append(fields[2])
+            gui.SendMessage.side_effect = send
+            client = type("TestClient", (), {"desk": Desktop()})()
+            self.assertEqual("selected", run.drive_native_folder_picker(client, target))
+        self.assertEqual([str(target)], clicks)
+        self.assertEqual("search", fields[1])
+        self.assertEqual([2, 2], writes)
 
     def test_lock_released_while_waiting(self):
         with lock_reply(self.reply) as handle:

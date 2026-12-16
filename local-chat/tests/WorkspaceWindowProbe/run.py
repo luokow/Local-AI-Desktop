@@ -70,8 +70,18 @@ def picker_root(directory):
     return Path(directory).resolve(strict=True)
 
 
+def _picker_text(hwnd):
+    # GetWindowText cannot read a child edit in the picker process.
+    buffer = ctypes.create_unicode_buffer(32768)
+    gui.SendMessage(hwnd, con.WM_GETTEXT, len(buffer), ctypes.addressof(buffer))
+    return buffer.value
+
+
 def drive_native_folder_picker(client, path=None):
-    """Use the real FolderPicker on the probe's isolated desktop."""
+    """Drive the native picker on the probe's isolated desktop."""
+    saving = path is not None and Path(path).suffix.lower() == '.md' and not Path(path).exists()
+    filename_edit = None
+    confirmed = False
     deadline=time.monotonic()+10
     while time.monotonic()<deadline:
         for window in client.desk.EnumDesktopWindows():
@@ -93,11 +103,34 @@ def drive_native_folder_picker(client, path=None):
                     found.append((hwnd,parent))
             gui.EnumChildWindows(window,find_edit,edits)
             if not edits: continue
+            if saving:
+                # Other edits (e.g. search) can be visible before the save name is initialized.
+                # Find the actual suggested name rather than relying on class or enumeration order.
+                handles = [hwnd for hwnd, _ in edits]
+                if filename_edit not in handles:
+                    matches = [hwnd for hwnd in handles if re.fullmatch(
+                        r'local-ai-(?:reply|chat|draft)-\d{8}-\d{6}(?:\.md)?', _picker_text(hwnd), re.I)]
+                    if len(matches) != 1:
+                        continue
+                    filename_edit, = matches
+                    confirmed = False
+                if _picker_text(filename_edit) != str(path):
+                    gui.SendMessage(filename_edit, con.WM_SETTEXT, 0, str(path))
+                    confirmed = False
+                    continue
+                # Let the dialog process its pending initialization before committing the path.
+                if not confirmed:
+                    confirmed = True
+                    continue
+                gui.PostMessage(gui.GetDlgItem(window, 1), con.BM_CLICK, 0, 0)
+                return 'selected'
             preferred=next((field for field in edits if field[1] in ('ComboBox','ComboBoxEx32')),edits[0])
             gui.SendMessage(preferred[0],con.WM_SETTEXT,0,str(path))
             gui.PostMessage(gui.GetDlgItem(window,1),con.BM_CLICK,0,0)
             return 'selected'
         time.sleep(.05)
+    if saving:
+        raise RuntimeError('Native save picker did not retain the requested full filename')
     raise RuntimeError('Native folder picker was unavailable')
 
 
