@@ -36,9 +36,9 @@ Local AI 是一款开源 Windows 桌面应用。用本机模型读 PDF、接着�
 
 把拍摄计划里的红纸船写成一个镜头。在 **视频创作** 里写下画面和镜头运动，选好画幅与时长，生成后即可预览。
 
-[![夜色中的石桥下，红色折纸船漂过水面的灯光倒影。点击下载 MP4](docs/showcase/paper-boat.gif)](docs/showcase/paper-boat.mp4?raw=true)
+[![夜色中的石桥下，红色折纸船漂过水面的灯光倒影。点击下载 MP4](docs/showcase/paper-boat.gif)](https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4)
 
-**[下载静音短片 · MP4](docs/showcase/paper-boat.mp4?raw=true)**　MiniMax H3 · 672 × 384 · 24 帧/秒 · 5.17 秒
+**[下载静音短片 · MP4](https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4)**　MiniMax H3 · 672 × 384 · 24 帧/秒 · 5.17 秒
 
 这段短片用 **1.0.12 随包的 MiniMax H3 工作流**在本机 ComfyUI 中生成，调整了画幅、帧数和采样参数。[首次使用][first]需另配 ComfyUI、所需节点和视频模型。
 

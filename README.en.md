@@ -36,9 +36,9 @@ Saturday’s photo shoot has a backup plan for rain. Attach [the bilingual shoot
 
 Turn the red paper boat in the PDF into a shot. In the video workspace, describe the scene and camera movement, choose the frame size and duration, then preview the result in the app.
 
-[![A red paper boat drifts through reflections beneath a stone bridge at night. Click to download the MP4.](docs/showcase/paper-boat.gif)](docs/showcase/paper-boat.mp4?raw=true)
+[![A red paper boat drifts through reflections beneath a stone bridge at night. Click to download the MP4.](docs/showcase/paper-boat.gif)](https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4)
 
-**[Download the silent clip · MP4](docs/showcase/paper-boat.mp4?raw=true)** · MiniMax H3 · 672 × 384 · 24 fps · 5.17 seconds
+**[Download the silent clip · MP4](https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4)** · MiniMax H3 · 672 × 384 · 24 fps · 5.17 seconds
 
 This clip ran locally in ComfyUI with **the MiniMax H3 workflow bundled with 1.0.12**, using custom dimensions, frame count and sampling settings. [Set up ComfyUI, the required nodes and a compatible video model separately][first].
 
