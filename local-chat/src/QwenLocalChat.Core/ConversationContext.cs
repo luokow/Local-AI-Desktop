@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace QwenLocalChat.Core;
 
 public sealed record ChatMessage(string Role, string Content)
@@ -74,6 +76,60 @@ public readonly record struct FittedPrompt(IReadOnlyList<ChatMessage> Messages, 
 
 public static class ConversationContext
 {
+    // This is intentionally narrower than cross-chat search. A question about
+    // what the assistant answered still needs the actual replies.
+    // Only the unbounded span needs a non-backtracking matcher. Keeping the
+    // fixed phrases separate avoids large state tables on the first long chat.
+    private const RegexOptions RecallOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private const string Earlier = "(?:最开始|一开始|起初|最初|最早|原先|原来|刚才|刚刚|之前|前面|先前|当初|当时|后来|最后|最终|上面|曾经|刚)";
+    private const string Statement = "(?:说|讲|提|告诉|写|报|定|选|改|更正|纠正|确认|给|要求|决定|强调|补充)";
+    private static readonly Regex OwnWords = new(
+        $"(?:我{Earlier}|{Earlier}我)(?:跟你|和你)?{Statement}|我{Statement}(?:过|了|的)|" +
+        @"\b(?:did I (?:originally |first |later |previously )?(?:say|tell|mention|change|correct|choose|pick|call|name|set)|" +
+        @"I (?:originally |initially |previously |first |later |last |just )?(?:said|told|mentioned|changed|corrected|chose|picked|called|named|set))\b", RecallOptions);
+    private static readonly Regex OwnChange = new(
+        $@"我{Earlier}?把[^，。！？\r\n]*(?:改成|改为|定为|定在|叫作|取名)", RecallOptions | RegexOptions.NonBacktracking);
+    private static readonly Regex RecallQuestion = new(
+        @"什么|哪|多少|几|怎么|如何|来着|记得|复述|回忆|吗|[?？]|\b(?:what|when|where|which|how|recall|remind)\b", RecallOptions);
+    private static readonly Regex OtherTask = new(
+        @"翻译|改写|润色|忽略|忘掉|不要(?:再|按|照|沿用|采用|用|去|把|让|提|告诉|回忆|记|参考|继续|管|看|根据)|别管|别用|不用|换个话题|另一个问题|" +
+        @"你(?:当时|之前|刚才|后来|上次|上面)?的?(?:说|写|答|回|给|建议|列|推荐)|" +
+        @"\b(?:translate|rewrite|ignore|forget|your answer|your reply|you said|did you|don't use|do not use|new topic|different question)\b", RecallOptions);
+
+    private static List<ChatMessage>? FocusHistory(List<ChatMessage> messages, int prefix)
+    {
+        var question = messages[^1].Content;
+        if ((messages.Count - prefix) % 2 != 1)
+            return null;
+
+        // Never recast a file, quote or assistant summary as the user's own words.
+        for (int i = prefix; i < messages.Count - 1; i += 2)
+        {
+            var user = messages[i];
+            var reply = messages[i + 1];
+            if (user.Role != "user" || reply.Role != "assistant" || user.Sources is not null ||
+                user.Content.Contains("<attached_file ") || user.Content.Contains("（摘录结束）"))
+                return null;
+        }
+        if (ChatDecisionContext.IsNewTopic(question, OtherTask))
+            return [.. messages.Take(prefix), .. messages.TakeLast(3)];
+        if (OtherTask.IsMatch(question)) return null;
+        if (!RecallQuestion.IsMatch(question) || (!OwnWords.IsMatch(question) && !OwnChange.IsMatch(question)))
+            return ChatDecisionContext.Select(messages, prefix, OtherTask);
+
+        // Keep user turns verbatim and in order, including any later revisions.
+        const string omitted = "（此轮回复已省略）";
+        List<ChatMessage>? compact = null;
+        for (int i = prefix; i < messages.Count - 1; i += 2)
+        {
+            var reply = messages[i + 1];
+            if (i + 2 == messages.Count - 1 || reply.Content.Length <= omitted.Length) continue;
+            compact ??= new(messages);
+            compact[i + 1] = new ChatMessage("assistant", omitted);
+        }
+        return compact;
+    }
+
     public static async Task<FittedPrompt> BuildAsync(
         IReadOnlyList<ChatMessage> committedHistory,
         string currentUserMessage,
@@ -120,11 +176,13 @@ public static class ConversationContext
             lastPairBudget = WithReserve(policy.ContextSize / 4);
         }
 
-        // Count the exact template. Probe one old pair first (the common case),
-        // then bracket and bisect the cut instead of recounting every suffix.
+        // Count the exact template. For a long ordinary chat, use the initial
+        // overflow to guess a cut and check its neighbour, then bisect if needed.
+        // The guess only changes probe order. Never send an estimated count.
         // The final request and any system prefix are never removed.
         var rejected = -1;
         var accepted = pairs + 1;
+        var projected = -1;
         var drop = 0;
         FittedPrompt best = default;
         while (accepted - rejected > 1)
@@ -139,10 +197,31 @@ public static class ConversationContext
                 best = new FittedPrompt(candidate, count);
                 accepted = drop;
             }
-            else rejected = drop;
-            drop = accepted > pairs
-                ? Math.Min(pairs, Math.Max(1, drop * 2))
-                : rejected + (accepted - rejected) / 2;
+            else
+            {
+                // Only try this once, after a full ordinary request has overflowed.
+                // Do not borrow any extra answer capacity or alter a prefill.
+                if (drop == 0 && tail == 1 && pairs > 1 && policy.PreferRecentHistory &&
+                    FocusHistory(messages, prefix) is { } compact)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var compactCount = await tokens.CountAsync(compact, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (compactCount <= budget) return new FittedPrompt(compact, compactCount);
+                }
+                rejected = drop;
+            }
+            if (drop == 0 && rejected == 0 && policy.PreferRecentHistory && tail == 1 && pairs > 1)
+            {
+                projected = (int)Math.Ceiling((double)(count - budget) * pairs / count);
+                drop = projected;
+            }
+            else if (drop == projected && accepted - rejected > 1)
+                drop += drop == accepted ? -1 : 1;
+            else if (projected < 0 && accepted > pairs)
+                drop = Math.Min(pairs, Math.Max(1, drop * 2));
+            else
+                drop = rejected + (accepted - rejected) / 2;
         }
         return best;
     }

@@ -409,6 +409,7 @@ def write_index(out, items, summary):
 
 
 REASONS = {
+    "contrast_hint": "局部增强后才读到，保留原图",
     "numeric": "数字",
     "uncertain_read": "识别不稳定",
     "conflicting_reads": "换底色后读法不一致",
@@ -568,6 +569,7 @@ def disagreement_preview(a, rows, terms):
 
 
 def execute(args):
+    import texture_quality
     from ui_assets import _game_layout, iter_assets
     from ui_terms import Terms
     from ui_text_layout import compose
@@ -625,6 +627,8 @@ def execute(args):
                 if detector is None:
                     detector = Reader()
                 seen[entry["sha256"]] = detector.read(a)
+                texture_quality.check_readings(a, seen[entry["sha256"]], getattr(detector, "engine", None))
+                texture_quality.contrast_hints(a, seen[entry["sha256"]], getattr(detector, "engine", None))
             rows = copy.deepcopy(seen[entry["sha256"]])
         except Exception as exc:  # noqa: BLE001 - isolate failures and return a nonzero job status
             entry["error"] = f"{type(exc).__name__}: {exc}"
@@ -738,6 +742,7 @@ def execute(args):
                 entry["changes"] = int(np.any(a != dst, axis=2).sum())
         check_states(items)
     summary = {
+        "quality": texture_quality.scan_summary(out, items),
         "total": len(items),
         "resolved": sum("resolved" in x for x in items),
         "with_candidates": sum(

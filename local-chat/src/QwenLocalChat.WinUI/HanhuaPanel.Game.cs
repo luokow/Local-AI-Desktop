@@ -43,7 +43,7 @@ public sealed partial class HanhuaPanel
         var root = !busy && SelectedKind == HanhuaKind.Game && SourcePath.Length > 0
             ? HanhuaCommand.ResolveUnityRoot(SourcePath) : null;
         var installed = root != null && File.Exists(Path.Combine(root, ".localai-unity-managed.json"));
-        var playing = root != null && _launchedUnityGames.Contains(root);
+        var playing = root != null && (_launchedUnityGames.Contains(root) || _openReviews.Contains(root));
         var hasOutput = !busy && displayed is { Kind: HanhuaKind.Game, OutputPath.Length: > 0 }
             && (displayed.Status == HanhuaJobStatus.Succeeded || displayed.GameReady == true);
         var output = displayed?.OutputPath ?? "";
@@ -63,6 +63,12 @@ public sealed partial class HanhuaPanel
             item.Text = label;
             item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             item.IsEnabled = enabled && !_managingGame;
+        }
+        if (HanhuaStoryItem is not null)
+        {
+            var story = !busy ? StoryForSelection(displayed) : null;
+            SetItem(HanhuaStoryItem, UiLanguage.Pick("剧情审校", "Review dialogue"),
+                story is not null, story is not null && CanReviewStory(story));
         }
         if (HanhuaScreenshotItem is not null)
             SetItem(HanhuaScreenshotItem, UiLanguage.Pick("截图查漏译", "Check screenshot"),
@@ -161,7 +167,8 @@ public sealed partial class HanhuaPanel
     private async Task ManageUnityAsync(string action)
     {
         if (_managingGame || _settings is null || SelectedKind != HanhuaKind.Game
-            || HanhuaCommand.ResolveUnityRoot(SourcePath) is not { } root) return;
+            || HanhuaCommand.ResolveUnityRoot(SourcePath) is not { } root
+            || action == "--restore" && _openReviews.Contains(root)) return;
         var session = _sessions.Active.Id;
         var settings = _settings();
         var glossary = ActiveGlossary;
@@ -216,6 +223,42 @@ public sealed partial class HanhuaPanel
     }
 
     private const string ScreenshotReview = "local-screenshot";
+
+    private HanhuaCommand.StoryTarget? StoryForSelection(HanhuaJob? job)
+    {
+        if (SelectedKind != HanhuaKind.Game || _settings is null || SourcePath.Length == 0
+            || !File.Exists(Path.Combine(_settings().HanhuaPackRoot, "tools", "story_external.py"))) return null;
+        var output = job is { Kind: HanhuaKind.Game, OutputPath.Length: > 0 }
+            && (job.Status == HanhuaJobStatus.Succeeded || job.GameReady == true) && MatchesGameSelection(job)
+            ? job.OutputPath : null;
+        return HanhuaCommand.ResolveStory(SourcePath, output);
+    }
+
+    private bool CanReviewStory(HanhuaCommand.StoryTarget target)
+        => !_managingGame && !IsBusy && !_reviewRendering && !_launchedUnityGames.Contains(target.Source)
+            && !_playingCopies.ContainsKey(target.Destination) && !_openReviews.Contains(target.Destination);
+
+    private async void ReviewStory_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settings is null || StoryForSelection(DisplayedJob()) is not { } target || !CanReviewStory(target)) return;
+        if (!_openReviews.Add(target.Destination)) return;
+        var session = _sessions.Active.Id;
+        UpdateButtons();
+        try
+        {
+            var glossary = ActiveGlossary;
+            ValidateGlossaryLength(glossary);
+            var launch = HanhuaCommand.ReviewStory(_settings(), target, glossary);
+            var start = HanhuaProcessHost.CreateStartInfo(launch, redirect: true);
+            start.RedirectStandardInput = true;
+            start.Environment["HANHUA_REVIEW_PREPARE"] = "1";
+            start.Environment.Remove("HANHUA_GAME_REQUEST");
+            start.Environment.Remove(HanhuaCommand.CloudConfigEnv);
+            await RunReviewAsync(start, session, null, SelectedEngine);
+        }
+        catch (Exception error) { if (session == _sessions.Active.Id) SetIdleStatus(error.Message); }
+        finally { _openReviews.Remove(target.Destination); UpdateButtons(); }
+    }
 
     private async void ReviewGame_Click(object sender, RoutedEventArgs e)
     {

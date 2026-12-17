@@ -44,6 +44,8 @@ class Regions(unittest.TestCase):
                 ImageDraw.Draw(img).text((5, 5), "original", fill="black")
                 img.save(self.work / directory / name)
         self.original = self.dest.read_bytes()
+        # A successful undo returns to an eligible automatic render.
+        im.record_outputs(self.work, list((self.work/"typeset_in").glob("*.png")))
         (self.work / "translations.json").write_text(json.dumps({"はい": "是", "いいえ": "否"}))
         self.ocr = self.data / "a_ocr.json"
         self.ocr.write_text(json.dumps([{"id": 4, "text": "行こう"}, {"id": 5, "text": "行こう"}]))

@@ -128,6 +128,41 @@ test("runtime flags accept the configured vision projector and image-token limit
   );
 });
 
+test("a repair LoRA and a vision projector are checked and launched together", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "memos-model-repair-"));
+  const config = {
+    ...fixture, server_executable: "server.exe", model_path: "weights.gguf",
+    runtime_flags: ["--mmproj", "vision.gguf", "--image-max-tokens", "1600", "--lora", "repair model.gguf"],
+  };
+  try {
+    for (const file of ["server.exe", "weights.gguf", "vision.gguf", "repair model.gguf"]) {
+      await fs.writeFile(path.join(root, file), "fixture");
+    }
+    await validateModelServiceConfig(config, root);
+    assert.deepEqual(buildLaunchArguments(config, root).slice(-6), [
+      "--mmproj", path.join(root, "vision.gguf"), "--image-max-tokens", "1600",
+      "--lora", path.join(root, "repair model.gguf"),
+    ]);
+    const absolute = path.join(root, "repair model.gguf");
+    await validateModelServiceConfig({ ...config, runtime_flags: ["--lora", absolute] }, root);
+    assert.deepEqual(buildLaunchArguments({ ...config, runtime_flags: ["--lora", absolute] }, root).slice(-2), ["--lora", absolute]);
+    for (const bad of ["missing.gguf", root]) {
+      await assert.rejects(validateModelServiceConfig({ ...config, runtime_flags: ["--lora", bad] }, root),
+        /local runtime file for --lora must be a readable regular file/);
+    }
+  } finally {
+    await fs.rm(root, { recursive: true });
+  }
+});
+
+test("repair adapter flags cannot be missing, duplicated or confused with other options", async () => {
+  const validate = (runtime_flags) => validateModelServiceConfig({ ...fixture, runtime_flags }, "C:\\root", { checkFiles: false });
+  await assert.rejects(validate(["--lora"]), /requires a value/);
+  await assert.rejects(validate(["--lora", " "]), /requires a non-empty path/);
+  await assert.rejects(validate(["--lora", "a", "--lora", "b"]), /must not repeat/);
+  await assert.rejects(validate(["--lora-scaled", "a"]), /unsupported option/);
+});
+
 test("configured vision projector stays subject to file validation", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "memos-model-vision-config-"));
   try {

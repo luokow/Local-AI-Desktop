@@ -24,7 +24,7 @@ public sealed record ChatOutputReview(ChatCompletionResult Result, string? Warni
         {
             var candidate = await rewrite(contract.RepairInstruction(issue), cancellationToken);
             var text = contract.Normalize(candidate.Content);
-            if (!cancellationToken.IsCancellationRequested && candidate.FinishReason is null or "stop"
+            if (!cancellationToken.IsCancellationRequested && candidate.FinishReason is (null or "stop")
                 && !string.IsNullOrWhiteSpace(text) && contract.Violation(text) is null)
                 return new(candidate with { Content = text });
         }

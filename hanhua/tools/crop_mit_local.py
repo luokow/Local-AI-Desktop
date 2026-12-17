@@ -229,7 +229,7 @@ def tiny_font_balloons(work: Path, stem: str) -> list[tuple[str, list[int]]]:
     out: list[tuple[str, list[int]]] = []
     seen: set[tuple[int, int, int, int]] = set()
     for row in regions:
-        if not isinstance(row, dict) or row.get("covered"):
+        if bubble_recall_local.needs_confirmation(row) or row.get("covered"):
             continue
         src = str(row.get("text") or "")
         box = list(row.get("xyxy") or [])
@@ -467,7 +467,7 @@ def uncovered_translated_boxes(work: Path, stem: str) -> list[tuple[str, list[in
     raw: list[tuple[str, str, list[int], float]] = []
     seen: set[tuple[int, int, int, int]] = set()
     for row in regions:
-        if not isinstance(row, dict) or row.get("covered"):
+        if bubble_recall_local.needs_confirmation(row) or row.get("covered"):
             continue
         src = str(row.get("text") or "")
         box = list(row.get("xyxy") or [])
@@ -735,10 +735,15 @@ def crop_mit_pages(
     contents: bool,
     bubbles: bool,
     tiny_font: bool = False,
+    generated=(),
 ) -> int:
+    from image_text_review import protected_pages
+    protected = protected_pages(work) - set(generated)
     total = 0
     wanted = {stem.lower() for stem in stems}
     for img in local_qwen.list_image_files(work / "typeset_in"):
+        if img.name in protected:
+            continue
         stem = img.stem
         if wanted and stem.lower() not in wanted and img.name.lower() not in wanted:
             continue

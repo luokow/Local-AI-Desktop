@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+import io
 import json
 import os
 from pathlib import Path
@@ -132,28 +133,42 @@ def _valid_album(work, state):
         raise ValueError("这份图片复核记录属于另一项任务，请从原任务打开。")
 
 
+def album_images(work):
+    """Legacy projects used in/ or src_rgb/ for the same originals."""
+    for name in ("typeset_in", "in", "src_rgb"):
+        paths = local_qwen.list_image_files(work / name)
+        if paths:
+            return paths
+    return []
+
+
 def protected_pages(work):
     """Never automatically erase a pending decision, accepted output or external edit."""
     state = _read_json(work / REVIEW, {})
     _valid_album(work, state)
-    manifest = dict(_read_json(work / MANIFEST, {}))
-    manifest.update(state.get("baseline", {}))
+    # A review baseline only says what was seen on first open. It does not
+    # prove this program rendered the file or that no manual repair preceded it.
+    manifest = _read_json(work / MANIFEST, {})
+    observed = state.get("baseline", {})
     protected = set()
     groups = _output_groups(work)
     out = {stem: paths[0] for stem, paths in groups.items() if len(paths) == 1}
     active = {r["evidence"]["page"] for r in state.get("overrides", {}).values()}
     active.update(r["location"]["page"] for r in state.get("manual_regions", {}).values())
-    for p in local_qwen.list_image_files(work / "typeset_in"):
-        old = manifest.get(p.name)
-        if len(groups.get(p.stem.casefold(), [])) > 1:
+    for p in album_images(work):
+        old, baseline = manifest.get(p.name), observed.get(p.name)
+        target = out.get(p.stem.casefold())
+        if len(groups.get(p.stem.casefold(), [])) > 1 or (target and not old):
             protected.add(p.name)
             continue
-        if not old and not active:
+        if not old and not baseline and not active and not state.get("published"):
             continue
         identity = tm.file_revision(p)
+        output = _hash_target(target)
         if identity in active or identity in state.get("published", {}):
             protected.add(p.name)
-        elif old and (old.get("input") != identity or old.get("output") != _hash_target(out.get(p.stem.casefold()))):
+        elif any(record and (record.get("input") != identity or record.get("output") != output)
+                 for record in (old, baseline)):
             protected.add(p.name)
     return protected
 
@@ -189,7 +204,11 @@ def initial_translation(work, fresh):
                 previous.insert(0, trusted[page, i - 2])
             hints[src] = {"speaker": "", "previous": previous, "following": following}
             pages[src] = page
-    return position_translation.candidates(positions), hints, pages
+    groups = position_translation.candidates(positions)
+    if review.state.get("characters"):
+        from character_memory import Book
+        Book(review).initial(groups, fresh, trusted=trusted)
+    return groups, hints, pages
 
 
 def prepare_initial_context(work, groups, glossary):
@@ -206,7 +225,7 @@ def prepare_initial_context(work, groups, glossary):
 def initial_plan(work, images):
     if not _read_json(work / REVIEW, {}).get("initial_context"):
         return {}
-    review = ImageReview(work)
+    review = ImageReview(work, readonly=True)
     selected = {tm.file_revision(p) for p in images}
     protected = protected_pages(work)
     plan = {}
@@ -216,7 +235,8 @@ def initial_plan(work, images):
                 or row.get("ocr_record") or review.pages[row["file"]]["unlocated"]):
             continue
         result = review.state["initial_context"].get(key, {})
-        if not result.get("translation") or result.get("base") != review.translations.get(row["source"]):
+        if (not result.get("translation") or result.get("base") != review.translations.get(row["source"])
+                or local_qwen.payload_problem(row["source"],result["translation"])):
             continue
         plan.setdefault(digest, []).append({"id": key, "source": row["source"], "box": row["box"],
                                            "translation": result["translation"]})
@@ -224,9 +244,13 @@ def initial_plan(work, images):
 
 
 def record_outputs(work, pages, *, matches=None):
-    fresh = _read_json(work / MANIFEST, {})
+    index = _guard(work, work / MANIFEST, write=True)
+    review_path = _guard(work, work / REVIEW, write=True)
+    old = index.read_bytes() if index.is_file() else None
+    fresh = json.loads(old.decode("utf-8-sig")) if old is not None else {}
     targets = _outputs(work)
-    state = _read_json(work / REVIEW, {})
+    review_revision = tm.file_revision(review_path)
+    state = _read_json(review_path, {})
     _valid_album(work, state)
     if state and matches is not None:
         state.setdefault("initial_matches", {}).update(matches)
@@ -236,9 +260,21 @@ def record_outputs(work, pages, *, matches=None):
             fresh[p.name] = {"input": tm.file_revision(p), "output": tm.file_revision(dest)}
             if state:
                 state.setdefault("baseline", {})[p.name] = fresh[p.name]
-    _atomic_json(work / MANIFEST, fresh)
-    if state:
-        _atomic_json(work / REVIEW, state)
+    if (index.read_bytes() if index.is_file() else None) != old:
+        raise ValueError("出图索引已变化，请重新打开任务。")
+    _atomic_json(index, fresh)
+    try:
+        if tm.file_revision(review_path) != review_revision:
+            raise ValueError("复核记录已变化，请重新打开任务。")
+        if state:
+            _atomic_json(review_path, state)
+    except Exception:
+        if _read_json(index, None) == fresh:
+            if old is None:
+                index.unlink()
+            else:
+                _replace(index, old)
+        raise
 
 
 @dataclass
@@ -255,7 +291,8 @@ class Preview:
 
 
 class ImageReview(RegionMixin, tm.WorkMemory):
-    def __init__(self, work):
+    def __init__(self, work, *, readonly=False):
+        self.readonly = readonly
         self.work = Path(work).resolve()
         self._preview_cache = None
         self.review_path = self.work / REVIEW
@@ -268,7 +305,7 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             raise ValueError("图片译文表格式有误。")
         self._map_revision = tm.file_revision(self.work / "translations.json")
         self.pages, self.locations = {}, {}
-        paths = local_qwen.list_image_files(self.work / "typeset_in")
+        paths = album_images(self.work)
         if not paths:
             raise ValueError("找不到此任务的图片原件副本。")
         hashes = {p: tm.file_revision(_guard(self.work, p)) for p in paths}
@@ -298,6 +335,9 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             target_hash = _hash_target(dest)
             duplicate = counts[digest] > 1 or stems[p.stem.casefold()] > 1 or len(targets)>1
             problems = []
+            legacy = bool(dest and not manifest.get(p.name))
+            if legacy:
+                problems.append("旧成品缺出图记录，已保护")
             if len(targets)>1:
                 problems.append("同一页面有多个成品")
             elif not dest:
@@ -315,7 +355,7 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             if duplicate:
                 problems.append("存在相同页面或重名")
             self.pages[p.name] = {"path": p, "dest": dest, "hash": digest, "empty": not boxes, "extra": extra,
-                                  "size": (width, height), "ambiguous": duplicate, "problems": problems,
+                                  "size": (width, height), "ambiguous": duplicate, "problems": problems, "legacy": legacy,
                                   "unlocated": unlocated, "ocr_hash": tm.fingerprint(entries)}
             texts = [r["source"] for r in boxes]
             for i, record in enumerate(boxes):
@@ -335,7 +375,7 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         self.unmatched = {k: v for k, v in self.state["overrides"].items()
                           if k not in self.locations or self.locations[k]["ambiguous"]
                           or v.get("evidence") != self.locations[k]["location"]}
-        if not self._revision or self.state.pop("_order_updated", False):
+        if not readonly and (not self._revision or self.state.pop("_order_updated", False)):
             self.state.pop("_order_updated", None)
             self.save()
 
@@ -371,6 +411,8 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             raise ValueError("图片译文表有变化，请重新打开复核。")
 
     def save(self):
+        if self.readonly:
+            raise ValueError("只读质检不能写入复核记录。")
         self.check_current()
         _atomic_json(self.review_path, self.state)
         self._revision = tm.file_revision(self.review_path)
@@ -400,12 +442,17 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                 problems.append("原框号重复" if original["box_number"] is not None else "缺原框号")
             if original["ambiguous"]:
                 problems.append("位置待确认")
-            if not problems_only or problems:
+            if not problems_only or problems or self.state.get("characters"):
                 out.append(dict(original, translation=shown, global_translation=base, contextual=applied,
                                 locked=bool(edit.get("locked")), pinned=bool(edit.get("pinned")),
                                 note=edit.get("note", ""), warnings=problems,
                                 style=edit.get("style") or original.get("region_style"),
                                 status="kept" if keep else "needs_review" if problems else "translated"))
+        if self.state.get("characters"):
+            from character_memory import annotate
+            annotate(self, out)
+            if problems_only:
+                return [row for row in out if row["warnings"]]
         return out
 
     def make_edit(self, row, text, *, note="", lock=True, keep=False):
@@ -437,6 +484,10 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         if not local_qwen.is_loopback_url(url):
             raise ValueError("本地重译仅允许本机端口。")
         context = {"speaker": "", "previous": row["before"], "following": row["after"]}
+        if self.state.get("characters"):
+            from character_memory import Book
+            self.check_visual_input(row["file"])
+            context = Book(self).context(key, context)
         managed = os.getenv("HANHUA_REVIEW_PREPARE") == "1"
         if managed:
             print(json.dumps({"type": "prepare_model"}), flush=True)
@@ -561,6 +612,11 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                                 previous=self.state.get("published_areas", {}).get(digest, {}))
             else:
                 data = base.read_bytes()
+        # A successful MIT process/receipt is not enough: it can return old translated
+        # pixels. Compare the exported preview with the actual current translated image,
+        # never with the Japanese source image.
+        if render:
+            _require_target_box_changes(target, data, render)
         self._check_page(name)
         if revision != self._revision:
             raise ValueError("重绘期间有新决定，请再次预览。")
@@ -595,6 +651,8 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         return images[0], matches
 
     def commit_preview(self, preview):
+        if self.readonly:
+            raise ValueError("只读质检不能改动成品。")
         page = self._check_page(preview.name)
         target, digest = page["dest"], page["hash"]
         if (preview.revision != self._revision or digest != preview.original
@@ -678,6 +736,26 @@ def _export_png(work, target, data):
 
 def _precise(row):
     return bool(row.get("manual") or row.get("style"))
+
+
+def _require_target_box_changes(existing, preview_data, rows):
+    """Refuse a claimed MIT rewrite when its requested box did not materially change."""
+    with Image.open(existing) as before, Image.open(io.BytesIO(preview_data)) as after:
+        if before.size != after.size:
+            raise ValueError("预览尺寸已变化，未导出。")
+        before = before.convert("RGBA")
+        after = after.convert("RGBA")
+        for row in rows:
+            box = tuple(row["box"])
+            delta = ImageChops.difference(before.crop(box).convert("RGBa"), after.crop(box).convert("RGBa"))
+            # A single antialias/noise pixel does not prove that the requested text was
+            # repainted. Text ink must affect several pixels inside its own OCR box.
+            # Count distinct visible pixels, discounting small JPEG rounding differences.
+            red, green, blue, alpha = delta.split()
+            peak = ImageChops.lighter(ImageChops.lighter(red,green),ImageChops.lighter(blue,alpha))
+            changed = sum(peak.histogram()[8:])
+            if changed < 4:
+                raise ValueError("本次改译没有写入目标框；MIT 预览保留了旧像素或只有邻近噪点。请改用手动精确重排。")
 
 
 def _compose(tmp, page, base, rows, edits, rendered, *, as_png=False, exact=None, unchanged=(),

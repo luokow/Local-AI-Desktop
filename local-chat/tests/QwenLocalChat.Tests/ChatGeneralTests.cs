@@ -35,6 +35,306 @@ internal static class ChatGeneralTests
         Check(history.Length == 10 && history[0].Content == "question 1", "edited stored conversation");
     }
 
+    public static void FitPatterns()
+    {
+        // Also run this case alone to include first-use pattern initialization.
+        // A synchronous counter excludes HTTP and generation from the allocation check.
+        ChatMessage[] chat = [
+            new("user","周二去甲馆。"),new("assistant","好。"),
+            new("user","地点以新通知的乙馆为准。"),new("assistant","收到。"),
+            new("user","请列清单。"),new("assistant",new string('x',4200)),
+            new("user","天气呢？"),new("assistant","晴。")];
+        var policy = new ContextWindowPolicy { PreferRecentHistory = true };
+        var counter = new LiteralPromptTokens(m=>m.Sum(v=>v.Content.Length));
+        FittedPrompt Fit(string q, ChatMessage[]? h = null) =>
+            ConversationContext.BuildAsync(h ?? chat,q,counter,policy:policy).GetAwaiter().GetResult();
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        var recalled = Fit("我把要去的地方改成哪里了？");
+        var applied = Fit("按最后确认的来，只答星期和地点。");
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(recalled.Messages[0] == chat[0] && recalled.Messages[5].Content.Contains("省略") &&
+            applied.Messages.Skip(1).Take(4).SequenceEqual(chat.Take(4)), "lost a quoted change or definitive notice");
+        // The original recall-only implementation allocated about 18 MB.
+        // Avoid returning to 56 MB on first use in the 16 GB desktop client.
+        Check(allocated < 24 * 1024 * 1024, $"excessive cold chat pattern allocations: {allocated} bytes");
+        var repeated = string.Concat(Enumerable.Repeat("我把资料放在抽屉，以后再看", 8000));
+        var unrelated = Fit(repeated+"？");
+        Check(unrelated.Messages.Count==1 && unrelated.Messages[0].Content==repeated+"？",
+            "a long non-match was mistaken for a correction");
+        var changed = Fit("按新版来。", [new("user",repeated),..chat[1..]]);
+        Check(changed.Messages.Count==3 && changed.Messages[0] == chat[^2],
+            "an oversized user history bypassed the context limit");
+    }
+
+    public static void Recall()
+    {
+        // The camping list alone exceeds the input budget. Both locations came
+        // from the user. Keep their order, even when the latest reply is about rain.
+        var list = new string('x', 4100);
+        ChatMessage[] chat = [
+            new("user", "原计划在青石桥碰头。"), new("assistant", "好。"),
+            new("user", "改一下，最后在银杏亭碰头。"), new("assistant", "知道了。"),
+            new("user", "列一份露营清单。"), new("assistant", list),
+            new("user", "明天可能有小雨。"), new("assistant", "记得带伞。")];
+        const string ask = "我后来改成在哪里碰头了？只说地点。";
+        var policy = new ContextWindowPolicy { PreferRecentHistory = true };
+        int calls = 0;
+        FittedPrompt Fit(string question, ContextWindowPolicy? custom = null, ChatMessage[]? history = null)
+        {
+            calls = 0;
+            return ConversationContext.BuildAsync(history ?? chat, question,
+                new LiteralPromptTokens(ms => { calls++; return ms.Sum(m => m.Content.Length); }),
+                systemInstruction: "用中文", policy: custom ?? policy).GetAwaiter().GetResult();
+        }
+        var fit = Fit(ask);
+        Check(fit.Messages.Select(m => m.Content).Where((_,i) => i % 2 == 1)
+            .SequenceEqual(["原计划在青石桥碰头。","改一下，最后在银杏亭碰头。","列一份露营清单。","明天可能有小雨。",ask]),
+            "lost my correction before the long reply");
+        Check(fit.Messages[0].Content == "用中文" && fit.Messages[^2] == chat[^1] &&
+            fit.Messages[6].Role == "assistant" && fit.Messages[6].Content.Contains("省略") &&
+            chat[5].Content == list, "lost the prefix, final reply or unabridged stored history");
+        Check(fit.PromptTokens == fit.Messages.Sum(m => m.Content.Length) && fit.PromptTokens <= 3686 &&
+            calls == 2, "expected one exact recount of the compact request");
+        var full = Fit(ask, policy with { ContextSize = 16384 });
+        Check(calls == 1 && full.Messages.Skip(1).Take(8).SequenceEqual(chat), "changed an in-budget chat");
+        void ExpectRecent(FittedPrompt result) => Check(result.Messages.Count == 4 &&
+            result.Messages.Skip(1).Take(2).SequenceEqual(chat.TakeLast(2)), "unexpected history substitution");
+        ExpectRecent(Fit(ask, policy with { PreferRecentHistory = false }));
+        ExpectRecent(Fit(ask, policy with { MaxHistoryRounds = 1 }));
+        ExpectRecent(Fit("换个话题。天空为什么是蓝的？"));
+        ExpectRecent(Fit("请帮我写几条实用建议，如何在雨天出发？"));
+        ExpectRecent(Fit("能帮我改成疑问句吗？"));
+        ExpectRecent(Fit("Why did I get this error?"));
+        ExpectRecent(Fit("先不要用我之前说的方案，能不能重新设计？"));
+        ExpectRecent(Fit("我刚才说错了，改在南门，接着你刚才的回答往下讲好吗？"));
+        ExpectRecent(Fit("我之前说过露营，你当时给了什么建议？"));
+        ExpectRecent(Fit("翻译成英文：我后来改成在哪里碰头了？"));
+        ExpectRecent(Fit(ask, history: [chat[0] with { Sources = new("上传", [new("x", 0, 1, false)]) }, ..chat[1..]]));
+        ExpectRecent(Fit(ask, history: [..chat[..4], new("user", list), ..chat[5..]]));
+        var many = History(50);
+        many[0] = new("user", "我的读书卡代号是北斗松。");
+        for (int i = 1; i < many.Length; i += 2) many[i] = new("assistant", new string('a', 100));
+        foreach (var question in new[] { "我最开始说的读书卡代号是什么？", "我最早定下的名字是什么？",
+            "你还记得我说过的代号吗？", "我后来把名字改成了什么？", "What did I say my card name was?",
+            "What did I call the card? Don't guess." })
+        {
+            var result = Fit(question, policy with { MaxHistoryRounds = 50 }, many);
+            Check(result.Messages[1] == many[0] && result.Messages[^2] == many[^1] && calls == 2,
+                "lost the original user premise in a long conversation");
+        }
+        Check(!Fit(ask, history: many).Messages.Contains(many[0]), "read outside the user's history limit");
+    }
+
+    public static void ApplyCorrection()
+    {
+        // A large answer between a changed plan and a request to act on it
+        // used to leave only the weather. Neither the date nor the venue can
+        // be inferred from that last pair.
+        ChatMessage[] chat = [
+            new("user", "周三去青石桥。"), new("assistant", "好。"),
+            new("user", "改一下，在银杏亭集合，日期不变。"), new("assistant", "明白。"),
+            new("user", "列一份清单。"), new("assistant", new string('x', 4100)),
+            new("user", "明天有小雨。"), new("assistant", "记得带伞。")];
+        const string ask = "那就按刚才改的来，写出集合日期和地点。";
+        var policy = new ContextWindowPolicy { PreferRecentHistory = true };
+        var fit = ConversationContext.BuildAsync(chat, ask,
+            new LiteralPromptTokens(ms => ms.Sum(m => m.Content.Length)),
+            systemInstruction: "请用中文", policy: policy).GetAwaiter().GetResult();
+        var sent = fit.Messages;
+        Check(sent.Contains(chat[2]) && sent.Contains(chat[0]), "lost the revised venue or unchanged date");
+        Check(sent[0].Content == "请用中文" && sent[^1].Content == ask &&
+            sent[^3] == chat[^2] && sent[^2] == chat[^1], "lost the actual question, prefix or latest reply");
+        Check(fit.PromptTokens == sent.Sum(m => m.Content.Length) && fit.PromptTokens <= 3686 &&
+            chat[5].Content.Length == 4100, "used an uncounted prompt or changed the transcript");
+    }
+
+    public static void CarryChain()
+    {
+        // The decision is a pointer into a prior answer. It is still needed
+        // when a follow-up changes just the quantity, not the chosen option.
+        ChatMessage[] chat = [
+            new("user","包装有几种选项？"), new("assistant","甲每盒 6 个，乙每盒 8 个。"),
+            new("user","先选甲。"), new("assistant","收到。"),
+            new("user","更正，最后换成乙。"), new("assistant","好的。"),
+            new("user","列一下周末安排。"), new("assistant",new string('x',4200)),
+            new("user","周六可能有雨。"), new("assistant","记得带伞。"),
+            new("user","按刚才改的来，装两盒一共几个？"), new("assistant","16"),
+            new("user","那三盒呢？"), new("assistant","24")];
+        var fit = ConversationContext.BuildAsync(chat, "那五盒呢？只答数字。",
+            new LiteralPromptTokens(ms => ms.Sum(m => m.Content.Length)),
+            policy: new ContextWindowPolicy { PreferRecentHistory = true }).GetAwaiter().GetResult();
+        var sent = fit.Messages;
+        Check(sent.Contains(chat[4]) && sent.Contains(chat[1]) && sent.SkipLast(1).TakeLast(4).SequenceEqual(chat[^4..]),
+            "a short follow-up lost the chosen option, its meaning or the preceding calculation");
+        Check(!sent.Contains(chat[7]) && fit.PromptTokens == sent.Sum(m => m.Content.Length),
+            "unrelated large reply displaced the active decision");
+    }
+
+    public static void CarryBoundaries()
+    {
+        ChatMessage[] chat = [
+            new("user","最初预约周一去西馆。"), new("assistant","好。"),
+            new("user","周二改成东馆。"), new("assistant","还可考虑北馆。"),
+            new("user","不对，还是西馆，周二不变。"), new("assistant","明白。"),
+            new("user","写一篇长报告。"), new("assistant",new string('z',4300)),
+            new("user","今天天气如何？"), new("assistant","晴。")];
+        const string ask = "还是按最新改的来，只写预约时间和地点。";
+        var policy = new ContextWindowPolicy { PreferRecentHistory = true };
+        FittedPrompt Fit(string q, ChatMessage[]? h = null, ContextWindowPolicy? p = null, string? system = null)
+            => ConversationContext.BuildAsync(h ?? chat, q,
+                new LiteralPromptTokens(ms => ms.Sum(m => m.Content.Length)), systemInstruction:system,
+                policy:p ?? policy).GetAwaiter().GetResult();
+        var focused = Fit(ask);
+        var sent = focused.Messages;
+        Check(sent[0].Role == "system" && sent[0].Content.Contains("更正") && !sent[0].Content.Contains("西馆") &&
+            sent.Skip(1).Take(6).SequenceEqual(chat.Take(6)) && sent[^1].Content == ask,
+            "missing decision guidance or promoted a value into the instruction");
+        Check(focused.PromptTokens == sent.Sum(m => m.Content.Length) &&
+            chat[7].Content.Length == 4300, "did not count the guidance or mutated original messages");
+        var custom = Fit(ask, system:"只用一行回答。").Messages;
+        Check(custom[0].Content == "只用一行回答。" && custom.Skip(1).SequenceEqual(sent.Skip(1)),
+            "overrode the selected system instruction");
+        var english = Fit("Use the revised plan. What day should I book?", [
+            new("user","Plan for Friday."),new("assistant","Got it."),
+            new("user","Correction, make it Monday."),new("assistant","OK."),..chat[6..]]).Messages;
+        Check(english[0].Role == "system" && english[0].Content.Contains("correction") &&
+            english[3].Content.Contains("Monday"), "English follow-up lost its correction");
+        foreach (var other in new[] {
+            "别按最新改的来，重新安排。", "我不想按最新改的来。", "把“按最新改的来”翻译成英文。",
+            "你上次建议的地点，按最新改的来了吗？", "不要按最新改的来。", "那五个呢？",
+            "Do not use the revised plan.", "Don't follow the updated plan.", "What about four?" })
+            Check(Fit(other).Messages.SkipLast(1).SequenceEqual(chat.TakeLast(2)), "wrongly applied a decision: "+other);
+        Check(Fit(ask,p:policy with { MaxHistoryRounds = 2 }).Messages.Count == 3 &&
+            Fit(ask,p:policy with { PreferRecentHistory = false }).Messages.Count == 3 &&
+            Fit(ask,p:policy with { ContextSize = 16384 }).Messages.SkipLast(1).SequenceEqual(chat),
+            "bypassed history limits or changed an in-budget or non-chat request");
+        Check(Fit(ask, [chat[0] with { Sources = new("摘录", [new("a",0,1,false)]) },..chat[1..]]).Messages.Count == 3 &&
+            Fit(ask, [new("user","<attached_file id='a'>"),..chat[1..]]).Messages.Count == 3 &&
+            Fit(ask, [new("user","按原方案。"),new("assistant","更正，周二。"),..chat[6..]]).Messages.Count == 3,
+            "treated a quote, attachment or assistant statement as a user decision");
+        foreach (var sample in new[] { "文中说“更正，去北馆”。", "请翻译：改成下周见。", "What does \"make it Friday\" mean?" })
+            Check(Fit(ask,[new("user",sample),new("assistant","OK"),..chat[6..]]).Messages.Count == 3,
+                "a quoted or translated change was treated as a live correction: "+sample);
+        var named = Fit(ask,[chat[0],chat[1],new("user","馆名改成“文化馆”，其他不变。"),chat[3],..chat[6..]]);
+        Check(named.Messages[0].Role == "system" && named.Messages[3].Content.Contains("“文化馆”"),
+            "a quoted name in a real correction was lost");
+        Check(Fit("那三天呢？", [..chat,new("user",ask),new("assistant","周二西馆。"),
+            new("user","换个话题，游泳练几天？"),new("assistant","两天。")]).Messages[0] == chat[^2],
+            "reused a correction through an intervening change of subject");
+        Check(Fit(ask,[..chat[..5],new("assistant",new string('y',4500)),..chat[6..]]).Messages.Count==3,
+            "an oversized selection displaced the most recent turn");
+    }
+
+    public static void CarryReversal()
+    {
+        ChatMessage[] chat = [
+            new("user","周五出发，先买红色的。"), new("assistant","好。"),
+            new("user","颜色改成蓝色。"), new("assistant","行。"),
+            new("user","想了想，还是用绿色吧。"), new("assistant","明白。"),
+            new("user","把清单写出来。"), new("assistant",new string('x',5000)),
+            new("user","今天什么天气？"), new("assistant","晴。")];
+        IReadOnlyList<ChatMessage> Sent(string q)
+            => ConversationContext.BuildAsync(chat, q, new LiteralPromptTokens(m=>m.Sum(v=>v.Content.Length)),
+                policy:new ContextWindowPolicy { PreferRecentHistory = true }).GetAwaiter().GetResult().Messages;
+        foreach (var q in new[] {"按新版来。只答颜色。", "那就照新的来，颜色写哪个？", "按最后确认的结果，只写颜色。"})
+            Check(Sent(q).Skip(1).Take(6).SequenceEqual(chat.Take(6)), "lost a later reversal or unchanged detail: " + q);
+        foreach (var q in new[] {"按最后确认的来，只答星期和颜色，保留“周”字。", "请用「/」隔开，按新版来。",
+            "按新版来，不要解释。", "Use the revised plan. Put a \"/\" in between." })
+            Check(Sent(q).Skip(1).Take(6).SequenceEqual(chat.Take(6)), "formatting hid a decision request: "+q);
+        foreach (var q in new[] {"“按新版来”这句话怎么理解？", "我想知道按新版来的反义词。", "请别再按新版来。",
+            "有人写了“按新版来”，这合适吗？", "「按新版来」合适吗？", "Does \"use the revised plan\" sound clear?",
+            "不需要按新版来，重新选。", "请勿按最后确认的来。", "先取消按新版来的要求。"})
+            Check(Sent(q).SkipLast(1).SequenceEqual(chat[^2..]), "confused a cancellation or quote with an instruction: "+q);
+    }
+
+    public static void NaturalSwitch()
+    {
+        var history = History(50);
+        var policy = new ContextWindowPolicy(8192,4096,50) { PreferRecentHistory = true };
+        FittedPrompt Fit(string q, ContextWindowPolicy? p = null)
+            => ConversationContext.BuildAsync(history,q,new LiteralPromptTokens(ms=>32+(ms.Count-2)/2*110),
+                systemInstruction:"简洁",policy:p ?? policy).GetAwaiter().GetResult();
+        foreach (var q in new[] {"换个话题，水变成固体叫什么？", "另一个问题。苹果树会开花吗？", "New topic: what is snow?"})
+        {
+            var sent=Fit(q).Messages;
+            Check(sent.Count == 4 && sent[0].Content == "简洁" && sent.Skip(1).Take(2).SequenceEqual(history.TakeLast(2))
+                && sent[^1].Content == q, "explicit topic switch still loaded unrelated history");
+        }
+        foreach (var q in new[] {"换个话题，之前那个地点天气如何？","换个话题，照原来的配色画海报。","换个话题，你上面列了哪几种？",
+            "这里的“换个话题”是什么意思？","换个话题，翻译我第一句。","New topic: use the earlier list."})
+            Check(Fit(q).Messages.Count == 68, "ambiguous switch discarded the recent context: "+q);
+        Check(Fit("换个话题，水变成固体叫什么？",policy with { ContextSize = 16384 }).Messages.Count == 102,
+            "in-budget topic changed the request");
+    }
+
+    public static void CountText()
+    {
+        // A chat server can count the templated input in one response. Keep
+        // the template-specific arguments and the strict old route for older servers.
+        const string path = "/v1/chat/completions/input_tokens";
+        var options = new ChatGenerationOptions("local", .1, 4096, true, TimeSpan.FromMinutes(1),
+            EnableThinking: true, ReasoningEffort: "low");
+        ChatMessage[] messages = [new("system", "简短"), new("user", "之前"), new("assistant", "答复"),
+            new("user", "那下一页呢？") { TurnId = "not-for-the-wire" }];
+        var handler = new RoutedJsonHandler();
+        handler.Map("POST", path, """{"input_tokens":135}""");
+        handler.Map("POST", "/apply-template", """{"prompt":"template text"}""");
+        handler.Map("POST", "/tokenize", """{"tokens":[10,11,12]}""");
+        using var client = new QwenChatClient(new Uri("http://127.0.0.1:9/v1/chat/completions"), new HttpClient(handler));
+        var counter = client.ForTemplate(options);
+        Check(counter.CountAsync(messages).GetAwaiter().GetResult() == 135 && handler.Paths.SequenceEqual([path]),
+            "transferred rendered prompt and token array despite direct server count");
+        using var sent = System.Text.Json.JsonDocument.Parse(handler.Bodies.Single());
+        var body = sent.RootElement;
+        Check(body.GetProperty("messages")[3].GetProperty("content").GetString() == "那下一页呢？" &&
+            body.GetProperty("chat_template_kwargs").GetProperty("reasoning_effort").GetString() == "low" &&
+            body.GetProperty("chat_template_kwargs").GetProperty("enable_thinking").GetBoolean() &&
+            !handler.Bodies[0].Contains("not-for-the-wire"), "different template, text or private metadata");
+        handler.Paths.Clear();
+        handler.Map("POST", path, """{"input_tokens":0}""");
+        var legacy = client.ForTemplate(options);
+        Check(legacy.CountAsync(messages).GetAwaiter().GetResult() == 3 &&
+            legacy.CountAsync(messages[1..]).GetAwaiter().GetResult() == 3 &&
+            handler.Paths.SequenceEqual([path, "/apply-template", "/tokenize", "/apply-template", "/tokenize"]),
+            "invalid or unavailable count must fall back without retrying for every suffix");
+    }
+
+    public static void FitLarge()
+    {
+        var policy = new ContextWindowPolicy(8192,4096,50) { PreferRecentHistory = true };
+        int calls = 0;
+        var history = History(50);
+        var fit = ConversationContext.BuildAsync(history, "last one?", new LiteralPromptTokens(ms => {
+            calls++;
+            return 32 + 110 * (ms.Count / 2);
+        }), policy: policy).GetAwaiter().GetResult();
+        // 33 pairs cost 3662 and the next would cost 3772, over the 3686 budget.
+        Check(fit.PromptTokens == 3662 && fit.Messages.SkipLast(1).SequenceEqual(history[34..]),
+            "skipped a fitting turn or counted only approximately");
+        Check(calls <= 3, $"uniform 50-turn history still needs {calls} full template passes");
+
+        // Cost estimates are deliberately misleading. Compare every possible
+        // cut to a linear scan, including the special allowance for the last pair.
+        foreach (var position in new[] {0, 17, 49})
+        foreach (var fixedCost in new[] {1, 59, 2500, 3600, 4300, 5800})
+        foreach (var largeCost in new[] {0, 700, 3700, 6200})
+        {
+            var expensive = history[2*position];
+            int Cost(IEnumerable<ChatMessage> ms) => fixedCost + ms.Count()*47 + (ms.Contains(expensive) ? largeCost : 0);
+            calls = 0;
+            var actual = ConversationContext.BuildAsync(history, "new", new LiteralPromptTokens(ms => {
+                calls++; return Cost(ms);
+            }), systemInstruction:"language", policy:policy).GetAwaiter().GetResult();
+            int skip = 0;
+            List<ChatMessage> expected = [new("system","language"), .. history, new("user","new")];
+            while (skip < 50 && Cost(expected) > (skip == 49 ? 5734 : 3686)) {
+                expected.RemoveRange(1,2); skip++;
+            }
+            Check(actual.Messages.SequenceEqual(expected) && actual.PromptTokens == Cost(expected) && calls <= 9,
+                $"incorrect cut or excessive probes for an irregular history: {position}/{fixedCost}/{largeCost}");
+        }
+    }
+
     public static void ManyRounds()
     {
         // Exhaustively compare each possible cut to a sequential whole-turn trim.

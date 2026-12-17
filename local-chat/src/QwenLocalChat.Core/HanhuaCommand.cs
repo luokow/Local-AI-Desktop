@@ -462,6 +462,49 @@ public static class HanhuaCommand
     public static HanhuaLaunch ReviewScreenshot(LocalChatSettings settings, string glossary)
         => WithGlossary(Python(settings, "vision_window.py", ["--game"], includeMit: true), glossary);
 
+    public sealed record StoryTarget(string Engine, string Source, string Destination);
+
+    // This check only controls discovery. The child validates the actual scripts, dictionary
+    // precedence, origin and every revision before review and again before writing.
+    public static StoryTarget? ResolveStory(string source, string? output)
+    {
+        if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source)) return null;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
+        if (ResolveUnityRoot(root) is { } unity)
+        {
+            var folder = Path.Combine(unity, "BepInEx", "Translation", "zh-CN", "Text");
+            return new[] { "00_preextract.txt", "01_filled.txt", "08_unmatched.txt" }
+                .Any(key => File.Exists(Path.Combine(folder, key))) ? new("unity", unity, unity) : null;
+        }
+        if (string.IsNullOrEmpty(output) && root.EndsWith("-简中", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(root, "LocalAI-翻译结果.json")))
+        {
+            output = root;
+            root = root[..^3];
+        }
+        var dest = string.IsNullOrEmpty(output) ? root + "-简中" : Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
+        if (StringComparer.OrdinalIgnoreCase.Equals(root, dest) || !Directory.Exists(Path.Combine(root, "game"))
+            || !Directory.Exists(Path.Combine(dest, "game")) || !File.Exists(Path.Combine(dest, "LocalAI-翻译结果.json")))
+            return null;
+        try
+        {
+            if (!Directory.Exists(Path.Combine(root, "renpy"))
+                && !Directory.EnumerateFiles(Path.Combine(root, "game"))
+                    .Any(f => Path.GetExtension(f).ToLowerInvariant() is ".rpy" or ".rpyc" or ".rpa"))
+                return null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        return new("renpy", root, dest);
+    }
+
+    public static HanhuaLaunch ReviewStory(LocalChatSettings settings, StoryTarget target, string glossary)
+    {
+        var args = new List<string> { "--engine", target.Engine, "--source", target.Source };
+        if (target.Engine == "renpy") args.AddRange(["--review", target.Destination]);
+        return WithGlossary(Python(settings, "story_external.py", args), glossary);
+    }
+
     public static HanhuaLaunch ReviewGame(LocalChatSettings settings, HanhuaEngine engine, string output,
         string? localModel, int? localPort, string glossary)
     {

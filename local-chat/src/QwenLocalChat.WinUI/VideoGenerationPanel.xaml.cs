@@ -66,6 +66,11 @@ public sealed partial class VideoGenerationPanel : UserControl
     private VideoGenerationCheckpointStore? _checkpointStore;
     private VideoJobRuntimeStore? _runtimeStore;
     private VideoQueuedJob? _runningRequest;
+    private VideoRuntimeRunningJob? _pendingRestore;
+    private bool _restoreQueued;
+    private bool _submitting;
+    private bool _cancelOnReceipt;
+    private bool _stopOnDetach;
     private TimeSpan _elapsedOffset;
     private bool _detaching;
     private bool _applyingSession;
@@ -98,7 +103,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     public bool IsGenerating { get; private set; }
     public bool HasRunningJob => _runningSessionId is not null;
-    public bool HasPendingWork => HasRunningJob || _queue.Count > 0;
+    public bool HasPendingWork => HasRunningJob || _pendingRestore != null || _queue.Count > 0;
     public bool IsActiveSessionGenerating =>
         _sessions.Sessions.Count > 0
         && _runningSessionId is not null
@@ -119,7 +124,15 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         InitializeComponent();
         ConfigureWorkflowLabels();
-        VideoComposerSurface.SizeChanged += (_, _) => UpdateLandingTail();
+        VideoConditioningModeBox.SizeChanged += (_, _) => FitMediaModeLabels();
+        VideoComposerSurface.SizeChanged += (_, e) =>
+        {
+            WorkspaceLayoutMetrics.ArrangeComposerActions(e.NewSize.Width, VideoActionRow, VideoComposerTools, StartVideoButton);
+            UpdateLandingTail();
+            if (WorkspaceLayoutMetrics.NeedsShortComposerLabels(e.PreviousSize.Width)
+                != WorkspaceLayoutMetrics.NeedsShortComposerLabels(e.NewSize.Width))
+                ShowShotPreview();
+        };
         VideoInputResizeBar.ResizeBy += VideoInputResizeBar_ResizeBy;
         VideoInputResizeBar.RestoreAutomatic += VideoInputResizeBar_RestoreAutomatic;
         Loaded += (_, _) =>
@@ -291,6 +304,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
 
         _sessionStore.LoadInto(_sessions);
+        _filmHistory = new(Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!, "video-runs.json"));
         ApplySessionToUi(_sessions.Active);
     }
 
@@ -298,10 +312,12 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         var snapshot = _runtimeStore?.Load() ?? VideoJobRuntimeSnapshot.Empty;
         _queue.ReplaceAll(snapshot.Queue);
+        _pendingRestore = snapshot.Running;
+        _restoreQueued = snapshot.HasWork;
         HasInterruptedWork = snapshot.HasWork;
         InterruptedWorkSummary = DescribeInterruptedWork(snapshot);
         if (snapshot.Queue.Count > 0)
-            ApplyQueueStatuses();
+            ApplyQueueStatuses(persistRuntime: false);
     }
 
     private static string? DescribeInterruptedWork(VideoJobRuntimeSnapshot snapshot)
@@ -323,16 +339,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (_runtimeStore is null) return;
         try
         {
-            VideoRuntimeRunningJob? running = null;
+            VideoRuntimeRunningJob? running = _pendingRestore;
             if (_runningRequest is not null)
             {
                 var elapsed = DisplayElapsed.TotalSeconds;
                 running = new VideoRuntimeRunningJob(
                     _runningRequest,
-                    clearPromptId ? null : _job?.PromptId,
+                    clearPromptId || _stopOnDetach ? null : _job?.PromptId,
                     CurrentProfileOrNull()?.Id,
                     _runningStartedAtUtc ?? DateTimeOffset.UtcNow,
-                    elapsed);
+                    elapsed, _submitting && !_stopOnDetach);
             }
             _runtimeStore.Save(new VideoJobRuntimeSnapshot(
                 VideoJobRuntimeSnapshot.CurrentSchemaVersion,
@@ -354,13 +370,16 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     public async Task RestoreInterruptedWorkAsync()
     {
+        if (HasRunningJob || _detaching) return;
         var snapshot = _runtimeStore?.Load() ?? VideoJobRuntimeSnapshot.Empty;
+        _restoreQueued = false;
+        _pendingRestore = snapshot.Running;
         if (!snapshot.HasWork) return;
         _drainQueue = true;
         _queue.ReplaceAll(snapshot.Queue);
         foreach (var queued in snapshot.Queue)
             RestorePromptOntoSession(queued);
-        ApplyQueueStatuses();
+        ApplyQueueStatuses(persistRuntime: false);
         if (snapshot.Running is { } running)
         {
             RestorePromptOntoSession(running.Job);
@@ -369,18 +388,57 @@ public sealed partial class VideoGenerationPanel : UserControl
                 : DateTimeOffset.UtcNow - running.StartedAtUtc;
             if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
             var request = running.Job;
+            var attach = running.PromptId;
+            var awaiting = running.AwaitingResponse;
+            if (request.Film is { } restored && _sessions.Find(request.SessionId) is { } stored)
+            {
+                if (stored.Versions.Any(clip => clip.Edit?.Film?.Id == restored.Id))
+                {
+                    stored.ForgetFilm(restored.Id);
+                    _pendingRestore = null;
+                    PersistSessions();
+                    await StartNextQueuedAsync();
+                    return;
+                }
+                if (stored.PendingFilm is { Film: { } newer } committed && restored.Id == newer.Id
+                    && newer.Scenes.Count(s => s.ClipId != null) > restored.Scenes.Count(s => s.ClipId != null))
+                {
+                    request = committed;
+                    attach = null;
+                    awaiting = false;
+                }
+            }
             var checkpoint = RefreshH3CheckpointFromDisk(request.SessionId, "ready_to_resume")
                 ?? _checkpointStore?.Load();
             if (VideoRetryPresentation.UsesH3NestedTensor(CurrentProfileOrNull())
                 && checkpoint is { CanResume: true, CheckpointFormat: VideoGenerationCheckpoint.H3NestedTensorFormat }
-                && string.Equals(checkpoint.SessionId, request.SessionId, StringComparison.Ordinal))
+                && string.Equals(checkpoint.SessionId, request.SessionId, StringComparison.Ordinal)
+                && checkpoint.Prompt == request.Prompt && (request.Film == null || request.Film.Next == request.FilmIndex))
             {
                 // The old Comfy prompt may be gone after a service restart. Defer the full
                 // identity check to RunH3CheckpointGenerationAsync, where the current media
                 // bytes and workflow digest are available.
                 request = request with { ResumeRequested = true };
             }
-            await ExecuteJobAsync(request, running.PromptId, elapsed);
+            if ((running.ProfileId is { Length: > 0 } id && id != CurrentProfile.Id)
+                || (awaiting && string.IsNullOrWhiteSpace(running.PromptId)))
+            {
+                var reason = awaiting
+                    ? UiLanguage.Pick("提交时中断，尚未取得任务编号。请先核对输出，避免重复生成。", "The submission was interrupted. Check for an output before retrying.")
+                    : UiLanguage.Pick("原任务使用了其他模型。请切回原模型再恢复。", "Switch to the original model to reconnect.");
+                _restoreQueued = !awaiting;
+                if (awaiting)
+                {
+                    _pendingRestore = null;
+                    BindJobResult(request.SessionId, null, reason, reason, request.Film?.Original ?? request.Prompt);
+                    PersistRuntime();
+                    await StartNextQueuedAsync();
+                }
+                if (IsViewingSession(request.SessionId)) SetVideoError(reason);
+                RefreshResumeUi();
+                return;
+            }
+            await ExecuteJobAsync(request, attach, elapsed);
             return;
         }
         await StartNextQueuedAsync();
@@ -570,6 +628,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoJobStatus.Visibility = isEmpty && string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
         if (!preservePreview) ClearVideoPreview();
         RefreshGeneratingUi();
+        if (!IsGenerating) RefreshResumeUi();
         if (!preservePreview && VideoPreviewHistory.ResolveSessionPreview(session.LastOutputPath, null) is { } preview)
             await TryOpenVersionAsync(preview, session.Id);
         }
@@ -659,6 +718,8 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private async void RetryVideoButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_restoreQueued) { await RestoreInterruptedWorkAsync(); return; }
+        if (ActiveSession.PendingFilm != null) { await ResumeFilmAsync(); return; }
         _resumeRequested = false;
         var session = _sessions.Active;
         if (string.IsNullOrWhiteSpace(session.LastError)) return;
@@ -669,6 +730,8 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private async void ResumeVideoButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_restoreQueued) { await RestoreInterruptedWorkAsync(); return; }
+        if (ActiveSession.PendingFilm != null) { await ResumeFilmAsync(); return; }
         var checkpoint = GetResumableCheckpointForActiveSession();
         if (checkpoint is null)
         {
@@ -687,6 +750,12 @@ public sealed partial class VideoGenerationPanel : UserControl
             : null;
         var resuming = resumeCheckpoint is { CanResume: true };
         if (_preparingTake || _checkingVersion || _clipOperation is not null || _detaching || _resolvingShot) return;
+        if (_restoreQueued && (resuming || DescribeEdit(ComposerText) is not { IsLocalExport:true }))
+        {
+            ShowVersionMessage(UiLanguage.Pick("请先接回未完成的任务，再提交新任务。", "Reconnect unfinished work before submitting another job."));
+            RefreshResumeUi();
+            return;
+        }
         if (!resuming && DescribeEdit(ComposerText) is { } edit)
         {
             await ExecuteEditAsync(edit);
@@ -787,10 +856,15 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoShotPreviewButton.Focus(FocusState.Programmatic);
             return;
         }
-        var request = await PrepareTakeAsync(prompt, settings, media, _resumeRequested);
+        var request = shot?.Story is { } story ? await PrepareStoryAsync(story, settings, media)
+            : await PrepareTakeAsync(prompt, settings, media, _resumeRequested);
         if (request is null) return;
-        _promptHistory.Record(prompt);
+        _promptHistory.Record(request.Film?.Original ?? prompt);
+        await SubmitVideoAsync(request);
+    }
 
+    private async Task SubmitVideoAsync(VideoQueuedJob request)
+    {
         if (!VideoJobSlotPolicy.CanStart(HasRunningJob ? 1 : 0))
         {
             var position = _queue.Enqueue(request);
@@ -805,6 +879,10 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private async Task ExecuteJobAsync(VideoQueuedJob request, string? attachPromptId = null, TimeSpan? elapsedOffset = null)
     {
+        _pendingRestore = null;
+        _cancelOnReceipt = false;
+        _submitting = false;
+        _job = string.IsNullOrWhiteSpace(attachPromptId) ? null : new VideoJob(attachPromptId, "pending");
         _runningSessionId = request.SessionId;
         _runningRequest = request;
         _lastSettings = request.Settings;
@@ -813,12 +891,22 @@ public sealed partial class VideoGenerationPanel : UserControl
         _runningStartedAtUtc = DateTimeOffset.UtcNow - _elapsedOffset;
         SetRunningVideoError(null);
         SetGenerating(true);
-        _job = null;
         UpdateOpenOutputButtonState();
         PersistRuntime();
         var viewing = request.SessionId == _sessions.Active.Id;
         try
         {
+            if (request.Film is { } pending && _sessions.Find(request.SessionId) is { } filmOwner)
+            {
+                filmOwner.RememberFilm(request);
+                PersistSessions();
+                if (pending.Next == -1)
+                {
+                    _elapsed.Restart();
+                    await AssembleFilmAsync(filmOwner, pending, _jobCts!.Token);
+                    return;
+                }
+            }
             ModelStatusChanged?.Invoke(new(ModelLifecycleState.Starting));
             if (viewing && request.SessionId == _sessions.Active.Id)
                 VideoJobStatus.Text = UiLanguage.IsEnglish
@@ -849,12 +937,14 @@ public sealed partial class VideoGenerationPanel : UserControl
                     : UiLanguage.IsEnglish ? $"{CurrentProfile.DisplayName} is ready. Restoring unfinished task…" : $"{CurrentProfile.DisplayName} 已就绪，正在接回未完成任务…";
             var resumeCheckpoint = request.ResumeRequested ? _checkpointStore?.Load() : null;
             _elapsed.Restart();
-            if (!string.IsNullOrWhiteSpace(attachPromptId)
-                && await TryAttachRunningJobAsync(attachPromptId, request, _jobCts.Token))
+            if (request.Film != null)
             {
-                // Poll finished inside TryAttach; _job is terminal or we fell through to resubmit.
+                await RunFilmAsync(request, attachPromptId, _jobCts.Token);
+                return;
             }
-            if (_job is null || !_job.IsTerminal)
+            ObserveTake(request,attachPromptId);
+            if (string.IsNullOrWhiteSpace(attachPromptId)
+                || !await TryAttachRunningJobAsync(attachPromptId, request, _jobCts.Token))
                 await RunSegmentedGenerationAsync(request.Prompt, request.Settings, request.Media, resumeCheckpoint, _jobCts.Token);
 
             _elapsed.Stop();
@@ -868,6 +958,8 @@ public sealed partial class VideoGenerationPanel : UserControl
                 if (_sessions.Find(jobSessionId) is not { } owner) return;
                 var firstCompletion = owner.Versions.All(v => v.PromptId != _job.PromptId);
                 var clip = owner.RecordOutput(_runningRequest ?? request, _job.PromptId, output, digest);
+                FinishObservation(clip);
+                BeginReview(owner,clip);
                 var audioNote = "";
                 if (firstCompletion && VideoPromptComposer.Inspect(request.Prompt).RequiresSilentOutput)
                 {
@@ -914,8 +1006,18 @@ public sealed partial class VideoGenerationPanel : UserControl
                     VideoJobStatus.Text = status;
             }
         }
-        catch (OperationCanceledException)
+        catch (VideoLookupUnavailableException unavailable) when (!_detaching)
         {
+            ParkVideoLookup(unavailable.PromptId);
+        }
+        catch (Exception) when (!_detaching && _jobCts?.IsCancellationRequested==false && _job is { IsTerminal:false }
+            && !_submitting && !_elapsed.IsRunning && attachPromptId is { Length:>0 })
+        {
+            ParkVideoLookup(attachPromptId);
+        }
+        catch (OperationCanceledException) when (!_submitting || _jobCts?.IsCancellationRequested != false)
+        {
+            FinishObservation(null,cancelled:true);
             if (!_detaching)
             {
                 BindJobResult(request.SessionId, null, UiLanguage.Pick("已取消", "Cancelled"), null, request.Prompt);
@@ -925,6 +1027,22 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
         catch (Exception error)
         {
+            FinishObservation(null,error.Message);
+            if (_submitting && error is not System.Net.Http.HttpRequestException { StatusCode: >= System.Net.HttpStatusCode.BadRequest and < System.Net.HttpStatusCode.InternalServerError })
+            {
+                var uncertain = UiLanguage.Pick("未收到任务编号，后台可能已接单。请先核对输出再重试。",
+                    "No task ID received. The service may have accepted it. Check outputs before retrying.");
+                BindJobResult(request.SessionId,null,uncertain,uncertain,request.Film?.Original ?? request.Prompt);
+                if (IsViewingSession(request.SessionId)) SetVideoError(uncertain);
+                return;
+            }
+            if (request.Film != null)
+            {
+                var message = StudioError(error) + UiLanguage.Pick(" 可继续未完成的部分。", " Resume to finish the remaining work.");
+                BindJobResult(request.SessionId, null, message, message, request.Film.Original);
+                if (IsViewingSession(request.SessionId)) SetVideoError(message);
+                return;
+            }
             BindJobResult(request.SessionId, null, UiLanguage.IsEnglish ? $"Generation failed: {error.Message}" : $"生成失败：{error.Message}", error.Message, request.Prompt);
             if (request.SessionId == _sessions.Active.Id)
                 SetVideoError(
@@ -934,6 +1052,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
         finally
         {
+            FinishObservation(null,_job?.Error,_job?.Status == "cancelled");
             _elapsed.Stop();
             if (_detaching)
             {
@@ -955,41 +1074,44 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private async Task<bool> TryAttachRunningJobAsync(string promptId, VideoQueuedJob request, CancellationToken cancellationToken)
     {
-        try
+        // Never infer permission to submit again from a failed lookup. Only a confirmed orphan
+        // with a resumable checkpoint may proceed to the full workflow/media identity check.
+        await foreach (var update in _client!.ObserveSubmittedAsync(promptId,cancellationToken))
         {
-            var job = await _client!.GetJobAsync(promptId, cancellationToken);
-            if (job.Status is "unknown" or "failed" or "cancelled")
-                return false;
+            var job = update;
+            if (job.AbsentFromQueueAndHistory)
+            {
+                if (request.ResumeRequested
+                    && _checkpointStore?.Load() is { CanResume: true } saved && saved.SessionId == request.SessionId
+                    && saved.Prompt == request.Prompt && saved.ProfileId == CurrentProfile.Id)
+                {
+                    _job = null;
+                    return false;
+                }
+                throw new InvalidOperationException(UiLanguage.Pick("未找到原任务，已停止自动提交。请核对输出后再重试。",
+                    "Original job not found. Check for an output before retrying."));
+            }
+            if (job.Status == "failed" && string.IsNullOrWhiteSpace(job.Error))
+                job = job with { Error = UiLanguage.Pick("原任务已失败，请检查后重试。", "The original task failed. Check it before retrying.") };
             _job = job;
             PersistRuntime();
-            if (_job.IsTerminal)
-                return true;
-            while (!_job.IsTerminal)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-                _job = await _client.GetJobAsync(_job.PromptId, cancellationToken);
-                PersistRuntime();
-                var observation = VideoProgressObservation.FromJob(_job, DisplayElapsed, totalSteps: request.Settings.Steps);
-                if (!string.IsNullOrWhiteSpace(_job.Error))
-                {
-                    SetRunningVideoError(_job.Error);
-                    ApplyProgressUi(observation, updateStatusText: false);
-                }
-                else
-                {
-                    ApplyProgressUi(observation);
-                }
-            }
-            return true;
+            if (_job.IsTerminal) return true;
+            ApplyProgressUi(VideoProgressObservation.FromJob(_job, DisplayElapsed, totalSteps: request.Settings.Steps));
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            return false;
-        }
+        throw new VideoLookupUnavailableException(promptId);
+    }
+
+    private void ParkVideoLookup(string promptId)
+    {
+        if (_runningRequest is not { } request) return;
+        _pendingRestore = new(request,promptId,CurrentProfileOrNull()?.Id,_runningStartedAtUtc ?? DateTimeOffset.UtcNow,
+            DisplayElapsed.TotalSeconds);
+        _restoreQueued = true;
+        _drainQueue = false;
+        var message = UiLanguage.Pick("暂时联系不上视频服务，已保留任务编号和排队顺序。可点「重新连接」继续。",
+            "Service unavailable. Task ID and queue order kept. Choose Reconnect to continue.");
+        BindJobResult(request.SessionId,null,message,message,request.Film?.Original ?? request.Prompt);
+        if (IsViewingSession(request.SessionId)) SetVideoError(message);
     }
 
     private async Task StartNextQueuedAsync()
@@ -1156,7 +1278,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             TotalSteps: totalSteps));
         SaveSubmittedTake(seed, graph);
         _job = await _client.SubmitGraphAsync(graph, cancellationToken);
-        PersistRuntime();
+        await AcknowledgeSubmissionAsync(cancellationToken);
 
         await foreach (var update in _client.WatchPromptAsync(_job.PromptId, cancellationToken))
         {
@@ -1221,10 +1343,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
 
         if (_job.Status == "completed")
-        {
-            _checkpointStore?.Clear();
-            return;
-        }
+            return; // Clear only after the outer completion path verifies the resulting media.
 
         var completed = 0;
         string? latentName = null;
@@ -1360,7 +1479,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 _checkpointStore?.Save(VideoGenerationCheckpoint.CreateH3(binding, 0, segmentSize, "failed"));
             throw;
         }
-        PersistRuntime();
+        await AcknowledgeSubmissionAsync(cancellationToken);
 
         try
         {
@@ -1423,7 +1542,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             TakeRequest(prompt, settings, media), cancellationToken: cancellationToken);
         SaveSubmittedTake(client.TakeResolvedSeed(graph), graph);
         _job = await client.SubmitGraphAsync(graph, cancellationToken);
-        PersistRuntime();
+        await AcknowledgeSubmissionAsync(cancellationToken);
         await foreach (var update in client.WatchPromptAsync(_job.PromptId, cancellationToken))
         {
             _job = update;
@@ -1501,6 +1620,18 @@ public sealed partial class VideoGenerationPanel : UserControl
         return fileName;
     }
 
+    private async Task AcknowledgeSubmissionAsync(CancellationToken token)
+    {
+        _submitting = false;
+        PersistRuntime();
+        if (_cancelOnReceipt && !_detaching && _runningSessionId is { } owner)
+        {
+            _cancelOnReceipt = false;
+            await CancelRunningAsync(owner);
+        }
+        token.ThrowIfCancellationRequested();
+    }
+
     private async void CancelVideoButton_Click(object sender, RoutedEventArgs e)
     {
         var sessionId = _sessions.Active.Id;
@@ -1514,6 +1645,20 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
 
         if (!string.Equals(_runningSessionId, sessionId, StringComparison.Ordinal)) return;
+        if (_submitting)
+        {
+            // An interrupted POST can leave a live sampler without an ID. Keep listening
+            // for its acknowledgement and cancel this exact ID as soon as it arrives.
+            _cancelOnReceipt = true;
+            CancelVideoButton.IsEnabled = false;
+            VideoJobStatus.Text = UiLanguage.Pick("等待任务编号，收到后立即取消…","Waiting for the task ID to cancel…");
+            return;
+        }
+        await CancelRunningAsync(sessionId);
+    }
+
+    private async Task CancelRunningAsync(string sessionId)
+    {
         var cts = _jobCts;
         var client = _client;
         var promptId = _job?.PromptId;
@@ -1531,15 +1676,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
         catch (Exception error)
         {
-            if (IsViewingSession(sessionId))
-                SetVideoError(UiLanguage.IsEnglish ? $"Cancellation failed: {error.Message}" : $"取消请求失败：{error.Message}");
+            if (IsViewingSession(sessionId) && ReferenceEquals(_jobCts, cts) && _job?.PromptId == promptId)
+            {
+                CancelVideoButton.IsEnabled = true;
+                SetVideoError(UiLanguage.Pick($"取消未获确认，仍在跟踪原任务。{error.Message}",
+                    $"Cancellation was not confirmed. Still tracking this task. {error.Message}"));
+            }
+            return;
         }
-        finally
-        {
-            if (string.Equals(_runningSessionId, sessionId, StringComparison.Ordinal)
-                && ReferenceEquals(_jobCts, cts))
-                cts?.Cancel();
-        }
+        if (string.Equals(_runningSessionId, sessionId, StringComparison.Ordinal) && ReferenceEquals(_jobCts, cts))
+            cts?.Cancel();
     }
 
     private void OpenVideoOutputButton_Click(object sender, RoutedEventArgs e)
@@ -1723,6 +1869,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (detachRunningWork)
         {
             _detaching = true;
+            _reviewStop.Cancel();
+            _stopOnDetach = stopModel;
             _clipOperation?.Cancel();
             _drainQueue = false;
             _draftPersistTimer?.Stop();
@@ -2134,6 +2282,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void ElapsedTicker_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
+        ObserveResources();
         if (!IsActiveSessionGenerating || !_elapsed.IsRunning) return;
         if (_lastProgressObservation is { } observation)
             ApplyProgressUi(observation with { Elapsed = DisplayElapsed });
@@ -2145,7 +2294,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         var queued = IsActiveSessionQueued;
         var occupied = HasRunningJob && !generating;
         StartVideoButton.IsEnabled = !_preparingTake && _clipOperation is null;
-        CancelVideoButton.IsEnabled = generating || queued;
+        CancelVideoButton.IsEnabled = generating && !_cancelOnReceipt || queued;
         VideoPromptInput.IsEnabled = true;
         ExpandVideoInputButton.IsEnabled = true;
         VideoConditioningModeBox.IsEnabled = true;
@@ -2201,7 +2350,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 observation.Elapsed);
             if (IsActiveSessionQueued)
                 text += UiLanguage.Pick("  下个视频已排队", "  Next video queued");
-            VideoJobStatus.Text = text;
+            VideoJobStatus.Text = FilmProgressText(text);
         }
 
         if (!IsGenerating) return;
@@ -2227,6 +2376,24 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void RefreshResumeUi()
     {
+        if (_restoreQueued && !IsGenerating)
+        {
+            RetryVideoButton.Visibility = Visibility.Collapsed;
+            ResumeVideoButton.Content = UiLanguage.Pick("重新连接","Reconnect");
+            ResumeVideoButton.Visibility = Visibility.Visible;
+            return;
+        }
+        if (!IsGenerating && !IsActiveSessionQueued && _sessions.Sessions.Count > 0 && ActiveSession.PendingFilm?.Film is { } film)
+        {
+            RetryVideoButton.Visibility = Visibility.Collapsed;
+            ResumeVideoButton.Visibility = Visibility.Visible;
+            ResumeVideoButton.Content = film.Next < 0 ? UiLanguage.Pick("继续合成", "Finish film") : UiLanguage.Pick("继续拍摄", "Resume film");
+            if (string.IsNullOrWhiteSpace(_fullError))
+                VideoJobStatus.Text = film.Next < 0 ? UiLanguage.Pick("镜头已备齐，可继续合成。", "All shots are ready to join.")
+                    : UiLanguage.Pick($"可从第 {film.Next+1}/{film.Scenes.Length} 镜继续。", $"Resume at shot {film.Next+1}/{film.Scenes.Length}.");
+            return;
+        }
+        ResumeVideoButton.Content = UiLanguage.Pick("继续生成", "Resume");
         var checkpoint = GetResumableCheckpointForActiveSession();
         var canResume = !IsGenerating && checkpoint is not null;
         ResumeVideoButton.Visibility = canResume ? Visibility.Visible : Visibility.Collapsed;
@@ -2294,6 +2461,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoPreviewFrame.Visibility = Visibility.Visible;
         VideoPreview.Visibility = Visibility.Visible;
         _previewOutputPath = output;
+        if (ActiveSession.SelectedVersion is { } selected && selected.OutputPath == output)
+            BeginReview(ActiveSession,selected);
         UpdatePromptModeHints();
         ScheduleShotPreview();
         UpdateVideoResultPresentation();
@@ -2380,8 +2549,8 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         if (VideoResultSummaryGrid is null) return;
         var width = VideoLayoutRoot.ActualWidth;
-        var narrow = width < (UiLanguage.IsEnglish ? 964 : 822);
-        var stack = width < (UiLanguage.IsEnglish ? 692 : 566);
+        var narrow = width < (UiLanguage.IsEnglish ? 1056 : 906);
+        var stack = width < (UiLanguage.IsEnglish ? 780 : 650);
         Grid.SetColumn(VideoClipActions, stack ? 0 : 1);
         Grid.SetRow(VideoClipActions, stack ? 1 : 0);
         VideoResultSummaryGrid.ColumnDefinitions[1].Width = narrow
@@ -2665,6 +2834,8 @@ public sealed partial class VideoGenerationPanel : UserControl
             _referenceVideoPaths.ToArray(),
             _referenceAudioPaths.ToArray()).ActiveInputs();
 
+    private readonly List<(VideoConditioningMode Mode, TextBlock Label)> _mediaModeLabels = [];
+
     private void RefreshMediaModeUi()
     {
         if (_profileProvider is null) return;
@@ -2673,16 +2844,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         _suppressModeUi = true;
         try
         {
+            _mediaModeLabels.Clear();
             VideoConditioningModeBox.Items.Clear();
             foreach (var mode in modes)
             {
-                VideoConditioningModeBox.Items.Add(new ComboBoxItem
-                {
-                    Content = DisplayMediaMode(mode),
-                    Tag = mode,
-                });
+                var option = new ComboBoxItem { Tag = mode };
+                _mediaModeLabels.Add((mode, WorkspaceLayoutMetrics.OptionText(option, DisplayMediaMode(mode))));
+                VideoConditioningModeBox.Items.Add(option);
             }
 
+            FitMediaModeLabels();
             if (!modes.Contains(_conditioningMode))
             {
                 if (VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
@@ -2797,6 +2968,27 @@ public sealed partial class VideoGenerationPanel : UserControl
         => MentionCandidates().Select(item => new VideoPromptMediaChoice(item.Kind, item.Index, item.FileName)
             { IsSoundtrack = item.IsSoundtrack }).ToArray();
 
+    private void FitMediaModeLabels()
+    {
+        var width = VideoConditioningModeBox.ActualWidth;
+        VideoConditioningModeBox.Padding = width < 108
+            ? new Thickness(4, 0, 0, 0) : new Thickness(10, 0, 0, 0);
+        // A native ComboBox removes the displayed label from its item while selected.
+        foreach (var (mode, label) in _mediaModeLabels)
+        {
+            var name = DisplayMediaMode(mode);
+            label.Text = mode == VideoConditioningMode.Text && width >= (UiLanguage.IsEnglish ? 130 : 108)
+                ? name : mode switch
+                {
+                    VideoConditioningMode.Text => UiLanguage.Pick("文字", "Text"),
+                    VideoConditioningMode.FirstFrame => UiLanguage.Pick("首帧", width >= 120 ? "First frame" : "First"),
+                    VideoConditioningMode.LastFrame => UiLanguage.Pick("尾帧", width >= 120 ? "Last frame" : "Last"),
+                    VideoConditioningMode.FirstLastFrame => UiLanguage.Pick("首尾", width >= 120 ? "Both frames" : "Both"),
+                    _ => UiLanguage.Pick("参考", width >= 120 ? "Reference" : "Ref.")
+                };
+        }
+    }
+
     private static string DisplayMediaMode(VideoConditioningMode mode) => mode switch
     {
         VideoConditioningMode.Text => UiLanguage.Pick("文生视频", "Text to video"),
@@ -2863,8 +3055,42 @@ public sealed partial class VideoGenerationPanel : UserControl
         return UiLanguage.IsEnglish ? string.Join("; ", parts) + "; type @ to insert." : string.Join("；", parts) + "；输入 @ 插入";
     }
 
+    private void VideoComposerTools_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // The rail and primary button each take a variable share of the window.
+        // Fit the remaining tool strip, keeping the mode selector flexible.
+        var width = e.NewSize.Width;
+        if (width <= 0 || VideoInlineActions is null) return;
+        var english = UiLanguage.IsEnglish;
+        var summary = width >= (english ? 690 : 548);
+        var expanded = width >= (english ? 590 : 464);
+        var overflow = width < (english ? 480 : 352);
+        var iconOnly = width < (english ? 244 : 192);
+        VideoPresetText.Visibility = VideoDurationSummaryText.Visibility =
+            summary ? Visibility.Visible : Visibility.Collapsed;
+        ExpandVideoInputButton.Visibility = VideoComposerInfoButton.Visibility =
+            expanded ? Visibility.Visible : Visibility.Collapsed;
+        VideoComposerMoreButton.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        VideoParameterLabel.Visibility = VideoJobParametersChevron.Visibility =
+            iconOnly ? Visibility.Collapsed : Visibility.Visible;
+        VideoParameterIcon.Visibility = iconOnly ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(VideoJobParametersToggle, VideoParameterLabel.Text);
+
+        // Keep the same button instances, localization and per-session visibility.
+        if (overflow == VideoOverflowActions.Children.Contains(VideoWorkflowsButton)) return;
+        VideoComposerMoreButton.Flyout?.Hide();
+        var from = overflow ? VideoInlineActions : VideoOverflowActions;
+        var to = overflow ? VideoOverflowActions : VideoInlineActions;
+        var index = overflow ? 0 : 1;
+        from.Children.Remove(InsertVideoPromptTemplateButton);
+        from.Children.Remove(VideoWorkflowsButton);
+        to.Children.Insert(index, InsertVideoPromptTemplateButton);
+        to.Children.Insert(index + 1, VideoWorkflowsButton);
+    }
+
     private void InsertVideoPromptTemplateButton_Click(object sender, RoutedEventArgs e)
     {
+        VideoComposerMoreButton.Flyout?.Hide();
         if (VideoTemplatePicker is null) return;
         if (VideoTemplatePicker.Visibility == Visibility.Visible)
         {
@@ -2907,7 +3133,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             Music: ExtraMusicBox?.Text ?? "",
             Identity: ExtraIdentityBox?.Text ?? "");
 
-    internal string CurrentAssembledPrompt() => AssembleShot();
+    internal string CurrentAssembledPrompt() => HasAppliedTemplate ? AssembleShot() : DescribeShot().Prompt;
 
     private int CurrentDurationSeconds()
     {

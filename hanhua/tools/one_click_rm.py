@@ -94,6 +94,24 @@ def texture_result_message(receipt) -> str:
     )
 
 
+def inherit_textures(previous,work,dest):
+    if not previous or os.environ.get("HANHUA_INHERIT_TEXTURES")!="1":
+        return ""
+    import rm_texture_transfer as transfer
+    local_qwen.emit("phase","inject",message="正在比较新旧原图、已确认的贴图和本版决定。")
+    try:
+        plan=transfer.assess(previous,work,dest)
+        result=transfer.transfer(previous,work,dest,expected=plan["tokens"])
+        skipped=sum(len(v) for k,v in plan["groups"].items() if k!="reuse")
+        text=f"旧版贴图已沿用 {len(result['applied'])} 张，保留原图 {len(result['kept'])} 张。"
+        if skipped:
+            text+=f"{skipped} 项未沿用，请在对比旧版中查看。"
+    except (OSError,ValueError,RuntimeError,KeyError,TypeError) as exc:
+        text="贴图迁移未全部完成，请在对比旧版中复查。"+str(exc)[:130]
+    local_qwen.emit("phase","inject",message=text)
+    return text
+
+
 def review_game_ui(source: Path, dest: Path, work: Path, *, ready: bool = False) -> str:
     """Reapply exact decisions first. Discovery only generates new previews."""
     def progress(line):
@@ -429,15 +447,29 @@ def check_game_copy(source: Path, dest: Path, work: Path, echoed_labels=()) -> t
         import rm_text_review
         state = rm_text_review.load(source, dest, work)
         report = review_quality.inspect_game(state, echoed_labels=echoed_labels)
+        import game_advisor
+        size, suspects = game_advisor.export(state)
+        report["catalog"] = {"names": size, "priority": suspects}
+        try:
+            import story_review
+            report["story"] = story_review.publish(state)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            log(f"剧情线索未导出：{type(exc).__name__}: {exc}")
         rm_text_review._atomic_json(work / "正文自动质检.json", report)
         counts = report["counts"]
         text = f"正文核对 {report['verified']}/{report['positions']} 处，其中 {report['translated_positions']} 处为译文。"
+        if suspects:
+            text+=f"有 {suspects} 处译名建议查看“复核正文 → 本作词表与核译”。"
+        story=report.get("story",{})
+        if story.get("total"):
+            text+=f"已整理 {story['total']} 处剧情和选项，其中 {story['priority']} 处可在“复核正文 → 剧情审校”优先核对。"
         if counts:
             text += "、".join(f"{kind} {count}" for kind, count in counts.items()) + "。"
         # A rejected cached translation may remain in the review table while the
-        # original text is still intact in the copy. Only file errors block play.
+        # original text is still intact in the copy. Gate on the actual result.
         unreadable = {"缺少成品文件", "成品无法读取", "原游戏位置已变化", "检查期间成品已改变", "成品有外部修改"}
-        return text, report["translated_positions"] > 0 and not unreadable.intersection(counts)
+        return text, (report["translated_positions"] > 0 and not report["unsafe_positions"]
+                      and not unreadable.intersection(counts))
     except Exception as exc:
         log(f"正文核对未完成：{type(exc).__name__}: {exc}")
         return "正文核对未完成，仍可从复核正文检查。", False
@@ -664,6 +696,21 @@ def translate_one(
         json.dumps({"count": len(extracted_keys), "locations": locations}, ensure_ascii=False),
         encoding="utf-8",
     )
+    previous = os.environ.get("HANHUA_PREVIOUS_WORK","")
+    texture_parent=None
+    if engine=="local" and previous and not resumed_output and not prior_review:
+        import rm_text_review
+        import rm_version_prefill
+        old = Path(previous).resolve()
+        if old not in rm_version_prefill.discover(extract_root,work.parent):
+            raise ValueError("旧版项目记录已变化，请重新分析。")
+        current = rm_text_review.load(extract_root,dest,work)
+        count = rm_version_prefill.prefill(current,old,terms)
+        texture_parent=old
+        if count:
+            items.update(current.translations)
+            rm_text_review._atomic_json(trans_path,items)
+        log(f"沿用旧版未变化的机译 {count} 条。人工决定请在对比旧版中确认。")
     pending = {key for key in eligible if not items.get(key) or items[key] == key}
     groups = {}
     if engine == "local" and pending and not resumed_output:
@@ -675,6 +722,11 @@ def translate_one(
             for source, entries in locations.items() if source in pending and source not in protected and len(entries) > 1
             for loc in entries if loc.get("kind") == "message"
         )
+        if prior_review and prior_review.state.get("characters"):
+            from character_memory import Book
+            current = rm_text_review.load(extract_root, dest, work)
+            fresh = {src for src in pending if not items.get(src) and src not in protected}
+            Book(current).initial(groups, fresh)
     contexts = {}
     for source, rows in locations.items():
         if not isinstance(rows, list) or not rows:
@@ -691,6 +743,17 @@ def translate_one(
             "choices": list(first.get("after", []))[:4],
             "location": {key: first[key] for key in ("file", "kind", "owner", "index") if key in first},
         }
+    if engine == "local" and not resumed_output:
+        import game_advisor
+        import game_catalog
+        book = game_catalog.build_catalog(extract_data)
+        game_advisor.enrich(book, contexts, locations)
+        import story_context
+        story_context.enrich(contexts, locations,
+            ambiguous={name for name,values in book["by_name"].items() if sum(v["kind"]=="角色" for v in values)>1},
+            suppressed={p.get("source") for p in prior_review.state.get("characters",{}).values()} if prior_review else ())
+        if book["records"]:
+            local_qwen.emit("phase", "extract", message=f"已核对 {len(book['by_name'])} 个游戏名称和关联用途。")
     (work / "translation-context.json").write_text(
         json.dumps({"version": 1, "contexts": contexts}, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -737,7 +800,7 @@ def translate_one(
     # let valid per-location decisions supersede a blocked global translation.
     import rm_text_review
     unsafe = {key for key, value in trans.items() if value and value != key
-              and not rm_text_review.preserves_controls(key, value)}
+              and not rm_text_review.writable(key, value)}
     writable = {key: value for key, value in trans.items() if key not in unsafe}
     decisions = {}
     if groups:
@@ -776,6 +839,7 @@ def translate_one(
         rm_embed.sync_window_titles(extract_root, dest)
     local_qwen.emit("phase", "inject", message="正在写入已验证的游戏贴图")
     texture_receipt = apply_game_textures(dest, source_root=extract_root)
+    inherited_images=inherit_textures(texture_parent,work,dest)
     write_open_bat(dest)
     text_review_message = publish_text_review(extract_root, dest, work, engine=engine)
     # The quality ledger distinguishes a model echo from an actually missing
@@ -808,6 +872,8 @@ def translate_one(
     written = f"已写入 {filled} 条译文，覆盖游戏中 {written_locations} 处。"
     texture = texture_result_message(texture_receipt)
     notes = []
+    if inherited_images:
+        notes.append(inherited_images)
     if names:
         notes.append(f"按本任务术语表填入 {names} 个名称。")
     if stock_filled:
@@ -829,7 +895,7 @@ def translate_one(
     if invalid:
         notes.append(f"{invalid} 条译文校验未通过，已保留待复核。")
     if unsafe & extracted_keys:
-        notes.append(f"{len(unsafe & extracted_keys)} 条旧译文的控制码有变化，保留原文，旧译仍可复核。")
+        notes.append(f"{len(unsafe & extracted_keys)} 条旧译文有控制码变化或内容异常，保留原文，旧译仍可复核。")
     # CLI users need the path. The desktop already offers a launch button,
     # a review action and a result folder. Emit a short status once, keeping
     # the detailed counts in the log instead of repeating them on every surface.
@@ -839,10 +905,13 @@ def translate_one(
             terminal = "未能确认中文副本已正确写入。请打开结果目录核对。"
         else:
             terminal = written if written_locations else "已核对现有中文副本。"
-            if invalid or empty_after or (unsafe & extracted_keys):
-                terminal += "部分文字保留原文，可复核正文。"
-            elif "未完成" in review_message:
-                terminal += "贴图检查未完成，保留原图。"
+        blocked = len(unsafe & extracted_keys)
+        if blocked:
+            terminal += f"{blocked} 条旧译有控制码或内容异常，已跳过，请复核正文。"
+        if invalid or empty_after:
+            terminal += f"另有 {invalid + empty_after} 条未获有效译文，保留原文。"
+        if "未完成" in review_message:
+            terminal += "贴图检查未完成，保留原图。"
         log(audit_message)
         if notes:
             log("".join(notes))

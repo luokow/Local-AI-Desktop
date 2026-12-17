@@ -293,6 +293,30 @@ def fill_english_sources(root: Path, sources: list[str], dictionary_name: str, *
     return changed
 
 
+def dictionary_notes(root: Path) -> str:
+    """Check the base dictionaries even when catch-up found zero new keys."""
+    import story_context as sc
+    from story_formats import DICTIONARIES
+    from collections import Counter
+    folder = unity_xuat.text_dir(root)
+    table, counts = {}, Counter()
+    for name in DICTIONARIES:
+        table.update(unity_xuat.parse_xuat(folder/name))
+    for src,dst in table.items():
+        if not dst or dst==src or unity_xuat.is_regex_key(src):
+            continue
+        if not unity_xuat.sprites_match(src,dst):
+            counts[sc.ICON] += 1
+        if local_qwen.payload_problem(src,dst):
+            counts["译文异常"] += 1
+        if len(src)<=150 and len(dst)<=150:
+            counts.update(k for k in set(sc.flags(src,dst)) if k in (sc.PERSON,sc.DRIFT,sc.NUMBER))
+    if not counts:
+        return ""
+    details = "、".join(f"{kind} {counts[kind]} 处" for kind in sorted(counts))
+    return f"基础词典中有{details}。请打开剧情审校，结合游戏画面核对。"
+
+
 def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = False, prepare_terms: bool = False) -> int:
     # Naninovel's supported community provider uses stable compiled statement
     # IDs. Stage its intact display lines before the generic fill pass; this is
@@ -376,7 +400,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
             )
         native_result = unity_nani_community.write_community_localization(root, native_records, native_managed_documents)
         unity_xuat.log(f"Naninovel 原生输出：{native_result.get('status')} {native_result.get('reason', '')}")
-        message = collected + "当前词库没有待填词条。" + publish_scene()
+        message = collected + "当前词库没有待填词条。" + publish_scene() + dictionary_notes(root)
         unity_xuat.log(message)
         local_qwen.emit(
             "done",
@@ -553,7 +577,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
     unity_xuat.log(
         f"预填读回 filled={completed} initial={total} remaining={remaining_total}"
     )
-    message = collected + f"已填 {completed} 句。" + publish_scene()
+    message = collected + f"已填 {completed} 句。" + publish_scene() + dictionary_notes(root)
     if remaining_total:
         message += f"读回后还有 {remaining_total} 个原文或术语待处理。"
     if completed:

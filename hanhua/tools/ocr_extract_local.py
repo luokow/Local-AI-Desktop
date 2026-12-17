@@ -10,6 +10,7 @@ from pathlib import Path
 
 import local_qwen
 import typeset_ocr_local
+from translation_memory import file_revision
 
 SKIP = {"", "trans", "text"}
 # manga-image-translator --save-text calls exit(-1) after the first page.
@@ -50,10 +51,10 @@ def load_translations(path: Path) -> dict[str, str]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    except (OSError, ValueError) as exc:
+        raise ValueError("已有译文表无法读取，保留原文件。请先恢复 translations.json。") from exc
+    if not isinstance(data, dict) or any(v is not None and not isinstance(v, str) for v in data.values()):
+        raise ValueError("已有译文表格式异常，保留原文件。请先核对 translations.json。")
     out: dict[str, str] = {}
     for key, val in data.items():
         if isinstance(key, str):
@@ -74,8 +75,8 @@ def merge_mapping(existing: dict[str, str], incoming: dict[str, str]) -> dict[st
 
 def mark_empty_ocr(pages: list[Path], dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps([{"skip": True}], ensure_ascii=False)
     for img in pages:
+        payload = json.dumps([{"skip": True, "state":"skip-no-regions", "sha256":file_revision(img)}])
         path = dest / f"{img.stem}_ocr.json"
         path.write_text(payload, encoding="utf-8")
 
@@ -99,18 +100,21 @@ def aggressive_ocr_config() -> Path | None:
     return next((p for p in candidates if p.is_file()), None)
 
 
-def pages_with_mit_output(pages: list[Path], folders: list[Path]) -> list[Path]:
-    return [
-        img
-        for img in pages
-        if any(local_qwen.output_image_exists(folder, img.stem) for folder in folders)
-    ]
+def page_status(img, folder):
+    try:
+        record = json.loads((folder / (img.stem+"_ocr-result.json")).read_text("utf-8-sig"))
+        if (isinstance(record,dict) and record.get("name")==img.name and img.is_file()
+                and record.get("sha256")==file_revision(img) and local_qwen.output_image_exists(folder,img.stem)):
+            return record.get("state","")
+    except (ValueError, OSError):
+        pass
+    return ""
 
 
 def split_empty_and_failed(
     pages: list[Path], output_folders: list[Path]
 ) -> tuple[list[Path], list[Path]]:
-    empty = pages_with_mit_output(pages, output_folders)
+    empty = [img for img in pages if any(page_status(img,d)=="skip-no-regions" for d in output_folders)]
     empty_set = set(empty)
     failed = [img for img in pages if img not in empty_set]
     return empty, failed
@@ -174,8 +178,8 @@ def mit_ocr_command(
 ) -> list[str]:
     return [
         str(mit_py),
-        "-m",
-        "manga_translator",
+        str(Path(__file__).resolve().with_name("mit_review_local.py")),
+        "--track-ocr",
         "local",
         "--use-gpu",
         "--ignore-errors",
@@ -230,17 +234,32 @@ def main() -> int:
         return 1
 
     typeset_in = work / "typeset_in"
-    if (work / "图片复核.json").is_file() or (work / "图片出图索引.json").is_file():
-        from translation_memory import file_revision
+    if len({p.stem.casefold() for p in images}) != len(images):
+        local_qwen.emit("error","ocr",message="图片主文件名重复，无法对应同一份识字记录，请先区分文件名。")
+        return 1
+    trans = work / "translations.json"
+    import bubble_recall_local
+    from image_text_review import album_images
+    try:
+        load_translations(trans)
+        bubble_recall_local.held_keys(work)
+    except (ValueError,OSError) as exc:
+        local_qwen.emit("error","ocr",message=str(exc))
+        return 1
+    previous = album_images(work)
+    if previous:
+        by_stem = {p.stem.casefold():p for p in previous}
+        if len(by_stem) != len(previous):
+            local_qwen.emit("error","ocr",message="旧任务有同名页面，请先核对原件。")
+            return 1
         for image in images:
-            existing = typeset_in / image.name
-            if existing.is_file() and file_revision(existing) != file_revision(image):
+            existing = by_stem.get(image.stem.casefold())
+            if existing and (existing.name != image.name or file_revision(existing) != file_revision(image)):
                 msg = f"同名原图已变化，未替换已复核的页面。请另建图片任务。{image.name}"
                 local_qwen.log(msg)
                 local_qwen.emit("error","ocr",message=msg)
                 return 1
     copied = copy_pngs(src, typeset_in)
-    trans = work / "translations.json"
     dump = work / "ocr_dump"
     dump.mkdir(parents=True, exist_ok=True)
     sidecar = work / "ocr_sidecars"
@@ -254,15 +273,6 @@ def main() -> int:
         total=book_total,
         message=f"抽字 {book_total} 张",
     )
-    if not missing and missing_only:
-        import bubble_recall_local
-
-        bubble_recall_local.launch_with_mit(work)
-        print("ocr missing-only: no missing pages")
-        local_qwen.emit(
-            "done", "ocr", done=0, total=0, output=str(work), message="没有缺页"
-        )
-        return 0
 
     rc = 0
     if missing:
@@ -287,7 +297,8 @@ def main() -> int:
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         retry_out = work / "ocr_retry_out"
-        output_folders = [dump, retry_out]
+        # retry_out is rebuilt for this pass. The archive may contain stale pages.
+        output_folders = [retry_out]
         retry_missing_ocr(
             missing,
             work=work,
@@ -307,7 +318,7 @@ def main() -> int:
         if empty:
             preview = ", ".join(p.stem for p in empty[:8])
             extra = f" 等 {len(empty)} 页" if len(empty) > 8 else ""
-            print(f"ocr skip aggressive: MIT 已跑完无字 {len(empty)} 页: {preview}{extra}")
+            print(f"ocr skip aggressive: 本轮未检出文字区域 {len(empty)} 页，仍可找框: {preview}{extra}")
             mark_empty_ocr(empty, dump)
         if failed:
             retry_missing_ocr(
@@ -344,21 +355,23 @@ def main() -> int:
                     progress_offset=book_total - len(failed),
                 )
                 still = local_qwen.missing_ocr_pages(copied, ocr_dirs)
-                if still:
-                    preview = ", ".join(p.stem for p in still[:8])
-                    extra = f" 等 {len(still)} 页" if len(still) > 8 else ""
-                    local_qwen.log(f"抽字后仍无文字 {len(still)} 页: {preview}{extra}")
-                    mark_empty_ocr(still, dump)
+                empty, failed = split_empty_and_failed(still, output_folders)
+                mark_empty_ocr(empty, dump)
 
-    import bubble_recall_local
-
-    bubble_recall_local.launch_with_mit(work)
+    if bubble_recall_local.launch_with_mit(work) not in (0, None):
+        local_qwen.emit("error","ocr",message="补检未完成，已保留抽字记录。可重试补检。")
+        return 1
     mapping = collect_mapping(typeset_in)
     mapping.update({k: v for k, v in collect_mapping(dump).items() if k not in mapping})
     mapping.update({k: v for k, v in collect_mapping(sidecar).items() if k not in mapping})
     local_qwen.isolate_image_folder(typeset_in, sidecar)
-    mapping = merge_mapping(load_translations(trans), mapping)
+    revision = file_revision(trans)
+    held = bubble_recall_local.held_keys(work)
+    previous_map = load_translations(trans)
+    mapping = merge_mapping({k:v for k,v in previous_map.items() if k not in held},
+                            {k:v for k,v in mapping.items() if k not in held})
     local_qwen.normalize_mapping(mapping)
+    mapping.update({k:v for k,v in previous_map.items() if k in held})
     failed = ocr_failed_message(rc, len(mapping))
     if failed:
         local_qwen.log(failed)
@@ -366,20 +379,34 @@ def main() -> int:
         return 1
 
     work.mkdir(parents=True, exist_ok=True)
-    trans.write_text(json.dumps(mapping, ensure_ascii=False, indent=2), encoding="utf-8")
+    if file_revision(trans) != revision:
+        local_qwen.emit("error","ocr",message="译文表在合并时发生变化，已保留当前文件。")
+        return 1
+    from rm_text_review import _atomic_json
+    if mapping != previous_map:
+        _atomic_json(trans, mapping)
     still_missing = local_qwen.missing_ocr_pages(copied, [typeset_in, dump, sidecar])
+    if still_missing:
+        unread = [p for p in still_missing if page_status(p,work/"ocr_retry_out")=="skip-no-text"]
+        failed = [p for p in still_missing if p not in unread]
+        detail = f"有框但未读出字 {len(unread)} 页，抽字未完成 {len(failed)} 页。可重试或在图片复核中找框。"
+        local_qwen.log(detail+" "+", ".join(p.name for p in still_missing))
+        if failed:
+            local_qwen.emit("error","ocr",done=len(copied)-len(still_missing),total=len(copied),
+                            output=str(work),message=detail+" "+failed[0].name)
+            return 1
     print(f"ocr strings={len(mapping)} missing_pages={len(still_missing)} -> {trans}")
     local_qwen.emit(
         "done",
         "ocr",
-        done=len(copied),
+        done=len(copied)-len(still_missing),
         total=len(copied),
         output=str(work),
         empty=len(mapping),
         message=(
             f"抽出 {len(mapping)} 句"
             if not still_missing
-            else f"抽出 {len(mapping)} 句，{len(still_missing)} 页无字"
+            else f"抽出 {len(mapping)} 句，{detail}"
         ),
     )
     return 0

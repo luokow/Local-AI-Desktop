@@ -476,8 +476,7 @@ public sealed partial class MainPage : Page
             PrepareSettingsWhenIdle();
             if (VideoPanel is not null && StartupPageSelection.ResumeInterruptedVideo(_settings.StartupPage, VideoPanel.HasInterruptedWork))
             {
-                try { await StartVideoModelAsync(); }
-                catch (Exception error) { VideoPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not start the service before restoring video work: {error.Message}" : $"恢复视频任务前启动服务失败：{error.Message}"); }
+                // The queue starts its model only for actual inference. A saved film may only need local assembly.
                 _ = RestoreInterruptedVideoWorkAsync();
             }
             else if (_generations.Count == 0 && VideoPanel?.IsGenerating != true && HanhuaPanel?.IsBusy != true)
@@ -793,6 +792,14 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        if (need == HanhuaGpuNeed.Story)
+        {
+            // Review owns only its short-lived text server. Never stop an externally managed service.
+            if ((_modelManager is { OwnsModel: false } && await _modelManager.IsHealthyAsync(cancellationToken))
+                || (_hanhuaFillManager is { OwnsModel: false } && await _hanhuaFillManager.IsHealthyAsync(cancellationToken)))
+                throw new InvalidOperationException(UiLanguage.Pick("其他本机服务正在使用模型，请释放后再审校。", "Another local service is running. Release it before reviewing."));
+        }
+
         await StopHanhuaFillModelAsync(cancellationToken);
         if (_modelManager is not null)
             await _modelManager.StopServiceAsync(cancellationToken);
@@ -833,7 +840,8 @@ public sealed partial class MainPage : Page
             if (await _modelManager.IsHealthyAsync(cancellationToken))
                 throw new InvalidOperationException(UiLanguage.Pick("聊天模型还在运行，无法切换到独立填字模型。", "The chat model is still running, so it cannot switch to the dedicated fill model."));
             _chatCloseFailed = false;
-            UpdateTextModelStatus(reportManualStart ? ModelLifecycleState.Starting : ModelLifecycleState.Released, role: reportManualStart ? "填字" : "聊天");
+            UpdateTextModelStatus(ModelLifecycleState.Released);
+            if (reportManualStart) UpdateTextModelStatus(ModelLifecycleState.Starting, role: "填字");
         }
         if (_hanhuaFillManager is not null && await _hanhuaFillManager.IsHealthyAsync(cancellationToken))
         {
@@ -1865,11 +1873,13 @@ public sealed partial class MainPage : Page
         ExpandedVideoDetails.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         if (!video) return;
         var plan = VideoPanel.DescribeShot(ExpandedEditorText.Text);
-        ExpandedEditorActionButton.Content = plan.EditAction ?? (plan.CameraConflict
+        ExpandedEditorActionButton.Content = plan.EditAction ?? (plan.Story is { Scenes.Length: > 1 } movie && !plan.CameraConflict
+            ? UiLanguage.Pick($"生成 {movie.Scenes.Length} 镜", $"Make {movie.Scenes.Length} shots") : plan.CameraConflict
             ? UiLanguage.Pick("仍然生成", "Generate anyway")
             : UiLanguage.Pick("生成视频", "Generate video"));
         ExpandedShotBar.Visibility = plan.Prompt.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ExpandedShotSummary.Text = (plan.EditAction != null ? UiLanguage.Pick("修改成片　", "Edit take   ")
+            : plan.Story != null ? UiLanguage.Pick("分镜与后期　", "Film plan   ")
             : UiLanguage.Pick("拍摄要求　", "Shot plan   ")) + plan.Summary;
         ExpandedShotFiles.Visibility = plan.Files.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpandedShotFiles.Text = plan.Files;

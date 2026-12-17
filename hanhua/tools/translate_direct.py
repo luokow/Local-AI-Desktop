@@ -267,6 +267,37 @@ def _coverage_first_batch(keys: list[str], chunk: int) -> list[str]:
     return probes + [source for source in keys if source not in probe_set]
 
 
+def _scene_batches(batch,contexts):
+    """Only present adjacent turns from the same event to Sakura as one dialogue."""
+    previous=None
+    group=[]
+    for text in batch:
+        ctx=contexts.get(text)
+        if not isinstance(ctx,dict):ctx={}
+        loc=ctx.get("location")
+        if not isinstance(loc,dict):loc={}
+        kind=loc.get("kind")
+        verse=kind in ("message","choice","scroll")
+        separate=bool(local_qwen._COUNT_SLOT.search(text))
+        linked=False
+        if previous:
+            prev_name,prior,was_verse=previous
+            same=(loc.get("owner") and (prior.get("file"),prior.get("owner"))==(loc.get("file"),loc.get("owner")))
+            linked=(not verse and not was_verse) or bool(verse and was_verse and same and (
+                (ctx.get("previous") or [])[-1:]==[prev_name] or kind=="choice" and prior.get("kind")=="choice"
+                and loc.get("index")==prior.get("index")))
+        if group and (separate or not linked):
+            yield group
+            group=[]
+        if separate:
+            yield [text]
+            previous=None
+        else:
+            group.append(text)
+            previous=text,loc,verse
+    if group:yield group
+
+
 def translate_mapping(
     data: dict[str, str],
     dest: Path,
@@ -309,13 +340,29 @@ def translate_mapping(
     quality: list[dict[str, str]] = []
     started = time.monotonic()
     keys = _coverage_first_batch(keys, chunk)
+    catalog_first = local_game and any(isinstance(ctx, dict) and ctx.get("term_candidate")
+                                       for ctx in contexts.values())
+    if catalog_first:
+        import game_advisor
+        keys.sort(key=lambda src: not (contexts.get(src) or {}).get("term_candidate"))
     failed_batches = 0
     # Even without explicit context, adjacent items in the same request can
     # fix a short line to the first event's meaning. Ask for its base alone.
     separate = separate or set()
+    if kind == "local" and contexts:
+        separate = separate.union(src for src, ctx in contexts.items()
+                                  if isinstance(ctx, dict) and ctx.get("character"))
     ordinary = [src for src in keys if src not in separate]
-    batches = [ordinary[i:i + chunk] for i in range(0, len(ordinary), chunk)]
+    if catalog_first:
+        # Complete the last name batch before using its output in dialogue.
+        count = sum(bool((contexts.get(s) or {}).get("term_candidate")) for s in ordinary)
+        batches = [group[i:i+chunk] for group in (ordinary[:count],ordinary[count:]) for i in range(0,len(group),chunk)]
+    else:
+        batches = [ordinary[i:i + chunk] for i in range(0, len(ordinary), chunk)]
     batches.extend([src] for src in keys if src in separate)
+    if local_game and local_qwen.is_galtransl_model(model) and any(
+            isinstance(c,dict) and isinstance(c.get("location"),dict) for c in contexts.values()):
+        batches=[scene for batch in batches for scene in _scene_batches(batch,contexts)]
     for batch in batches:
         batch_contexts = [contexts.get(source) if contexts else None for source in batch]
         batch_options: dict[str, Any] = {
@@ -323,6 +370,8 @@ def translate_mapping(
         }
         if kind == "local" and any(item is not None for item in batch_contexts):
             batch_options["contexts"] = batch_contexts
+            if catalog_first:
+                batch_options["glossary"] = game_advisor.batch_reference(data,contexts,batch,glossary)
         try:
             out = _call_with_retry(url, key, model, batch, **batch_options)
         except Exception as exc:  # noqa: BLE001
@@ -336,6 +385,8 @@ def translate_mapping(
                     }
                     if one_context and one_context[0] is not None:
                         one_options["contexts"] = one_context
+                        if catalog_first:
+                            one_options["glossary"] = game_advisor.batch_reference(data,contexts,[one],glossary)
                     out.extend(_call_with_retry(url, key, model, [one], **one_options))
                 except Exception as one_exc:  # noqa: BLE001
                     preview = one.replace("\n", " ")[:40]

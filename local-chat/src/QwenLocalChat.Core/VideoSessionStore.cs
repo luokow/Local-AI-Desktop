@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace QwenLocalChat.Core;
 
@@ -20,6 +21,20 @@ public sealed class VideoSessionStore(string path)
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                static type =>
+                {
+                    // A completed take's request has no timeline. Keep legacy requests unchanged.
+                    // Pending films must still serialize index zero and the assembly marker (-1).
+                    if (type.Type != typeof(VideoQueuedJob)) return;
+                    var index = type.Properties.Single(p => p.Name == "filmIndex");
+                    index.ShouldSerialize = static (job, _) => ((VideoQueuedJob)job).Film != null;
+                }
+            }
+        },
     };
 
     public string Path { get; } = path;
@@ -120,6 +135,8 @@ public sealed class VideoSessionStore(string path)
         DraftSourceId = session.DraftSourceId,
         DraftContinuation = session.DraftContinuation,
         PreviousDraft = session.PreviousDraft,
+        PendingFilm = session.PendingFilm,
+        DeferredFilms = session.DeferredFilms.Count == 0 ? null : session.DeferredFilms,
         LastOutputPath = session.LastOutputPath,
         LastStatus = session.LastStatus,
         LastError = session.LastError,
@@ -194,6 +211,9 @@ public sealed class VideoSessionStore(string path)
             DraftSourceId = dto.DraftSourceId,
             DraftContinuation = dto.DraftContinuation,
             PreviousDraft = dto.PreviousDraft,
+            PendingFilm = dto.PendingFilm is { Film.Scenes.Length: > 0 } pending && pending.SessionId == dto.Id ? pending : null,
+            DeferredFilms = dto.DeferredFilms?.Where(j=>j is { Film.Scenes.Length: > 0 } && j.SessionId==dto.Id && j.Film.Id!=dto.PendingFilm?.Film?.Id)
+                .DistinctBy(j=>j.Film!.Id).ToList() ?? [],
             LastStatus = dto.LastStatus,
             LastError = dto.LastError,
             LastPrompt = dto.LastPrompt,
@@ -265,6 +285,8 @@ public sealed class VideoSessionStore(string path)
         public string? DraftSourceId { get; set; }
         public VideoContinuation? DraftContinuation { get; set; }
         public VideoDraftState? PreviousDraft { get; set; }
+        public VideoQueuedJob? PendingFilm { get; set; }
+        public List<VideoQueuedJob>? DeferredFilms { get; set; }
 
         [JsonPropertyName("lastOutputPath")]
         public string? LastOutputPath { get; set; }

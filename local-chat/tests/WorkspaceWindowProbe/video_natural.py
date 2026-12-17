@@ -163,12 +163,12 @@ def exercise(c, args, result):
     if args.audio:
         if not args.audio.is_file():
             raise FileNotFoundError(args.audio)
-        desc('换个背景音乐', '查看说明')
+        desc('replace the background music' if args.english else '换个背景音乐', 'Review' if args.english else '查看说明')
         assert not runtime.exists()
-        soundtrack = export('替换全部原声', 'replaced')
+        soundtrack = export('replace all audio' if args.english else '替换全部原声', 'replaced')
         assert soundtrack['edit']['hasAudio'] and Path(soundtrack['edit']['changes']['replacementAudioPath'])==args.audio
         select(first)
-        combo = export('人物挺好的，就是走得太快了，镜头也不要晃。', 'combined')
+        combo = export('slow down, stabilize the video' if args.english else '人物挺好的，就是走得太快了，镜头也不要晃。', 'combined')
         assert combo['edit']['changes']['speed']==.8 and combo['edit']['changes']['stabilize']
         assert combo['edit']['durationSeconds']>6 and combo['edit']['hasAudio']
         assert not runtime.exists() and current()['referenceAudioPaths']==[str(args.audio)]

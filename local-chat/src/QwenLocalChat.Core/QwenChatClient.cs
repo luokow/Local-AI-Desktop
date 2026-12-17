@@ -194,7 +194,8 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
             RequireLocalImages(options);
             return new VisionTokenCounter(_http, new Uri(endpoint, "/v1/chat/completions/input_tokens"), options);
         }
-        return options.TemplateArguments is { } args ? new TemplateCounter(this, args) : this;
+        return new TemplateCounter(this, options.TemplateArguments,
+            endpoint.IsLoopback ? new Uri(endpoint, "/v1/chat/completions/input_tokens") : null);
     }
 
     // /apply-template followed by /tokenize only counts text. Ask the same local model
@@ -221,10 +222,47 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
         }
     }
 
-    private sealed class TemplateCounter(QwenChatClient client, object args) : IPromptTokenCounter
+    // One counter per send. New llama-server builds can count text without
+    // round-tripping the rendered prompt and every token id through the UI.
+    private sealed class TemplateCounter(QwenChatClient client, object? args, Uri? countUri) : IPromptTokenCounter
     {
-        public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
-            => client.CountPromptTokensAsync(messages, cancellationToken, args);
+        public async Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (countUri is not null)
+            {
+                using var response = await client._http.PostAsJsonAsync(
+                    countUri, TextTemplate(messages, args), cancellationToken);
+                if (response.IsSuccessStatusCode)
+                {
+                    try
+                    {
+                        using var json = await JsonDocument.ParseAsync(
+                            await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+                        if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                            json.RootElement.TryGetProperty("input_tokens", out var value) &&
+                            value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) && count > 0)
+                            return count;
+                    }
+                    catch (JsonException) { /* Some older servers serve HTML on unknown routes. */ }
+                }
+                // Never estimate from the number of characters. Fall back to
+                // the exact template path for the rest of this fit, including retries.
+                countUri = null;
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            return await client.CountPromptTokensAsync(messages, cancellationToken, args);
+        }
+    }
+
+    private static object TextTemplate(IReadOnlyList<ChatMessage> messages, object? templateArguments)
+    {
+        var body = new Dictionary<string, object>
+        {
+            ["messages"] = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray(),
+        };
+        if (templateArguments is not null) body["chat_template_kwargs"] = templateArguments;
+        return body;
     }
 
     /// <summary>
@@ -236,14 +274,9 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
         CancellationToken cancellationToken = default, object? templateArguments = null)
     {
         var root = new Uri(endpoint.GetLeftPart(UriPartial.Authority) + "/");
-        var body = new Dictionary<string, object>
-        {
-            ["messages"] = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray(),
-        };
-        if (templateArguments is not null) body["chat_template_kwargs"] = templateArguments;
         using var templateResponse = await _http.PostAsJsonAsync(
             new Uri(root, "apply-template"),
-            body,
+            TextTemplate(messages, templateArguments),
             cancellationToken);
         var templateRaw = await templateResponse.Content.ReadAsStringAsync(cancellationToken);
         if (!templateResponse.IsSuccessStatusCode)

@@ -550,10 +550,10 @@
                     </Grid>
                     <StackPanel x:Name="ChatComposerTools" Grid.Row="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                         <Button x:Uid="MainPageAttachChatFileButton" x:Name="AttachChatFileButton" AutomationProperties.AutomationId="AttachChatFileButton" AutomationProperties.Name="添加聊天附件" Click="AttachChatFileButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" Padding="7,0" ToolTipService.ToolTip="添加聊天附件">
-                            <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE723;" FontSize="14" /><TextBlock x:Uid="MainPageTextBlockAttachments" Text="附件" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE723;" FontSize="14" /><TextBlock x:Name="ChatAttachLabel" x:Uid="MainPageTextBlockAttachments" Text="附件" /></StackPanel>
                         </Button>
                         <Button x:Uid="MainPageExpandChatInputButton" x:Name="ExpandChatInputButton" AutomationProperties.AutomationId="ExpandChatInputButton" AutomationProperties.Name="展开聊天输入" Click="ExpandChatInputButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" Padding="7,0" ToolTipService.ToolTip="展开编辑长文本">
-                            <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE740;" FontSize="13" /><TextBlock x:Uid="MainPageTextBlockExpand" Text="展开" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE740;" FontSize="13" /><TextBlock x:Name="ChatExpandLabel" x:Uid="MainPageTextBlockExpand" Text="展开" /></StackPanel>
                         </Button>
                         <Button x:Uid="MainPageChatInstructionButton" x:Name="ChatInstructionButton" AutomationProperties.AutomationId="ChatInstructionButton" AutomationProperties.Name="本会话指令" Style="{StaticResource QuietToolbarButtonStyle}" Padding="7,0" ToolTipService.ToolTip="设置本会话持续使用的指令">
                             <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE70F;" FontSize="13" /><TextBlock x:Uid="MainPageTextBlockInstructions" Text="指令" /></StackPanel>

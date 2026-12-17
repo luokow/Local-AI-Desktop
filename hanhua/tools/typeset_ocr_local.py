@@ -118,7 +118,8 @@ def run_mit_folder(
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["MIT_TRANSLATIONS_JSON"] = str(trans)
-    for name in ("LOCALAI_CONTEXT_REGIONS", "LOCALAI_REVIEW_REGIONS"):
+    for name in ("LOCALAI_CONTEXT_REGIONS", "LOCALAI_REVIEW_REGIONS", "LOCALAI_HELD_REGIONS",
+                 "MIT_CROP_QUEUE", "MIT_LOOKUP_RELAXED", "MIT_LOOKUP_LOG"):
         env.pop(name, None)
     if relaxed:
         env["MIT_LOOKUP_RELAXED"] = "1"
@@ -138,7 +139,6 @@ def run_mit_folder(
         "local",
         "--use-gpu",
         "--overwrite",
-        "--ignore-errors",
         "--font-path",
         str(font),
         "--config-file",
@@ -159,7 +159,6 @@ def run_mit_folder(
             raise ValueError("复核重绘每次只处理一页。")
         env["LOCALAI_REVIEW_REGIONS"] = str(review_regions.resolve())
         cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
-        cmd.remove("--ignore-errors")
     print("typeset", src, "->", dest)
     print("lookup", trans)
     images = local_qwen.list_image_files(src)
@@ -167,21 +166,35 @@ def run_mit_folder(
     local_qwen.emit(
         "phase", "typeset", done=0, total=len(images), message=f"{src} -> {dest}"
     )
-    rc = local_qwen.run_mit_with_page_progress(
-        cmd,
-        cwd=str(mit_root),
-        env=env,
-        phase="typeset",
-        total=len(images),
-        count=lambda: local_qwen.completed_image_pages(
-            images, output_dirs=[dest], baseline=baseline
-        ),
-    )
+    with tempfile.TemporaryDirectory(dir=root, prefix="render-lookup-") as temp:
+        if review_regions is None and not crop_queue and trans.resolve() == (root/"translations.json").resolve():
+            import bubble_recall_local as bubbles
+            held = bubbles.held_keys(root)
+            data = json.loads(trans.read_text("utf-8-sig"))
+            table = {k:v for k,v in data.items() if k not in held and local_qwen.repair_ocr_bang(k) not in held
+                     and not local_qwen.payload_problem(k, v)}
+            bubbles.apply_latin_identity(table)
+            bubbles.apply_short_vocal_dest(table)
+            if table != data:
+                lookup = Path(temp)/"translations.json"
+                lookup.write_text(json.dumps(table,ensure_ascii=False),"utf8")
+                env["MIT_TRANSLATIONS_JSON"] = str(lookup)
+            rules = bubbles.held_regions(root)
+            if any(img.stem.casefold() in rules for img in images):
+                pending = Path(temp)/"held.json"
+                pending.write_text(json.dumps(rules,ensure_ascii=False),"utf8")
+                env["LOCALAI_HELD_REGIONS"] = str(pending)
+                if context_regions is None:
+                    cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
+        rc = local_qwen.run_mit_with_page_progress(
+            cmd, cwd=str(mit_root), env=env, phase="typeset", total=len(images),
+            count=lambda: local_qwen.completed_image_pages(images, output_dirs=[dest], baseline=baseline),
+        )
     print(f"mit_exit={rc}")
     return rc
 
 
-def after_mit_passes(root: Path, stems: list[str] | None, mit_rc: int) -> int:
+def after_mit_passes(root: Path, stems: list[str] | None, mit_rc: int, *, generated=()) -> int:
     """Column-crop tiny-font pass after whole-page Lama. Skip if MIT failed."""
     if mit_rc != 0:
         return 0
@@ -191,20 +204,119 @@ def after_mit_passes(root: Path, stems: list[str] | None, mit_rc: int) -> int:
     if not names:
         return 0
     pasted = crop_mit_local.crop_mit_pages(
-        root, names, contents=False, bubbles=False, tiny_font=True
+        root, names, contents=False, bubbles=False, tiny_font=True, generated=generated
     )
     print(f"tiny-font pasted={pasted}", flush=True)
     return pasted
 
 
-def stage_changed_input(root: Path, images: list[Path]) -> Path:
-    staged = root / "typeset_changed"
-    if staged.exists():
-        shutil.rmtree(staged)
-    staged.mkdir(parents=True, exist_ok=True)
-    for img in images:
-        shutil.copy2(img, staged / img.name)
-    return staged
+def _snapshot(root, images):
+    """Include decisions and source text as well as both sides of each page."""
+    import image_text_review as review
+    from translation_memory import file_revision
+    groups = review._output_groups(root)
+    files = [root / name for name in (review.REVIEW, review.MANIFEST, "translations.json", "bubble_recall.json")]
+    for p in images:
+        files.append(p)
+        files.extend(groups.get(p.stem.casefold(), []))
+        for folder in (root/"ocr_dump", root/"ocr_sidecars", p.parent, root/"ocr_retry_in"):
+            files.extend(folder / (p.stem + suffix) for suffix in ("_translations.txt", "_ocr.json"))
+    return {p:file_revision(review._guard(root, p, write=p.parent == root/"out")) for p in files}
+
+
+def _verified_pages(job, images, *, decode):
+    from PIL import Image
+    from image_text_review import _guard, _output_groups
+    groups = _output_groups(job)
+    if set(groups) != {p.stem.casefold() for p in images} or any(len(v)!=1 for v in groups.values()):
+        raise ValueError(f"应有 {len(images)} 页，出图有遗漏、重名或多余页。")
+    pages = []
+    for p in images:
+        rendered = _guard(job, groups[p.stem.casefold()][0], write=True)
+        with Image.open(job/"typeset_in"/p.name) as source, Image.open(rendered) as result:
+            if source.size != result.size or getattr(result, "is_animated", False):
+                raise ValueError(f"{p.name} 成品尺寸或帧数异常。")
+            if decode:
+                result.load()
+        pages.append(rendered)
+    return pages
+
+
+def _publish(root, job, images, rendered, matches, before):
+    import image_text_review as review
+    from translation_memory import file_revision
+    if _snapshot(root, images) != before or review.protected_pages(root).intersection(p.name for p in images):
+        raise ValueError("原件、成品或复核资料已变动，请重新打开任务。")
+    previous = review._outputs(root)
+    backups = job/"originals"
+    backups.mkdir()
+    pending = []
+    for p, result in zip(images, rendered):
+        target = review._guard(root, root/"out"/result.name, write=True)
+        if previous.get(p.stem.casefold(), target) != target:
+            raise ValueError(f"{p.name} 的新旧成品扩展名不同，请单独复核。")
+        pending.append((p, result, target, file_revision(result)))
+    updated = []
+    try:
+        for p, result, target, new_digest in pending:
+            if file_revision(p) != before[p] or file_revision(target) != before.get(target):
+                raise ValueError(f"{p.name} 在写回前有改动。")
+            backup = backups/target.name
+            if target.is_file():
+                shutil.copy2(target, backup)
+                if file_revision(backup) != before[target]:
+                    raise ValueError(f"{target.name} 在备份时有改动。")
+            os.replace(result, target)
+            updated.append((target, backup, new_digest))
+        if any(file_revision(target) != digest or file_revision(p) != before[p]
+               for p, _, target, digest in pending):
+            raise ValueError("成品在写回过程中发生变化。")
+        if any(file_revision(path) != rev for path,rev in before.items() if path.parent == root):
+            raise ValueError("译文表或复核资料在写回时变动。")
+        review.record_outputs(root, images, matches=matches)
+    except Exception:
+        # Do not roll back over someone else's intervening save.
+        for target, backup, digest in reversed(updated):
+            if file_revision(target) == digest:
+                if backup.is_file():
+                    os.replace(backup, target)
+                else:
+                    target.unlink()
+        raise
+
+
+def _render_batch(root, images, job):
+    import bubble_recall_local
+    from translation_memory import file_revision
+    before = _snapshot(root, images)
+    src, dest = job/"typeset_in", job/"out"
+    src.mkdir()
+    dest.mkdir()
+    for p in images:
+        shutil.copy2(p, src/p.name)
+        if file_revision(src/p.name) != before[p]:
+            raise ValueError(f"{p.name} 在复制时有改动。")
+    rc, matches = render_initial(root, src, dest, images)
+    if rc:
+        raise RuntimeError(f"嵌字工具异常退出（代码 {rc}）。")
+    _verified_pages(job, images, decode=False)
+    # MIT receives images alone. Art restoration and small text repair also need
+    # the selected pages' sidecars, but must never run on the user's live files.
+    for path, digest in before.items():
+        if digest and (path.name in ("translations.json","bubble_recall.json")
+                       or path.name.endswith(("_translations.txt","_ocr.json"))):
+            target = job / path.relative_to(root)
+            if path.parent == images[0].parent:
+                target = src / path.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+    stems = [p.stem for p in images]
+    generated = {p.name for p in images}
+    bubble_recall_local.restore_source_art(job, stems, generated=generated)
+    after_mit_passes(job, stems, rc, generated=generated)
+    rendered = _verified_pages(job, images, decode=True)
+    _publish(root, job, images, rendered, matches, before)
+    return matches
 
 
 def render_initial(root, src, dest, images):
@@ -228,6 +340,23 @@ def render_initial(root, src, dest, images):
                 if expected.get(match["id"]) == match["translation"]:
                     receipts[match["id"]] = match["translation"]
     return rc, receipts
+
+
+def completion_message(root, message):
+    """A render count and the coverage of the whole book answer different questions."""
+    from image_text_review import ImageReview
+    try:
+        state = ImageReview(root,readonly=True)
+        pages = list(state.pages.values())
+        no_boxes = sum(p["empty"] for p in pages)
+        missing = sum(len(p.get("pending_unlocated",p["unlocated"])) for p in pages)
+        extra = sum(len(p.get("pending_extra",p["extra"])) for p in pages)
+        outputs = sum(bool(p["dest"]) for p in pages)
+        note = (f"全书有图 {outputs}/{len(pages)} 页，无定位框 {no_boxes} 页，"
+                f"缺坐标 {missing} 处，补检待核 {extra} 处")
+    except (ValueError,OSError,KeyError,TypeError):
+        note = "全书覆盖情况待核"
+    return f"{message}。{note}。本次未做全书找框和成品回读，请在图片复核的批量质检中核对。"
 
 
 def main() -> int:
@@ -257,129 +386,54 @@ def main() -> int:
     if not trans.is_file():
         print(f"missing {trans}", file=sys.stderr)
         return 1
-    import bubble_recall_local
-
-    mapping = json.loads(trans.read_text(encoding="utf-8-sig"))
-    if isinstance(mapping, dict):
-        latin = bubble_recall_local.apply_latin_identity(mapping)
-        vocals = bubble_recall_local.apply_short_vocal_dest(mapping)
-        if latin or vocals:
-            trans.write_text(
-                json.dumps(mapping, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            if latin:
-                print(f"latin-identity {len(latin)}")
-            if vocals:
-                print(f"short-vocal {len(vocals)}")
-    src = find_input(root)
-    from image_text_review import protected_pages, record_outputs
-    protected = protected_pages(root)
-    if protected:
-        candidates = (select_changed_images(root, load_changed_keys(root)) if changed_only and not pages
-                      else local_qwen.list_image_files(src))
-        wanted = {s.casefold() for s in pages} if pages else None
-        candidates = [p for p in candidates if not wanted or p.stem.casefold() in wanted or p.name.casefold() in wanted]
-        remaining = [p.name for p in candidates if p.name not in protected]
-        skipped = len(candidates) - len(remaining)
-        if skipped:
-            message = f"已保留 {skipped} 页人工改译或外部变动，需在图片复核中处理。"
-            local_qwen.log(message)
-            if not remaining:
-                local_qwen.emit("done", "typeset", done=0, total=0, empty=0, output=str(root / "out"),
-                                outcome="no_changed_pages", image_pages=0, message=message)
-                return 0
-            pages = remaining
-            local_qwen.emit("phase", "typeset", done=0, total=len(remaining), message=message)
-    restore_stems = pages
-    if pages:
-        wanted = {item.lower() for item in pages}
-        selected = [
-            img
-            for img in local_qwen.list_image_files(src)
-            if img.stem.lower() in wanted or img.name.lower() in wanted
-        ]
-        if not selected:
-            print(f"typeset --pages: no matching images in {src}", file=sys.stderr)
-            return 1
-        src = stage_changed_input(root, selected)
-        restore_stems = [img.stem for img in selected]
-    elif changed_only:
-        selected = select_changed_images(root, load_changed_keys(root))
-        if not selected:
-            dest = root / "out"
-            dest.mkdir(parents=True, exist_ok=True)
-            print("typeset changed-only: no changed pages")
-            local_qwen.emit(
-                "done",
-                "typeset",
-                done=0,
-                total=0,
-                empty=0,
-                output=str(dest),
-                outcome="no_changed_pages",
-                image_pages=0,
-                message="没有改动页",
-            )
-            return 0
-        src = stage_changed_input(root, selected)
-        restore_stems = [img.stem for img in selected]
-    local_qwen.isolate_image_folder(src, root / "ocr_sidecars")
+    from image_text_review import album_images, protected_pages, _guard
     dest = root / "out"
-    dest.mkdir(parents=True, exist_ok=True)
-    images = local_qwen.list_image_files(src)
-    expected_pages = len(images)
-    baseline = local_qwen.snapshot_output_mtimes(images, [dest])
-    rc, matches = render_initial(root, src, dest, images)
-    import bubble_recall_local
-
-    bubble_recall_local.restore_source_art(root, restore_stems)
-    after_mit_passes(root, restore_stems, rc)
-    if rc == 0:
-        image_pages = local_qwen.completed_image_pages(
-            images, output_dirs=[dest], baseline=baseline
-        )
-        if image_pages != expected_pages:
-            message = f"嵌字只实际写出 {image_pages}/{expected_pages} 页。"
-            local_qwen.log(message)
-            local_qwen.emit(
-                "error",
-                "typeset",
-                done=image_pages,
-                total=expected_pages,
-                empty=0,
-                output=str(dest),
-                outcome="incomplete",
-                image_pages=image_pages,
-                message=message,
-            )
-            return 1
-        record_outputs(root, images, matches=matches)
-        message = f"嵌字完成 {image_pages} 页"
-        if matches:
-            applied = sum(bool(value) for value in matches.values())
-            message += f"，按语境嵌字 {applied} 处"
-            if applied < len(matches):
-                message += f"，另有 {len(matches) - applied} 处位置待核，沿用通用译文"
-        local_qwen.emit(
-            "done",
-            "typeset",
-            done=image_pages,
-            total=expected_pages,
-            empty=0,
-            output=str(dest),
-            outcome="completed",
-            image_pages=image_pages,
-            message=message,
-        )
-        return 0
-    message = (
-        "嵌字工具在保存后提前退出。"
-        if rc in {-1, 4294967295}
-        else f"嵌字工具异常退出（代码 {rc}）。"
-    )
-    local_qwen.log(message)
-    local_qwen.emit("error", "typeset", outcome="failed", message=message)
-    return 1
+    images = []
+    try:
+        all_pages = album_images(root)
+        if not all_pages or len({p.stem.casefold() for p in all_pages}) != len(all_pages):
+            raise ValueError("原图缺失或有同名页，无法逐页核对。")
+        candidates = all_pages
+        if pages is not None:
+            wanted = {s.casefold() for s in pages}
+            candidates = [p for p in all_pages if p.name.casefold() in wanted or p.stem.casefold() in wanted]
+            if not candidates or wanted - {s.casefold() for p in candidates for s in (p.name,p.stem)}:
+                raise ValueError("指定的嵌字页有缺失。")
+        elif changed_only:
+            candidates = select_changed_images(root, load_changed_keys(root))
+        protected = protected_pages(root)
+        images = [p for p in candidates if p.name not in protected]
+        skipped = len(candidates) - len(images)
+        note = f"已保留 {skipped} 页旧成品、手改或外部变动，需在图片复核中处理" if skipped else ""
+        if not images:
+            local_qwen.emit("done", "typeset", done=0, total=0, empty=0, output=str(dest),
+                            outcome="no_changed_pages", image_pages=0,
+                            message=completion_message(root, note or "没有改动页"))
+            return 0
+        if skipped:
+            local_qwen.emit("phase", "typeset", done=0, total=len(images), message=note)
+        _guard(root, dest / images[0].name, write=True)
+        dest.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root, prefix="render-pages-") as folder:
+            matches = _render_batch(root, images, Path(folder))
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, SyntaxError) as exc:
+        message = f"嵌字未通过检查。{exc}"
+        local_qwen.log(message)
+        local_qwen.emit("error", "typeset", done=0, total=len(images), empty=0, output=str(dest),
+                        outcome="incomplete", image_pages=0, message=message)
+        return 1
+    message = f"嵌字完成 {len(images)} 页"
+    if skipped:
+        message += f"，{note}"
+    if matches:
+        applied = sum(bool(value) for value in matches.values())
+        message += f"，按语境嵌字 {applied} 处"
+        if applied < len(matches):
+            message += f"，另有 {len(matches) - applied} 处位置待核，沿用通用译文"
+    local_qwen.emit("done", "typeset", done=len(images), total=len(images), empty=0,
+                    output=str(dest), outcome="completed", image_pages=len(images),
+                    message=completion_message(root, message))
+    return 0
 
 
 if __name__ == "__main__":

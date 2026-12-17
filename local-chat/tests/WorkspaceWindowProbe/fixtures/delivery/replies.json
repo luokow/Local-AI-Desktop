@@ -1,0 +1,100 @@
+{
+  "original": {
+    "first": {
+      "answer": "21。",
+      "rendered": "21。"
+    },
+    "five": {
+      "answer": "35。",
+      "rendered": "35。"
+    },
+    "six": {
+      "answer": "42。",
+      "rendered": "42。"
+    },
+    "reversal": {
+      "answer": "周四/白杏园",
+      "rendered": "周四/白杏园"
+    },
+    "english": {
+      "answer": "orange",
+      "rendered": "orange"
+    },
+    "cancel": {
+      "answer": "22。",
+      "rendered": "22。"
+    }
+  },
+  "candidate": [
+    {
+      "key": "first",
+      "question": "那就按刚才改的来，三箱共装几件？只答数字。",
+      "answer": "21",
+      "rendered": "21",
+      "copyText": "21"
+    },
+    {
+      "key": "five",
+      "question": "那五箱呢？只答数字。",
+      "answer": "35",
+      "rendered": "35",
+      "copyText": "35"
+    },
+    {
+      "key": "six",
+      "question": "那六箱呢？只答数字。",
+      "answer": "42",
+      "rendered": "42",
+      "copyText": "42"
+    },
+    {
+      "key": "reversal",
+      "question": "按最后确认的来，只答星期和地点，用斜杠隔开，保留“周”字。",
+      "answer": "周四/白杏园",
+      "rendered": "周四/白杏园",
+      "copyText": "周四/白杏园"
+    },
+    {
+      "key": "english",
+      "question": "Use the revised plan. Which color is the background of the label? Answer with one lowercase word.",
+      "answer": "orange",
+      "rendered": "orange",
+      "copyText": "orange"
+    },
+    {
+      "key": "cancel",
+      "question": "别按刚才改的来，现在每箱装十一个，装两箱。只答总件数数字。",
+      "answer": "22",
+      "rendered": "22",
+      "copyText": "22"
+    },
+    {
+      "key": "new",
+      "question": "七辆三轮车共有几个车轮？只答数字。",
+      "answer": "21",
+      "rendered": "21",
+      "copyText": "21"
+    },
+    {
+      "key": "negative",
+      "question": "零下五度用带符号的摄氏数表示，只答数字。",
+      "answer": "-5",
+      "rendered": "-5",
+      "copyText": "-5"
+    },
+    {
+      "key": "decimal",
+      "question": "一除以二，只答数字，保留两位小数。",
+      "answer": "0.50",
+      "rendered": "0.50",
+      "copyText": "0.50"
+    },
+    {
+      "key": "sentence",
+      "question": "照抄下面这句完整的话，保留句末标点，不要引号：今天是周四。",
+      "answer": "今天是周四。",
+      "rendered": "今天是周四。",
+      "copyText": "今天是周四。"
+    }
+  ]
+}

@@ -159,7 +159,27 @@ def translate_mapping(
     rewrite: bool = False,
     leftover_only: bool = False,
 ) -> dict[str, str]:
-    originals = [key for key in data if key not in SKIP]
+    # Keep previous drafts on disk. Do not normalize them, call the model on
+    # them, copy them by approximate lookup or include them in changed pages.
+    from rm_text_review import _atomic_json
+    from translation_memory import file_revision
+    revision = file_revision(dest)
+    ledger = bubble_recall_local.recall_path(dest.parent)
+    ledger_revision = file_revision(ledger)
+    held = bubble_recall_local.held_keys(dest.parent) if dest.name=="translations.json" else set()
+    durable = data
+    if held:
+        data = {k:v for k,v in data.items() if k not in held}
+
+    def persist():
+        nonlocal revision
+        if file_revision(dest) != revision or file_revision(ledger) != ledger_revision:
+            raise ValueError("填字期间译文或补检记录有变化，已保留当前文件。请重新打开任务。")
+        if held:
+            durable.update((k,v) for k,v in data.items() if k not in held)
+        _atomic_json(dest, durable)
+        revision = file_revision(dest)
+
     legacy_vocals = bubble_recall_local.clear_legacy_semantic_vocals(data)
     if leftover_only:
         changed: list[str] = []
@@ -170,7 +190,7 @@ def translate_mapping(
         local_qwen.prepare_ocr_mapping(data)
         latin = bubble_recall_local.apply_latin_identity(data)
         vocals = bubble_recall_local.apply_short_vocal_dest(data)
-    originals = [key for key in data if key not in SKIP]
+    originals = [key for key in data if key not in SKIP and key not in held]
     original_destinations = {key: data.get(key, "") for key in originals}
     line_sources = cjk_wrap.load_line_sources(dest.parent)
     if leftover_only:
@@ -183,18 +203,16 @@ def translate_mapping(
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     def finish() -> dict[str, str]:
-        dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        persist()
         changed_keys = [
             key
             for key in originals
             if original_destinations.get(key, "") != data.get(key, "")
         ]
         for key in [*legacy_vocals, *changed, *latin, *vocals]:
-            if key not in changed_keys:
+            if key not in held and key not in changed_keys:
                 changed_keys.append(key)
-        (dest.parent / "filled_keys.json").write_text(
-            json.dumps(changed_keys, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _atomic_json(dest.parent / "filled_keys.json", changed_keys)
         remaining = empty_dest_keys(
             data, originals, line_sources=line_sources, strict=leftover_only
         )
@@ -222,16 +240,16 @@ def translate_mapping(
             total=initial_pending,
             empty=len(remaining),
             output=str(dest),
-            outcome=outcome,
+            outcome="needs_attention" if held else outcome,
             message=(
                 "没有新的识别候选可补译"
                 if outcome == "no_new"
                 else f"已译 {completed}/{initial_pending} 条识别候选"
                 if not remaining
                 else f"已译 {completed}/{initial_pending} 条识别候选，仍缺 {len(remaining)} 条"
-            ),
+            ) + (f"。补检有 {len(held)} 条原文未核实，未自动采用" if held else ""),
         )
-        return data
+        return durable
 
     if not keys:
         return finish()
@@ -331,7 +349,7 @@ def translate_mapping(
                 preferred = local_qwen.preferred_ocr_key(data, src_text)
                 if preferred != src_text:
                     local_qwen.store_translation(data, preferred, body)
-        dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        persist()
         sent += len(batch)
         if rewrite:
             accepted = min(total, sent)
@@ -404,7 +422,8 @@ def main() -> int:
         else:
             rc = bubble_recall_local.launch_with_mit(target)
             if rc not in (0, None):
-                print(f"bubble-recall exit {rc}", file=sys.stderr)
+                local_qwen.emit("error", "fill", message=f"补检未完成（代码 {rc}），已保留原表。请稍后重试。")
+                return 1
         data, dest = collect_from_dir(target)
     elif target.is_file():
         data = load_mapping(target)

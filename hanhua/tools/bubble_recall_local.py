@@ -129,6 +129,8 @@ def _lookup_affix(long: str, short: str) -> bool:
 
 def lookup_translation(mapping: dict, query: str) -> str:
     hit = local_qwen.mapped_translation(mapping, query)
+    if hit and local_qwen.payload_problem(query, hit):
+        return ""
     if hit and local_qwen.translation_ok(query, hit):
         return hit
     if hit:
@@ -592,6 +594,91 @@ def sidecar_texts(work: Path, stem: str) -> list[str]:
             elif isinstance(row, str) and row not in SKIP:
                 texts.append(row)
     return texts
+
+
+def compare_reading(row, hits):
+    """Corroborate a crop only with a single independent reading at that position."""
+    from texture_quality import _norm as plain, same_area
+    box, text = row.get("xyxy"), plain(row.get("text"))
+    row.update(recheck="unclear", local_reading="")
+    if not box or not text:
+        return
+    here = [h for h in hits if h.get("box") and same_area(h["box"], box) and h.get("text")]
+    if len(here) != 1:
+        return
+    other = here[0]
+    row["local_reading"] = str(other["text"])
+    if plain(other["text"]) != text:
+        row["recheck"] = "differs"
+    elif ((other.get("confidence") or 0) >= .9 and other.get("recheck") == "agrees"
+          and not other.get("reasons")):
+        row["recheck"] = "agrees"
+
+
+def needs_confirmation(row):
+    """A detector score measures the shape of the bubble, not the transcription."""
+    from texture_quality import _norm as plain
+    if not isinstance(row, dict):
+        return True
+    if row.get("covered") and row.get("recheck") not in ("differs","conflict"):
+        return False
+    text = plain(row.get("text"))
+    return not (len(text)>=2 and row.get("recheck")=="agrees"
+                and plain(row.get("local_reading"))==text)
+
+
+def _records(work):
+    """Never treat an unreadable decision file as permission to reuse everything."""
+    path = recall_path(work)
+    if not path.is_file():
+        return {}
+    try:
+        records = json.loads(path.read_text("utf-8-sig"))
+        if isinstance(records, dict) and all(
+            isinstance(page,dict) and isinstance(page.get("regions"),list)
+            and all(isinstance(r,dict) for r in page["regions"]) for page in records.values()
+        ):
+            return records
+    except (OSError,ValueError) as exc:
+        raise ValueError("补检记录无法读取，请先核对或恢复 bubble_recall.json。") from exc
+    raise ValueError("补检记录格式有误，请先核对或恢复 bubble_recall.json。")
+
+
+def held_regions(work):
+    """Bind uncertain readings to a single page and rectangle at render time."""
+    records = _records(work)
+    rules = {}
+    for stem, rec in records.items():
+        for row in rec.get("regions",[]) if isinstance(rec,dict) else ():
+            if not isinstance(row,dict) or not needs_confirmation(row):
+                continue
+            text, box = str(row.get("text") or ""), row.get("xyxy")
+            if text and isinstance(box,list) and len(box)==4 and all(isinstance(n,(int,float)) for n in box):
+                rules.setdefault(stem.casefold(),[]).append(
+                    {"keys":sorted({text,local_qwen.repair_ocr_bang(text)}),"box":box})
+    return rules
+
+
+def held_keys(work):
+    """Separate supplemental-only guesses from genuine entries on other pages."""
+    records = _records(work)
+    if not isinstance(records,dict) or not records:
+        return set()
+    def names(text):
+        return {text, local_qwen.repair_ocr_bang(text)} if text else set()
+    held, trusted = set(), set()
+    for rec in records.values():
+        for row in rec.get("regions",[]) if isinstance(rec,dict) else ():
+            if isinstance(row,dict):
+                (held if needs_confirmation(row) else trusted).update(names(str(row.get("text") or "")))
+    if not held:
+        return set()
+    for image in local_qwen.list_image_files(work/"typeset_in"):
+        for text in sidecar_texts(work,image.stem):
+            trusted.update(names(text))
+        for text,_ in sidecar_labeled_boxes(work,image.stem):
+            trusted.update(names(text))
+    return held - trusted
 
 
 def _sha256(path: Path) -> str:
@@ -2077,7 +2164,7 @@ def render_translation(image, box: list[int], text: str, source=None) -> None:
     )
 
 
-def restore_source_art(work: Path, stems: list[str] | None = None) -> int:
+def restore_source_art(work: Path, stems: list[str] | None = None, *, generated=()) -> int:
     """Blit original pixels back for signatures and art MIT should not have painted."""
     from PIL import Image
 
@@ -2089,8 +2176,12 @@ def restore_source_art(work: Path, stems: list[str] | None = None) -> int:
     if not isinstance(stored, dict):
         stored = {}
     restored = 0
+    from image_text_review import protected_pages
+    protected = protected_pages(work) - set(generated)
     wanted = {item.lower() for item in stems} if stems else None
     for img in local_qwen.list_image_files(src_dir):
+        if img.name in protected:
+            continue
         if wanted and img.stem.lower() not in wanted and img.name.lower() not in wanted:
             continue
         out_img = None
@@ -2106,7 +2197,7 @@ def restore_source_art(work: Path, stems: list[str] | None = None) -> int:
         regions = rec.get("regions") if isinstance(rec, dict) else None
         if isinstance(regions, list):
             for row in regions:
-                if not isinstance(row, dict):
+                if needs_confirmation(row):
                     continue
                 rows.append(
                     (str(row.get("text") or ""), row.get("xyxy") or [0, 0, 1, 1])
@@ -2161,17 +2252,24 @@ def select_pages(work: Path, stems: list[str] | None) -> list[Path]:
 
 
 def recall_pages(work: Path, stems: list[str] | None = None) -> dict:
-    from PIL import Image
+    from vision_ocr import BatchReader
+    with BatchReader() as reader:
+        return _recall_pages(work, stems, reader)
 
+
+def _recall_pages(work, stems, reader):
+    from PIL import Image
+    from ocr_extract_local import load_translations
+    from rm_text_review import _atomic_json
+    from translation_memory import file_revision
+
+    trans = work / "translations.json"
+    before = file_revision(trans), file_revision(recall_path(work))
+    stored = _records(work)
+    mapping = load_translations(trans)
     model = ensure_model()
     session = _session(model)
     ocr = _ocr_engine()
-    mapping = load_json(work / "translations.json", {})
-    if not isinstance(mapping, dict):
-        mapping = {}
-    stored = load_json(recall_path(work), {})
-    if not isinstance(stored, dict):
-        stored = {}
     pages = select_pages(work, stems)
     added = 0
     for img in pages:
@@ -2184,7 +2282,7 @@ def recall_pages(work: Path, stems: list[str] | None = None) -> dict:
         ):
             for row in prev["regions"]:
                 text = str(row.get("text") or "")
-                if text and not row.get("covered") and text not in mapping:
+                if text and not row.get("covered") and not needs_confirmation(row) and text not in mapping:
                     mapping[text] = ""
                     added += 1
             continue
@@ -2209,8 +2307,19 @@ def recall_pages(work: Path, stems: list[str] | None = None) -> dict:
                 "covered": covered,
             }
             regions.append(row)
-            if covered:
+        extra = [r for r in regions if not r.get("covered") and not skip_as_art(r["text"], r["xyxy"])]
+        if extra:
+            try:
+                evidence = reader.read_output(page, lambda:None, [r["xyxy"] for r in extra])
+            except (OSError,ValueError) as exc:
+                print(f"{img.name} 补检复读未完成，保留待核：{exc}",flush=True)
+                evidence = []
+            for row in extra:
+                compare_reading(row, evidence)
+        for row in extra:
+            if needs_confirmation(row):
                 continue
+            text = row["text"]
             if text not in mapping:
                 mapping[text] = ""
                 added += 1
@@ -2227,19 +2336,11 @@ def recall_pages(work: Path, stems: list[str] | None = None) -> dict:
             flush=True,
         )
     work.mkdir(parents=True, exist_ok=True)
-    trans = work / "translations.json"
-    existing = load_json(trans, {})
-    if isinstance(existing, dict):
-        for key, val in mapping.items():
-            if key not in existing:
-                existing[key] = val
-            elif (not existing[key] or existing[key] == key) and val and val != key:
-                existing[key] = val
-        mapping = existing
-    trans.write_text(json.dumps(mapping, ensure_ascii=False, indent=2), encoding="utf-8")
-    recall_path(work).write_text(
-        json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    if before != (file_revision(trans), file_revision(recall_path(work))):
+        raise ValueError("补检期间译文或补检记录有变化，已保留当前文件。")
+    _atomic_json(recall_path(work), stored)
+    if added or not trans.exists():
+        _atomic_json(trans, mapping)
     print(f"recall added_keys={added} -> {recall_path(work)}", flush=True)
     return stored
 
@@ -2299,7 +2400,11 @@ def overlay_pages(work: Path, stems: list[str] | None = None) -> int:
     dest.mkdir(parents=True, exist_ok=True)
     painted = 0
     leftovers: list[dict] = []
+    from image_text_review import protected_pages
+    protected = {Path(name).stem.casefold() for name in protected_pages(work)}
     for stem, rec in stored.items():
+        if stem.casefold() in protected:
+            continue
         if stems and stem.lower() not in {s.lower() for s in stems}:
             continue
         regions = rec.get("regions") if isinstance(rec, dict) else None
@@ -2360,6 +2465,8 @@ def overlay_pages(work: Path, stems: list[str] | None = None) -> int:
                 painted_boxes.append(box)
                 changed = True
         for row in regions:
+            if needs_confirmation(row):
+                continue
             src = str(row.get("text") or "")
             box = clamp_box(row.get("xyxy") or [0, 0, 1, 1], page.size[0], page.size[1])
             score = float(row.get("score") or 0)
@@ -2469,15 +2576,19 @@ def recall_cache_fresh(work: Path, stems: list[str] | None = None) -> bool:
 
 
 def merge_cached_recall_keys(work: Path) -> int:
-    stored = load_json(recall_path(work), {})
-    mapping = load_json(work / "translations.json", {})
-    if not isinstance(mapping, dict):
-        mapping = {}
+    from ocr_extract_local import load_translations
+    from rm_text_review import _atomic_json
+    from translation_memory import file_revision
+    trans = work / "translations.json"
+    before = file_revision(trans), file_revision(recall_path(work))
+    stored = _records(work)
+    held = held_keys(work)
+    mapping = load_translations(trans)
     added = 0
 
     def adopt(text: str) -> None:
         nonlocal added
-        if not text or text in SKIP:
+        if not text or text in SKIP or text in held or local_qwen.repair_ocr_bang(text) in held:
             return
         keys = [text]
         cleaned = local_qwen.repair_ocr_bang(text)
@@ -2506,7 +2617,7 @@ def merge_cached_recall_keys(work: Path) -> int:
             if not isinstance(regions, list):
                 continue
             for row in regions:
-                if not isinstance(row, dict):
+                if needs_confirmation(row):
                     continue
                 adopt(str(row.get("text") or ""))
     leftover = load_json(uncovered_path(work), {})
@@ -2519,9 +2630,9 @@ def merge_cached_recall_keys(work: Path) -> int:
                 continue
             adopt(str(item.get("text") or ""))
     if added:
-        (work / "translations.json").write_text(
-            json.dumps(mapping, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        if before != (file_revision(trans), file_revision(recall_path(work))):
+            raise ValueError("合并期间译文或补检记录有变化，已保留当前文件。")
+        _atomic_json(trans, mapping)
     return added
 
 
@@ -2533,8 +2644,8 @@ def launch_with_mit(
     script = Path(__file__).resolve()
     mit_py = typeset_ocr_local.mit_paths()[1]
     if not mit_py.is_file():
-        print(f"bubble-recall skip: missing {mit_py}", flush=True)
-        return 0
+        print(f"bubble-recall missing {mit_py}", flush=True)
+        return 1
     cmd = [str(mit_py), "-u", str(script)]
     if overlay:
         cmd.append("--overlay")

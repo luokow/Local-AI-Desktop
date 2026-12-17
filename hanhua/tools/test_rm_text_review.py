@@ -30,6 +30,7 @@ class TextReviewTests(unittest.TestCase):
         for game in (self.source, self.dest):
             (game / "data" / "Map001.json").write_text(json.dumps(original, ensure_ascii=False), encoding="utf8")
             (game / "data" / "System.json").write_text('{"gameTitle":"复核样本"}', encoding="utf8")
+            (game / "data" / "Actors.json").write_text('[null,{"id":1,"name":"案内人"},{"id":2,"name":"ミシェル"}]', encoding="utf8")
         self.work.mkdir()
         (self.dest / "来源.txt").write_text(str(self.source), encoding="utf8")
         (self.work / "source.txt").write_text(str(self.source), encoding="utf8")
@@ -148,6 +149,7 @@ class TextReviewTests(unittest.TestCase):
         older_source = self.root / "older-source"
         (older_source / "data").mkdir(parents=True)
         (older_source / "data" / "System.json").write_text('{"gameTitle":"复核样本"}', encoding="utf8")
+        (older_source / "data" / "Actors.json").write_text('[null,{"id":1,"name":"案内人"},{"id":2,"name":"ミシェル"}]', encoding="utf8")
         (older / "source.txt").write_text(str(older_source), encoding="utf8")
         (older / "ManualTransFile.json").write_text(json.dumps({"いいです。": "没问题", "新句": "旧译"}, ensure_ascii=False), encoding="utf8")
         old_location = {"file": "Map001.json", "kind": "message", "owner": "event:1:page:0", "index": 0, "count": 1, "speaker": "案内人", "before": [], "after": ["はい", "いいえ"]}
@@ -161,6 +163,104 @@ class TextReviewTests(unittest.TestCase):
         state.accept_inheritance(older, ["いいです。"])
         self.assertEqual(state.translations["いいです。"], "没问题")
         self.assertTrue(state.rows()[0]["locked"])
+
+    def test_version_lists_moved_manual_decision_and_can_undo_it(self):
+        import shutil
+        current_locations = json.loads((self.work / "locations.json").read_text("utf8"))
+        current_locations["locations"]["いいです。"][0]["before"] = ["前一句"]
+        (self.work / "locations.json").write_text(json.dumps(current_locations, ensure_ascii=False), encoding="utf8")
+        older = self.root / "older-moved"
+        shutil.copytree(self.work, older)
+        old = review.load(self.source, self.dest, older)
+        old.set_translation("いいです。", "旧版决定", scope="location")
+        old_location = json.loads((older / "locations.json").read_text("utf8"))["locations"]["いいです。"][0]
+        old_location["owner"], old_location["index"] = "event:8:page:0", 10
+        (older / "locations.json").write_text(json.dumps({"locations": {"いいです。": [old_location]}}, ensure_ascii=False), encoding="utf8")
+        record = json.loads((older / "正文复核.json").read_text("utf8"))
+        only_edit = next(iter(record["overrides"].values()))
+        only_edit["evidence"] = old._location_evidence(old_location)
+        (older / "正文复核.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf8")
+        state = review.load(self.source, self.dest, self.work)
+        candidates = state.inheritance_candidates(older)
+        self.assertEqual(candidates["safe"], [])
+        self.assertEqual(candidates["moved"], ["いいです。"])
+        state.accept_inheritance(older, ["いいです。"])
+        self.assertEqual(state.rows()[0]["translation"], "旧版决定")
+        state.undo_inheritance()
+        self.assertEqual(state.rows()[0]["translation"], "可以")
+
+    def test_version_offers_unanchored_character_card_and_can_undo_it(self):
+        import shutil
+        older = self.root / "older-characters"
+        shutil.copytree(self.work, older)
+        old = review.load(self.source, self.dest, older)
+        old.state["characters"] = {"michelle": {"id": "michelle", "source": "ミシェル", "target": "米歇尔", "previous": "米榭尔", "label": "", "style": "", "forms": "", "auto": False, "voices": [], "mentions": []}}
+        old.save()
+        state = review.load(self.source, self.dest, self.work)
+        self.assertEqual(state.inheritance_candidates(older)["characters"], ["michelle"])
+        state.inherit_characters(older, ["michelle"])
+        self.assertEqual(state.state["characters"]["michelle"]["target"], "米歇尔")
+        state.undo_inheritance()
+        self.assertNotIn("michelle", state.state.get("characters", {}))
+
+    def test_version_undo_restores_text_and_character_when_selected_together(self):
+        import shutil
+        older = self.root / "older-combined"
+        shutil.copytree(self.work, older)
+        old = review.load(self.source, self.dest, older)
+        old.set_translation("いいです。", "旧版全局", scope="all")
+        old.state["characters"] = {"michelle": {"id": "michelle", "source": "ミシェル", "target": "米歇尔", "previous": "", "label": "", "style": "", "forms": "", "auto": False, "voices": [], "mentions": []}}
+        old.save()
+        state = review.load(self.source, self.dest, self.work)
+        with self.assertRaises(ValueError):
+            state.accept_inheritance(older, ["いいです。"], character_ids=["unmatched"])
+        self.assertEqual(state.translations["いいです。"],"可以")
+        state.accept_inheritance(older, ["いいです。"], character_ids=["michelle"])
+        self.assertEqual(state.translations["いいです。"], "旧版全局")
+        self.assertIn("michelle", state.state["characters"])
+        state.undo_inheritance()
+        self.assertEqual(state.translations["いいです。"], "可以")
+        self.assertNotIn("michelle", state.state.get("characters", {}))
+
+    def test_version_rejects_extra_current_repeat_and_current_global_previous(self):
+        import shutil
+        older = self.root / "older-repeat"
+        shutil.copytree(self.work, older)
+        locations = json.loads((self.work / "locations.json").read_text("utf8"))
+        original = dict(locations["locations"]["いいです。"][0])
+        duplicate = dict(original)
+        duplicate["index"] = 99
+        locations["locations"]["いいです。"].append(duplicate)
+        (self.work / "locations.json").write_text(json.dumps(locations, ensure_ascii=False), encoding="utf8")
+        state = review.load(self.source, self.dest, self.work)
+        self.assertIn("いいです。", state.inheritance_candidates(older)["review"])
+        (self.work / "locations.json").write_text(json.dumps({"locations": {"いいです。": [original]}}, ensure_ascii=False), encoding="utf8")
+        state = review.load(self.source, self.dest, self.work)
+        state.state["global_previous"]["いいです。"] = "人工旧稿"
+        state.save()
+        candidates = state.inheritance_candidates(older)
+        self.assertEqual(candidates["protected"], ["いいです。"])
+
+    def test_version_rejects_database_name_when_its_record_changed(self):
+        current_skills = [None, {"id": 1, "name": "ファイア", "description": "新版用途"}]
+        (self.source / "data" / "Skills.json").write_text(json.dumps(current_skills, ensure_ascii=False), encoding="utf8")
+        translations = json.loads((self.work / "ManualTransFile.json").read_text("utf8"))
+        translations["ファイア"] = "火球"
+        (self.work / "ManualTransFile.json").write_text(json.dumps(translations, ensure_ascii=False), encoding="utf8")
+        locations = json.loads((self.work / "locations.json").read_text("utf8"))
+        locations["locations"]["ファイア"] = [{"file": "Skills.json", "kind": "db", "id": 1, "field": "name"}]
+        (self.work / "locations.json").write_text(json.dumps(locations, ensure_ascii=False), encoding="utf8")
+        older = self.root / "older-db"
+        older.mkdir()
+        old_source = self.root / "older-db-source"
+        (old_source / "data").mkdir(parents=True)
+        (old_source / "data" / "System.json").write_text('{"gameTitle":"复核样本"}', encoding="utf8")
+        (old_source / "data" / "Actors.json").write_text('[null,{"name":"案内人"},{"name":"ミシェル"}]', encoding="utf8")
+        (old_source / "data" / "Skills.json").write_text(json.dumps([None, {"id": 1, "name": "ファイア", "description": "旧版用途"}], ensure_ascii=False), encoding="utf8")
+        (older / "source.txt").write_text(str(old_source), encoding="utf8")
+        (older / "ManualTransFile.json").write_text(json.dumps({"ファイア": "旧火球"}, ensure_ascii=False), encoding="utf8")
+        (older / "locations.json").write_text(json.dumps({"locations": {"ファイア": [{"file": "Skills.json", "kind": "db", "id": 1, "field": "name"}]}}, ensure_ascii=False), encoding="utf8")
+        self.assertEqual(review.load(self.source, self.dest, self.work).inheritance_candidates(older)["review"], ["ファイア"])
 
     def test_global_lock_and_keep_block_inheritance(self):
         older = self.root / "older-work"
@@ -191,7 +291,8 @@ class TextReviewTests(unittest.TestCase):
         state.accept_inheritance(older, ["いいです。"])
         self.assertEqual(state.rows()[0]["translation"], "旧版单处")
         state.set_translation("いいです。", "新版手改", scope="location")
-        state.accept_inheritance(older, ["いいです。"])
+        with self.assertRaisesRegex(ValueError, "人工保留或全局锁定"):
+            state.accept_inheritance(older, ["いいです。"])
         self.assertEqual(state.rows()[0]["translation"], "新版手改")
 
     def test_inheritance_from_unidentified_project_is_review_only(self):

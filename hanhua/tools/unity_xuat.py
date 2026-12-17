@@ -111,6 +111,20 @@ TRAILING_PUNCT = ("?", "？", "!", "！")
 SPRITE_TAIL_RE = re.compile(r"[\ue000-\uf8ff♡♥❤]+$")
 SPRITE_TAG_RE = re.compile(r"(?:<sprite\\?=\d+>)+$", re.I)
 SPRITE_TAG_ANY_RE = re.compile(r"<sprite\\?=\d+>", re.I)
+_SPRITE = re.compile(r"<sprite(?=[\s\\=>])[^<>\r\n]*>|[\ue000-\uf8ff]",re.I)
+
+
+def sprites_match(source: str, translated: str) -> bool:
+    """Compare TMP icon identity, multiplicity and order, ignoring dictionary escapes."""
+    def tokens(text):
+        return [t.replace("\\=", "=") for t in _SPRITE.findall(text)]
+    return tokens(source)==tokens(translated)
+
+
+def safe_body(source: str, translated: str) -> bool:
+    """Use the same guard for model answers, cached lines and derived keys."""
+    from local_qwen import payload_problem
+    return sprites_match(source,translated) and not payload_problem(source,translated)
 COLOR_OPEN_RE = re.compile(r"<color=[^>]+>", re.I)
 COLOR_CLOSE_RE = re.compile(r"</color>", re.I)
 STRAY_COLOR_RE = re.compile(r"<color>(?!=)", re.I)
@@ -164,6 +178,50 @@ UI_GLOSSARY = {
     "プロローグ": "序章",
     "エピローグ": "终章",
 }
+
+# Review references are deliberately separate from 00_ui. A single occurrence
+# of ライセンス can also be an in-game qualification, e.g. a driver's licence.
+_LICENSE_UI = {
+    "ライセンス": "许可证",
+    "ライセンス表記": "许可证声明",
+    "ライセンス情報": "许可证信息",
+}
+_DOCUMENT_UI = {**_LICENSE_UI, "プライバシーポリシー": "隐私政策", "利用規約": "使用条款"}
+UI_REFERENCES = {**UI_GLOSSARY, **_DOCUMENT_UI, "クイックセーブ": "快速存档", "クイックロード": "快速读档"}
+_SAVE_ACTIONS = {src for src in UI_REFERENCES if src.endswith(("セーブ","ロード"))}
+
+
+def ui_review_hint(source: str, visible: str) -> str:
+    """Check whole UI labels against an independent reference. Never rewrite a match."""
+    reference = UI_REFERENCES.get(source)
+    if not reference or visible == reference or not 2 <= len(visible) <= 8:
+        return ""
+    if source in _SAVE_ACTIONS:
+        # Accept the usual alternatives. Distinguish saving from loading and
+        # a missing or reversed qualifier from a different acceptable wording.
+        action = re.fullmatch(r"(手动|自动|快速|快捷)?(存档|保存|读档|读取|加载)", visible)
+        if action:
+            mode, verb = action.groups()
+            prefix = reference[:-2]
+            if ((verb in ("存档","保存")) != reference.endswith("存档")
+                    or (prefix and prefix != ("快速" if mode=="快捷" else mode))):
+                return reference
+    elif source in _DOCUMENT_UI:
+        # Only a missing meaningful part of the expected wording. Do not
+        # turn a paraphrase, a permission verb or a line of dialogue into a UI key.
+        gap = len(reference)-len(visible)
+        if gap > 0 and any(reference[:i]+reference[i+gap:] == visible for i in range(len(visible)+1)):
+            return reference
+    return ""
+
+
+def ui_review_reason(source: str) -> str:
+    if source in _LICENSE_UI:
+        return "若打开的是软件或素材的许可条款，请核对入口与页面标题。表示允许某项操作或持有资质时另按语境判断。"
+    if source in _SAVE_ACTIONS:
+        return "请核对实际执行的是存档还是读档，以及是否漏掉手动、自动或快速等限定。"
+    return "请打开相应页面，核对入口名称是否完整表达了用途。"
+
 
 # Generic galge terms for GalTransl + dest polish. Not a game's story lines.
 DEFAULT_TERM_GLOSSARY = {
@@ -418,6 +476,8 @@ def runtime_unmatched_ledger_path(root: Path) -> Path:
 
 
 def runtime_source_allowed(source: str, *, origin: str = "") -> bool:
+    if is_kana_chart(source):
+        return False
     return unmatched_has_kana(source) or (
         origin == "custom-endpoint" and bool(HAN_RE.search(source))
     )
@@ -440,17 +500,19 @@ def record_runtime_unmatched(root: Path, source: str, origin: str = "custom-endp
 
 def record_runtime_translation(root: Path, source: str, translation: str) -> str | None:
     """Persist one endpoint answer using the same exact-key table as catch-up."""
+    if is_kana_chart(source):
+        return None
     folder = text_dir(root)
     known = load_all_maps(folder).get(source, "")
     if known and not is_identity(source, known) and not HIRA_RE.search(known):
-        return known
+        return known if safe_body(source,known) else None
     text = polish_filled_dest(
         source,
         str(translation or "").strip(),
         terms=load_term_dests(folder),
         explicit_name_terms=parse_xuat(folder / TERMS_NAME),
     )
-    if not text or HIRA_RE.search(text):
+    if not text or HIRA_RE.search(text) or not safe_body(source,text):
         return None
     if text == source and (HIRA_RE.search(source) or KATA_RE.search(source)):
         return None
@@ -473,8 +535,10 @@ def record_runtime_translation(root: Path, source: str, translation: str) -> str
 
 
 def runtime_known_translation(root: Path, source: str) -> str | None:
+    if is_kana_chart(source):
+        return None
     value = load_all_maps(text_dir(root)).get(source, "")
-    if value and not is_identity(source, value) and not HIRA_RE.search(value):
+    if value and not is_identity(source, value) and not HIRA_RE.search(value) and safe_body(source,value):
         return value
     return None
 
@@ -1289,18 +1353,15 @@ def installation_preflight(root: Path) -> tuple[bool, str]:
     return True, "预检通过。"
 
 
+_XUAT_ESCAPED = re.compile(r"\\(.)",re.S)
+_XUAT_CONTROLS = {"n": "\n", "r": "\r", "t": "\t"}
+
+
 def xuat_unescape(s: str) -> str:
-    out: list[str] = []
-    table = {"n": "\n", "r": "\r", "t": "\t", "=": "=", "\\": "\\"}
-    i = 0
-    while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s):
-            out.append(table.get(s[i + 1], s[i + 1]))
-            i += 2
-        else:
-            out.append(s[i])
-            i += 1
-    return "".join(out)
+    if "\\" not in s:
+        return s
+    # The plugin retains the escaped character for an unknown sequence.
+    return _XUAT_ESCAPED.sub(lambda m: _XUAT_CONTROLS.get(m[1],m[1]),s)
 
 
 def xuat_escape(s: str) -> str:
@@ -1314,12 +1375,10 @@ def xuat_escape(s: str) -> str:
 
 
 def xuat_split(line: str) -> tuple[str, str] | None:
-    i = 0
-    while i < len(line):
-        if line[i] == "=" and (i == 0 or line[i - 1] != "\\"):
-            return line[:i], line[i + 1 :]
-        i += 1
-    return None
+    i=line.find("=")
+    while i>0 and line[i-1]=="\\":
+        i=line.find("=",i+1)
+    return None if i<0 else (line[:i],line[i+1:])
 
 
 def parse_xuat(path: Path) -> dict[str, str]:
@@ -2561,7 +2620,7 @@ def parse_unmatched_log(text: str) -> list[str]:
 def compose_from_map(src: str, mapping: dict[str, str]) -> str | None:
     cur = mapping.get(src, "")
     if cur and not is_identity(src, cur) and not HIRA_RE.search(cur):
-        return cur
+        return cur if safe_body(src,cur) else None
     parts = src.split("\n")
     if len(parts) > 1:
         dests: list[str] = []
@@ -2638,9 +2697,11 @@ def variant_pairs(src: str, dst: str) -> list[tuple[str, str]]:
     if (
         not src
         or not dst
+        or is_kana_chart(src)
         or is_regex_key(src)
         or is_identity(src, dst)
         or HIRA_RE.search(dst)
+        or not safe_body(src,dst)
     ):
         return []
     out: list[tuple[str, str]] = []
@@ -2664,11 +2725,7 @@ def expand_variant_keys(folder: Path) -> int:
     """Write exact keys for dump dests plus runtime …… / ? / !. Not display matching."""
     if not folder.is_dir():
         return 0
-    mapping: dict[str, str] = {}
-    for path in sorted(folder.glob("*.txt")):
-        if path.name.startswith("_Misses") or path.name == VARIANT_NAME:
-            continue
-        mapping.update(parse_xuat(path))
+    mapping = load_all_maps(folder, skip_names={VARIANT_NAME})
     variants: dict[str, str] = {}
     for src, dst in mapping.items():
         for vs, vd in variant_pairs(src, dst):
@@ -2716,7 +2773,7 @@ def ingest_unmatched_log(
             text = ""
         else:
             text = log_path.read_text(encoding="utf-8", errors="replace")
-    keys = list(dict.fromkeys(ledger_keys + parse_unmatched_log(text)))
+    keys = [k for k in dict.fromkeys(ledger_keys + parse_unmatched_log(text)) if not is_kana_chart(k)]
     if not keys:
         expand_variant_keys(folder)
         return 0
@@ -2750,6 +2807,10 @@ def ingest_unmatched_log(
         dst = compose_from_map(src, mapping) or extracted.get(src) or src
         if dst and dst != src:
             dst = polish_filled_dest(src, dst, terms=load_term_dests(folder))
+            if not safe_body(src,dst):
+                if src in extracted:
+                    continue
+                dst = src
         if src not in extracted:
             added += 1
         extracted[src] = dst
@@ -2943,6 +3004,10 @@ def dump_addressable_jp(root: Path) -> int:
     added = 0
     extracted = parse_xuat(folder / PREEXTRACT_NAME) if (folder / PREEXTRACT_NAME).is_file() else {}
     for src in sorted(found, key=lambda s: (len(s), s)):
+        # Keep the extraction evidence above. Even src=src can change the
+        # visible string when the plugin falls through to a longer prefix.
+        if src not in shipped and is_kana_chart(src):
+            continue
         cur = mapping.get(src, "")
         if src in target_candidates and cur and cur != src:
             continue
@@ -3481,7 +3546,7 @@ def seed_terms_from_mapping(folder: Path, mapping: dict[str, str]) -> int:
         # An identity term is still pending and can mask the earlier preextract file.
         # Keep edited terms, then prefer an existing translation over a placeholder.
         candidates = (before.get(src), mapping.get(src), preextracted.get(src))
-        updates[src] = next((value for value in candidates if value and value != src), src)
+        updates[src] = next((value for value in candidates if value and value != src and safe_body(src,value)), src)
     upsert_terms(folder, updates)
     added = sum(1 for src in keys if src not in before)
     if added:
@@ -3511,7 +3576,7 @@ def fill_term_dests(folder: Path, mapping: dict[str, str], translate, pending: l
         batch = pending[start:start + chunk]
         for src, dst in zip(batch, translate(batch)):
             text = polish_filled_dest(src, str(dst or "").strip(), terms=terms)
-            if text and text != src and not HIRA_RE.search(text):
+            if text and text != src and not HIRA_RE.search(text) and safe_body(src,text):
                 updates[src] = text
                 mapping[src] = text
     if updates:
@@ -3928,7 +3993,7 @@ def polish_text_folder(folder: Path, *, explicit_name_upgrade_only: bool = False
                     explicit_name_terms=explicit_terms if automatic_name_row else None,
                     candidate_name_terms=name_terms if automatic_name_row else None,
                 )
-            if new != mapping[key]:
+            if new != mapping[key] and safe_body(key,new):
                 mapping[key] = new
                 changed = True
                 n += 1
@@ -4114,6 +4179,20 @@ def short_vocal_dest(src: str) -> str:
     return local_qwen.short_vocal_dest(src) or ""
 
 
+def is_kana_chart(src: str) -> bool:
+    """Require two separate alphabet runs. Never filter ordinary prose by length alone."""
+    if not src or len(src) < 16:
+        return False
+    body = src.strip("…⋯.?!？！ \t\r\n")
+    if not re.fullmatch(r"[ぁ-ゖァ-ヺー]{16,}", body) or len(set(body)) < 16:
+        return False
+    # Use the same eight-character runs as the pending-translation check.
+    for i in range(len(body)-15):
+        if is_script_sample(body[i:i+8]) and is_script_sample(body[i+8:]):
+            return True
+    return False
+
+
 def is_script_sample(src: str) -> bool:
     """Detect kana charts by their alphabetic runs, including katakana charts."""
     if len(src) < 8 or len(HAN_RE.findall(src)) >= 2:
@@ -4190,7 +4269,7 @@ def tskt_frame_translation_is_safe(source: str, translated: str) -> bool:
     if "{" in visible_source or "}" in visible_source:
         return False
     signature = format_signature(visible_source)
-    return signature is not None and signature == format_signature(translated)
+    return signature is not None and signature == format_signature(translated) and safe_body(source,translated)
 
 
 TSKT_LAYOUT_PREFIX_RE = re.compile(r"^[\r\n\t \u3000]+")
@@ -4348,7 +4427,7 @@ def format_compatible_for_translation(
     """Allow Japanese ruby to disappear while preserving real format fields."""
     source_for_format = japanese_ruby_visible_text(source) if allow_japanese_ruby else source
     signature = format_signature(source_for_format)
-    return signature is not None and signature == format_signature(translated)
+    return signature is not None and signature == format_signature(translated) and safe_body(source_for_format,translated)
 
 
 def add_japanese_ruby_visible_alias(
@@ -4435,7 +4514,13 @@ def pending_for_catch_up(
     ]
 
 
-def merge_ui_into(mapping: dict[str, str]) -> None:
+def merge_ui_into(mapping: dict[str, str], *, terms=()) -> None:
+    # Only seed a *pair already present* in the work. Keep filled entries
+    # (including short Chinese), project terminology and catch-up runs intact.
+    if "ライセンス" in mapping and any(k in mapping for k in ("ライセンス表記","ライセンス情報")):
+        for src,dst in _LICENSE_UI.items():
+            if src in mapping and mapping[src] in ("",src) and not any(t and t in src for t in terms):
+                mapping[src] = dst
     for src, dst in UI_GLOSSARY.items():
         cur = mapping.get(src, "")
         if not cur or is_identity(src, cur) or HIRA_RE.search(cur):
@@ -4459,7 +4544,7 @@ def pending_count(root: Path, *, preserve_existing: bool = False, prepare_terms:
     ruby_source_keys = tskt_ruby_source_keys(folder)
     han_only_review = tskt_han_only_review_keys(folder)
     if not preserve_existing:
-        merge_ui_into(mapping)
+        merge_ui_into(mapping, terms=parse_xuat(folder / TERMS_NAME))
         seed_terms_from_mapping(folder, mapping)
     pending = set(
         pending_for_fill(
@@ -4505,7 +4590,7 @@ def fill_dump(
     ruby_source_keys = tskt_ruby_source_keys(folder)
     han_only_review = tskt_han_only_review_keys(folder)
     if not preserve_existing:
-        merge_ui_into(mapping)
+        merge_ui_into(mapping, terms=parse_xuat(folder / TERMS_NAME))
     dump = dump_path(root)
     order = list(parse_xuat(dump)) if dump.is_file() else list(mapping)
     seen = set(order)
@@ -4553,14 +4638,26 @@ def fill_dump(
             # its own mirror for an editor-owned full-sentence translation.
             if src in generated_frame_keys:
                 continue
+            if is_kana_chart(src):
+                # A pre-existing entry can be a human decision. Don't mirror
+                # a font sample from another file into the active filled table.
+                if src in filled_before:
+                    filled_map[src] = filled_before[src]
+                continue
             dst = mapping.get(src, "")
             if not dst:
                 continue
-            filled_map[src] = (
+            candidate = (
                 polish_filled_dest(src, dst, terms=terms)
                 if not preserve_existing
                 else dst
             )
+            if safe_body(src,candidate):
+                filled_map[src] = candidate
+            elif src in filled_before:
+                # Leave a conflicting historical key in its own file for review.
+                # Never propagate it to a different dictionary or generated alias.
+                filled_map[src] = filled_before[src]
         write_xuat(folder / "01_filled.txt", filled_map, order)
         for name in (PREEXTRACT_NAME, UNMATCHED_NAME):
             path = folder / name
@@ -4568,6 +4665,8 @@ def fill_dump(
                 continue
             extracted = parse_xuat(path)
             for src in list(extracted):
+                if is_kana_chart(src):
+                    continue
                 # In catch-up mode a different 01 value is a possible human
                 # complete-sentence correction.  Do not copy it backwards
                 # into 00_preextract: that would falsely make it look like an
@@ -4581,7 +4680,7 @@ def fill_dump(
                 ):
                     continue
                 dst = mapping.get(src, "")
-                if not dst:
+                if not dst or not safe_body(src,dst):
                     continue
                 if is_tagged_kana_title(src) or (
                     not is_identity(src, dst) and not HIRA_RE.search(dst)
@@ -4614,7 +4713,7 @@ def fill_dump(
     leftover: list[str] = []
     for src in pending:
         dest = short_vocal_dest(src)
-        if dest and dest != src and not HIRA_RE.search(dest):
+        if dest and dest != src and not HIRA_RE.search(dest) and safe_body(src,dest):
             mapping[src] = dest
             filled += 1
         else:
@@ -4644,7 +4743,7 @@ def fill_dump(
                         src, text, allow_japanese_ruby=src in ruby_source_keys
                     ):
                         continue
-                if text and text != src and not HIRA_RE.search(text):
+                if text and text != src and not HIRA_RE.search(text) and safe_body(src,text):
                     mapping[src] = text
                     add_japanese_ruby_visible_alias(
                         mapping, order, src, text,

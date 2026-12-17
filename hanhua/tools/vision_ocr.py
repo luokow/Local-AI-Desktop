@@ -1,4 +1,4 @@
-"""Screenshot input and optional local CPU text detection. No game process or folder access."""
+"""Local screenshot input and CPU text detection. Unity data is opt-in, no game process access."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -80,8 +80,11 @@ def _detector(mode):
 
 class BatchReader:
     """One CPU reader per explicit book scan. No listening socket or persistent image cache."""
+    mode = "--batch"
+
     def __init__(self):
         self.process = None
+        self.comic_checked = None
 
     def __enter__(self):
         return self
@@ -102,8 +105,11 @@ class BatchReader:
         import threading
         from queue import Empty, Queue
         session.checkpoint()
+        original = not getattr(session,"reading_output",False)
+        if original:
+            self.comic_checked = None
         if not self.process:
-            self.process = _detector("--batch")
+            self.process = _detector(self.mode)
         proc = self.process
         data, result = io.BytesIO(), Queue()
         image.save(data, format="PNG")
@@ -111,7 +117,9 @@ class BatchReader:
 
         def exchange():
             try:
-                proc.stdin.write(len(packet).to_bytes(8,"big"))
+                # High bit marks an output crop sheet; supplemental discovery belongs to original pages only.
+                header = len(packet) | (int(getattr(session,"reading_output",False)) << 63)
+                proc.stdin.write(header.to_bytes(8,"big"))
                 proc.stdin.write(packet)
                 proc.stdin.flush()
                 for line in proc.stdout:
@@ -130,6 +138,9 @@ class BatchReader:
                 session.checkpoint()
                 try:
                     rows = result.get(timeout=.12)
+                    if isinstance(rows,dict) and original:
+                        self.comic_checked = rows.get("comic_checked") is True
+                        rows = rows.get("rows")
                     if not isinstance(rows, list):
                         raise ValueError("本机识字未完成。")
                     return rows
@@ -141,12 +152,57 @@ class BatchReader:
             thread.join(timeout=1)
             raise
 
+    def read_output(self, image, checkpoint, boxes):
+        """Pack localized captions on one sheet and return page coordinates."""
+        from types import SimpleNamespace
+        from image_regions import valid_box
+        session = SimpleNamespace(checkpoint=checkpoint,reading_output=True)
+        targets = []
+        for box in boxes:
+            if not valid_box(box,image.size):
+                continue
+            x,y,r,b = box
+            pad = max(5,min(18,min(r-x,b-y)//5))
+            targets.append((max(0,x-pad),max(0,y-pad),min(image.width,r+pad),min(image.height,b+pad)))
+        if not targets:
+            return []
+        if (sum((r-x+28)*(b-y+28) for x,y,r,b in targets)>image.width*image.height*.6
+                or any(max(r-x,b-y)>1150 for x,y,r,b in targets)):
+            return self(session,image)
+        positions = []
+        left = top = 12
+        width = height = 0
+        for x,y,r,b in sorted(targets,key=lambda z:z[1]-z[3]):
+            if left!=12 and left+r-x>940:
+                left,top = 12,height+24
+            rect = [left,top,left+r-x,top+b-y]
+            positions.append((rect,(x,y,r,b)))
+            width,height = max(width,rect[2]),max(height,rect[3])
+            left = rect[2]+24
+        if height>1400:
+            return self(session,image)
+        sheet = Image.new("RGBA",(width+12,height+12),"white")
+        for rect,area in positions:
+            sheet.paste(image.crop(area),rect)
+        found = []
+        for hit in self(session,sheet):
+            if not valid_box(hit.get("box"),sheet.size):
+                continue
+            a,b,c,d = hit["box"]
+            for (l,t,r,u),(x,y,X,Y) in positions:
+                if l <= (a+c)/2 < r and t <= (b+d)/2 < u:
+                    found.append(dict(hit,box=[max(x,a-l+x),max(y,b-t+y),min(X,c-l+x),min(Y,d-t+y)]))
+                    break
+        return found
 
-def _detect(session, image):
+
+def _detect(session, image, regions=()):
     data = io.BytesIO()
+    if regions:
+        data.write(json.dumps(regions).encode("ascii")+b"\n")
     image.save(data, format="PNG")
     session.checkpoint()
-    with _detector("--detect") as process:
+    with _detector("--regions" if regions else "--detect") as process:
         try:
             payload = data.getvalue()
             end = time.monotonic()+100
@@ -171,16 +227,18 @@ def _detect(session, image):
         raise ValueError("本机 OCR 没有返回可核对的位置。") from exc
 
 
-def ocr_for(session, shot):
+def ocr_for(session, shot, *, regions=()):
     session.wait()
     key = "rapidocr-3.10.1:" + shot.digest
+    if regions:
+        key += ":regions:" + _digest(json.dumps(regions).encode("ascii"))
     if key in session.cache:
         session.hits += 1
         session.report("已复用文字框")
         return session.cache[key]
     session.report("正在本机查找文字框")
     try:
-        rows = _detect(session, shot.image)
+        rows = _detect(session, shot.image, regions) if regions else _detect(session, shot.image)
     except OSError as exc:
         raise ValueError("本机 OCR 无法启动，不能定位文字框。") from exc
     session.checkpoint()
@@ -190,9 +248,14 @@ def ocr_for(session, shot):
     return rows
 
 
-def inspect_game(session, shot, state, *, preview=None):
+def inspect_game(session, shot, state, *, preview=None, unity_root=None, unity_locked=()):
     """Either source of evidence may be missing. Only concordant evidence permits edit suggestions."""
     import vision_review as vr
+    if unity_root is not None:
+        if state is not None:
+            raise ValueError("请在独立截图窗口对照 Unity 目录。")
+        from vision_unity import inspect
+        return inspect(session, shot, Path(unity_root), ocr_for, preview, locked=unity_locked)
     notices = []
     shot.check_current()
     try:
@@ -234,25 +297,64 @@ def inspect_game(session, shot, state, *, preview=None):
     return report
 
 
+def _read_regions(pixels, boxes, engine):
+    """Re-read the whole stroke extent, including fragments missed by the detector."""
+    import numpy as np
+    import cv2
+    readings = []
+    for x,y,r,b in boxes:
+        gray = np.max(pixels[y:b,x:r,:3],axis=2)
+        strokes = [gray,255-cv2.dilate(gray,np.ones((3,3),np.uint8))]
+        result = []
+        for i,ink in enumerate(strokes):
+            padded = np.pad(ink,5,constant_values=255 if i else 0)
+            line = engine(cv2.cvtColor(padded,cv2.COLOR_GRAY2RGB),use_det=False,use_rec=True,use_cls=False)
+            if line.txts and line.scores[0]>=.72:
+                result.append(line.txts[0].strip())
+        readings.append(result)
+    return readings
+
+
 def _run_detector():
     import numpy as np
     from game_ui_review import Reader
 
     reader = Reader()
-    if sys.argv[1:] == ["--batch"]:
+    if sys.argv[1:] in (["--batch"], ["--page"], ["--comic"]):
+        from manga_detail import ComicPositions, ComicWorker, light_positions
+        from texture_quality import check_readings, contrast_hints
+        comic = ComicWorker() if sys.argv[1:] == ["--comic"] else None
+        positions = ComicPositions()
         while True:
             header = sys.stdin.buffer.read(8)
             if len(header) != 8:
                 return
-            packet = sys.stdin.buffer.read(int.from_bytes(header, "big"))
+            value = int.from_bytes(header,"big")
+            packet = sys.stdin.buffer.read(value & ((1<<63)-1))
             with Image.open(io.BytesIO(packet), formats=("PNG",)) as image:
-                rows = reader.read(np.asarray(image.convert("RGBA")))
+                rgba = np.asarray(image.convert("RGBA"))
+                rows = reader.read(rgba)
+                if comic:
+                    rows = comic.compare_crop(image, rows)
+                else:
+                    check_readings(rgba, rows, reader.engine)
+                    if not value>>63:
+                        contrast_hints(rgba, rows, reader.engine)
+                        comic_checked = positions.supplement(image, rows)
+                        if sys.argv[1:] == ["--page"]:
+                            light_positions(image, rows, reader)
+                        elif sys.argv[1:] == ["--batch"]:
+                            rows = {"rows":rows,"comic_checked":comic_checked}
             print("LOCAL_OCR " + json.dumps(rows,ensure_ascii=True), flush=True)
     else:
+        regions = json.loads(sys.stdin.buffer.readline()) if sys.argv[1:]==["--regions"] else ()
         with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=("PNG",)) as image:
-            rows = reader.read(np.asarray(image.convert("RGBA")))
+            rgba = np.asarray(image.convert("RGBA"))
+            rows = reader.read(rgba)
+            if regions:
+                rows = [rows,_read_regions(rgba,regions,reader.engine)]
         print(json.dumps(rows,ensure_ascii=True))
 
 
-if __name__ == "__main__" and sys.argv[1:] in (["--detect"], ["--batch"]):
+if __name__ == "__main__" and sys.argv[1:] in (["--detect"], ["--regions"], ["--batch"], ["--page"], ["--comic"]):
     _run_detector()

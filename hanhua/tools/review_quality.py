@@ -20,8 +20,10 @@ class Report:
         self.kept = sum(r["status"] == "kept" for r in rows)
         self.verified = 0
         self.translated_positions = 0
+        self.unsafe_positions = 0
 
-    def add(self, kind, file, row=None, detail="", *, level="review", actual=None, box=None, ref=None, source=None):
+    def add(self, kind, file, row=None, detail="", *, level="review", actual=None, box=None, ref=None, source=None,
+            tags=(), priority=None):
         row = row or {}
         key = row.get("id")
         box = box or row.get("box")
@@ -40,12 +42,14 @@ class Report:
         else:
             address = " · ".join(str(loc[k]) for k in ("eventId","id","field","group","key","index") if k in loc)
         self.issues.append(dict(kind=kind, file=file, id=key, level=level, detail=detail, actual=actual,
-                                address=address,
+                                address=address, tags=list(tags),
+                                priority=level == "error" if priority is None else priority,
                                 box=box, ref=ref, source=source or row.get("source", ""),
                                 translation=row.get("translation", "")))
 
     def result(self):
-        self.issues.sort(key=lambda i: ({"error": 0, "review": 1, "info": 2}[i["level"]], i["file"] or ""))
+        self.issues.sort(key=lambda i: ({"error": 0, "review": 1, "info": 2}[i["level"]],
+                                       not i["priority"], i["file"] or ""))
         return dict(pages=self.pages, positions=self.positions, kept=self.kept, verified=self.verified,
                     counts=dict(Counter(i["kind"] for i in self.issues)), issues=self.issues)
 
@@ -78,7 +82,7 @@ def row_missing_terms(row, text, terms):
 
 
 def _check_text(report, row, text, terms, *, actual=False):
-    from rm_text_review import validate_translation
+    from rm_text_review import preserves_controls
     from rm_choice_review import check_action
     source, file = row["source"], row["file"]
     if row["status"] == "kept" or row.get("kind") == "repair":
@@ -87,15 +91,34 @@ def _check_text(report, row, text, terms, *, actual=False):
         report.add(kind, file, row, detail, level=level, actual=text if actual else None)
 
     flags = tm.warnings(source, text) + check_action(row.get("action"), text, terms) if actual else row["warnings"]
+    if row.get("kind") in ("message","choice","scroll"):
+        import story_context as sc
+        # Re-evaluate the actual body too, even when a different table was loaded.
+        cues = sc.flags(source,text)
+        flags = list(dict.fromkeys([*flags, *(x for x in cues if x in (sc.PERSON,sc.DRIFT,sc.NUMBER))]))
     for flag in flags:
-        issue(flag)
+        if flag == "译文异常":
+            continue  # Explain the specific fault below, including for old tables.
+        if flag == "名称与用途待核":
+            issue(flag, row.get("object_context", "核对原始用途与图标。"))
+            continue
+        if row.get("kind") in ("message","choice","scroll"):
+            from story_context import hint
+            if hint(flag):
+                report.add(flag,file,row,hint(flag),actual=text if actual else None,priority=True)
+                continue
+        if flag == "同形短词":
+            issue(flag, "译表与原词相同。请按语境判断是否需要改译。","info")
+            continue
+        details = [detail for kind, detail in row.get("character_issues", ()) if kind == flag]
+        issue(flag, "  ".join(details))
     if not text.strip():
         return
     if "\ufffd" in text or "\x00" in text or re.search(r"@@RPG\d+@@|__LOCALAI_[A-Za-z0-9_]+__", text):
         issue("乱码或占位符残留", level="error")
-    try:
-        validate_translation(source, text)
-    except ValueError:
+    if problem := local_qwen.payload_problem(source, text):
+        issue("译文异常", problem + "。对照原文，检查是否串入其他段落。", "error")
+    if not preserves_controls(source, text):
         issue("控制码变化", "核对变量、格式标记或控制码。", "error")
     if missing := row_missing_terms(row, text, terms):
         issue("术语待核", "、".join(f"{a} → {b}" for a,b in missing))
@@ -103,16 +126,16 @@ def _check_text(report, row, text, terms, *, actual=False):
         issue("选项含换行")
     if row["kind"] == "message" and len(text.splitlines()) > 4:
         issue("对话将分页", "请在游戏中核对翻页和说话人。", "info")
-
-
-def _flat(image):
-    # Transparent RGB bytes alone do not represent visible text.
-    from PIL import Image
-    if image.mode == "RGBA":
-        matte = Image.new("RGB", image.size, "white")
-        matte.paste(image, mask=image.getchannel("A"))
-        return matte
-    return image.convert("RGB")
+    if row["kind"] == "message":
+        # A warning, never a forced wrap. The game may change fonts, face
+        # width, resolution and line breaking at runtime.
+        import unicodedata
+        for number, line in enumerate(text.splitlines(),1):
+            visible = re.sub(r"</?[a-zA-Z][^<>]*>", "", local_qwen._CODE_RE.sub("", line))
+            width = sum(2 if unicodedata.east_asian_width(ch) in ("W","F","A") else 1 for ch in visible)
+            if width > 64:
+                issue("行宽待核", f"第 {number} 行约 {width/2:g} 个全角字宽。请在游戏中核对末字和换行。")
+                break
 
 
 def _image_pair(report, name, state, page, dest):
@@ -163,14 +186,52 @@ def inspect_images(state, terms=None, *, progress=None, scan=False, checkpoint=l
         return _inspect_images(state, terms, progress, reader if scan else None, checkpoint)
 
 
+def _classify_readback(row, hits):
+    """Compare one known region. Readability, agreement and likely defects are separate."""
+    import texture_quality as tq
+    visible = [h for h in hits if str(h.get("text") or "").strip()]
+    if not visible:
+        return "missing", "没有读到可辨认的文字，需对照成品。"
+    def score(h):
+        try:
+            number = float(h.get("confidence") or 0)
+            return number if 0 <= number <= 1 else 0
+        except (ValueError, TypeError):
+            return 0
+    def conflict(h):
+        return (h.get("recheck") in ("conflict","differs") or
+                bool({"conflicting_reads","uncertain_read"} & set(h.get("reasons") or [])))
+    for hit in visible:
+        if not conflict(hit):
+            note = tq.readback_issue(row["source"],row["translation"],hit["text"],score(hit),
+                                     hit.get("recheck"),parts=len(visible))
+            if note:
+                return "alerts", note
+    if any(conflict(h) for h in visible):
+        return "uncertain", "识字结果有分歧，请对照字形。"
+    if any(score(h)<.90 or h.get("recheck")=="unknown" for h in visible):
+        return "uncertain", "读数不够清楚，无法确认文字是否完整。"
+    expected = tq._norm(row["translation"])
+    actual = "".join(tq._norm(h["text"]) for h in visible)
+    if expected and actual == expected:
+        return "matched", None
+    return "uncertain", "回读未能逐字对应预期译文，请核对分列、字形和读序。"
+
+
 def _inspect_images(state, terms, progress, reader, checkpoint):
-    from PIL import ImageChops
-    from image_regions import overlaps
+    import texture_quality as tq
+    from image_regions import valid_box
+    from manga_detail import keep_candidate
     from image_text_review import _output_groups
     state.check_current()
     terms = glossary(terms)
     rows = state.rows()
     report = Report(len(state.pages), rows)
+    coverage = dict(outputs=0, untracked_outputs=0, no_boxes=0, unlocated=0,
+                    unlocated_pages=0, supplementary=0, scanned=0, comic_scanned=0, new_boxes=0,
+                    readback_attempts=0, readback_hits=0, readback_alerts=0, readback_matched=0,
+                    readback_uncertain=0, readback_missing=0, readback_failed=0)
+    page_checks = {}
     groups = defaultdict(list)
     for row in rows:
         groups[row["file"]].append(row)
@@ -186,12 +247,49 @@ def _inspect_images(state, terms, progress, reader, checkpoint):
         else:
             pair = _image_pair(report, name, state, page, next(iter(files),None))
         opts = state.region_options(name)
+        missing = sum(o["kind"]=="unlocated" for o in opts)
+        record = dict(located=len(groups[name]), unlocated=missing, supplementary=len(opts)-missing,
+                      output=bool(pair), legacy=bool(page.get("legacy")), scanned=False, new_boxes=0)
+        page_checks[name] = record
+        coverage["outputs"] += int(bool(pair))
+        coverage["untracked_outputs"] += int(record["legacy"])
+        coverage["no_boxes"] += int(not groups[name])
+        coverage["unlocated"] += missing
+        coverage["unlocated_pages"] += int(bool(missing))
+        coverage["supplementary"] += len(opts)-missing
         if page["empty"] and not opts:
-            report.add("无定位文字", name, detail="可能是无字页或艺术字，可按需用本机找框。", level="info")
+            report.add("无定位文字", name, detail="未定位到可核对的字。请检查原图或使用单页找框，尚不能确认是无字页。",
+                       level="info", priority=True)
+        def suggestion(kind, hit, prefix=""):
+            text, box = hit["source"], hit["box"]
+            if "comic_position" in hit.get("reasons", ()):
+                report.add("漫画字位待核", name, detail="只找到疑似文字的位置。请对照原画，框住一处文字后用漫画复读。",
+                           box=box, source="", level="info", priority=False, tags=["漫画定位"])
+                return
+            clue = tq.candidate(text, hit.get("confidence"), recheck=hit.get("recheck"),
+                                reasons=hit.get("reasons",()), reading=hit.get("local_reading"),
+                                contrast=hit.get("contrast_reading"),complex_art=bool(
+                                    pair and tq.complex_background(pair[0],box)))
+            title = kind or ("其他识字候选" if clue["reference"] else "本机找到新框")
+            if "edge_text" in hit.get("reasons", ()):
+                title = "边缘文字待核"
+                prefix = "与原框边缘相交，请先核对文字、调整边界再补框。"
+                clue["priority"] = False
+                clue["tags"].append("边缘待核")
+            if kind == "缺少坐标":
+                prefix += "不能确认这段文字的成品位置，请先找框。"
+                # One entry point per page, keep every individual clue.
+                clue["priority"] = hit.get("index") == 1
+            if kind == "补检待核" and text and state.translations.get(text):
+                prefix += "有旧译，但未确认原文和位置，须对照原图。"
+                clue["priority"] = True
+            report.add(title, name, detail=prefix + clue["detail"], ref=hit.get("ref"),
+                       box=box,source=text,level="info" if not kind and clue["reference"] else "review",
+                       priority=clue["priority"],tags=clue["tags"])
+
         for opt in opts:
             flag = "缺少坐标" if opt["kind"] == "unlocated" else "补检待核"
-            report.add(flag, name, detail=f"记录 {opt['index']}，核对原画后再补框。", ref=opt["ref"],
-                       box=opt["box"], source=opt["source"])
+            suggestion(flag, opt, f"记录 {opt['index']}，")
         if state.pending(name):
             report.add("尚未写入", name, detail="复核决定与当前成品不同，先预览这页。")
         if state._lost_on_page(page["hash"]):
@@ -199,16 +297,23 @@ def _inspect_images(state, terms, progress, reader, checkpoint):
         if reader:
             try:
                 for hit in state.detect_regions(name, checkpoint=checkpoint, detector=reader):
-                    if not any(o["box"] and overlaps(o["box"], hit["box"]) for o in opts):
-                        cjk = re.search(r"[ぁ-んァ-ヺ一-鿿]", hit["source"])
-                        flag = "本机找到新框" if cjk else "其他识字候选"
-                        report.add(flag, name, detail="识字候选，尚未确认。" if cjk else "仅拉丁字母或数字，可能是图案。",
-                                   source=hit["source"], box=hit["box"], level="review" if cjk else "info")
+                    if keep_candidate(hit, opts):
+                        suggestion(None,hit)
+                        record["new_boxes"] += 1
+                record["scanned"] = True
+                coverage["scanned"] += 1
+                record["comic_checked"] = getattr(reader,"comic_checked",None) is True
+                coverage["comic_scanned"] += int(record["comic_checked"])
+                if not record["comic_checked"]:
+                    report.add("漫画补充找框未完成",name,detail="普通识字已运行，额外的漫画定位没有成功记录。"
+                               "请检查本机定位模型，不能据此判定无字。",level="info",priority=False)
+                coverage["new_boxes"] += record["new_boxes"]
             except InterruptedError:
                 raise
             except (OSError, ValueError) as exc:
                 report.add("本机找框未完成", name, detail=str(exc), level="error")
         published = state.state["published"].get(page["hash"], {})
+        localized = []
         for row in groups[name]:
             key = row["id"]
             _check_text(report, row, row["translation"], terms)
@@ -221,20 +326,59 @@ def _inspect_images(state, terms, progress, reader, checkpoint):
                 continue
             if row["translation"] == row["source"]:
                 continue
-            src, dst = (_flat(im.crop(row["box"])) for im in pair)
-            if ImageChops.difference(src, dst).getbbox() is None:
-                report.add("译区与原图相同", name, row, "已有译文，但此处像素没变。请核对是否漏嵌。")
-            elif all(low == high for low,high in dst.getextrema()):
-                report.add("疑似空白", name, row, "文字范围只有单一亮度，请核对。")
-            else:
+            issues = tq.region(*pair, row["box"])
+            for issue in issues:
+                report.add(issue["kind"],name,row,issue["detail"],level=issue["level"],priority=True)
+            if not issues:
                 report.verified += 1
+                if (reader and not re.search("[ぁ-ゖァ-ヺ]",row["translation"]) and
+                        (re.search("[ぁ-ゖァ-ヺ]",row["source"]) or re.fullmatch("[一-鿿]{2,6}",row["translation"]))):
+                    localized.append(row)
+        if pair and localized and hasattr(reader, "read_output"):
+            coverage["readback_attempts"] += len(localized)
+            record["readback"] = {}
+            try:
+                checkpoint()
+                hits = reader.read_output(pair[1],checkpoint,[r["box"] for r in localized])
+                for row in localized:
+                    here = [h for h in hits if valid_box(h.get("box"),page["size"]) and tq.same_area(h["box"],row["box"])]
+                    status, note = _classify_readback(row, here)
+                    record["readback"][row["id"]] = status
+                    coverage["readback_hits"] += int(status != "missing")
+                    coverage["readback_"+status] += 1
+                    actual = " / ".join(str(h["text"]) for h in here if h.get("text"))
+                    if status == "alerts":
+                        report.add(note["kind"],name,row,note["detail"],actual=actual,priority=True)
+                    elif status in ("missing","uncertain"):
+                        report.add("回读未确认",name,row,note,actual=actual,level="info",
+                                   priority=False,tags=["回读待核"])
+            except InterruptedError:
+                raise
+            except (OSError,ValueError) as exc:
+                coverage["readback_failed"] += len(localized)-len(record["readback"])
+                report.add("成品回读未完成",name,detail=str(exc),level="error")
+        if (pair and groups[name] and not opts and not page["ambiguous"] and not state.pending(name)
+                and page["path"].suffix.lower()==".png" and page["dest"] and page["dest"].suffix.lower()==".png"):
+            area = tq.outside_art(*pair,[r.get("box") for r in groups[name]])
+            if area:
+                report.add("框外画面待核",name,detail="离所有文字框较远的地方也有明显变化，请对照原画。",
+                           box=area,priority=True)
+        if pair and reader:
+            state.check_visual_input(name)
+            if tm.file_revision(page["dest"]) != state.state["baseline"][name]["output"]:
+                report.add("成品有外部修改",name,level="error")
         del pair
     for key, item in state.unmatched.items():
         name = next((n for n, p in state.pages.items() if p["hash"] == item["evidence"]["page"]), "")
         report.add("旧位置待核", name, source=item.get("source"), detail="旧决定未自动套用。", ref=key)
     checkpoint()
     state.check_current()
-    return report.result()
+    for issue in report.issues:
+        if issue["kind"] in {"待翻译","角色译名待核","角色称呼待核","术语待核","字号偏小","疑似漏否定"}:
+            issue["priority"] = True
+    coverage["scan_complete"] = bool(reader and report.pages and
+                                     coverage["scanned"]==coverage["comic_scanned"]==report.pages)
+    return {**report.result(), "coverage": coverage, "page_checks": page_checks}
 
 
 def _by_id(items, wanted):
@@ -339,6 +483,7 @@ _BAD = (KeyError, TypeError, ValueError, IndexError, StopIteration, AttributeErr
 
 
 def _compare_game(report, file, source, output, rows, terms, checkpoint):
+    from rm_text_review import writable
     owners = defaultdict(list)
     for row in rows:
         owners[row["location"].get("owner", "")].append(row)
@@ -363,10 +508,17 @@ def _compare_game(report, file, source, output, rows, terms, checkpoint):
                 report.add("位置待核", file, row, "未找到唯一对应的位置，不能确认已写回。")
                 continue
             wanted = (row["translation"] or row["source"]).replace("\r", "")
+            # Table agreement alone cannot catch a bad translation copied verbatim.
+            # A blocked table with intact originals is safe to launch.
+            unsafe = actual != src and not writable(src, actual)
+            if unsafe:
+                report.unsafe_positions += 1
+                report.add("成品正文异常", file, row, "此处写入的内容未通过控制码或译文检查。",
+                           actual=actual, level="error")
             if actual.replace("\r", "") != wanted:
                 report.add("成品与译文不同", file, row, "可能尚未写入，或此处已有其他改动。", actual=actual)
                 _check_text(report, row, actual, terms, actual=True)
-            else:
+            elif not unsafe:
                 report.verified += 1
                 if actual.replace("\r", "") != src.replace("\r", ""):
                     report.translated_positions += 1
@@ -445,4 +597,5 @@ def inspect_game(state, terms=None, *, progress=None, checkpoint=lambda: None, e
                    detail="旧版记录未自动套用。")
     checkpoint()
     _game_current(state)
-    return {**report.result(), "translated_positions": report.translated_positions}
+    return {**report.result(), "translated_positions": report.translated_positions,
+            "unsafe_positions": report.unsafe_positions}

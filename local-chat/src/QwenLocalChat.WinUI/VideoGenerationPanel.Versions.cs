@@ -55,9 +55,13 @@ public sealed partial class VideoGenerationPanel
 
         var busy = _checkingVersion || IsActiveSessionGenerating || IsActiveSessionQueued || _preparingTake || _clipOperation is not null;
         RefreshClipActions(version, busy);
-        ReuseVideoVersionButton.Content = version?.Edit is null ? UiLanguage.Pick("沿用这版", "Reuse version")
+        var whole = version != null && session.OriginalFilm(version) != null;
+        ReuseVideoVersionButton.Content = whole ? UiLanguage.Pick("沿用整片稿", "Reuse script")
+            : version?.Edit is null ? UiLanguage.Pick("沿用这版", "Reuse version")
             : UiLanguage.Pick("沿用原指令", "Reuse original");
-        ToolTipService.SetToolTip(ReuseVideoVersionButton, version?.Edit is null
+        ToolTipService.SetToolTip(ReuseVideoVersionButton, whole
+            ? UiLanguage.Pick("把整片最初的拍摄稿、素材和参数放回草稿。保留单镜重拍和后期版本。", "Restore the full original script, media and settings. Keep retakes and edits as versions.")
+            : version?.Edit is null
             ? UiLanguage.Pick("将这一版的拍摄要求、素材和参数放入草稿，确认后再生成", "Copy the shot, media and settings into your draft. Generate when ready.")
             : UiLanguage.Pick("恢复原片的生成要求，剪辑不会重复应用", "Use the original recipe without reapplying the edits."));
         ReuseVideoVersionButton.IsEnabled = !busy && version is not null && (version.Request?.Origin is not null
@@ -70,7 +74,7 @@ public sealed partial class VideoGenerationPanel
 
     private static string? TakeTitle(VideoClipVersion clip)
     {
-        if (clip.Edit is { } edit) return EditName(edit.Changes);
+        if (clip.Edit is { } edit) return edit.Film is { } film ? FilmTitle(film) : EditName(edit.Changes);
         var editor = clip.Request?.Origin?.Editor;
         return !string.IsNullOrWhiteSpace(editor?.Template) && !string.IsNullOrWhiteSpace(editor.Extras?.Action)
             ? editor.Extras.Action : editor?.Text;
@@ -85,12 +89,15 @@ public sealed partial class VideoGenerationPanel
         var parent = versions.ToList().FindIndex(v => v.Id == (selected.Edit?.ParentId ?? job?.Origin?.ParentId));
         var parentLabel = parent < 0 ? "" : UiLanguage.IsEnglish ? $"  ·  From {TakeLabel(parent + 1)}" : $"  ·  沿用{TakeLabel(parent + 1)}";
         if (job?.Origin?.Continuation is { } frame && parent >= 0)
-            parentLabel = UiLanguage.IsEnglish ? $"  ·  From {TakeLabel(parent + 1)} at {frame.FrameSeconds:0.###} s"
-                : $"  ·  接拍自{TakeLabel(parent + 1)} {frame.FrameSeconds:0.###} 秒";
+            parentLabel = VideoMediaCapabilities.IsReferenceFamily(job.Media.Mode)
+                ? UiLanguage.Pick($"  ·  参考{TakeLabel(parent + 1)} {frame.FrameSeconds:0.###} 秒的主体图",
+                                  $"  ·  Subject from {TakeLabel(parent + 1)} at {frame.FrameSeconds:0.###} s")
+                : UiLanguage.Pick($"  ·  接拍自{TakeLabel(parent + 1)} {frame.FrameSeconds:0.###} 秒",
+                                  $"  ·  From {TakeLabel(parent + 1)} at {frame.FrameSeconds:0.###} s");
         VideoResultNameText.Text = file;
         if (selected.Edit is { } edit)
         {
-            VideoResultNameText.Text = EditName(edit.Changes) + (parent < 0 ? "" :
+            VideoResultNameText.Text = (edit.Film is { } film ? FilmTitle(film) : EditName(edit.Changes)) + (parent < 0 || edit.Film is { Scenes.Length: > 1 } ? "" :
                 (UiLanguage.IsEnglish ? "  ·  From " : "  ·  来自") + TakeLabel(parent + 1));
             var note = $"{edit.Width} × {edit.Height}  ·  {edit.DurationSeconds:0.###} " + UiLanguage.Pick("秒", "s")
                 + (edit.HasAudio ? "" : UiLanguage.Pick("  ·  无声", "  ·  Silent"));
@@ -101,13 +108,16 @@ public sealed partial class VideoGenerationPanel
         {
             var s = TakeTitle(selected);
             if (!string.IsNullOrWhiteSpace(s)) VideoResultNameText.Text = VideoSession.SuggestTitle(s, 60);
-            var dimensions = _mediaWidth > 0 && _mediaHeight > 0
+            var opened = string.Equals(_previewOutputPath, selected.OutputPath, StringComparison.OrdinalIgnoreCase);
+            var duration = opened && _clipSeconds > 0 ? _clipSeconds : settings.DurationSeconds;
+            var dimensions = opened && _mediaWidth > 0 && _mediaHeight > 0
                 ? $"{_mediaWidth} × {_mediaHeight}" : $"{settings.Width} × {settings.Height}";
-            var caption = $"{dimensions}  ·  {settings.DurationSeconds} " + UiLanguage.Pick("秒", "s") + parentLabel;
+            var caption = $"{dimensions}  ·  {duration:0.###} " + UiLanguage.Pick("秒", "s") + parentLabel;
             if (_previewOutputPath is not null && !IsActiveSessionGenerating && !IsActiveSessionQueued)
                 VideoResultDetailText.Text = caption;
             ToolTipService.SetToolTip(VideoResultDetailText, $"{caption}\n{job.Origin.ProfileId}  ·  " +
-                UiLanguage.Pick($"种子 {settings.Seed}  ·  {settings.Steps} 步", $"Seed {settings.Seed}  ·  {settings.Steps} steps"));
+                UiLanguage.Pick($"设定 {settings.DurationSeconds} 秒  ·  种子 {settings.Seed}  ·  {settings.Steps} 步",
+                                $"Requested {settings.DurationSeconds} s  ·  Seed {settings.Seed}  ·  {settings.Steps} steps"));
         }
         else
         {
@@ -172,6 +182,52 @@ public sealed partial class VideoGenerationPanel
                 if (recovered is not null && hash is not null)
                     version = session.AttachRecoveredRequest(version.Id, hash, recovered) ?? version;
             }
+            if (session.OriginalFilm(version)?.Recipe is { } filmRecipe)
+            {
+                if (CurrentProfile.Id != filmRecipe.ProfileId)
+                {
+                    ShowVersionMessage(UiLanguage.Pick("请先切回这部影片的原模型。","Switch to the film's original model first."));
+                    return;
+                }
+                var currentInputs = await VideoVersionFiles.InputsAsync(filmRecipe.Media);
+                if (_detaching || !StillSelected(session,version) || IsActiveSessionGenerating || IsActiveSessionQueued
+                    || CurrentProfile.Id != filmRecipe.ProfileId || priorText != ComposerText) return;
+                if (VideoVersionFiles.ChangedInput(filmRecipe.MediaHashes,currentInputs) is { } file)
+                {
+                    ShowVersionMessage(InputReplaced(file));
+                    return;
+                }
+                if (currentInputs.Count != filmRecipe.MediaHashes.Count)
+                {
+                    ShowVersionMessage(UiLanguage.Pick("整片原素材不完整，已保留草稿。","Original media incomplete. Draft kept."));
+                    return;
+                }
+                FlushActiveDraft();
+                if (revision == null && session.DraftSourceId == version.Id && priorText == filmRecipe.Editor.Text)
+                {
+                    ShowVersionMessage(UiLanguage.Pick("草稿已沿用整片稿，可直接修改。","The draft already uses this script."));
+                    return;
+                }
+                if (!session.ReuseFilm(version.Id,revision))
+                {
+                    ShowVersionMessage(UiLanguage.Pick("整片原参数不完整，已保留草稿。","Film settings incomplete. Draft kept."));
+                    return;
+                }
+                MarkChoice(session,version,revision == null ? "used" : "revised");
+                await ApplySessionToUiAsync(session,preservePreview:true);
+                if (!StillSelected(session,version)) return;
+                FlushActiveDraft();
+                RefreshVersionActions();
+                RefreshShotPreview();
+                var revisedWorkflow = filmRecipe.WorkflowSha256 is { } previous &&
+                    !string.Equals(previous,VideoGenerationCheckpointStore.ComputeWorkflowSha256(WorkflowFile(CurrentProfile)),
+                        StringComparison.OrdinalIgnoreCase);
+                ShowVersionMessage(revisedWorkflow
+                    ? UiLanguage.Pick("已取回整片稿。工作流有变化，生成前请核对。","Restored the full script. Check the changed workflow.")
+                    : UiLanguage.Pick("已沿用整片创作稿。单镜重拍和追加的后期保留在原版本里。","Full script restored. Retakes and subsequent edits are kept in their versions."));
+                VideoPromptInput.Focus(FocusState.Programmatic);
+                return;
+            }
             var generated = session.GenerationFor(version);
             if (generated?.Request is not { Origin: { } origin } request)
             {
@@ -218,6 +274,7 @@ public sealed partial class VideoGenerationPanel
                 if (string.IsNullOrWhiteSpace(session.DraftTemplate)) session.DraftPrompt = updated;
                 else session.AssembledOverride = updated;
             }
+            MarkChoice(session,version,revision == null ? "used" : "revised");
             await ApplySessionToUiAsync(session, preservePreview: true);
             if (!StillSelected(session, version)) return;
             // A customized template may have changed since generation. In that case preserve the
@@ -372,6 +429,12 @@ public sealed partial class VideoGenerationPanel
                 ShowVersionMessage(InputReplaced(changed));
                 return null;
             }
+            if (source != null && session.OriginalFilm(source)?.Recipe is { } originalFilm
+                && VideoVersionFiles.ChangedInput(originalFilm.MediaHashes,hashes) is { } modified)
+            {
+                ShowVersionMessage(InputReplaced(modified));
+                return null;
+            }
             return new VideoQueuedJob(session.Id, prompt, settings, media, resume)
             {
                 Origin = new(editor, resume ? null : source?.Id, profile.Id, workflow, hashes, Continuation: continuation),
@@ -405,6 +468,7 @@ public sealed partial class VideoGenerationPanel
                 GraphSha256 = H3CheckpointWorkflowBuilder.ComputeEffectiveWorkflowSha256(graph, origin.ProfileId, job.Media)
             },
         };
+        _submitting = true;
         PersistRuntime(clearPromptId: true);
     }
 }

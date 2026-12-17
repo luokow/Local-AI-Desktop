@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import image_text_review as review
 
@@ -20,6 +20,11 @@ class ImageMemoryTests(unittest.TestCase):
         self.page("a", "#eeeeee", ["行きますか？", "いいよ", "すみません", "いいよ"])
         self.page("b", "#ffefd0", ["行きますか？", "いいよ"])
         self.page("c", "#ffefcc", [])
+        self.reopen()
+
+    def automatic_output(self):
+        # Distinguish a completed automatic render from untracked legacy images.
+        review.record_outputs(self.work, list((self.work/"typeset_in").glob("*.png")))
         self.reopen()
 
     def page(self, stem, color, texts):
@@ -146,6 +151,7 @@ class ImageMemoryTests(unittest.TestCase):
         import fill_ocr_local as fill
         self.page("d", "#aaedea", ["荷物、持とうか？", "いいよ", "自分で持てるから。"])
         self.page("e", "#baebed", ["明日、一緒に帰らない？", "いいよ", "じゃ、いつもの場所で！"])
+        self.automatic_output()
         table = {r["source"]: "" for r in review.ImageReview(self.work).rows()}
         (self.work / "translations.json").write_text(json.dumps(table), "utf8")
         calls = []
@@ -173,6 +179,7 @@ class ImageMemoryTests(unittest.TestCase):
     def test_repaired_ocr_does_not_pick_up_another_pages_context(self):
         import fill_ocr_local as fill
         self.page("extra", "#bebeba", ["お茶を入れようか？", "もう一杯だけ。"])
+        self.automatic_output()
         data = dict(self.state.translations)
         data.update({"注文は一杯。": "", "もう一杯だけ。": ""})
         (self.work / "translations.json").write_text(json.dumps(data), "utf8")
@@ -194,6 +201,7 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertEqual(calls[1][0]["previous"], ["お茶を入れようか？"])
 
     def test_first_pass_renders_distinct_positions_and_only_receipted_matches_are_shown(self):
+        self.automatic_output()
         import fill_ocr_local as fill
         import typeset_ocr_local as typeset
         import mit_review_local
@@ -313,6 +321,7 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertIn("a.png", review.protected_pages(self.work))
 
     def test_preview_keeps_untouched_page_and_original_then_revert_byte_exact(self):
+        self.automatic_output()
         dest, original = self.work / "out/a.png", self.work / "typeset_in/a.png"
         prior, source = dest.read_bytes(), original.read_bytes()
         other = (self.work / "out/b.png").read_bytes()
@@ -330,6 +339,7 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertNotIn("a.png", review.protected_pages(self.work))
 
     def test_new_automatic_edition_after_revert_gets_its_own_restore_point(self):
+        self.automatic_output()
         dest = self.work / "out/a.png"
         source = self.work / "typeset_in/a.png"
         snapshots = []
@@ -408,6 +418,64 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(),original)
         self.assertFalse(self.state.pending("a.png"))
 
+    def test_preview_rejects_stale_mit_pixels_for_a_changed_translation(self):
+        """A receipt is insufficient when the actual target bubble keeps old ink."""
+        source, target = self.work / "typeset_in/a.png", self.work / "out/a.png"
+        Image.new("RGB", (360, 420), "white").save(source)
+        stale = Image.new("RGB", (360, 420), "white")
+        ImageDraw.Draw(stale).rectangle((25, 95, 85, 125), fill="black")
+        stale.save(target)
+        review.record_outputs(self.work, [source])
+        self.reopen()
+        key = self.lines[0]["id"]
+        self.state.edit(key, "新的译文")
+        rendered = self.work / "stale-render.png"
+        stale.save(rendered)
+        with patch.object(self.state, "_render", return_value=(rendered, [{"id": key, "translation": "新的译文"}])):
+            with self.assertRaisesRegex(ValueError, "没有写入目标框"):
+                self.state.preview("a.png")
+
+    def test_preview_rejects_neighbour_noise_without_target_bubble_change(self):
+        source, target = self.work / "typeset_in/a.png", self.work / "out/a.png"
+        Image.new("RGB", (360, 420), "white").save(source)
+        old = Image.new("RGB", (360, 420), "white")
+        ImageDraw.Draw(old).rectangle((25, 95, 85, 125), fill="black")
+        old.save(target)
+        review.record_outputs(self.work, [source])
+        self.reopen()
+        key = self.lines[0]["id"]
+        self.state.edit(key, "新的译文")
+        rendered = old.copy()
+        # It is inside the padded replacement area, but outside the requested OCR box.
+        rendered.putpixel((100, 110), (255, 0, 0))
+        ImageDraw.Draw(rendered).rectangle((25, 98, 32, 105), fill="#010101")
+        rendered_path = self.work / "neighbour-noise.png"
+        rendered.save(rendered_path)
+        with patch.object(self.state, "_render", return_value=(rendered_path, [{"id": key, "translation": "新的译文"}])):
+            with self.assertRaisesRegex(ValueError, "没有写入目标框"):
+                self.state.preview("a.png")
+
+    def test_preview_allows_substantive_changed_pixels_in_a_jpeg_export(self):
+        source, target = self.work / "typeset_in/a.png", self.work / "out/a.png"
+        Image.new("RGB", (360, 420), "white").save(source)
+        old = Image.new("RGB", (360, 420), "#202020")
+        old.save(target, format="JPEG")
+        review.record_outputs(self.work, [source])
+        self.reopen()
+        key = self.lines[0]["id"]
+        self.state.edit(key, "新的译文")
+        rendered = old.copy()
+        ImageDraw.Draw(rendered).rectangle((25, 95, 85, 125), fill="white")
+        rendered_path = self.work / "changed-render.png"
+        rendered.save(rendered_path)
+        with patch.object(self.state, "_render", return_value=(rendered_path, [{"id": key, "translation": "新的译文"}])):
+            preview = self.state.preview("a.png")
+        self.assertTrue(preview.copy_only)
+        exported = self.state.commit_preview(preview)
+        with Image.open(target) as before, Image.open(exported) as after:
+            self.assertNotEqual(before.crop((20, 90, 90, 131)).tobytes(),
+                                after.crop((20, 90, 90, 131)).tobytes())
+
     def test_review_keeps_original_box_number_after_a_missing_coordinate(self):
         """The second balloon is still MIT box 7, even if box 4 has no coordinates."""
         path = self.work / "ocr_sidecars/b_translations.txt"
@@ -426,6 +494,7 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertEqual(review.read_boxes(sample), [{"source": "いいよ", "box": [20, 5, 40, 42]}])
 
     def test_repeated_automatic_typeset_never_stages_protected_pages(self):
+        self.automatic_output()
         import typeset_ocr_local as typeset
         self.state.edit(self.lines[0]["id"], "不用啦")
         expected = (self.work / "out/a.png").read_bytes()

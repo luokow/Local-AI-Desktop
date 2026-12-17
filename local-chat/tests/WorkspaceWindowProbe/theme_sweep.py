@@ -275,7 +275,7 @@ def main() -> int:
     run.put(args.out / "receipt.json", receipt)
     try:
         with tempfile.TemporaryDirectory(prefix="localai-theme-sweep-", ignore_cleanup_errors=True) as temp:
-            inspect(args.exe, args.out, receipt, Path(temp))
+            inspect(args.exe, args.out, receipt, run.picker_root(temp))
         if len(receipt["themes"]) != len(receipt.get("expectedPresetIds", ())):
             receipt["errors"].append("theme sweep did not capture every visible preset")
         if receipt["sha256"] != run.sha(args.exe):

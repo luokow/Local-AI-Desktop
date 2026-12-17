@@ -124,7 +124,11 @@ class RuntimeEndpoint:
             self.dictionary_stamp = tuple(stamp)
         existing = self.dictionary.get(text)
         if existing and existing != text and not unity_xuat.HIRA_RE.search(existing):
-            return existing
+            if unity_xuat.safe_body(text,existing):
+                return existing
+            unity_xuat.record_runtime_unmatched(self.root, text)
+            session_log(self.root,"已有译文正文异常或图形标记不符，保留原句，等候剧情审校。")
+            return text
         if text not in self.confirmed_table_keys and not unity_xuat.unmatched_has_kana(text):
             return text
         unity_xuat.record_runtime_unmatched(self.root, text)

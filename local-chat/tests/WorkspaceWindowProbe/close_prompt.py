@@ -17,6 +17,7 @@ import win32service as svc
 import win32ui
 
 import run
+from interaction_checks import require_caption
 from operations import wait_for_workspace
 
 
@@ -303,21 +304,26 @@ def wait_for_close_prompt(client):
     raise AssertionError("Close prompt did not appear")
 
 
-def inspect_state(client, output, label):
+def inspect_state(client, output, label, *, check_prompt_inactive=False):
     normal = capture_window(client.hwnd, output / f"{label}-normal.png")
     gui.PostMessage(client.hwnd, con.WM_CLOSE, 0, 0)
     wait_for_close_prompt(client)
     time.sleep(.18)
     prompt = capture_window(client.hwnd, output / f"{label}-prompt.png")
+    if check_prompt_inactive:
+        with_prompt = inspect_inactive_caption(client, output, f"{label}-prompt", prompt_open=True)
     client.click("CloseCancelButton")
     if "CloseCancelButton" in client.req("rects")["bounds"]:
         raise AssertionError("Close prompt remained visible after cancel")
     time.sleep(.18)
     restored = capture_window(client.hwnd, output / f"{label}-restored.png")
-    return inspect_frames(client.hwnd, normal, prompt, restored, client.req("rects"))
+    result = inspect_frames(client.hwnd, normal, prompt, restored, client.req("rects"))
+    if check_prompt_inactive:
+        result["inactiveWithPrompt"] = with_prompt
+    return result
 
 
-def inspect_inactive_caption(client, output, label):
+def inspect_inactive_caption(client, output, label, *, prompt_open=False):
     activator = PrivateDesktopActivator(client)
     try:
         activator.start()
@@ -336,24 +342,24 @@ def inspect_inactive_caption(client, output, label):
     finally:
         activator.close()
 
+    frames = {"active": active_frame, "inactive": inactive_frame, "reactivated": restored_frame}
+    observed_prompt = {phase: "CloseCancelButton" in frame["bounds"] for phase, frame in frames.items()}
+    if not all(value == prompt_open for value in observed_prompt.values()):
+        raise AssertionError(f"{label} expected prompt={prompt_open} throughout activation: {observed_prompt}")
     rects, adjacent_point, sample_y = caption_metrics(client.hwnd, active, client.req("rects"))
     adjacent = [patch_mean(image, *adjacent_point) for image in (active, inactive, restored)]
     buttons = {}
     for label, rect in rects.items():
         point = (rect[0] + (rect[2] - rect[0]) // 4, sample_y)
         colors = [patch_mean(image, *point) for image in (active, inactive, restored)]
-        if not same_color(colors[1], adjacent[1], limit=7):
-            raise AssertionError(
-                f"{label} inactive caption background diverged from its title bar: "
-                f"{colors[1]} vs {adjacent[1]}")
+        require_caption(label, colors[1], adjacent[1])
         if not same_color(colors[0], colors[2]):
             raise AssertionError(
                 f"{label} caption background did not recover after reactivation: "
                 f"{colors[0]} vs {colors[2]}")
         buttons[label] = {"active": colors[0], "inactive": colors[1], "reactivated": colors[2]}
 
-    title_bar_states = {"active": active_frame["titleBarColors"], "inactive": inactive_frame["titleBarColors"],
-                        "reactivated": restored_frame["titleBarColors"]}
+    title_bar_states = {phase: frame["titleBarColors"] for phase, frame in frames.items()}
     for phase, colors in title_bar_states.items():
         for state_key, normal_key in (("inactiveBackground", "background"), ("inactiveForeground", "foreground"),
                                       ("buttonInactiveBackground", "buttonBackground"),
@@ -364,7 +370,7 @@ def inspect_inactive_caption(client, output, label):
                     f"{colors.get(state_key)} vs {colors.get(normal_key)}")
     return {"nativeCaptionRects": rects, "adjacent": {"active": adjacent[0], "inactive": adjacent[1], "reactivated": adjacent[2]},
             "buttons": buttons, "activation": {"initial": initial_activation, "inactive": inactive_activation, "reactivated": active_activation},
-            "titleBarColors": title_bar_states}
+            "titleBarColors": title_bar_states, "promptOpen": observed_prompt}
 
 
 def inspect_theme(executable, output, palette):
@@ -376,7 +382,7 @@ def inspect_theme(executable, output, palette):
             client.start(configure=configure)
             wait_for_workspace(client)
             client.resize(960, 740)
-            ordinary = inspect_state(client, output, f"{palette}-ordinary")
+            ordinary = inspect_state(client, output, f"{palette}-ordinary", check_prompt_inactive=True)
             inactive = inspect_inactive_caption(client, output, f"{palette}-inactive")
             client.resize("maximize", None)
             maximized = inspect_state(client, output, f"{palette}-maximized")

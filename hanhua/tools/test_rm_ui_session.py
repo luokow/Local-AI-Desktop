@@ -94,6 +94,50 @@ class Decisions(unittest.TestCase):
         review.publish(self.src, self.dest, self.work, self.report)
         return review.Session(self.work)
 
+    def test_live_priority_excludes_corrupt_icon_from_both_adoption_paths(self):
+        from rm_ui_editor import ReviewController
+        path=self.folder/self.item["draft"]
+        with Image.open(path) as raw:
+            image=raw.convert("RGBA")
+        image.putpixel((5,8),(12,24,30,255))
+        image.save(path)
+        self.item["draft_sha256"]=sha256(path.read_bytes())
+        self.item["quality"]={"priority":False,"block":False}
+        s=self.open()
+        controller=ReviewController(s)
+        self.assertEqual(controller.visible_items("priority"),s.items)
+        self.assertFalse(controller.can_apply)
+        self.assertTrue(s.items[0]["quality"]["block"])
+        self.assertEqual(s.items[0]["quality"]["outside"],1)
+        self.assertFalse(s.items[0]["recommended"])
+        s.apply_recommended()
+        with self.assertRaises(ValueError):
+            s.apply(0)
+        self.assertEqual(self.target.read_bytes(),self.original)
+        s.keep(0)
+        self.assertFalse(controller.visible_items("priority"))
+        s.undo(0)
+        self.assertTrue(controller.visible_items("priority"))
+        s.preview(0,[dict(text="戻る",target="回去")])
+        self.assertTrue(controller.can_apply)
+        self.assertFalse(s.items[0]["quality"]["block"])
+        self.assertFalse(s.items[0]["recommended"])
+        s.apply(0)
+        self.assertEqual(s.items[0]["quality"]["status"],"applied")
+        s.undo(0)
+        self.assertEqual(self.target.read_bytes(),self.original)
+
+    def test_review_original_separately_when_the_translation_was_read_back(self):
+        from rm_ui_editor import ReviewController
+        self.item["rows"][0].update(recheck="conflict",local_reading="返")
+        s=self.open()
+        c=ReviewController(s)
+        self.assertFalse(c.visible_items("priority"))
+        self.assertEqual(c.visible_items("uncertain"),s.items)
+        self.assertFalse(s.items[0]["recommended"])
+        self.assertTrue(c.can_apply)
+        self.assertIn("读数不一致",s.items[0]["rows"][0]["reason"])
+
     def test_normal_entry_includes_review_not_just_report(self):
         import one_click_rm
 

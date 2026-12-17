@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "change_scope": "将现有聊天客户端扩展为数据驱动的本地文本、视频和汉化客户端，同时保留已确认的聊天、退出、状态和视觉关系；共享三页外框、主按钮、空态、状态归属、底栏、窄窗排列和最大化工作区边缘，三页任务卡均采用紧凑两行结构；本轮不改生成后端。",
+  "change_scope": "继续优化视频创作、成片回看、中断恢复、分镜和本机后期。保留聊天、视频和汉化三页外框、主按钮、空态、状态归属、底栏、窄窗排列和最大化工作区边缘。",
   "baseline_paths": [
     "docs/winui-ui-baseline.md",
     "docs/winui-ui-baseline.json"
@@ -11,6 +11,12 @@
     "rollback": "按本账本的 affected_surfaces 逐项恢复对应源码和配置，不覆盖无关用户修改"
   },
   "affected_surfaces": [
+    {
+      "id": "video-film",
+      "intended_change": "在日常视频输入框和展开编辑器预览整片与局部后期。按计划逐镜拍摄并合成，成片旁可定位检查结果。允许保留已拍镜头继续、只改一镜。回看可跳到连续闪动处，已有可编辑旁白可以只换音色。",
+      "preserve": ["现有状态带、预览比例、版本栏、播放控件和焦点", "保留手调、单镜头、原片和未提交草稿", "仅恢复当前会话的工作，切页、重开和同名记录按 Id 选择", "中英文、窄窗、深浅主题和键盘入口"],
+      "change_kinds": ["functional", "temporal", "runtime", "visual", "packaged"]
+    },
     {
       "id": "video-natural-create-and-edit",
       "intended_change": "在视频输入框和展开编辑器预览将提交的拍摄要求。已选成片时，明确的修改指令显示对应的本地处理、接拍、重拍或恢复动作。全片静音单独核对输出音轨。",
@@ -226,6 +232,12 @@
   ],
   "runtime_contracts": [
     {
+      "integration": "WinUI 视频页、H3 逐镜任务、嵌入式本机视频处理、随片保存的 H3 录音、可选离线中文语音与 Windows 语音",
+      "authoritative_source": "runtime/workflows/minimax-h3-api.json、真实工作流历史与输出、PyAV 时间基、逐句 WAV 摘要、mandarin/files.json、音轨采样与 Windows.Media.SpeechSynthesis",
+      "required_inputs": ["稳定的会话、镜头、版本标识与输入哈希", "当前档案的尺寸、时长、种子、首尾帧和音频", "已完成镜头、目标时间轴与用户指定的字幕或语音"],
+      "verification": "私有工作区核对实际提交、原片、最终帧数、接缝、声音与中断恢复。多镜头重拍只多一次生成。对照异常段与正常运动。用同一份文稿区分原声与后加旁白，选中旧版换音色，核对其他内容和旧文件不变。在视频页另存时验证第二句录音变动和第三句缺失。应指出录音句序，保留成片和可切换的音色。各主题共用原有状态栏。"
+    },
+    {
       "integration": "ComfyUI SaveVideo",
       "authoritative_source": "目标 ComfyUI 的本地节点 schema 与已经成功的 H3 API 工作流",
       "required_inputs": ["video", "fps", "filename_prefix", "format", "codec"],
@@ -239,6 +251,21 @@
     }
   ],
   "acceptance": [
+    {
+      "claim": "视频页输入、版本与回看保持可用",
+      "kind": "real-window",
+      "procedure": "从空白和旧片开始，比较 .90、.80 和本轮独立包。核对普通浅色和英文深色窄窗中主按钮、回看、版本与播放位置，展开后返回仍指向原版。"
+    },
+    {
+      "claim": "排队、失焦、切页和恢复保留本片进度及草稿",
+      "kind": "temporal",
+      "procedure": "在生成中进入另一会话、其他工作区再返回。退出重开后按镜头标识核对提交次数、实际输出、选中项和计时。"
+    },
+    {
+      "claim": "本地修改不额外提交，连续拍摄生成和拼接真实文件",
+      "kind": "runtime",
+      "procedure": "根据视频页预览输入多镜剧情，查实际 H3 工作流历史、首尾画面与整片音轨。另验本地多版本拼接、旁白和增强，不得覆盖已有文件。"
+    },
     {"kind":"temporal","claim":"双击桌面快捷方式后直接显示主页，省去等待启动动画的时间。","procedure":"在私有桌面由 ShellExecuteEx 打开用户的 .lnk，核对目标、进程和窗口。空会话和带历史各重复启动，连续用 PrintWindow 读取真实窗口。对照旧版记录从调用快捷方式到主页的总时间、首次可见后的空白和取图耗时。单看窗口可见后的耗时会漏掉隐藏等待。"},
     {"kind":"temporal","claim":"聊天首屏可以输入，恢复历史不能覆盖新输入。","procedure":"在隔离根启动，首屏向输入框写入文本，再核对读回的历史和原草稿。若图标先出现但仍要等主页、输入被还原或关闭后历史丢失，均视为失败。"},
     {"kind":"real-window","claim":"按偏好直接进入工作区，保留主题和按需初始化。","procedure":"分别验证纸墨、星夜等主题和聊天、视频、汉化启动偏好。聊天默认不建其他两页，进入各页再核对侧栏、会话、工作区状态和设置首次打开。"},

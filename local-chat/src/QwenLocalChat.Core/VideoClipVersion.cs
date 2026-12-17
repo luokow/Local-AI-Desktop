@@ -43,7 +43,7 @@ public sealed record VideoClipChanges(bool Mute = false, double StartSeconds = 0
 }
 
 public sealed record VideoClipEdit(string ParentId, VideoClipChanges Changes,
-    int Width, int Height, double DurationSeconds, bool HasAudio);
+    int Width, int Height, double DurationSeconds, bool HasAudio, VideoFilmPlan? Film = null);
 
 public sealed partial class VideoSession
 {
@@ -80,6 +80,73 @@ public sealed partial class VideoSession
     public string? DraftSourceId { get; internal set; }
     public VideoContinuation? DraftContinuation { get; internal set; }
     public VideoDraftState? PreviousDraft { get; internal set; }
+    public VideoQueuedJob? PendingFilm { get; internal set; }
+    public List<VideoQueuedJob> DeferredFilms { get; internal set; } = [];
+
+    public void RememberFilm(VideoQueuedJob job)
+    {
+        if (job.SessionId != Id || job.Film is not { Id.Length: > 0 } next) throw new ArgumentException("Invalid film.");
+        DeferredFilms.RemoveAll(item=>item.Film?.Id==next.Id);
+        if (PendingFilm is { Film: { } other } current && other.Id!=next.Id) DeferredFilms.Add(current);
+        PendingFilm = job;
+    }
+
+    public void ForgetFilm(string filmId)
+    {
+        DeferredFilms.RemoveAll(item=>item.Film?.Id==filmId);
+        if (PendingFilm?.Film?.Id!=filmId) return;
+        PendingFilm = DeferredFilms.LastOrDefault();
+        if (PendingFilm!=null) DeferredFilms.RemoveAt(DeferredFilms.Count-1);
+    }
+
+    public VideoClipVersion? PreviousVersion(VideoClipVersion version)
+    {
+        int index = _versions.IndexOf(version);
+        if (index <= 0) return null;
+        if (version.Edit?.Film is { } film)
+        {
+            if (film.ParentId is { } parent)
+            {
+                var prior = _versions.FindLastIndex(index-1,index,v=>v.Id==parent);
+                if (prior >= 0) return _versions[prior];
+            }
+            if (film.Recipe != null)
+            {
+                var inputs = film.Scenes.Select(s=>s.ClipId).ToHashSet();
+                return _versions.Take(index).LastOrDefault(v=>!inputs.Contains(v.Id));
+            }
+        }
+        return _versions[index-1];
+    }
+
+    public VideoFilmPlan? OriginalFilm(VideoClipVersion version)
+    {
+        var index = _versions.IndexOf(version);
+        while (index >= 0 && _versions[index].Edit is { } edit)
+        {
+            if (edit.Film is { Recipe: not null, Scenes.Length: > 0 } plan) return plan;
+            // A manually joined timeline has no single original script. A prefix extension
+            // continues the selected version, never the last generated tail shot.
+            if (edit.Film is { Scenes.Length: > 1, Original.Length: 0 }) return null;
+            var parent = edit.Film?.ParentId ?? edit.ParentId;
+            index = index == 0 ? -1 : _versions.FindLastIndex(index-1,index,v=>v.Id==parent);
+        }
+        return null;
+    }
+
+    public bool ReuseFilm(string id, string? revision = null)
+    {
+        var version = _versions.Find(v=>v.Id==id);
+        if (version == null || OriginalFilm(version) is not { Recipe: { } recipe } plan) return false;
+        var first = _versions.Find(v=>v.Id==plan.Scenes[0].ClipId);
+        if (first?.Request is not { Settings: { RandomSeed:false } settings } job || job.SessionId!=Id) return false;
+        var editor = recipe.Editor;
+        if (!string.IsNullOrWhiteSpace(revision)) editor = editor with { Text=VideoShotRevision.Apply(editor.Text,revision) };
+        var parameters = ParametersFrom(settings) with { AutomaticDuration=recipe.AutomaticDuration, QualityMode=VideoQuality.Manual };
+        PreviousDraft = CurrentDraft();
+        ApplyDraft(new(editor,recipe.Media.ActiveInputs(),parameters,id));
+        return true;
+    }
 
     public VideoDraftText EditorText() => new(DraftPrompt, DraftTemplate, DraftTemplateTitle,
         new(ExtraAction, ExtraSound, ExtraMusic, ExtraIdentity), AssembledOverride,
@@ -201,6 +268,8 @@ public sealed partial class VideoSession
         var media = job.Media.ActiveInputs();
         var frozen = job with
         {
+            Film = null,
+            FilmIndex = -1,
             Media = media with
             {
                 ReferenceImagePaths = media.ReferenceImagePaths?.ToArray(),

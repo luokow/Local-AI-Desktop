@@ -125,8 +125,18 @@ public sealed partial class VideoGenerationPanel
         };
         var facts = _creationFacts;
         if (facts.Length > 0 && !CreationPaths().SequenceEqual(facts.Select(i => i.Path), StringComparer.OrdinalIgnoreCase)) facts = [];
-        return VideoCreationPlan.Build(text, facts, basis, CurrentProfile.Capabilities, _qualityMode, !auto,
+        var creation = VideoCreationPlan.Build(text, facts, basis, CurrentProfile.Capabilities, _qualityMode, !auto,
             !_automaticDuration, _conditioningMode);
+        var story = StoryFor(text);
+        var first = story is { Scenes.Length: > 0, Error: VideoEditReason.None } ? story.Scenes[0] : null;
+        if (first != null)
+            creation = creation with { SuggestedSettings = creation.SuggestedSettings with { DurationSeconds = (int)first.Seconds } };
+        var mode = first != null ? SceneMode(PictureInputs(ReadMediaInputs(),story!.Finish).Mode,0,story.Scenes.Length) : _conditioningMode;
+        var advice = _filmHistory?.Advise(CurrentProfile.Id, first?.Prompt ?? text,creation.SuggestedSettings,mode,
+            CurrentProfile.Capabilities,VideoQuality.Intent(_qualityMode,text),story is { Scenes.Length: > 1 },WorkflowIdentity().Hash);
+        if (advice != null)
+            creation = creation with { SuggestedSettings = advice.Settings, WaitEstimate = advice.Wait, ReducedForMemory = advice.Backoff };
+        return creation;
     }
 
     private string CreationWarning(VideoCreationPlan plan)
@@ -143,6 +153,12 @@ public sealed partial class VideoGenerationPanel
     {
         var lines = new List<string>();
         if (files.Length != 0) lines.Add(files);
+        if (plan.ReducedForMemory)
+            lines.Add(Pick("同规格连续两次内存不足，已自动减小画幅。手动设置可保留原尺寸。",
+                "Two memory failures at this size. Reduced automatically. Set a manual size to override."));
+        if (plan.WaitEstimate != null)
+            lines.Add(Pick("用时来自本机相同题材和参数的成功记录中位数，排队、载入模型和后期另计。",
+                "Median of matching completed takes on this computer. Excludes the queue, service startup and post-production."));
         if (!_automaticDuration && plan.RequestedDurationSeconds is int n && n != plan.SuggestedSettings.DurationSeconds)
             lines.Add(Pick($"已保留手动设置的 {plan.SuggestedSettings.DurationSeconds} 秒，文字提到 {n} 秒。",
                 $"Kept the manual {plan.SuggestedSettings.DurationSeconds} s duration. The text mentions {n} s."));

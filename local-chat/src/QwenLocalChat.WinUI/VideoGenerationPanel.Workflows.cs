@@ -219,7 +219,11 @@ public sealed partial class VideoGenerationPanel
             WorkflowBody.Width = Math.Max(1, e.NewSize.Width - 12);
     }
 
-    private void VideoWorkflowsButton_Click(object sender, RoutedEventArgs e) => OpenWorkflowPanel();
+    private void VideoWorkflowsButton_Click(object sender, RoutedEventArgs e)
+    {
+        VideoComposerMoreButton.Flyout?.Hide();
+        OpenWorkflowPanel();
+    }
 
     private void OpenWorkflowPanel()
     {
@@ -264,7 +268,9 @@ public sealed partial class VideoGenerationPanel
         }
         CloseWorkflowPanel();
         FlushActiveDraft();
-        VideoWorkflowsButton.Focus(FocusState.Programmatic);
+        var returnTarget = VideoOverflowActions.Children.Contains(VideoWorkflowsButton)
+            ? VideoComposerMoreButton : VideoWorkflowsButton;
+        returnTarget.Focus(FocusState.Programmatic);
     }
 
     private void VideoWorkflowOverlay_KeyDown(object sender, KeyRoutedEventArgs e)

@@ -21,11 +21,24 @@ public sealed partial class VideoGenerationPanel
     private void ArrangeFrameSlots(double width)
     {
         var pair = _conditioningMode == VideoConditioningMode.FirstLastFrame;
-        var stacked = pair && width is > 0 and < 510;
+        var stacked = pair && width is > 0 and < 570;
         Grid.SetColumnSpan(FirstFrameSlot, pair && !stacked ? 1 : 2);
         Grid.SetColumnSpan(LastFrameSlot, pair && !stacked ? 1 : 2);
         Grid.SetColumn(LastFrameSlot, pair && !stacked ? 1 : 0);
         Grid.SetRow(LastFrameSlot, stacked ? 1 : 0);
+        // With a thumbnail and a localized frame name the two buttons need
+        // their own line before the slot runs out of horizontal room.
+        bool wrap = width is > 0 and < 278;
+        PlaceFrameActions(FirstFrameSlot, FirstFrameActions, wrap);
+        PlaceFrameActions(LastFrameSlot, LastFrameActions, wrap);
+    }
+
+    private static void PlaceFrameActions(Grid slot, StackPanel actions, bool wrap)
+    {
+        slot.RowSpacing = wrap ? 4 : 0;
+        Grid.SetRow(actions, wrap ? 1 : 0);
+        Grid.SetColumn(actions, wrap ? 0 : 3);
+        Grid.SetColumnSpan(actions, wrap ? 4 : 1);
     }
 
     private static string TrackStamp(string path)

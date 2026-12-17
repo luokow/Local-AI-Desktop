@@ -9,6 +9,8 @@ public sealed record VideoQueuedJob(
 {
     // Kept with the queued/running job: the editor can switch or change while we wait.
     public VideoTakeOrigin? Origin { get; init; }
+    public VideoFilmPlan? Film { get; init; }
+    public int FilmIndex { get; init; } = -1;
 }
 
 /// <summary>

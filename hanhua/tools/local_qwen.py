@@ -225,7 +225,7 @@ def snapshot_output_mtimes(
     return snap
 
 
-def ocr_json_complete(path: Path) -> bool:
+def ocr_json_complete(path: Path, *, image: Path | None = None) -> bool:
     """True when OCR ran: has text, or an explicit skip after empty retry."""
     if not path.is_file():
         return False
@@ -240,8 +240,10 @@ def ocr_json_complete(path: Path) -> bool:
         if isinstance(row, dict):
             if str(row.get("text") or "").strip():
                 has_text = True
-            if row.get("skip"):
-                has_skip = True
+            if (row.get("skip") and row.get("state")=="skip-no-regions" and image and image.is_file()
+                  and row.get("sha256")):
+                from translation_memory import file_revision
+                has_skip = has_skip or row["sha256"] == file_revision(image)
         elif isinstance(row, str) and row.strip():
             has_text = True
     return has_text or has_skip
@@ -250,7 +252,8 @@ def ocr_json_complete(path: Path) -> bool:
 def missing_ocr_pages(images: list[Path], ocr_dirs: list[Path]) -> list[Path]:
     missing: list[Path] = []
     for img in images:
-        if not any(ocr_json_complete(folder / f"{img.stem}_ocr.json") for folder in ocr_dirs):
+        if not any(ocr_json_complete(folder / f"{img.stem}_ocr.json",image=img)
+                   for folder in ocr_dirs):
             missing.append(img)
     return missing
 
@@ -328,9 +331,12 @@ def has_ocr_digit_artifact(text: str) -> bool:
 
 def is_repetition_hallucination(dst: str, src: str) -> bool:
     value = dst or ""
-    if not _REPEAT_RE.search(value):
-        return False
-    return len(value) > len(src or "") + 3
+    for run in _REPEAT_RE.finditer(value):
+        # Duration marks and SFX can genuinely be repeated by the original.
+        # A long source does not excuse a new wall of identical characters.
+        if run[0] not in (src or "") and (len(run[0]) >= 12 or len(value) > len(src or "") + 3):
+            return True
+    return False
 
 
 def has_hiragana(text: str) -> bool:
@@ -642,23 +648,47 @@ def dest_too_long_for_source(src: str, dst: str) -> bool:
     return False
 
 
+def payload_problem(source: str, value: str) -> str:
+    """High-confidence corruption common to new output and saved translations.
+
+    Do not apply OCR/linguistic guesses to hand edits. Measure the whole cell
+    minus formatting so that a long speaker prefix cannot hide a runaway turn.
+    """
+    if not value or value == source:
+        return ""
+    if (re.fullmatch(r'\s*\[\s*".*"\s*\]\s*', value, re.S)
+            and not re.match(r'\s*\[\s*"',source)):
+        return "译文异常，混入整条返回数组"
+    if re.search(r"""["']index["']\s*:\s*\d+\s*,\s*["']context["']\s*:""", value):
+        return "译文异常，含模型返回的记录"
+    # A mismatched chat template can leak control sentinels into otherwise
+    # plausible Chinese. They are never game text and must remain retryable.
+    if re.search(r"<\|[^|<>]{1,80}\|>|\[/?INST\]|<\|(?:assistant|user|system)\|>", value, re.I):
+        return "译文异常，含模型指令标记"
+    if re.search(r"(?:根据以上术语表.{0,44}(?:日文翻译成|翻译为)简体中文|参考以下术语表[（(]可为空|"
+                 r"你是一个视觉小说翻译模型|(?:^|\n)\s*(?:system|assistant)\s*[:：]\s*你是(?:一名|一个)?(?:专业|翻译))",
+                 value, re.S | re.I):
+        return "译文异常，混入翻译指令"
+    if is_repetition_hallucination(value, source):
+        return "译文异常，连续重复"
+    if len(value) >= 48:
+        def length(text):
+            return len(re.sub(r"\s+|</?[a-zA-Z][^<>\r\n]{0,100}>", "", _CODE_RE.sub("", text)))
+        original, result = length(source), length(value)
+        if result >= 48 and result > 3 * original and result - original >= 36:
+            return "译文异常，正文从 %d 字增至 %d 字" % (original, result)
+    return ""
+
+
 def translation_ok(src: str, dst: str, *, structured_game_text: bool = False) -> bool:
     value = "" if dst is None else str(dst)
     if not value.strip():
         return False
-    if re.search(r"""["']index["']\s*:\s*\d+\s*,\s*["']context["']\s*:""", value):
-        return False
-    # A mismatched chat template can leak control sentinels into otherwise
-    # plausible Chinese. They are never game text and must remain retryable.
-    if re.search(r"<\|[^|<>]{1,80}\|>|\[/?INST\]|<\|(?:assistant|user|system)\|>", value, re.I):
-        return False
     source = str(src or "")
-    if not same_game_controls(source, value):
+    if not same_game_controls(source, value) or payload_problem(source, value):
         return False
     # The matching RPG slot in e.g. "获得了%1！" is not an OCR error for "！".
     if has_ocr_digit_artifact(_RPG_SLOT_RE.sub("\ufffc", value)):
-        return False
-    if is_repetition_hallucination(value, source):
         return False
     cleaned_src = repair_ocr_bang(source)
     if re.search(r"[0-9０-９]+万?円", value) and not re.search(
@@ -827,7 +857,7 @@ def store_translation(data: dict[str, str], raw: str, dst: str) -> None:
     accepted = value if translation_ok(raw, value) or translation_ok(cleaned, value) else ""
     if not accepted:
         prev = str(data.get(raw) or data.get(cleaned) or "")
-        if _HAN_RE.search(prev) and not leftover_japanese(prev):
+        if _HAN_RE.search(prev) and not leftover_japanese(prev) and not payload_problem(raw, prev):
             accepted = prev
     data[raw] = accepted
     data[cleaned] = accepted
@@ -856,7 +886,7 @@ def completed_image_pages(
         stem = png.stem
         finished = False
         for folder in ocr_dirs or []:
-            if ocr_json_complete(folder / f"{stem}_ocr.json"):
+            if ocr_json_complete(folder / f"{stem}_ocr.json", image=png):
                 finished = True
                 break
         if not finished:
@@ -1462,6 +1492,41 @@ def probe() -> tuple[bool, str]:
     return probe_port(LOCAL_PORT)
 
 
+_COUNT_CLASSES={"個":"个只件颗粒枚瓶份块把组盒支条种","枚":"张枚片块","人":"人名位","本":"本支条根瓶把枝",
+                "回":"回次","秒":"秒","分":"分","日":"天日","年":"年","円":"元日","匹":"只头匹条","冊":"本册"}
+_COUNT_SLOT=re.compile(r"(?<!\\)\\[Vv]\[\d+\](?=(["+"".join(_COUNT_CLASSES)+r"]))")
+
+
+def _sakura_count_prompt(text,glossary=""):
+    """Sakura may interpret RPG0 as an actual number. Only mask standalone runtime counts."""
+    slots=list(_COUNT_SLOT.finditer(text))
+    if (not 1<=len(slots)<=3 or len(_CODE_RE.findall(text))!=len(slots) or re.search(r"[XYZＸＹＺ]",text+glossary)
+            or "\n" in text or "\r" in text):
+        return None
+    labels=iter("XYZ")
+    return _COUNT_SLOT.sub(lambda _:next(labels),text),[(m.group(),m[1]) for m in slots]
+
+
+def _restore_count_slots(original,rendered,slots):
+    # Returning a guess with a number instead of a runtime variable is never safe.
+    value=rendered.translate(str.maketrans("ＸＹＺ","XYZ"))
+    marks=list(re.finditer("[XYZ]",value))
+    if ([m[0] for m in marks]!=list("XYZ"[:len(slots)]) or _CODE_RE.search(value)
+            or re.findall(r"\d+",value)!=re.findall(r"\d+",_COUNT_SLOT.sub("",original))):
+        return ""
+    pieces=[]
+    start=0
+    for token,(control,unit) in zip(marks,slots):
+        tail=value[token.end():].lstrip()
+        if (not tail or tail[0] not in _COUNT_CLASSES[unit] or
+                re.search("[a-zA-Z0-9_]",value[max(0,token.start()-1):token.start()])):
+            return ""
+        pieces.extend([value[start:token.start()],control])
+        start=token.end()
+    text="".join(pieces)+value[start:]
+    return text if same_game_controls(original,text) else ""
+
+
 def translate_chat(
     url: str,
     key: str,
@@ -1476,6 +1541,18 @@ def translate_chat(
     source_language: str = "Japanese",
     contexts: list[Any] | None = None,
 ) -> list[str]:
+    if (len(texts)==1 and source_language=="Japanese" and system==GAME_SYSTEM and contexts
+            and is_galtransl_model(model) and is_loopback_url(url)
+            and (counted:=_sakura_count_prompt(texts[0],glossary))):
+        masked,slots=counted
+        raw=translate_chat(url,key,model,[masked],system,timeout=timeout,temperature=temperature,glossary=glossary,
+                           leftover=leftover,source_language=source_language,contexts=contexts)
+        return [_restore_count_slots(texts[0],raw[0],slots)] if len(raw)==1 else [""]
+    if contexts and any(isinstance(ctx, dict) and ctx.get("character") for ctx in contexts):
+        from character_memory import local_glossary
+        if len(texts) != 1 or len(contexts) != 1 or not is_loopback_url(url):
+            raise ValueError("角色用词仅适用于本机逐句翻译。")
+        glossary = local_glossary(glossary, contexts)
     protected, helds = protect_batch(texts)
     payload = chat_payload(
         model, protected, system, glossary=glossary, leftover=leftover, temperature=temperature,

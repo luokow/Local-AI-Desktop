@@ -52,7 +52,7 @@ def _status(row: dict[str, Any]) -> str:
     )
 
 
-def _item(page: list[str], item: dict[str, Any], esc: Any) -> None:
+def _item(page: list[str], item: dict[str, Any], esc: Any, number: int) -> None:
     title = esc(item.get("path", "未命名图片"))
     if item.get("error"):
         page.append(
@@ -60,9 +60,15 @@ def _item(page: list[str], item: dict[str, Any], esc: Any) -> None:
         )
         return
     state = "已生成预览" if item.get("draft") else "待复核"
-    page.append(
-        f'<article><h2>{title}<span class="state">{state}</span></h2><div class="media">'
-    )
+    quality = item.get("quality", {})
+    page.append(f'<article id="asset-{number}"><h2>{title}<span class="state">{state}</span></h2>')
+    if quality.get("block"):
+        page.append('<p class="error">该预览有图像异常，请重新生成后再采用。</p>')
+    for issue in quality.get("issues", []):
+        row = issue.get("row")
+        label = f"第 {row+1} 行 · " if isinstance(row, int) else ""
+        page.append(f'<p class="instruction"><b>{label}{esc(issue["kind"])}</b>　{esc(issue["detail"])}</p>')
+    page.append('<div class="media">')
     for label, field in (("原图", "original"), ("预览", "draft")):
         if image := item.get(field):
             value = esc(image)
@@ -105,6 +111,10 @@ main{{width:100%;max-width:1200px;margin:0 auto;padding:26px clamp(22px,2.5vw,36
 h1{{font:600 23px/1.35 "Microsoft YaHei UI",sans-serif;margin:0 0 10px}}
 .lede{{margin:0 0 13px}}
 .instruction{{border-left:3px solid var(--accent);margin:0 0 17px;padding:2px 0 2px 11px}}
+.priority{{display:grid;gap:7px;margin:12px 0 18px}}
+.priority a{{color:var(--ink);overflow-wrap:anywhere;text-underline-offset:3px}}
+.priority a:hover,.priority a:focus{{background:var(--surface)}}
+article:target{{outline:2px solid var(--accent);outline-offset:2px}}
 .stats{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 15px}}
 .stat,article{{background:var(--raised);border:1px solid var(--border);border-radius:14px}}
 .stat{{padding:13px 15px}}
@@ -200,6 +210,16 @@ def render(out: Path, items: list[dict[str, Any]], summary: dict[str, Any]) -> P
         for label, value in stats
     )
     page.append("</div>")
+    numbers = {id(item): n for n,item in enumerate(items, 1)}
+    priority = [i for i in items if i.get("quality",{}).get("priority") and i.get("rows") and not i.get("error")]
+    if any("quality" in i for i in items):
+        page.append(f'<h2 class="section-title">质检优先 · {len(priority)} 张</h2>')
+        page.append('<p class="resolved">点击跳到对应贴图。只核对本轮候选与预览。短字、拟声和复杂背景请对照原图辨认。</p>')
+        page.append('<div class="priority">')
+        for item in sorted(priority, key=lambda i: not i["quality"].get("block")):
+            labels = "、".join(dict.fromkeys(i["kind"] for i in item["quality"]["issues"] if i["priority"]))
+            page.append(f'<a href="#asset-{numbers[id(item)]}">{esc(item["path"])}　·　{esc(labels)}</a>')
+        page.append('</div>')
     if summary.get("resolved"):
         page.append(
             f'<p class="resolved">其中 {esc(summary["resolved"])} 张已沿用此前确认的决定，本轮没有重复识别。</p>'
@@ -213,7 +233,7 @@ def render(out: Path, items: list[dict[str, Any]], summary: dict[str, Any]) -> P
         page.append(f'<section id="{anchor}"><h2 class="section-title">{title}</h2>')
         if group:
             for item in group:
-                _item(page, item, esc)
+                _item(page, item, esc, numbers[id(item)])
         else:
             page.append('<p class="resolved">本轮没有此类图片。</p>')
         page.append("</section>")

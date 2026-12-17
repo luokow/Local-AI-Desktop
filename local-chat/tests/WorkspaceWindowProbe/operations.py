@@ -188,6 +188,8 @@ def prepare_shared_profile(root):
 
 def verify_independent_service_switch(client, ports, receipt):
     button = "StartTextModelPageButton"
+    released = {}
+    receipt["independentServices"] = {"released": released}
     for previous, active in (("chat", "hanhua"), ("hanhua", "chat")):
         client.click(run.MODES[previous][0])
         wait_button(client, button, "启动模型")
@@ -199,11 +201,21 @@ def verify_independent_service_switch(client, ports, receipt):
         wait_button(client, button, "关闭模型")
         assert listening(ports[active]) and not listening(ports[previous])
         client.click(run.MODES[previous][0])
-        wait_button(client, button, "启动模型")
+        role = "聊天" if previous == "chat" else "填字"
+        observed = released[previous] = {}
+        try:
+            wait_button(client, button, "启动模型")
+        finally:
+            observed.update(button=client.info(button), status=client.info("QwenStatusText"),
+                            running=listening(ports[previous]), otherRunning=listening(ports[active]))
+        assert not observed["running"] and observed["otherRunning"], observed
+        assert observed["status"]["text"] == f"○ {role}模型已释放", observed
+        assert observed["button"]["accessibleName"] == f"启动当前{role}模型", observed
         client.click(run.MODES[active][0])
+        wait_button(client, button, "关闭模型")
         client.click(button)
         wait_button(client, button, "启动模型")
-    receipt["independentServices"] = {"buttonsFollowRunningModel": True}
+    receipt["independentServices"]["buttonsFollowRunningModel"] = True
 
 
 def verify_resident_video(client, receipt):

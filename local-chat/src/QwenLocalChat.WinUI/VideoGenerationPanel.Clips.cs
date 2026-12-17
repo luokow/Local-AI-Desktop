@@ -26,6 +26,7 @@ public sealed partial class VideoGenerationPanel
     {
         var editing = _clipOperation is not null;
         var ready = !busy && !editing && clip is not null && clip.OutputPath == _previewOutputPath;
+        ShowReviewAction(clip,ready,editing);
         MuteVideoClipButton.IsEnabled = ready && clip?.Edit?.HasAudio != false;
         EditVideoClipButton.IsEnabled = ready;
         ContinueVideoClipButton.IsEnabled = ready && CurrentProfileOrNull()?.EffectiveMedia.FirstFrame == true;
@@ -82,6 +83,7 @@ public sealed partial class VideoGenerationPanel
             var child = session.RecordEdit(source, pending, hash,
                 new(source.Id, change, result.Width, result.Height, result.DurationSeconds, false));
             if (child is null) return (source, fallback);
+            BeginReview(session,child);
             pending = null;
             return (child, Pick(" · 已静音，原片已保留", " · Muted. Original kept."));
         }
@@ -144,7 +146,12 @@ public sealed partial class VideoGenerationPanel
                     FlushActiveDraft();
                     var frame = new VideoContinuation(pendingImage, sha, info.FrameSeconds, info.FrameIndex);
                     if (!session.ContinueFrom(version, frame)) return;
-                    if (plan?.RegenerationPrompt is { Length: > 0 } next) session.DraftPrompt = next;
+                    if (plan?.RegenerationPrompt is { Length: > 0 } next)
+                    {
+                        var prior = session.OriginalFilm(version)?.Original ?? session.GenerationFor(version)?.Request?.Origin?.Editor.Text ?? "";
+                        session.DraftPrompt = plan.FromEnd ? VideoStory.NextDirection(prior,next) : next;
+                    }
+                    MarkChoice(session,version,"used");
                     pendingImage = null;
                     PersistSessions();
                     await ApplySessionToUiAsync(session, preservePreview: true);
@@ -171,18 +178,31 @@ public sealed partial class VideoGenerationPanel
                 ShowVersionMessage(Pick("正在另存剪辑版…", "Saving edited copy…"));
             }
 
-            pendingClip = Path.Combine(folder, $"{(change.Mute && !change.Trimmed && !change.Cropped && !change.Retimed ? "silent" : "edit")}-{key}.mp4");
-            var result = await processor.ExportAsync(version, pendingClip, change, operation.Token);
+            VideoFilmPlan? film = null;
+            VideoClipInfo result;
+            if (plan?.Kind == VideoEditIntentKind.Finish)
+            {
+                pendingClip = Path.Combine(folder, $"film-{key}.mp4");
+                (film, result) = await FinishLocalAsync(session, version, plan, profile.Service.ComfyUiRoot, pendingClip, operation.Token);
+                change = new VideoClipChanges(Mute: !result.HasAudio);
+            }
+            else
+            {
+                pendingClip = Path.Combine(folder, $"{(change.Mute && !change.Trimmed && !change.Cropped && !change.Retimed ? "silent" : "edit")}-{key}.mp4");
+                result = await processor.ExportAsync(version, pendingClip, change, operation.Token);
+            }
             var hash = await CheckOutputAsync(pendingClip);
             operation.Token.ThrowIfCancellationRequested();
             if (!Current()) return;
             FlushActiveDraft();
             var saved = session.RecordEdit(version, pendingClip, hash,
-                new(version.Id, change, result.Width, result.Height, result.DurationSeconds, result.HasAudio));
+                new(version.Id, change, result.Width, result.Height, result.DurationSeconds, result.HasAudio, film));
             if (saved is null) return;
             pendingClip = null;
+            MarkChoice(session,version,"used");
+            BeginReview(session,saved);
             var title = TakeLabel(session.Versions.Count);
-            var name = EditName(change);
+            var name = film is null ? EditName(change) : FilmTitle(film);
             var message = IsEnglish ? $"{name} saved as {title}. Original kept." : $"{name}已另存为{title}，原片已保留。";
             ShowVersionMessage(message);
             session.LastStatus = message;
@@ -206,7 +226,7 @@ public sealed partial class VideoGenerationPanel
                 "bad-range" => Pick("所选时段没有完整画面，请扩大范围。", "No frame in this interval. Extend the selection."),
                 "no-motion" or "no-stabilization" or "unstable-reference" => Pick("没找到可靠的背景参照，已保留原片。", "No reliable background reference. Original kept."),
                 "no-runtime" => Pick("请检查视频模型目录中的 Python 和 PyAV。原片已保留。", "Check Python and PyAV in the video model folder. Original kept."),
-                _ => Pick("未完成处理，原片已保留。", "Could not finish. Original kept. ") + error.Message,
+                _ => StudioError(error),
             });
         }
         finally

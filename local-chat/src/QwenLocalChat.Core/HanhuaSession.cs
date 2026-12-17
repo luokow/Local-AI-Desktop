@@ -19,6 +19,14 @@ public sealed record HanhuaSession(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool? ResultGameReady { get; init; }
 
+    // The next editable form can diverge from the job that produced this receipt.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public HanhuaEngine? ResultEngine { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public HanhuaKind? ResultKind { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public string? ResultSourcePath { get; init; }
+
     public static string TitleFor(string? sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath)) return DraftTitle;
@@ -174,7 +182,13 @@ public sealed class HanhuaSessionWorkspace
             job.UpdatedUtc,
             ResultOutputPath: job.IsActive ? null : job.OutputPath,
             ResultStatus: job.IsActive ? null : job.Status,
-            ResultMessage: job.IsActive ? null : job.Message) { ResultGameReady = job.IsActive ? null : job.GameReady };
+            ResultMessage: job.IsActive ? null : job.Message)
+        {
+            ResultGameReady = job.IsActive ? null : job.GameReady,
+            ResultEngine = job.IsActive ? null : job.Engine,
+            ResultKind = job.IsActive ? null : job.Kind,
+            ResultSourcePath = job.IsActive ? null : job.SourcePath
+        };
 
     /// <summary>
     /// Reconstructs the small terminal receipt kept with a session after the
@@ -186,11 +200,11 @@ public sealed class HanhuaSessionWorkspace
             return null;
         return new HanhuaJob(
             session.JobId,
-            session.Kind,
-            session.Engine,
+            session.ResultKind ?? session.Kind,
+            session.ResultEngine ?? session.Engine,
             HanhuaPhase.Copy,
             session.ResultStatus.Value,
-            session.SourcePath,
+            session.ResultSourcePath ?? session.SourcePath,
             null,
             session.ResultOutputPath,
             0,

@@ -125,6 +125,8 @@ public sealed partial class VideoSession
         DraftSourceId = null;
         DraftContinuation = null;
         PreviousDraft = null;
+        PendingFilm = null;
+        DeferredFilms.Clear();
         LastStatus = null;
         LastError = null;
         LastPrompt = null;

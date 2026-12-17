@@ -117,32 +117,39 @@ def source_locations(game: Path | str) -> list[TextLocation]:
             lines = source.splitlines(keepends=True)
         except UnicodeError:
             continue
-        label_indent: int | None = None
-        python_indent: int | None = None
-        for number, line in enumerate(lines, 1):
-            indent = len(line[:len(line) - len(line.lstrip())].expandtabs(4))
-            python = PYTHON_BLOCK.match(line)
-            if python is not None:
-                python_indent = len(python.group("indent").expandtabs(4))
+        locations.extend(script_locations(path, lines))
+    return locations
+
+
+def script_locations(path: Path, lines: list[str]) -> list[TextLocation]:
+    """Parse one snapshot, using exactly the same grammar for export and review."""
+    locations: list[TextLocation] = []
+    label_indent: int | None = None
+    python_indent: int | None = None
+    for number, line in enumerate(lines, 1):
+        indent = len(line[:len(line) - len(line.lstrip())].expandtabs(4))
+        python = PYTHON_BLOCK.match(line)
+        if python is not None:
+            python_indent = len(python.group("indent").expandtabs(4))
+            continue
+        if python_indent is not None:
+            if line.strip() and indent > python_indent:
                 continue
-            if python_indent is not None:
-                if line.strip() and indent > python_indent:
-                    continue
-                if line.strip():
-                    python_indent = None
-            if LABEL.match(line):
-                label_indent = indent
-                continue
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
-            if label_indent is None or indent <= label_indent:
-                label_indent = None
-                continue
-            value = _source_line(line)
-            if value is not None:
-                match = STRING_LINE.match(line)
-                choice = match.group("suffix").lstrip().startswith(":")
-                locations.append(TextLocation(path, number, value, choice))
+            if line.strip():
+                python_indent = None
+        if LABEL.match(line):
+            label_indent = indent
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if label_indent is None or indent <= label_indent:
+            label_indent = None
+            continue
+        value = _source_line(line)
+        if value is not None:
+            match = STRING_LINE.match(line)
+            choice = match.group("suffix").lstrip().startswith(":")
+            locations.append(TextLocation(path, number, value, choice))
     return locations
 
 

@@ -1,0 +1,34 @@
+[
+  {
+    "picker": "selected",
+    "expectedStatus": "已保存：%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-d6qh72b2\\会议安排.md",
+    "record": {
+      "status": "已保存：%PROFILE%\\Documents\\local-ai-reply-20261216-014903.md",
+      "destination": "%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-d6qh72b2\\会议安排.md",
+      "exists": false,
+      "visibleDialogCount": 0
+    }
+  },
+  {
+    "picker": "selected",
+    "expectedStatus": "已保存：%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-wbw5ra82\\会议安排.md",
+    "record": {
+      "status": "已保存：%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-wbw5ra82\\会议安排.md",
+      "destination": "%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-wbw5ra82\\会议安排.md",
+      "exists": true,
+      "visibleDialogCount": 0,
+      "bytes": 44,
+      "contentMatches": true
+    }
+  },
+  {
+    "picker": "selected",
+    "expectedStatus": "已保存：%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-6w89lkf5\\会议安排.md",
+    "record": {
+      "status": "已保存：%PROFILE%\\Documents\\local-ai-reply-20261216-020837.md",
+      "destination": "%PROFILE%\\AppData\\Local\\Temp\\localai-save-reply-6w89lkf5\\会议安排.md",
+      "exists": false,
+      "visibleDialogCount": 0
+    }
+  }
+]

@@ -133,9 +133,25 @@ class RegionMixin:
     def _lost_on_page(self, digest):
         return any(self.state["manual_regions"][k]["location"]["page"] == digest for k in self.lost_regions)
 
+    def read_comic(self, name, box, reader, *, checkpoint=lambda: None):
+        self.check_visual_input(name)
+        page = self.pages[name]
+        if not valid_box(box, page["size"]):
+            raise ValueError("请在图内框一处漫画文字。")
+        with Image.open(page["path"]) as image:
+            selection = image.crop(box)
+        result = reader.read(selection, checkpoint)
+        checkpoint()
+        self.check_visual_input(name)
+        return result
+
     def detect_regions(self, name, box=None, *, checkpoint=lambda: None, detector=None):
         """On-demand, offline OCR. These are suggestions, never decisions or edits."""
         from vision_ocr import _detect
+        from manga_detail import keep_candidate, PageReader
+        if detector is None and box is None:
+            with PageReader() as reader:
+                return self.detect_regions(name, checkpoint=checkpoint, detector=reader)
         self.check_visual_input(name)
         page = self.pages[name]
         if box is not None and not valid_box(box, page["size"]):
@@ -144,15 +160,19 @@ class RegionMixin:
             image = src.crop(box) if box else src.copy()
         x, y = box[:2] if box else (0, 0)
         found = []
+        existing = [r for r in self.locations.values() if r["file"] == name] if box is None else []
         for hit in (detector or _detect)(SimpleNamespace(checkpoint=checkpoint), image):
             raw = hit.get("box")
             if not valid_box(raw, image.size):
                 continue
             area = [raw[0]+x, raw[1]+y, raw[2]+x, raw[3]+y]
-            if not box and self._overlap(name, area):
+            hit = dict(hit, box=area)
+            if not keep_candidate(hit, existing):
                 continue
             found.append({"box": area, "source": str(hit.get("text") or "").strip(), "kind": "ocr",
-                          "ref": None, "index": len(found)+1, "confidence": hit.get("confidence")})
+                          "ref": None, "index": len(found)+1, "confidence": hit.get("confidence"),
+                          "recheck": hit.get("recheck",""), "reasons": hit.get("reasons",[]),
+                          "local_reading": hit.get("local_reading",""), "contrast_reading":hit.get("contrast_reading","")})
         checkpoint()
         self.check_visual_input(name)
         return found

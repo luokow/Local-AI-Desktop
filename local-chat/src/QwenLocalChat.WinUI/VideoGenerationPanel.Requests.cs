@@ -60,18 +60,23 @@ public sealed partial class VideoGenerationPanel
             || input.Contains("integrated_multimodal_description:", StringComparison.OrdinalIgnoreCase)
             || input.Contains("detailed_description:", StringComparison.OrdinalIgnoreCase)) return null;
         if (ActiveSession.SelectedVersion is not { } clip)
-            return VideoEditPlanner.NamesExistingTake(input)
-                && VideoEditPlanner.Plan(input, new(0, false)).Kind != VideoEditIntentKind.None
+        {
+            var missing = VideoEditPlanner.Plan(input, new(0, false));
+            return (VideoEditPlanner.NamesExistingTake(input) && missing.Kind != VideoEditIntentKind.None
+                || missing.Kind is VideoEditIntentKind.Finish or VideoEditIntentKind.Reshoot or VideoEditIntentKind.Extend
+                || missing.Reason is VideoEditReason.MusicRequired or VideoEditReason.MissingScript or VideoEditReason.InvalidTimeline or VideoEditReason.ContinuationUnavailable)
                 ? new(VideoEditIntentKind.Ambiguous) : null;
+        }
         if (input.Trim() == clip.Request?.Origin?.Editor.Text.Trim()) return null;
-        var prior = ActiveSession.Versions.ToList().IndexOf(clip) > 0;
+        if (input.Trim() == clip.Edit?.Film?.Recipe?.Editor.Text.Trim()) return null;
+        var prior = ActiveSession.PreviousVersion(clip) != null;
         var position = _previewOutputPath == clip.OutputPath
             ? VideoPreview.MediaPlayer?.PlaybackSession.Position.TotalSeconds ?? 0 : 0;
         var audio = VideoMediaCapabilities.IsReferenceFamily(_conditioningMode) && _referenceAudioPaths.Count == 1
             ? _referenceAudioPaths[0] : null;
         var edit = VideoEditPlanner.Plan(input, new VideoEditContext(
             clip.Edit?.DurationSeconds ?? _clipSeconds, clip.Edit?.HasAudio ?? true, position,
-            CurrentProfileOrNull()?.EffectiveMedia.FirstFrame == true, prior, audio));
+            CurrentProfileOrNull()?.EffectiveMedia.FirstFrame == true, prior, audio, clip.Edit?.Film?.LastVoice));
         return edit.Kind == VideoEditIntentKind.None ? null : edit;
     }
 
@@ -86,9 +91,25 @@ public sealed partial class VideoGenerationPanel
             return Pick("请先打开当前成片。", "Open the selected take first.");
         if (IsActiveSessionQueued || IsActiveSessionGenerating)
             return Pick("当前任务结束后再修改这版。", "Finish this job before editing the take.");
+        if (plan.Kind == VideoEditIntentKind.Reshoot &&
+            (ActiveSession.SelectedVersion.Edit?.Film is not { } film || plan.ShotNumber is not int n ||
+             n <= 0 || n > film.Scenes.Length || film.Scenes[n-1].ClipId is null))
+            return Pick("请选中合成的全片，并指定其中一镜。", "Select the assembled film and specify one of its shots.");
+        if (plan.JoinVersions?.Any(i => i < 1 || i > ActiveSession.Versions.Count) == true)
+            return Pick("找不到指定的版本，请核对版本编号。", "Check the version numbers in this film.");
+        if (plan.Kind == VideoEditIntentKind.Finish && plan.Finish is { } finish &&
+            FinishIssue(finish,plan.JoinVersions==null ? ActiveSession.SelectedVersion.Edit?.Film : null) is { Length: > 0 } issue)
+            return issue;
         if (plan.Kind != VideoEditIntentKind.Ambiguous) return "";
-        return plan.Reason switch
+        return EditReasonMessage(plan.Reason);
+    }
+
+    private static string EditReasonMessage(VideoEditReason reason)
+        => reason switch
         {
+            VideoEditReason.MusicRequired => Pick("请先拖入一段音频作配乐，原声会保留。", "Drop one audio file for music. Original sound will be kept."),
+            VideoEditReason.InvalidTimeline => Pick("请核对镜头编号、片长和帧率，每镜需在模型支持的时长内。", "Check shot numbers, length and frame rate. Each shot must fit the model's range."),
+            VideoEditReason.MissingScript => Pick("没找到可用文稿。请用引号写出字幕或旁白内容。", "No editable script found. Enclose the caption or narration text in quotes."),
             VideoEditReason.NoAudio => Pick("这版已经没有声音，无需另存。", "This take is already silent."),
             VideoEditReason.NoPreviousVersion => Pick("还没有上一版。", "No earlier take."),
             VideoEditReason.MixedAudio => Pick("配乐和环境声可能混在一起，不能单独去除。已保留原声。", "Music may be mixed with ambient sound. Original audio kept."),
@@ -97,7 +118,6 @@ public sealed partial class VideoGenerationPanel
             VideoEditReason.ContinuationUnavailable => Pick("当前模型不支持从这一帧接拍。", "This model cannot continue from a frame."),
             _ => Pick("请说明要保留的部分，或分开描述这次修改。", "Specify what to keep, or separate these edits.")
         };
-    }
 
     private VideoShotView EditView(VideoEditPlan plan)
     {
@@ -108,9 +128,13 @@ public sealed partial class VideoGenerationPanel
         }
         var label = TakeLabel(ActiveSession.Versions.ToList().IndexOf(clip) + 1);
         var problem = EditIssue(plan);
+        if (problem.Length>0 && plan.Finish is { HasVoice:true })
+            return new($"{label} · {problem}",problem,Path.GetFileName(clip.OutputPath),problem,false,false,Pick("查看说明","Review"));
         var action = plan.Kind switch
         {
             VideoEditIntentKind.Continue => Pick("准备接拍", "Continue"),
+            VideoEditIntentKind.Reshoot => Pick("重拍一镜", "Reshoot"),
+            VideoEditIntentKind.Extend => Pick("接拍合成", "Continue & join"),
             VideoEditIntentKind.Regenerate => Pick("准备重拍", "Revise shot"),
             VideoEditIntentKind.RestorePrevious => Pick("回到上版", "Go back"),
             VideoEditIntentKind.Ambiguous => Pick("查看说明", "Review"),
@@ -118,6 +142,13 @@ public sealed partial class VideoGenerationPanel
         };
         var detail = plan.Kind switch
         {
+            VideoEditIntentKind.Finish => FinishPreview(plan,clip),
+            VideoEditIntentKind.Reshoot => Pick($"仅重拍第 {plan.ShotNumber} 镜，再合成全片，保留旧版",
+                $"Regenerate only shot {plan.ShotNumber}, reassemble and keep the old film"),
+            VideoEditIntentKind.Extend => Pick($"保留前 {plan.PreserveBeforeSeconds:0.###} 秒，接拍 {ContinuationLength(clip, plan)} 秒后合成",
+                $"Keep the first {plan.PreserveBeforeSeconds:0.###} s, generate {ContinuationLength(clip, plan)} s and join"),
+            VideoEditIntentKind.Continue when plan.FromEnd => Pick("用最后一帧准备下一幕，保留原片，暂不生成",
+                "Use the last frame for the next shot. Keep original. No generation yet."),
             VideoEditIntentKind.Continue => Pick($"从 {plan.ContinuationSeconds:0.###} 秒取帧，原片保留，暂不生成",
                 $"Use frame at {plan.ContinuationSeconds:0.###} s. Keep original. No generation yet."),
             VideoEditIntentKind.Regenerate => Pick("沿用素材和参数并准备新草稿，确认后再生成", "Reuse original inputs and settings. Review before generating."),
@@ -140,6 +171,11 @@ public sealed partial class VideoGenerationPanel
         if (session.SelectedVersion is not { } version) return;
         RestoreComposerText(session);
         FlushActiveDraft();
+        if (plan.Kind is VideoEditIntentKind.Reshoot or VideoEditIntentKind.Extend)
+        {
+            await ShootEditAsync(session, version, plan);
+            return;
+        }
         if (plan.IsLocalExport || plan.Kind == VideoEditIntentKind.Continue)
         {
             await OperateOnClipAsync(plan.Kind == VideoEditIntentKind.Continue ? ClipAction.Continue : ClipAction.Edit, plan);
@@ -147,9 +183,7 @@ public sealed partial class VideoGenerationPanel
         }
         if (plan.Kind == VideoEditIntentKind.RestorePrevious)
         {
-            var index = session.Versions.ToList().IndexOf(version) - 1;
-            if (index < 0) return;
-            var previous = session.Versions[index];
+            if (session.PreviousVersion(version) is not { } previous) return;
             if (!session.SelectVersion(previous.Id)) return;
             ClearVideoPreview();
             UpdateVideoResultPresentation();

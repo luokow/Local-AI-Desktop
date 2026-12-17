@@ -111,12 +111,17 @@ public sealed class HanhuaSessionStore
             }
             workspace.Restore(existing with
             {
-                Title = restored.Title,
-                SourcePath = restored.SourcePath,
-                Kind = restored.Kind,
-                Engine = restored.Engine,
+                // A completed or interrupted job refreshes the receipt, not the next submission.
+                // Restore the job arguments only for a running job with no editable form.
+                Title = job.IsActive ? restored.Title : existing.Title,
+                SourcePath = job.IsActive ? restored.SourcePath : existing.SourcePath,
+                Kind = job.IsActive ? restored.Kind : existing.Kind,
+                Engine = job.IsActive ? restored.Engine : existing.Engine,
                 JobId = restored.JobId,
-                UpdatedAt = restored.UpdatedAt,
+                UpdatedAt = restored.UpdatedAt > existing.UpdatedAt ? restored.UpdatedAt : existing.UpdatedAt,
+                ResultEngine = restored.ResultEngine,
+                ResultKind = restored.ResultKind,
+                ResultSourcePath = restored.ResultSourcePath,
                 ResultOutputPath = restored.ResultOutputPath,
                 ResultGameReady = restored.ResultGameReady,
                 ResultStatus = restored.ResultStatus,

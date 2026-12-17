@@ -105,12 +105,15 @@ internal static class ModelFixture
             json = "{\"default_generation_settings\":{\"n_ctx\":" + size + "}}";
         }
         else if (path == "/slots") json = "[]";
-        else if (trace && path == "/apply-template")
+        else if (trace && (path == "/apply-template" || path == "/v1/chat/completions/input_tokens"))
         {
             var messages = System.Text.RegularExpressions.Regex.Matches(body, "\"role\"\\s*:").Count;
             var costPath = Path.Combine(root, "chat-test-pair-cost");
             var pairCost = File.Exists(costPath) ? Int32.Parse(File.ReadAllText(costPath), CultureInfo.InvariantCulture) : 500;
-            json = "{\"prompt\":\"units-" + (32 + (messages - 1) / 2 * pairCost) + "\"}";
+            // Zero selects a content-sensitive fixture for unequal length replies.
+            var units = pairCost == 0 ? body.Length : 32 + (messages - 1) / 2 * pairCost;
+            json = path == "/apply-template" ? "{\"prompt\":\"units-" + units + "\"}"
+                : "{\"input_tokens\":" + units + "}";
         }
         else if (trace && path == "/tokenize")
         {

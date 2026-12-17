@@ -82,11 +82,11 @@ public sealed partial class MainPage
     private double ChatLayoutBudget => Math.Max(0, WorkspaceLayoutHost.ActualHeight
         - WorkspaceLayoutHost.RowDefinitions[0].ActualHeight - WorkspaceFooterRow.ActualHeight);
 
-    // Every empty composer has one 40-DIP body, a 40-DIP action row, the shared
-    // row gap, borders, and shared padding.  Keep the manual floor equal to that
-    // visible card rather than the old translation-log floor.
+    // All three cards fill this column at the narrow breakpoint. A collapsed
+    // chat card can still report the previous width when another page resizes.
     private double SharedComposerMinimumHeight =>
-        WorkspaceLayoutMetrics.ComposerNaturalCardHeight(ChatComposerHost, ChatComposerGrid);
+        WorkspaceLayoutMetrics.ComposerNaturalCardHeight(
+            ChatComposerHost, ChatComposerGrid, WorkspaceLayoutHost.ActualWidth);
 
     private double SharedComposerMaximumHeight => Math.Max(
         SharedComposerMinimumHeight,
@@ -143,7 +143,9 @@ public sealed partial class MainPage
         var card = ChatComposerHost;
         return card.Padding.Top + card.Padding.Bottom
             + card.BorderThickness.Top + card.BorderThickness.Bottom + ChatComposerGrid.RowSpacing
-            + Math.Max(ChatSubmitActions.ActualHeight, ChatComposerTools.ActualHeight) + attachments;
+            + Math.Max(ChatSubmitActions.ActualHeight, ChatComposerTools.ActualHeight)
+            + (WorkspaceLayoutMetrics.StackComposerActions(card.ActualWidth) ? ChatComposerGrid.RowSpacing + ChatComposerTools.ActualHeight : 0)
+            + attachments;
     }
 
     private void UpdateChatComposerLayout()
@@ -170,7 +172,12 @@ public sealed partial class MainPage
 
     private void UpdateChatComposerToolOverflow()
     {
+        WorkspaceLayoutMetrics.ArrangeComposerActions(ChatComposerHost.ActualWidth, ChatComposerGrid, ChatComposerTools, ChatSubmitActions);
         var compactTools = ChatComposerHost.ActualWidth > 0 && ChatComposerHost.ActualWidth < 560;
+        ChatAttachLabel.Visibility = ChatExpandLabel.Visibility =
+            WorkspaceLayoutMetrics.NeedsShortComposerLabels(ChatComposerHost.ActualWidth)
+            || WorkspaceLayoutMetrics.StackComposerActions(ChatComposerHost.ActualWidth)
+                ? Visibility.Collapsed : Visibility.Visible;
         ChatInstructionButton.Visibility = compactTools ? Visibility.Collapsed : Visibility.Visible;
         ChatComposerMoreButton.Visibility = compactTools ? Visibility.Visible : Visibility.Collapsed;
     }

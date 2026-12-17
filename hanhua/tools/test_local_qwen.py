@@ -652,11 +652,13 @@ class ImagePipelineQualityTests(unittest.TestCase):
                                 {
                                     "xyxy": [380, 56, 473, 334],
                                     "text": "どうですか先生？この日のためにネットとバナナで勉強してたんです♡",
+                                    "recheck":"agrees","local_reading":"どうですか先生？この日のためにネットとバナナで勉強してたんです♡",
                                     "covered": False,
                                 },
                                 {
                                     "xyxy": [380, 56, 473, 334],
                                     "text": "どうですか先生？この日のためにネットとバナナで勉強してたんです♡",
+                                    "recheck":"agrees","local_reading":"どうですか先生？この日のためにネットとバナナで勉強してたんです♡",
                                     "covered": False,
                                 },
                                 {
@@ -716,11 +718,13 @@ class ImagePipelineQualityTests(unittest.TestCase):
                                 {
                                     "xyxy": [380, 56, 473, 334],
                                     "text": banana,
+                                    "recheck":"agrees","local_reading":banana,
                                     "covered": False,
                                 },
                                 {
                                     "xyxy": [26, 220, 133, 400],
                                     "text": left,
+                                    "recheck":"agrees","local_reading":left,
                                     "covered": False,
                                 },
                             ]
@@ -1051,6 +1055,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
                                 {
                                     "xyxy": [40, 40, 90, 280],
                                     "text": src_text,
+                                    "recheck":"agrees","local_reading":src_text,
                                     "covered": False,
                                 },
                                 {
@@ -1149,6 +1154,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
                     contents=False,
                     bubbles=False,
                     tiny_font=True,
+                    generated=(),
                 )
                 tiny.reset_mock()
                 self.assertEqual(typeset_ocr_local.after_mit_passes(root, ["page"], 1), 0)
@@ -1220,6 +1226,8 @@ class ImagePipelineQualityTests(unittest.TestCase):
                 return real_render(image, box, text, source)
 
             with patch.object(bubble_recall_local, "render_translation", side_effect=capture):
+                import image_text_review
+                image_text_review.record_outputs(root,[root/"typeset_in"/"page.jpg"])
                 bubble_recall_local.overlay_pages(root, ["page"])
             self.assertTrue(painted, "contents titles must be overlaid")
             self.assertTrue(
@@ -1836,7 +1844,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
             else:
                 os.environ["HANHUA_LOCAL_MODEL"] = previous
 
-    def test_empty_ocr_json_counts_as_missing_skip_counts_done(self) -> None:
+    def test_empty_ocr_json_counts_as_missing_verified_skip_counts_done(self) -> None:
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1851,9 +1859,8 @@ class ImagePipelineQualityTests(unittest.TestCase):
             for page in (empty, skip, filled, missing):
                 page.write_bytes(b"p")
             (ocr / "empty_ocr.json").write_text("[]", encoding="utf-8")
-            (ocr / "skip_ocr.json").write_text(
-                '[{"skip": true}]', encoding="utf-8"
-            )
+            import ocr_extract_local
+            ocr_extract_local.mark_empty_ocr([skip],ocr)
             (ocr / "filled_ocr.json").write_text(
                 '[{"text":"おはよう"}]', encoding="utf-8"
             )
@@ -2116,7 +2123,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
             saved = json.loads(trans.read_text(encoding="utf-8"))
             self.assertEqual(saved["おはよう"], "早上好")
 
-    def test_ocr_skips_aggressive_when_mit_output_has_no_text(self) -> None:
+    def test_ocr_skips_aggressive_only_with_matching_no_region_receipt(self) -> None:
         import tempfile
         import ocr_extract_local
 
@@ -2128,6 +2135,9 @@ class ImagePipelineQualityTests(unittest.TestCase):
             out.mkdir(parents=True, exist_ok=True)
             for img in pages:
                 (out / img.name).write_bytes(b"out")
+                (out / (img.stem+"_ocr-result.json")).write_text(json.dumps({
+                    "name":img.name,"state":"skip-no-regions",
+                    "sha256":ocr_extract_local.file_revision(img)}),"utf8")
 
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "src"
@@ -2178,6 +2188,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
                 (work / "ocr_dump" / "cover_ocr.json").read_text(encoding="utf-8")
             )
             self.assertTrue(skip[0].get("skip"))
+            self.assertEqual(skip[0]["state"],"skip-no-regions")
 
     def test_merge_mapping_keeps_filled_and_adds_new(self) -> None:
         import ocr_extract_local
@@ -2222,17 +2233,18 @@ class ImagePipelineQualityTests(unittest.TestCase):
         import tempfile
         import typeset_ocr_local
         import bubble_recall_local
+        from PIL import Image
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = root / "typeset_in"
             src.mkdir()
-            (src / "page.png").write_bytes(b"png")
+            Image.new("RGB", (96, 120), "white").save(src / "page.png")
             (root / "translations.json").write_text("{}", encoding="utf-8")
             old = sys.argv
-            def write_page(*_args, **_kwargs):
-                (root / "out").mkdir(exist_ok=True)
-                (root / "out" / "page.png").write_bytes(b"typeset")
+            def write_page(cmd, **_kwargs):
+                output = Path(cmd[cmd.index("-o") + 1])
+                Image.new("RGB", (96, 120), "blue").save(output / "page.png")
                 return 0
             try:
                 sys.argv = ["typeset_ocr_local.py", str(root)]
@@ -3893,6 +3905,7 @@ coords: [1182, 334, 1238, 334, 1238, 646, 1182, 646]
                                 {
                                     "xyxy": [80, 30, 140, 310],
                                     "text": "大津２群年",
+                                    "recheck":"agrees","local_reading":"大津２群年",
                                     "score": 0.7,
                                     "covered": False,
                                 }
@@ -3908,7 +3921,7 @@ coords: [1182, 334, 1238, 334, 1238, 646, 1182, 646]
             )
             painted = Image.open(root / "out" / "p0001.png").convert("RGB")
             self.assertEqual(painted.getpixel((110, 80)), (200, 20, 20))
-            bubble_recall_local.restore_source_art(root, ["p0001"])
+            bubble_recall_local.restore_source_art(root, ["p0001"], generated={"p0001.png"})
             result = Image.open(root / "out" / "p0001.png").convert("RGB")
             self.assertEqual(
                 result.getpixel((110, 80)),
@@ -3960,7 +3973,7 @@ coords: [1182, 334, 1238, 334, 1238, 646, 1182, 646]
                 ),
                 encoding="utf-8",
             )
-            bubble_recall_local.restore_source_art(root, ["p0002"])
+            bubble_recall_local.restore_source_art(root, ["p0002"], generated={"p0002.png"})
             result = Image.open(root / "out" / "p0002.png").convert("RGB")
             self.assertEqual(
                 result.getpixel((200, 120)),
@@ -3994,6 +4007,7 @@ coords: [1182, 334, 1238, 334, 1238, 646, 1182, 646]
                                 {
                                     "xyxy": [80, 30, 140, 310],
                                     "text": "大津２群年",
+                                    "recheck":"agrees","local_reading":"大津２群年",
                                     "score": 0.7,
                                     "covered": False,
                                 }
@@ -4007,6 +4021,8 @@ coords: [1182, 334, 1238, 334, 1238, 646, 1182, 646]
                 json.dumps({"大津２群年": "大津2群年"}, ensure_ascii=False),
                 encoding="utf-8",
             )
+            import image_text_review
+            image_text_review.record_outputs(root,[root/"typeset_in"/"p0001.jpg"])
             bubble_recall_local.overlay_pages(root, ["p0001"])
             result = Image.open(root / "out" / "p0001.jpg").convert("RGB")
             self.assertEqual(

@@ -36,6 +36,124 @@ def _key(mapping, value):
     return next(k for k, v in mapping.items() if v == value)
 
 
+def _nearby_glyph(first, second):
+    """Two similarly sized outlines can support a horizontal or vertical text run."""
+    spans = []
+    for axis in (0,1):
+        a,b = first[axis],first[axis+2]
+        c,d = second[axis],second[axis+2]
+        unit = min(b-a,d-c)
+        if unit < .55*max(b-a,d-c):
+            return False
+        spans.append((min(b,d)-max(a,c))/unit)
+    return max(spans) >= .55 and -.7 <= min(spans) <= .45
+
+
+class ComicDialog:
+    """Keep both readings and the existing draft separate until a deliberate choice."""
+    def __init__(self, region, area, result):
+        from manga_detail import visible
+        self.region, self.area, self.result = region, area, result
+        self.win = win = tk.Toplevel(region.win)
+        win.title("漫画复读  ·  " + result["status"])
+        win.transient(region.win)
+        win.minsize(550, 390)
+        win.geometry(f"{min(738, win.winfo_screenwidth()-56)}x{min(532, win.winfo_screenheight()-90)}")
+        win.protocol("WM_DELETE_WINDOW", self.close)
+        win.bind("<Escape>", lambda _: self.close())
+        colors = region.owner.theme
+        body = ttk.Frame(win, padding=(16, 12))
+        body.pack(fill="both", expand=True)
+        body.columnconfigure((0, 1), weight=1, uniform="reading")
+        body.rowconfigure(1, weight=2)
+        body.rowconfigure(3, weight=1)
+        ttk.Label(body, text="原图选区    ·    " + result["status"],
+                  font=("Microsoft YaHei UI", 12, "bold")).grid(row=0, columnspan=2, sticky="w")
+        crop = visible(region.original.crop(area))
+        canvas = tk.Canvas(body, height=85, width=1, bg=colors["surface"],
+                           highlightbackground=colors["border"], highlightthickness=1)
+        canvas.grid(row=1, columnspan=2, sticky="nsew", pady=(8, 10))
+
+        def draw(event):
+            scale = min(4, (event.width-10)/crop.width, (event.height-10)/crop.height)
+            size = (max(1, round(crop.width*scale)), max(1, round(crop.height*scale)))
+            self.image = ImageTk.PhotoImage(crop.resize(size, Image.Resampling.LANCZOS), master=win)
+            canvas.delete("all")
+            canvas.create_image(event.width//2, event.height//2, image=self.image)
+
+        canvas.bind("<Configure>", draw)
+        choice = result.get("choice")
+        self.concealed = bool(not result["supported"] and result["comic"])
+        standard_label = "普通识字  ·  竖排从右到左" if result.get("vertical") else "普通识字"
+        for col, (label, key) in enumerate(((standard_label, "standard"), ("漫画复读", "comic"))):
+            ttk.Label(body, text=label, foreground=colors["muted"]).grid(row=2, column=col, sticky="w")
+            box = _edit(body, colors, 3)
+            box.grid(row=3, column=col, sticky="nsew", padx=(0, 6) if not col else (6, 0), pady=(4, 8))
+            if key == "comic":
+                self.comic_box = box
+            box.insert("1.0", "缺少印证，已收起推测。" if key=="comic" and self.concealed
+                       else result[key] or "未读到文字")
+            if choice:
+                index = choice[key][0]
+                box.tag_configure("difference", background=colors["selection"],
+                                  foreground=colors["selection_text"], underline=True)
+                box.tag_add("difference", f"1.0+{index}c", f"1.0+{index+1}c")
+                box.see(f"1.0+{index}c")
+            box.configure(state="disabled", wrap="char")
+        current = compact(region.source_before) or "空白"
+        ttk.Label(body, text="当前原文    " + current, width=1).grid(row=4, columnspan=2, sticky="ew")
+        advice = ("请核对小字和标点。采用后只填入原文栏，译文保持原样。"
+                  if result["supported"] else "两种读数相互印证的字太少或读数异常。请看原图手动填写。")
+        if choice:
+            advice = "两边有一个字不同。对照原图选字，下方按钮会把对应的整段读数填入原文栏。"
+        ttk.Label(body, text=advice, foreground=colors["muted"], wraplength=508).grid(
+            row=5, columnspan=2, sticky="w", pady=(5, 10))
+        actions = ttk.Frame(body)
+        actions.grid(row=6, columnspan=2, sticky="ew")
+        if self.concealed:
+            self.reveal = ttk.Button(actions,text="查看推测",command=self.toggle_guess)
+            self.reveal.pack(side="left")
+        choices = ttk.Frame(actions)
+        choices.pack(side="right")
+        self.keep = ttk.Button(choices, text="保留原文", command=self.close)
+        self.keep.pack(side="left")
+        if choice:
+            self.ordinary = ttk.Button(choices, text=f"普通「{choice['standard'][1]}」",
+                                       command=lambda:self.use("standard"))
+            self.ordinary.pack(side="left", padx=(9, 0))
+        self.adopt = ttk.Button(choices, text=f"漫画「{choice['comic'][1]}」" if choice else "采用漫画读数",
+                                style="TButton" if choice else "Save.TButton", command=lambda:self.use("comic"))
+        self.adopt.pack(side="left", padx=(9, 0))
+        if not result["supported"]:
+            self.adopt.state(["disabled"])
+        win.grab_set()
+        self.keep.focus_set()
+
+    def toggle_guess(self):
+        self.concealed = not self.concealed
+        self.comic_box.configure(state="normal")
+        self.comic_box.delete("1.0","end")
+        self.comic_box.insert("1.0","缺少印证，已收起推测。" if self.concealed else self.result["comic"])
+        self.comic_box.configure(state="disabled")
+        self.reveal.configure(text="查看推测" if self.concealed else "收起推测")
+
+    def use(self, key):
+        if not self.result["supported"] or (key!="comic" and (key!="standard" or not self.result.get("choice"))):
+            return
+        self.close()
+        if self.region.selection_current(self.area):
+            self.region.source.delete("1.0", "end")
+            self.region.source.insert("1.0", self.result[key])
+            self.region.offer_link()
+            self.region.status.set("已填入原文栏。请核对原文和译文，尚未保存。")
+
+    def close(self):
+        self.region.comparison = None
+        self.win.destroy()
+        self.region.win.grab_set()
+        self.region.status.set("已保留当前原文和译文。")
+
+
 class RegionWindow:
     def __init__(self, owner, page, *, hint=None, row=None):
         self.owner, self.state, self.page = owner, owner.state, page
@@ -50,6 +168,8 @@ class RegionWindow:
         win.bind("<Escape>", lambda _:self.close())
         self.ready = False
         self.results, self.stop = Queue(), threading.Event()
+        self.comparison = self.reader = None
+        self.win.bind("<Destroy>", self.dispose, add="+")
         self.busy = False
         self.box = None
         self.drag = None
@@ -127,6 +247,8 @@ class RegionWindow:
         ttk.Label(info,text="框内原文",foreground=c["muted"]).pack(side="left")
         self.read_button=ttk.Button(info,text="识别选区",command=lambda:self.scan(crop=True))
         self.read_button.pack(side="right")
+        self.comic_button=ttk.Button(info,text="漫画复读",command=lambda:self.scan(crop=True,comic=True))
+        self.comic_button.pack(side="right",padx=(0,5))
         self.source=_edit(right,c,2)
         self.source.grid(row=5,column=0,sticky="nsew")
         target_bar=ttk.Frame(right)
@@ -153,6 +275,7 @@ class RegionWindow:
         self.translate=ttk.Button(bottom,text="补框并本地翻译",command=lambda:self.save(retry=True))
         self.translate.pack(side="right",padx=(5,0))
         ttk.Button(bottom,text="取消",command=self.close).pack(side="right",padx=(5,0))
+        self.abort=ttk.Button(bottom,text="停止识字",command=self.stop.set)
         ttk.Label(bottom,textvariable=self.status,width=1,foreground=c["muted"]).pack(side="left",fill="x",expand=True)
         self.status.set("拖框圈住原字和描边，或点虚线框。确认后还需要预览、写入。")
         self.set_options([])
@@ -193,13 +316,14 @@ class RegionWindow:
         self.style_pick.configure(state="readonly" if text else "disabled")
         self.mask_pick.configure(state="disabled" if self.action.get()=="restore" else "readonly")
         self.read_button.state(["!disabled" if text and not self.busy else "disabled"])
+        self.comic_button.state(["!disabled" if text and not self.busy else "disabled"])
         self.lookup_button.state(["!disabled" if text and not self.busy else "disabled"])
         self.translate.state(["!disabled" if text and not self.busy and not self.row else "disabled"])
         self.save_button.configure(text=("确认调整" if self.row else "确认补框") if text else "确认选区")
         if not text:
             self.status.set("只恢复此范围的原图像素。" if self.action.get()=="restore" else "仅用本机 LaMa 擦字。整框擦除会同时重画框内底图。")
         elif self.ready:
-            self.status.set("拖框圈住原字和描边，或点虚线框。确认后还需预览、写入。")
+            self.status.set(self.selection_tip())
 
     def lookup(self):
         if self.target.get("1.0","end-1c").strip():
@@ -220,13 +344,31 @@ class RegionWindow:
         self.mask.set(MASKS[style.get("mask","auto")])
 
     def set_options(self,found):
-        self.options=self.original_opts+found
+        # A single bright contour can be a motion mark, or a genuine one-letter effect.
+        # Preserve it in the list without painting a box (or intercepting clicks) by default.
+        bright=[r for r in found if "light_position" in r.get("reasons",())]
+        quiet,regular=[],[]
+        for opt in found:
+            if ("light_position" in opt.get("reasons",()) and
+                    not any(other is not opt and _nearby_glyph(opt["box"],other["box"]) for other in bright)):
+                quiet.append(dict(opt,list_only=True))
+            else:
+                regular.append(opt)
+        self.options=self.original_opts+regular+quiet
         labels=["手动填写"]
         for opt in self.options:
             kind={"extra":"补检","unlocated":"缺坐标","ocr":"本机"}[opt["kind"]]
-            labels.append(f"{kind} {opt['index']}   ·   {compact(opt['source'])[:34]}")
+            if "comic_position" in opt.get("reasons",()):
+                kind="漫画定位"
+            if "light_position" in opt.get("reasons",()):
+                kind="零散笔画" if opt.get("list_only") else "浅字定位"
+            if "edge_text" in opt.get("reasons",()):
+                kind="边缘待核"
+            desc=compact(opt['source'])[:34] or "请核对原图"
+            labels.append(f"{kind} {opt['index']}   ·   {desc}")
         self.choose.configure(values=labels)
         self.restore_selection()
+        return len(quiet)
 
     def restore_selection(self):
         index=next((i for i,opt in enumerate(self.options,1) if opt==self.selected_option),0)
@@ -244,6 +386,20 @@ class RegionWindow:
         if option.get("box"):
             self.center()
         self.offer_link()
+        if not self.ref:
+            self.status.set(self.selection_tip())
+
+    def selection_tip(self):
+        option=self.selected_option or {}
+        if option.get("list_only"):
+            return "这可能是动作线或单个字。请看原图辨认，必要时重新拖框。"
+        if "light_position" in option.get("reasons",()):
+            return "可能只框到浅色笔画。请圈住整句，再点“漫画复读”。"
+        if "edge_text" in option.get("reasons",()) or option.get("kind")=="边缘文字待核":
+            return "和已有框边缘相交。请调整边界，避免擦到邻字。"
+        if "comic_position" in option.get("reasons",()) or option.get("kind")=="漫画字位待核":
+            return "只找到了疑似文字的位置。请框住一处文字，点“漫画复读”。"
+        return "拖框圈住原字和描边，或点虚线框。确认后还需预览、写入。"
 
     def offer_link(self):
         source=self.source.get("1.0","end-1c").strip()
@@ -349,7 +505,7 @@ class RegionWindow:
                 rect(row["box"],"#2BB8B2",1)
         if not self.row:
             for opt in self.options:
-                if opt["box"]:
+                if opt["box"] and not opt.get("list_only"):
                     rect(opt["box"],"#FFBC55",2,(5,4))
         if self.box:
             rect(self.box,"#101818",4)
@@ -389,15 +545,28 @@ class RegionWindow:
             return
         if not self.row and self.action.get()=="translate":
             for i,opt in enumerate(self.options,1):
-                if opt["box"]:
+                if opt["box"] and not opt.get("list_only"):
                     l,t,r,d=opt["box"]
                     if l<=x<r and t<=y<d:
                         self.choose.current(i)
                         self.pick_option()
                         return
 
-    def scan(self,crop=False):
-        if self.busy:
+    def selection_current(self, area):
+        try:
+            if (self.owner.page.get()!=self.page or self.action.get()!="translate" or self.box!=area
+                    or self.read_box()!=area or self.selected_option is not self.option_before
+                    or self.source.get("1.0","end-1c")!=self.source_before
+                    or self.target.get("1.0","end-1c")!=self.target_before):
+                raise ValueError("页面、选区或文字已变化，未覆盖。")
+            self.state.check_visual_input(self.page)
+            return True
+        except (ValueError,OSError) as exc:
+            self.status.set(str(exc))
+            return False
+
+    def scan(self,crop=False,comic=False):
+        if self.busy or self.comparison or (crop and self.action.get()!="translate"):
             return
         try:
             area=self.read_box() if crop else None
@@ -406,10 +575,16 @@ class RegionWindow:
             return
         if area:
             self.set_box(area)
+        self.stop.clear()
+        self.comic_request=comic
+        self.option_before=self.selected_option
         self.source_before=self.source.get("1.0","end-1c")
+        self.target_before=self.target.get("1.0","end-1c")
+        reader=self.reader=self.owner.take_comic_reader() if comic else None
         self.busy=True
         self.started=time.monotonic()
-        for control in (self.scan_button,self.read_button,self.save_button,self.translate,self.lookup_button):
+        self.abort.pack(side="right",padx=(5,0))
+        for control in (self.scan_button,self.read_button,self.comic_button,self.save_button,self.translate,self.lookup_button):
             control.state(["disabled"])
 
         def checkpoint():
@@ -418,9 +593,14 @@ class RegionWindow:
 
         def run():
             try:
-                self.results.put((area,self.state.detect_regions(self.page,area,checkpoint=checkpoint)))
+                data=(self.state.read_comic(self.page,area,reader,checkpoint=checkpoint) if comic else
+                      self.state.detect_regions(self.page,area,checkpoint=checkpoint))
+                self.results.put((area,data))
             except Exception as exc:
                 self.results.put((area,str(exc)))
+            finally:
+                if reader is not None and self.stop.is_set():
+                    reader.close()
         threading.Thread(target=run,daemon=True).start()
         self.poll()
 
@@ -428,31 +608,47 @@ class RegionWindow:
         try:
             area,found=self.results.get_nowait()
         except Empty:
-            self.status.set(f"正在本机识字，已用 {time.monotonic()-self.started:.0f} 秒。取消会停止识别。")
+            action="本机漫画复读，首次需加载模型" if self.comic_request else "正在本机识字"
+            self.status.set("正在停止识字…" if self.stop.is_set() else
+                            f"{action}，已用 {time.monotonic()-self.started:.0f} 秒。")
             self.win.after(90,self.poll)
             return
         self.busy=False
+        self.abort.pack_forget()
+        if self.reader is not None:
+            if self.stop.is_set():
+                self.reader.close()
+            else:
+                self.owner.return_comic_reader(self.reader)
+            self.reader=None
         self.scan_button.state(["!disabled" if not self.row else "disabled"])
         self.save_button.state(["!disabled"])
         self.mode()
-        if isinstance(found,str):
+        if self.stop.is_set():
+            self.status.set("已停止识字，选区和文字已保留。")
+        elif isinstance(found,str):
             self.status.set(found)
         elif area:
+            if not self.selection_current(area):
+                return
+            if self.comic_request:
+                self.comparison=ComicDialog(self,area,found)
+                return
             lines=[r["source"] for r in found if r["source"]]
-            if (self.action.get()!="translate" or self.box!=area
-                    or self.source.get("1.0","end-1c")!=self.source_before):
-                self.status.set("选区或原文已有编辑，未覆盖。")
-            elif lines:
+            if lines:
                 self.source.delete("1.0","end")
                 self.source.insert("1.0","\n".join(lines))
                 self.offer_link()
             else:
                 self.status.set("没有读到文字，请手动填写原文或放宽选区。")
         else:
-            self.set_options(found)
+            quiet=self.set_options(found)
             self.mark()
-            self.status.set(f"本机找到 {len(found)} 个候选。点虚线框选取，先核对原文。"
-                            if found else "没找到新框，可在原图上拖框。")
+            if quiet:
+                self.status.set(f"新增 {len(found)-quiet} 个虚线框。另有 {quiet} 处零散笔画，见右侧候选列表。")
+            else:
+                self.status.set(f"本机找到 {len(found)} 个候选。点虚线框选取，先核对原文。"
+                                if found else "没找到新框，可在原图上拖框。")
 
     def save(self,retry=False):
         if self.busy:
@@ -486,6 +682,13 @@ class RegionWindow:
                               else "已补框。可用“本地重译”生成候选，核对后点“只改此处”。")
         if retry:
             self.owner.retry()
+
+    def dispose(self, event):
+        if event.widget is self.win:
+            self.stop.set()
+            if self.reader is not None:
+                self.reader.close()
+                self.reader=None
 
     def close(self):
         self.stop.set()

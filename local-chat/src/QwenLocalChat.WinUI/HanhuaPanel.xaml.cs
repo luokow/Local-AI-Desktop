@@ -64,7 +64,25 @@ public sealed partial class HanhuaPanel : UserControl
     public HanhuaPanel()
     {
         InitializeComponent();
-        HanhuaComposerHost.SizeChanged += (_, _) => UpdateLandingTail();
+        HanhuaComposerHost.SizeChanged += (_, e) =>
+        {
+            WorkspaceLayoutMetrics.ArrangeComposerActions(e.NewSize.Width, HanhuaActionRow, HanhuaComposerTools, HanhuaSubmitActions);
+            UpdateLandingTail();
+            if (WorkspaceLayoutMetrics.NeedsShortComposerLabels(e.PreviousSize.Width)
+                != WorkspaceLayoutMetrics.NeedsShortComposerLabels(e.NewSize.Width))
+                UpdateButtons();
+        };
+        var game = WorkspaceLayoutMetrics.OptionText(GameTextKind, (string)GameTextKind.Content);
+        var image = WorkspaceLayoutMetrics.OptionText(ImageKind, (string)ImageKind.Content);
+        void FitKindLabels()
+        {
+            bool brief = KindBox.ActualWidth < 112;
+            game.Text = brief ? UiLanguage.Pick("游戏", "Game") : AutomationProperties.GetName(GameTextKind);
+            image.Text = brief ? UiLanguage.Pick("图片", "Image") : AutomationProperties.GetName(ImageKind);
+        }
+        FitKindLabels();
+        KindBox.SizeChanged += (_, _) => FitKindLabels();
+        HanhuaPickFolderSurface.SizeChanged += (_, _) => UpdateDirectoryPickerChrome();
         KindBox.SelectedIndex = 0;
         EngineBox.SelectedIndex = 0;
         HanhuaInputResizeBar.ResizeBy += ResizeInputArea;
@@ -189,18 +207,28 @@ public sealed partial class HanhuaPanel : UserControl
         var action = hasSource
             ? UiLanguage.IsEnglish ? $"Change {kind}" : $"更换{kind}"
             : UiLanguage.IsEnglish ? $"Choose {kind}" : $"选择{kind}";
-        HanhuaPickFolderLabel.Text = action;
+        bool brief = HanhuaPickFolderSurface.ActualWidth is > 0 and < 245;
+        HanhuaPickFolderLabel.Visibility = HanhuaPickFolderSurface.ActualWidth is > 0 and < 128
+            ? Visibility.Collapsed : Visibility.Visible;
+        HanhuaPickFolderLabel.Text = brief
+            ? single ? UiLanguage.Pick("图片", "Image") : UiLanguage.Pick("目录", "Folder")
+            : action;
         HanhuaSourceIcon.Glyph = single ? "\uEB9F" : "\uE8B7";
         HanhuaAlternateImageSource.Visibility = imageMode ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaAlternateImageSource.Content = single
+        var alternate = single
             ? UiLanguage.Pick("选择图片目录", "Choose image folder")
             : UiLanguage.Pick("选择单张图片", "Choose image");
+        HanhuaAlternateImageSource.Content = WorkspaceLayoutMetrics.StackComposerActions(HanhuaComposerHost.ActualWidth)
+            ? single ? UiLanguage.Pick("目录", "Folder") : UiLanguage.Pick("图片", "Image")
+            : alternate;
+        AutomationProperties.SetName(HanhuaAlternateImageSource, alternate);
+        ToolTipService.SetToolTip(HanhuaAlternateImageSource, alternate);
         SourcePathText.Visibility = hasSource ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(SourcePathText, UiLanguage.Pick("汉化来源", "Translation source"));
         AutomationProperties.SetName(HanhuaPickFolderSurface,
             hasSource ? $"{action}  {SourcePath}" : action);
         ToolTipService.SetToolTip(HanhuaPickFolderSurface,
-            hasSource ? SourcePath : null);
+            hasSource ? SourcePath : brief ? action : null);
     }
 
     private void ApplyInputRatio()
@@ -708,6 +736,9 @@ public sealed partial class HanhuaPanel : UserControl
             {
                 ResultOutputPath = null,
                 ResultGameReady = null,
+                ResultEngine = cancelled.Engine,
+                ResultKind = cancelled.Kind,
+                ResultSourcePath = cancelled.SourcePath,
                 ResultStatus = cancelled.Status,
                 ResultMessage = cancelled.Message,
             });
@@ -755,6 +786,7 @@ public sealed partial class HanhuaPanel : UserControl
         try
         {
             bool launch = ReferenceEquals(sender, OpenHanhuaOutputButton);
+            if (launch && job.Kind == HanhuaKind.Game && _openReviews.Contains(output)) return;
             if (launch && CanPlayUnity(job))
             {
                 await PlayUnityAsync(output);
@@ -959,7 +991,8 @@ public sealed partial class HanhuaPanel : UserControl
             return false;
         }
         if (kind == HanhuaKind.Game && (CopyInUse(source)
-            || HanhuaCommand.ResolveUnityRoot(source) is { } game && _launchedUnityGames.Contains(game)
+            || HanhuaCommand.ResolveUnityRoot(source) is { } game && (_launchedUnityGames.Contains(game) || _openReviews.Contains(game))
+            || _openReviews.Count > 0 && HanhuaCommand.ResolveStory(source, null) is { } story && _openReviews.Contains(story.Destination)
             || DisplayedJob()?.OutputPath is { } copy && _openReviews.Contains(copy)))
         {
             SetIdleStatus(UiLanguage.Pick("请先关闭此游戏或正文复核窗口。", "Close this game or its text review first."));
@@ -1066,6 +1099,9 @@ public sealed partial class HanhuaPanel : UserControl
             IsUnsubmittedDraft = false,
             ResultGameReady = null,
             ResultOutputPath = null,
+            ResultEngine = null,
+            ResultKind = null,
+            ResultSourcePath = null,
             ResultStatus = null,
             ResultMessage = null,
         });
@@ -1216,6 +1252,9 @@ public sealed partial class HanhuaPanel : UserControl
             IsUnsubmittedDraft = false,
             ResultGameReady = null,
             ResultOutputPath = null,
+            ResultEngine = null,
+            ResultKind = null,
+            ResultSourcePath = null,
             ResultStatus = null,
             ResultMessage = null,
         });
@@ -1281,6 +1320,9 @@ public sealed partial class HanhuaPanel : UserControl
         {
             ResultOutputPath = null,
             ResultGameReady = null,
+            ResultEngine = failed.Engine,
+            ResultKind = failed.Kind,
+            ResultSourcePath = failed.SourcePath,
             ResultStatus = failed.Status,
             ResultMessage = failed.Message,
         });
@@ -1509,6 +1551,9 @@ public sealed partial class HanhuaPanel : UserControl
                     Title = HanhuaSession.TitleFor(_job.SourcePath),
                     ResultOutputPath = _job.OutputPath,
                     ResultGameReady = _job.GameReady,
+                    ResultEngine = _job.Engine,
+                    ResultKind = _job.Kind,
+                    ResultSourcePath = _job.SourcePath,
                     ResultStatus = _job.Status,
                     ResultMessage = _job.Message,
                 });
@@ -1728,7 +1773,10 @@ public sealed partial class HanhuaPanel : UserControl
                 : IsBusy
                     ? UiLanguage.Pick("加入队列", "Add to queue")
             : UiLanguage.Pick("开始汉化", "Start translation");
-        ComposerStartButton.Content = primaryAction;
+        var shortLabels = WorkspaceLayoutMetrics.NeedsShortComposerLabels(HanhuaComposerHost.ActualWidth);
+        ComposerStartButton.Content = shortLabels && !busy
+            ? queued ? "Update" : IsBusy ? "Queue" : "Translate"
+            : primaryAction;
         ComposerStartButton.IsEnabled = busy || (!busy && !string.IsNullOrWhiteSpace(SourcePath));
         AutomationProperties.SetName(ComposerStartButton, busy
             ? scanning ? UiLanguage.Pick("停止贴图扫描", "Stop texture scan") : UiLanguage.Pick("取消汉化", "Cancel translation")
@@ -1759,7 +1807,7 @@ public sealed partial class HanhuaPanel : UserControl
             AutomationProperties.SetName(OpenHanhuaOutputButton, play || copy is not null
                 ? action : UiLanguage.Pick("打开汉化结果", "Open translation result"));
             OpenHanhuaOutputButton.IsEnabled = canOpenOutput && !playing
-                && !_launchedUnityGames.Contains(displayed!.OutputPath!)
+                && !_launchedUnityGames.Contains(displayed!.OutputPath!) && (!play || !_openReviews.Contains(displayed.OutputPath!))
                 && (copy is null || !_openReviews.Contains(copy.Folder));
             var emphasizePlay = (play || copy is not null) && OpenHanhuaOutputButton.IsEnabled;
             OpenHanhuaOutputButton.Style = (Style)Application.Current.Resources[

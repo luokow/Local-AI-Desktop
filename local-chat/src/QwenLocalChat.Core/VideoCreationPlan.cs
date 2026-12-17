@@ -149,6 +149,8 @@ public sealed record VideoCreationPlan(
     public int? RequestedDurationSeconds { get; init; }
     public bool DurationWasClamped { get; init; }
     public VideoMediaFact? FramingMedia { get; init; }
+    public VideoWaitEstimate? WaitEstimate { get; init; }
+    public bool ReducedForMemory { get; init; }
 
     public static VideoCreationPlan Build(
         string? request,
@@ -470,7 +472,7 @@ public static class VideoMediaInspection
 internal static class VideoCreationIntent
 {
     private static readonly Regex Duration = new(
-        @"(?:时长|片长|做个?|拍个?|生成|制作|拍摄|做一个)\s*(?<n>\d{1,3}|[一二两三四五六七八九十]{1,3})\s*秒(?:的)?(?:短片|片子|视频)?|(?:\b(?:a|an|make|create|generate)\s+)(?<en>one|two|three|four|five|six|seven|eight|nine|ten|\d{1,3})[- ]second\s+(?:clip|video)",
+        @"(?:(?:总?时长|片长|做|拍|生成|制作|拍摄)(?:一?[个段条部])?\s*|^\s*(?=[\d一二两三四五六七八九十]{1,3}\s*秒的?(?:短片|片子|视频)))(?<n>\d{1,3}|[一二两三四五六七八九十]{1,3})\s*秒(?:的)?(?:短片|片子|视频)?|(?:\b(?:a|an|make|create|generate)\s+)(?<en>one|two|three|four|five|six|seven|eight|nine|ten|\d{1,3})[- ]second\s+(?:clip|video|film|short)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static int? FindRequestedDuration(string? text)
@@ -481,7 +483,7 @@ internal static class VideoCreationIntent
         return ParseNumber(found.Groups["n"].Success ? found.Groups["n"].Value : found.Groups["en"].Value);
     }
 
-    private static int? ParseNumber(string value)
+    internal static int? ParseNumber(string value)
     {
         if (int.TryParse(value, CultureInfo.InvariantCulture, out var number)) return number;
         var words = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -494,7 +496,7 @@ internal static class VideoCreationIntent
         if (value == "十") return 10;
         if (value.Length == 1 && digits.TryGetValue(value[0], out number)) return number;
         var ten = value.IndexOf('十');
-        if (ten < 0 || value.Length > 2) return null;
+        if (ten < 0 || value.Length > 3 || value.Length == 3 && ten != 1 || value.LastIndexOf('十') != ten) return null;
         var tens = ten == 0 ? 1 : digits.GetValueOrDefault(value[0]);
         var ones = ten == value.Length - 1 ? 0 : digits.GetValueOrDefault(value[^1]);
         return tens == 0 ? null : tens * 10 + ones;

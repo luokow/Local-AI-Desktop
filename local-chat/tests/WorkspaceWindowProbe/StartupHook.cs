@@ -1158,6 +1158,22 @@ public static class StartupHook
                                     .Any(para => ReadInlines(para.Inlines).Contains(target, StringComparison.Ordinal))
                         });
                     }
+                    else if (action == "selected-caption") {
+                        var box = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.ComboBox>()
+                            .Single(element => Id(element) == target);
+                        var option = box.SelectedItem as Microsoft.UI.Xaml.Controls.ComboBoxItem;
+                        var content = option?.Content as Microsoft.UI.Xaml.Controls.TextBlock;
+                        var labels = Enumerate(box).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .Where(text => text.ActualWidth > 0 && text.ActualHeight > 0 && !string.IsNullOrEmpty(text.Text))
+                            .Select(text => new { text = text.Text, width = text.ActualWidth, trimmed = text.IsTextTrimmed })
+                            .ToArray();
+                        reply.SetResult(new {
+                            selected = option == null ? null : SelectionKey(option),
+                            accessibleName = option == null ? null : AutomationProperties.GetName(option),
+                            boxWidth = box.ActualWidth, display = content?.Text, trimmed = content?.IsTextTrimmed,
+                            labelWidth = content?.ActualWidth, labels
+                        });
+                    }
                     else if (action == "selected") {
                         var item = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
                             .First(e => Id(e) == target);
@@ -1170,6 +1186,20 @@ public static class StartupHook
                             id,
                             selectedElementId = selected is FrameworkElement selectedElement ? Id(selectedElement) : null
                         });
+                    }
+                    else if (action == "video-position") {
+                        var preview = visible.OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>().First(e => Id(e) == target);
+                        var session = preview.MediaPlayer!.PlaybackSession;
+                        reply.SetResult(new { seconds = session.Position.TotalSeconds,
+                            state = session.PlaybackState.ToString(), duration = session.NaturalDuration.TotalSeconds });
+                    }
+                    else if (action == "video-review") {
+                        var dialog = InteractiveElements(visible,root).OfType<ContentDialog>()
+                            .FirstOrDefault(e=>Id(e)=="VideoReviewDialog");
+                        var points = dialog == null ? [] : Enumerate(dialog).OfType<Button>()
+                            .Where(e=>Id(e)?.StartsWith("VideoReviewPoint")==true)
+                            .Select(e=>new { id=Id(e), name=Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(e) }).ToArray();
+                        reply.SetResult(new { open=dialog!=null, title=dialog?.Title?.ToString(), points });
                     }
                     else if (action == "video-pause-at") {
                         var preview = visible.OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>()

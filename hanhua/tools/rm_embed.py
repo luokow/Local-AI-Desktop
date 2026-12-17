@@ -154,6 +154,7 @@ def extract_event_list(
                 add_item(items, locations, "\n".join(lines), {
                     "file": file_name, "kind": "message", "owner": owner,
                     "index": i, "count": len(lines), **history(), "after": choices,
+                    **({"face":list(voice[1])} if voice[1] else {}),
                     "following": ["\n".join(next_lines)] if next_lines else [],
                 })
                 text = "\n".join(lines)
@@ -426,11 +427,24 @@ class InjectionReceipt:
         self.locations += 1
 
 
+class _CheckedMapping(dict):
+    """Filter raw tables once per game, not once per event."""
+
+
+def _checked(trans):
+    if isinstance(trans, _CheckedMapping):
+        return trans
+    from rm_text_review import writable
+    return _CheckedMapping((k, v) for k, v in trans.items()
+                           if isinstance(k, str) and k != v and writable(k, v))
+
+
 def inject_event_list(
     lst: list[Any], trans: dict[str, str], receipt: InjectionReceipt | None = None
 ) -> list[Any]:
     if not isinstance(lst, list):
         return lst
+    trans = _checked(trans)
     out: list[Any] = []
     i = 0
     while i < len(lst):
@@ -592,7 +606,7 @@ def inject_system(path: Path, trans: dict[str, str], receipt: InjectionReceipt |
 def inject_game(
     data_dir: Path, trans: dict[str, str], *, return_receipt: bool = False
 ) -> int | InjectionReceipt:
-    filled = {k: v for k, v in trans.items() if v and v != k}
+    filled = _checked(trans)
     receipt = InjectionReceipt()
     for path in sorted(data_dir.glob("Map*.json")):
         if path.name == "MapInfos.json":
@@ -644,9 +658,11 @@ def cmd_inject(args: argparse.Namespace) -> int:
     if data_dir is None:
         print("missing data dir", file=sys.stderr)
         return 1
-    filled = inject_game(data_dir, trans)
+    checked = _checked(trans)
+    filled = inject_game(data_dir, checked)
     empty = sum(1 for k, v in trans.items() if not v or v == k)
-    print(f"injected {filled} translations, {empty} still empty/identity")
+    print(f"injected {filled} translations, {empty} still empty/identity, "
+          f"{len(trans)-empty-len(checked)} unsafe retained for review")
     return 0
 
 

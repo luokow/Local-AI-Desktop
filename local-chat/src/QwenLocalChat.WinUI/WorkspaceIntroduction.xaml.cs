@@ -59,6 +59,9 @@ public sealed partial class WorkspaceIntroduction : UserControl
         ChapterTitle.Visibility = string.IsNullOrEmpty(Heading) ? Visibility.Collapsed : Visibility.Visible;
         ChapterSubtitle.Visibility = height >= 87 && !string.IsNullOrEmpty(Description) ? Visibility.Visible : Visibility.Collapsed;
         ChapterSubtitle.MaxLines = height >= 112 ? 2 : 1;
+        // Keep the chapter heading and artwork still when a narrow caption wraps.
+        ChapterSubtitle.MinHeight = !roomy && ChapterSubtitle.MaxLines == 2
+            && ChapterSubtitle.Visibility == Visibility.Visible ? ChapterSubtitle.LineHeight * 2 : 0;
         SectionLabel.MaxWidth = Math.Max(1, width - ChapterArtwork.Width - ChapterSpread.ColumnSpacing - 44);
         Kicker.Visibility = height >= 58 && !string.IsNullOrEmpty(Section) ? Visibility.Visible : Visibility.Collapsed;
         Copy.Visibility = height >= 31 ? Visibility.Visible : Visibility.Collapsed;

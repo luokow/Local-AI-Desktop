@@ -93,7 +93,7 @@ def _owner(path):
 
 
 class _Store:
-    def __init__(self, source, dest, work):
+    def __init__(self, source, dest, work, *, create=True):
         self.source = Path(source).resolve(strict=True)
         self.dest = Path(dest).resolve(strict=True)
         self.work = Path(work).resolve(strict=True)
@@ -113,7 +113,8 @@ class _Store:
         )
         self.validate()
         self.state = _owned(self.work / "ui-decisions", self.work)
-        self.state.mkdir(exist_ok=True)
+        if create:
+            self.state.mkdir(exist_ok=True)
         self.book = self.state / "decisions.json"
         self.current = self.state / "current.json"
         self.journal = self.state / "writing.json"
@@ -369,7 +370,7 @@ def publish(source, dest, work, report):
 
 
 def _recommend(item):
-    if item.get("tentative"):
+    if item.get("tentative") or item.get("quality", {}).get("priority"):
         return False
     draft = [r for r in item["rows"] if r.get("status") == "draft"]
     if (
@@ -381,6 +382,8 @@ def _recommend(item):
     row = draft[0]
     return (
         not row.get("reasons")
+        and not row.get("contrast_reading")
+        and row.get("recheck") != "conflict"
         and bool(row.get("verified_readback"))
         and any(
             proof.get("kind")
@@ -397,6 +400,35 @@ def _recommend(item):
         and len(item["rows"]) == 1
         and row.get("confidence", 0) >= 0.94
     )
+
+
+def _quality(png, draft, rows, status):
+    from PIL import Image
+    from texture_quality import inspect_texture
+
+    def load(data):
+        with Image.open(io.BytesIO(data), formats=("PNG",)) as im:
+            check(im.width * im.height <= 16_000_000 and not getattr(im, "is_animated", False),
+                  "图片过大或为多帧，无法核对。")
+            return im.convert("RGBA")
+
+    return inspect_texture(load(png), load(draft) if draft else None, rows, status=status)
+
+
+def _present_quality(item, quality):
+    item["quality"] = quality
+    if quality["priority"]:
+        item["recommended"] = False
+    for i,r in enumerate(item["rows"]):
+        base = r.setdefault("base_reason", r["reason"])
+        notes = [f'{q["kind"]} · {q["detail"]}' for q in quality["issues"] if q["row"] == i]
+        r["reason"] = "\n".join([*([base] if base else []),*notes])
+    shared = [q["detail"] for q in quality["issues"] if q["row"] is None]
+    if quality["block"] and item["status"] == "pending":
+        item["message"] = "图像异常，请重新预览或保留原图。"
+    if shared and item["rows"]:
+        first = item["rows"][0]
+        first["reason"] = "\n".join([*shared,first["reason"]]).strip()
 
 
 class Session:
@@ -467,6 +499,7 @@ class Session:
             check(not rec.get("error"), rec.get("error", "图片读取失败。"))
             target, raw, png, key = self.store.locate(rec["path"], rec["sha256"])
             current = target.read_bytes()
+            result_png = None
             if decision:
                 check(sha256(raw) == decision["source_raw"], "原件封装已变化。")
                 item["original"] = self.store.png(rec["sha256"])
@@ -477,6 +510,8 @@ class Session:
                         sha256(current) == decision["written"],
                         "已采用的贴图发生变化，保留现有版本。",
                     )
+                    result_png, _ = decode_image(target, key)
+                    check(sha256(result_png) == decision["approved"], "写入的图片与采用的预览不同。")
                     item["message"] = "已写入中文副本。撤销可恢复原图。"
                 else:
                     check(current == raw, "副本已有其他改动，保留现有版本。")
@@ -496,11 +531,15 @@ class Session:
                     item["draft"] = self._image(rec, "draft", rec["draft_sha256"])
                     item["recommended"] = _recommend(rec)
                 rows = rec["rows"]
+                if item["draft"]:
+                    result_png = item["draft"].read_bytes()
+                    check(sha256(result_png) == rec["draft_sha256"], "预览内容已改变，请重新打开。")
             for row in rows:
                 item["rows"].append(
                     dict(
                         text=row["text"],
                         target=row.get("target", ""),
+                        contrast_reading=row.get("contrast_reading",""),
                         alternatives=row.get("alternatives", []),
                         editable=editable(row) and not decision,
                         reason="、".join(
@@ -522,6 +561,7 @@ class Session:
                         if any(len(r.get("alternatives", [])) > 1 for r in rows)
                         else "两次译法不同，只有一种可供试排。请核对后单独采用。"
                     )
+            _present_quality(item, _quality(png, result_png, rows, item["status"]))
         except (OSError, ValueError, KeyError, RuntimeError) as ex:
             item.update(
                 status="blocked", message=str(ex), recommended=False, draft=None
@@ -552,6 +592,11 @@ class Session:
             check(target.read_bytes() == raw, "副本中的图片已有改动。")
             initial = rec.get("initial", rec["rows"])
             new, rows = redraw(png, initial, edits)
+            # The scanner's readback belongs only to the old image.
+            for row in rows:
+                for key in ("readback", "verified_readback", "recheck", "local_reading", "contrast_reading"):
+                    row.pop(key, None)
+            quality = _quality(png, new, rows, "pending")
             self.store.store_png(png)
             draft = self.store.store_png(new)
             updated = {
@@ -569,7 +614,8 @@ class Session:
             )
             for r, edited in zip(view["rows"], rows):
                 if r["editable"]:
-                    r.update(text=edited["text"], target=edited["target"], reason="")
+                    r.update(text=edited["text"], target=edited["target"], reason="", base_reason="",contrast_reading="")
+            _present_quality(view,quality)
             return view["message"]
 
     def _choose(self, index, status):
@@ -611,6 +657,8 @@ class Session:
                         "预览格式或尺寸已改变。",
                     )
                     result.verify()
+                quality = _quality(png,data,rec["rows"],"pending")
+                check(not quality["block"],"预览存在字区外改动、空白或图层异常，已保留副本。请重新生成预览。")
                 after = encode_image(data, key is not None, key)
                 record.update(approved=sha256(data), written=sha256(after))
                 self.store.replace(

@@ -56,6 +56,26 @@ internal static class ChatTurnTests
         var offline = ChatOutputReview.CheckAsync(rule, draft, (_, _) => throw new HttpRequestException(), default)
             .GetAwaiter().GetResult();
         Check(offline.Warning is not null && offline.Result == draft, "an unavailable service cannot discard the draft");
+
+        using var cancellation = new CancellationTokenSource();
+        var cancelledRepair = ChatOutputReview.CheckAsync(rule, draft, (_, _) =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult(corrected);
+        }, cancellation.Token).GetAwaiter().GetResult();
+        Check(cancelledRepair.Result == draft && cancelledRepair.Warning is not null,
+            "a repair completed after cancellation cannot replace the original answer");
+
+        var digitsOnly = ChatOutputContract.Parse("那五箱呢？只答数字。")!;
+        var numericDraft = new ChatCompletionResult("35。", "stop", 1, 1);
+        var numericCalls = 0;
+        var numericReview = ChatOutputReview.CheckAsync(digitsOnly, numericDraft, (_, _) =>
+        {
+            numericCalls++;
+            return Task.FromResult(numericDraft);
+        }, default).GetAwaiter().GetResult();
+        Check(numericReview.Result.Content == "35" && numericReview.Warning is null && numericCalls == 0,
+            "a completed bare-number reply must settle as copyable digits without a second model request");
     }
 
     private static void Check(bool ok, string message)

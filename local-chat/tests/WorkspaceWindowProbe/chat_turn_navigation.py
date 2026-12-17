@@ -15,6 +15,7 @@ import win32gui
 
 import chat_pointer_actions as pointer
 import run
+from interaction_checks import require_prompt
 import tempfile
 import traceback
 import win32service as svc
@@ -432,7 +433,7 @@ def scrub(client, guard, report, output):
             observed["widestInkWidth"] = max(control["inkWidth"] or 0 for control in controls)
             observed["controls"] = controls
         scrub_report["samples"].append(observed)
-        assert reading["currentPrompt"] == target, (stage, target, reading, observed)
+        require_prompt(stage, target, reading["currentPrompt"])
         assert observed["targetItemStatus"] in ("当前提问", "Current prompt"), observed
         if released:
             # The pointer can still hover the released mark (26 DIP), while the

@@ -12,7 +12,7 @@ const fields = new Set([
   "context_size", "gpu_layers", "parallel_slots", "reasoning_enabled", "use_jinja",
   "startup_timeout_seconds", "auto_start_on_demand", "runtime_flags",
 ]);
-const runtimePathOptions = new Set(["--mmproj"]);
+const runtimePathOptions = new Set(["--mmproj", "--lora"]);
 
 function sorted(value) {
   if (Array.isArray(value)) return value.map(sorted);

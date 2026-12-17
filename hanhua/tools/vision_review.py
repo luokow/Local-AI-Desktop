@@ -125,6 +125,9 @@ class Finding:
     notes: list[str] = field(default_factory=list)
     audit: Audit | None = None
     work_id: str = ""
+    trace: object | None = None
+    change: str = ""
+    uncertain_reading: bool = False
 
     @property
     def target_id(self):
@@ -133,6 +136,8 @@ class Finding:
     @property
     def reference(self):
         """Choose one source for a suggestion without overwriting either reading."""
+        if self.trace is not None:
+            return self.trace.source
         if self.ocr and "按 OCR 翻译" in self.notes:
             return self.ocr
         return self.vision or self.ocr
@@ -152,6 +157,89 @@ class Report:
     highlight: int | None = None
     notices: list[str] = field(default_factory=list)
     partial: str = ""
+    recheck: str = ""
+
+
+def _same_slot(a, b, sx, sy):
+    x,y,r,s = a
+    l,t,u,v = b
+    l,t,u,v = l*sx,t*sy,u*sx,v*sy
+    return (min(r,u)-max(x,l) >= .5*max(1,min(r-x,u-l))
+            and min(s,v)-max(y,t) >= .55*max(1,min(s-y,v-t))
+            and .45 <= (v-t)/max(1,s-y) <= 2.2
+            and min(abs(x-l),abs(r-u),abs((x+r-l-u)/2))<=.85*max(s-y,v-t))
+
+
+def weak_ocr(hit):
+    return (hit.get("confidence",1)<.9 or hit.get("method")=="unlocalized" or
+            bool({"uncertain_read","conflicting_reads","partial_footprint"}.intersection(hit.get("reasons") or ())))
+
+
+def _stable_background(first,second,difference):
+    """With only one stable label, require detailed, near-identical areas in every quadrant."""
+    from PIL import ImageStat
+    if max(ImageStat.Stat(difference).mean)>2:
+        return False
+    for x in (0,48):
+        for y in (0,32):
+            fixed = 0
+            for l in (x,x+24):
+                for t in (y,y+16):
+                    box = (l,t,l+24,t+16)
+                    if (max(ImageStat.Stat(difference.crop(box)).mean)<4 and
+                            all(max(ImageStat.Stat(im.crop(box)).stddev)>16 for im in (first,second))):
+                        fixed += 1
+            if fixed<2:
+                return False
+    return True
+
+
+def compare_screens(before, original, after, current):
+    """Compare readings at unique positions. A lost box never counts as a repaired label."""
+    from collections import Counter
+    from PIL import ImageChops, ImageStat
+    after.recheck = "场景待核，未比较"
+    sx,sy = original.width/current.width,original.height/current.height
+    if abs(sx/sy-1)>.035 or max(len(before.rows),len(after.rows))>300:
+        return
+    first,second = (im.convert("RGB").resize((96,64),Image.Resampling.BOX) for im in (original,current))
+    difference = ImageChops.difference(first,second)
+    if max(ImageStat.Stat(difference).mean)>18:
+        return
+    old = [r for r in before.rows if r.box and r.reference]
+    new = [r for r in after.rows if r.box and r.reference]
+    slots = [[i for i,n in enumerate(new) if _same_slot(r.box,n.box,sx,sy)] for r in old]
+    counts = Counter(i for group in slots for i in group)
+    pairs = [(r,new[g[0]]) for r,g in zip(old,slots) if len(g)==1 and counts[g[0]]==1]
+    reliable = [(a,b) for a,b in pairs if not a.uncertain_reading and not b.uncertain_reading]
+    anchors = {a.reference for a,b in reliable if _same(a.reference,b.reference) and len(norm(a.reference))>=2
+               and a.box[1]>original.height*.04}
+    if not any(re.search(r"[\u3040-\u30ff\u3400-\u9fff]",s) for s in anchors):
+        return
+    if len(anchors)<2:
+        if len(reliable)<3 or not _stable_background(first,second,difference):
+            return
+        after.notices.append("只有一处固定文字，结合背景细节和多处文字位置对照，请确认是同一场景。")
+    changed = uncertain = 0
+    for a,b in pairs:
+        if not _same(a.reference,b.reference):
+            if a.uncertain_reading or b.uncertain_reading:
+                b.notes[:0] = ["读数变化待核",f"「{a.reference}」和「{b.reference}」中有读数不稳，未计入变化。"]
+                uncertain += 1
+                continue
+            b.change = f"上次「{a.reference}」 → 这次「{b.reference}」"
+            expected = a.trace.translation if a.trace else (a.binding or {}).get("translation")
+            if expected and _same(expected,b.reference):
+                b.change += "，与上次记录的译文相符"
+            changed += 1
+    missing = len(old)-len(pairs)
+    after.recheck = f"读数变化 {changed} 处 · 未对上 {missing} 处"
+    if uncertain:
+        after.recheck += f" · 待核 {uncertain} 处"
+    if missing:
+        lost = [a.reference for a,g in zip(old,slots) if len(g)!=1 or counts[g[0]]!=1]
+        after.notices.append("旧图位置未能唯一对应，须核对原图："+"、".join(s[:24] for s in lost[:5]))
+    after.notices.append("仅比较两张截图的可见读数，未对上的位置仍待核对。")
 
 
 def protected(row):
@@ -358,6 +446,9 @@ def game_report(image, ocr, view, entries):
         rows.append(Finding("仅 OCR", value, "", hit.get("box"), kana(value),
                             notes=["看图未印证，待核"]))
     _overlap_notes(rows)
+    uncertain_boxes = {tuple(hit["box"]) for hit in ocr if hit.get("box") and weak_ocr(hit)}
+    for row in rows:
+        row.uncertain_reading = bool(row.box and tuple(row.box) in uncertain_boxes)
     report = Report(rows, _blue_highlight(image, controls))
     if duplicates := sum("疑似重复，未另计" in r.notes for r in rows):
         report.notices.append(f"{duplicates} 条看图读数与已有文字重叠，保留对照，未另计")

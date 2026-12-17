@@ -28,6 +28,13 @@ public sealed record VideoJob(
     string? RawStatus = null)
 {
     public bool IsTerminal => Status is "completed" or "failed" or "cancelled";
+    public bool AbsentFromQueueAndHistory { get; init; }
+    public bool ServiceUnavailable { get; init; }
+}
+
+public sealed class VideoLookupUnavailableException(string promptId) : IOException("video-lookup-unavailable")
+{
+    public string PromptId { get; } = promptId;
 }
 
 public static class ComfyUiJobResponseParser
@@ -874,7 +881,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
             cancellationToken).ConfigureAwait(false);
         var raw = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"ComfyUI 返回 HTTP {(int)response.StatusCode}: {raw}");
+            throw new HttpRequestException($"ComfyUI 返回 HTTP {(int)response.StatusCode}: {raw}",null,response.StatusCode);
         using var document = JsonDocument.Parse(raw);
         var id = document.RootElement.GetProperty("prompt_id").GetString();
         if (string.IsNullOrWhiteSpace(id))
@@ -901,8 +908,9 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
             else if (!response.IsSuccessStatusCode)
             {
                 jobError = $"ComfyUI 返回 HTTP {(int)response.StatusCode}: {jobJson}";
-                serviceReachable = response.StatusCode != System.Net.HttpStatusCode.BadGateway
-                    && response.StatusCode != System.Net.HttpStatusCode.ServiceUnavailable;
+                // Error pages (including empty 503 bodies) are not job records.
+                jobJson = null;
+                serviceReachable = false;
             }
         }
         catch (HttpRequestException ex)
@@ -916,9 +924,16 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
             jobError = "视频服务请求超时。";
         }
 
-        VideoJob? job = jobJson is null
-            ? null
-            : ComfyUiJobResponseParser.Parse(promptId, jobJson, ResolveOutput);
+        VideoJob? job = null;
+        if (jobJson != null)
+        {
+            try { job = ComfyUiJobResponseParser.Parse(promptId, jobJson, ResolveOutput); }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                serviceReachable = false;
+                jobError = "视频服务返回的任务信息无效。";
+            }
+        }
 
         var historyJson = await TryGetStringAsync($"history/{Uri.EscapeDataString(promptId)}", cancellationToken).ConfigureAwait(false)
             ?? await TryGetStringAsync("history", cancellationToken).ConfigureAwait(false);
@@ -945,6 +960,15 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
 
         if (!string.IsNullOrWhiteSpace(jobError) && string.IsNullOrWhiteSpace(job.Error))
             job = job with { Error = jobError };
+
+        // A completed history record can still be read while the optional jobs API is down.
+        if (historyPresent && job.IsTerminal)
+            return job.Status == "completed" ? job with { Error = null } : job;
+        if (presentInQueue || historyPresent)
+        {
+            serviceReachable = true;
+            if (job.Error == jobError) job = job with { Error = null };
+        }
 
         // Prefer explicit failed status when execution_error is present.
         if (!job.IsTerminal
@@ -992,7 +1016,8 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
                 job.Progress,
                 decision.Error ?? job.Error,
                 job.OutputPath,
-                job.OutputsCount),
+                job.OutputsCount) { AbsentFromQueueAndHistory = decision.Reason == "orphaned_job",
+                    ServiceUnavailable = decision.Reason == "service_unreachable" },
             VideoJobLivenessAction.UseSnapshot => job,
             _ => job,
         };
@@ -1014,15 +1039,64 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         string promptId,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(_socketClientId))
+        var clientId = _socketClientId;
+        if (string.IsNullOrEmpty(clientId))
             throw new InvalidOperationException("视频任务还没有提交，不能监听进度。");
+        await using (var feed = ReadSocketAsync(promptId, clientId, cancellationToken).GetAsyncEnumerator(cancellationToken))
+        {
+            while (true)
+            {
+                bool next;
+                try { next = await feed.MoveNextAsync().ConfigureAwait(false); }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                    ex is WebSocketException or IOException or HttpRequestException or OperationCanceledException) { break; }
+                if (!next) break;
+                var job = feed.Current;
+                yield return job;
+                if (job.IsTerminal) yield break;
+            }
+        }
+        // A closed progress socket says nothing about sampler completion. Check the same
+        // prompt ID; never submit a second graph or cancel a live job on a transport failure.
+        await foreach (var job in ObserveSubmittedAsync(promptId,cancellationToken).ConfigureAwait(false))
+            yield return job;
+    }
+
+    public async IAsyncEnumerable<VideoJob> ObserveSubmittedAsync(
+        string promptId, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ResetLiveness();
+        int misses=0;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var job = await GetJobAsync(promptId,cancellationToken).ConfigureAwait(false);
+            if (job.ServiceUnavailable || job.AbsentFromQueueAndHistory || job.Status=="unknown")
+            {
+                if (++misses < 3)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500*misses),cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+                if (!job.AbsentFromQueueAndHistory) throw new VideoLookupUnavailableException(promptId);
+            }
+            misses=0;
+            yield return job;
+            if (job.IsTerminal) yield break;
+            await Task.Delay(TimeSpan.FromSeconds(2),cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async IAsyncEnumerable<VideoJob> ReadSocketAsync(
+        string promptId, string clientId, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         using var socket = new ClientWebSocket();
         var http = _profile.Service.BaseUri;
         var wsUri = new UriBuilder(http)
         {
             Scheme = http.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws",
             Path = "/ws",
-            Query = "clientId=" + Uri.EscapeDataString(_socketClientId),
+            Query = "clientId=" + Uri.EscapeDataString(clientId),
         }.Uri;
         await socket.ConnectAsync(wsUri, cancellationToken).ConfigureAwait(false);
         var buffer = new byte[64 * 1024];

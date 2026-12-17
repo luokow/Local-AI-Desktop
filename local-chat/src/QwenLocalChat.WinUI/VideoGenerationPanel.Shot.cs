@@ -7,7 +7,7 @@ using QwenLocalChat.Core;
 namespace QwenLocalChat_WinUI;
 
 internal sealed record VideoShotView(string Prompt, string Summary, string Files, string Warning, bool CanRebind,
-    bool CameraConflict, string? EditAction = null, bool DurationConflict = false);
+    bool CameraConflict, string? EditAction = null, bool DurationConflict = false, VideoStory? Story = null);
 
 public sealed partial class VideoGenerationPanel
 {
@@ -66,14 +66,18 @@ public sealed partial class VideoGenerationPanel
     {
         if (_detaching || _applyingSession || _profileProvider is null || VideoShotPreviewButton is null) return;
         var view = DescribeShot();
-        var action = view.EditAction ?? UiLanguage.Pick("生成视频", "Generate video");
-        StartVideoButton.Content = action;
+        var action = view.EditAction ?? (view.Story is { Scenes.Length: > 1 } movie
+            ? UiLanguage.Pick($"生成 {movie.Scenes.Length} 镜", $"Make {movie.Scenes.Length} shots") : UiLanguage.Pick("生成视频", "Generate video"));
+        StartVideoButton.Content = WorkspaceLayoutMetrics.NeedsShortComposerLabels(VideoComposerSurface.ActualWidth)
+            && view.EditAction is null && view.Story is not { Scenes.Length: > 1 }
+            ? "Generate" : action;
         AutomationProperties.SetName(StartVideoButton, action);
         var visible = !string.IsNullOrWhiteSpace(view.Prompt);
         VideoShotPreviewButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         VideoPromptTagHintText.Visibility = !visible && VideoPromptTagHintText.Text.Length > 0
             ? Visibility.Visible : Visibility.Collapsed;
         VideoShotLabel.Text = view.EditAction != null ? UiLanguage.Pick("修改成片", "Edit take")
+            : view.Story is not null ? UiLanguage.Pick("分镜与后期", "Film plan")
             : view.Warning.Length == 0 ? UiLanguage.Pick("拍摄要求", "Shot plan")
             : view.DurationConflict ? UiLanguage.Pick("检查片长", "Check duration")
             : view.CameraConflict ? UiLanguage.Pick("检查运镜", "Check camera") : UiLanguage.Pick("检查素材", "Check media");
@@ -133,14 +137,19 @@ public sealed partial class VideoGenerationPanel
         if (warning.Length == 0 && _conditioningMode is (VideoConditioningMode.LastFrame or VideoConditioningMode.FirstLastFrame)
             && string.IsNullOrWhiteSpace(_lastFramePath))
             warning = UiLanguage.Pick("还未选择尾帧图片。", "Select a closing image.");
-        var lengthIssue = warning.Length == 0 && creation is not null ? CreationWarning(creation) : "";
+        var story = creation != null ? StoryFor(expanded ?? ComposerText) : null;
+        var lengthIssue = warning.Length == 0 && creation is not null
+            ? story != null ? StoryIssue(story) : CreationWarning(creation) : "";
         if (lengthIssue.Length != 0) warning = lengthIssue;
-        var cameraConflict = warning.Length == 0 && shot.HasCameraConflict;
+        var cameraConflict = warning.Length == 0 && (story == null ? shot.HasCameraConflict :
+            story.Scenes.Any(s => VideoPromptComposer.Inspect(s.Prompt).HasCameraConflict));
         if (cameraConflict)
             warning = UiLanguage.Pick("同时要求固定机位和移动镜头。请保留一项，或写明先后顺序。",
                 "The camera is both fixed and moving. Choose one or specify the order.");
         var files = string.Join("   /   ", media.Select(item => $"{item.Tag}  {item.FileName}"));
         if (creation is not null) files = CreationDetails(files, creation);
+        if (story is { Error: VideoEditReason.None, Scenes.Length: > 0 } && creation is not null)
+            return StoryView(story, creation, files, warning, changed?.Current != null && AudioTagsReady, cameraConflict);
         return new(shot.Prompt, ShotCaption(shot, creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds(), creation), files, warning,
             changed?.Current is not null && AudioTagsReady, cameraConflict, DurationConflict: lengthIssue.Length != 0);
     }
@@ -204,6 +213,8 @@ public sealed partial class VideoGenerationPanel
         {
             var job = creation?.SuggestedSettings ?? ReadJobOverrides().ApplyTo(CurrentSettings);
             parts.Add(WorkflowCaption(job));
+            if (creation?.ReducedForMemory == true) parts.Add(UiLanguage.Pick("已减小画幅","Reduced size"));
+            if (creation?.WaitEstimate is { } estimate) parts.Add(EstimateLabel(estimate));
         }
         return string.Join("  /  ", parts.Distinct());
 

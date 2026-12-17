@@ -4,17 +4,23 @@ using System.Text.RegularExpressions;
 namespace QwenLocalChat.Core;
 
 /// <summary>Maps a short, local editing request to an operation without inventing media or a new take.</summary>
-public enum VideoEditIntentKind { None, Mute, Trim, Speed, Stabilize, ReplaceAudio, Continue, Regenerate, RestorePrevious, Ambiguous }
-public enum VideoEditReason { None, NoRequest, NoAudio, NoPreviousVersion, MixedAudio, ReplacementAudioRequired, InvalidKeepDuration, ContinuationUnavailable, LocalStabilization, CannotDetermine }
+public enum VideoEditIntentKind { None, Mute, Trim, Speed, Stabilize, ReplaceAudio, Continue, Regenerate, RestorePrevious, Ambiguous, Finish, Reshoot, Extend }
+public enum VideoEditReason { None, NoRequest, NoAudio, NoPreviousVersion, MixedAudio, ReplacementAudioRequired, InvalidKeepDuration, ContinuationUnavailable, LocalStabilization, CannotDetermine, MusicRequired, InvalidTimeline, MissingScript, TooLong }
 
 public sealed record VideoEditContext(double DurationSeconds, bool HasAudio, double PositionSeconds = 0,
-    bool CanContinue = true, bool HasPreviousVersion = false, string? ReplacementAudioPath = null);
+    bool CanContinue = true, bool HasPreviousVersion = false, string? ReplacementAudioPath = null,
+    VideoFinish? CurrentVoice = null);
 
 public sealed record VideoEditPlan(VideoEditIntentKind Kind, VideoClipChanges? Changes = null,
     double? ContinuationSeconds = null, string? RegenerationPrompt = null, bool RequiresExplicitMedia = false,
     VideoEditReason Reason = VideoEditReason.None, double? PreserveBeforeSeconds = null)
 {
-    public bool IsLocalExport => Kind is VideoEditIntentKind.Mute or VideoEditIntentKind.Trim
+    public VideoFinish? Finish { get; init; }
+    public int[]? JoinVersions { get; init; }
+    public int? ShotNumber { get; init; }
+    public bool FromEnd { get; init; }
+    public bool VoiceOnly { get; init; }
+    public bool IsLocalExport => Kind is VideoEditIntentKind.Finish or VideoEditIntentKind.Mute or VideoEditIntentKind.Trim
         or VideoEditIntentKind.Speed or VideoEditIntentKind.Stabilize or VideoEditIntentKind.ReplaceAudio;
 }
 
@@ -42,6 +48,9 @@ public static class VideoEditPlanner
     private static readonly Regex SoundToKeep = Pattern(@"^(?:只)?(?:保留|留着|留下|只要|留住|keep ).*(?:声|音|sound|voice|water|audio)");
     private static readonly Regex RequestTarget = Pattern(@"^(?:请|帮我|把|给|就|麻烦|\s)*(?:这版|这段|这个视频|当前(?:视频|成片)|刚才那版|this (?:take|clip|video))");
     private static readonly Regex Feedback = Pattern(@"^(?:人物|画面|镜头|动作|效果|节奏)?(?:挺好|很好|不错|没问题)(?:的|了)?$");
+    private static readonly Regex NextScene = Pattern(@"^(?:接着拍|继续拍|往下拍|续拍|下一幕|下一镜(?:头)?|再接一段|从(?:结尾|片尾|最后一帧)接(?:着)?拍|保持刚才的(?:风格|画风)|(?:the )?next (?:shot|scene)|keep the (?:same|previous) style)(?:[，,。；;、：:\s]+(?<next>.*)|$)");
+    private static readonly Regex OneShot = Pattern(@"^(?:只|仅|单独|只要)?(?:(?:重拍|重新拍摄?|重新生成|重做|只改|修改?|换掉)\s*第?\s*(?<id>[\d一二三四五六七八九十两]+)\s*个?镜(?:头)?|第\s*(?<id>[\d一二三四五六七八九十两]+)\s*个?镜(?:头)?(?:重拍|改成|改为|换成)|(?:only )?(?:reshoot|redo|change) (?:shot|scene) (?<id>[0-9]+))\s*(?:[，,：:、]\s*)?(?<next>.*)$");
+    private static readonly Regex ProtectedPrefix = Pattern(@"^(?:(?:保留|留下|不动|留住)\s*前\s*(?<n>[\d一二三四五六七八九十两]+)\s*秒|前\s*(?<n>[\d一二三四五六七八九十两]+)\s*秒(?:很好|不错|很满意)?[，,\s]*(?:保留不动|保留|不动|不变|别动|保持不变))[，,。；;、\s]*(?:从(?<ordinal>第)?\s*(?<at>[\d一二三四五六七八九十两]+)\s*秒(?:钟)?(?:开始|起|后)|之后|后面)[，,：:\s]*(?<next>.+)$");
 
     public static bool NamesExistingTake(string request)
         => RequestTarget.IsMatch(request.Trim())
@@ -51,7 +60,39 @@ public static class VideoEditPlanner
     public static VideoEditPlan Plan(string? request, VideoEditContext context)
     {
         if (string.IsNullOrWhiteSpace(request) || request.Length > 1500) return new(VideoEditIntentKind.None);
-        try { return Parse(request, context); }
+        try
+        {
+            var input = Prefix.Replace(request.Trim(), "").TrimEnd('。', '.', '！', '!');
+            if (NextScene.Match(input) is { Success:true } nextScene)
+            {
+                if (!context.CanContinue || context.DurationSeconds<=0)
+                    return new(VideoEditIntentKind.Ambiguous, Reason: VideoEditReason.ContinuationUnavailable);
+                return new(VideoEditIntentKind.Continue,ContinuationSeconds:context.DurationSeconds,
+                    RegenerationPrompt:nextScene.Groups["next"].Value.Trim()) { FromEnd=true };
+            }
+            if (OneShot.Match(input) is { Success: true } shot)
+            {
+                var number = VideoCreationIntent.ParseNumber(shot.Groups["id"].Value);
+                var next = shot.Groups["next"].Value.Trim();
+                if (number is not > 0 || Regex.IsMatch(next, @"(?:第\s*)?[\d一二三四五六七八九十两]+\s*个?镜"))
+                    return new(VideoEditIntentKind.Ambiguous, Reason: VideoEditReason.InvalidTimeline);
+                return new(VideoEditIntentKind.Reshoot, RegenerationPrompt: next) { ShotNumber = number };
+            }
+            if (ProtectedPrefix.Match(input) is { Success: true } prefix)
+            {
+                var count = VideoCreationIntent.ParseNumber(prefix.Groups["n"].Value);
+                var at = prefix.Groups["at"].Success ? VideoCreationIntent.ParseNumber(prefix.Groups["at"].Value)
+                    - (prefix.Groups["ordinal"].Success ? 1 : 0) : count;
+                if (count is not > 0 || count >= context.DurationSeconds || count != at)
+                    return new(VideoEditIntentKind.Ambiguous, Reason: VideoEditReason.InvalidKeepDuration);
+                if (!context.CanContinue)
+                    return new(VideoEditIntentKind.Ambiguous, Reason: VideoEditReason.ContinuationUnavailable);
+                var next = prefix.Groups["next"].Value.Trim();
+                if (!Continue.IsMatch(next))
+                    return new(VideoEditIntentKind.Extend, ContinuationSeconds: count, PreserveBeforeSeconds: count, RegenerationPrompt: next);
+            }
+            return VideoFinishParser.Edit(request, context) ?? Parse(request, context);
+        }
         catch (RegexMatchTimeoutException) { return new(VideoEditIntentKind.Ambiguous, Reason: VideoEditReason.CannotDetermine); }
     }
 

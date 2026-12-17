@@ -9,7 +9,8 @@ public sealed record VideoRuntimeRunningJob(
     [property: JsonPropertyName("prompt_id")] string? PromptId,
     [property: JsonPropertyName("profile_id")] string? ProfileId,
     [property: JsonPropertyName("started_at_utc")] DateTimeOffset StartedAtUtc,
-    [property: JsonPropertyName("elapsed_seconds")] double ElapsedSeconds = 0);
+    [property: JsonPropertyName("elapsed_seconds")] double ElapsedSeconds = 0,
+    [property: JsonPropertyName("awaiting_response")] bool AwaitingResponse = false);
 
 public sealed record VideoJobRuntimeSnapshot(
     [property: JsonPropertyName("schema_version")] int SchemaVersion,
@@ -89,10 +90,17 @@ public sealed class VideoJobRuntimeStore
                 SchemaVersion = VideoJobRuntimeSnapshot.CurrentSchemaVersion,
                 Queue = snapshot.Queue.ToArray(),
             };
-            var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(payload, JsonOptions));
-            File.Copy(temporary, _path, overwrite: true);
-            File.Delete(temporary);
+            var temporary = $"{_path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(temporary, JsonSerializer.Serialize(payload, JsonOptions));
+                File.Move(temporary, _path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                    try { File.Delete(temporary); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 
