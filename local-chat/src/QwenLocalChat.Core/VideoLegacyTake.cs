@@ -49,7 +49,10 @@ public static class VideoLegacyTake
                 .Where(d => capabilities.AlignFrames(d) == length).ToList();
             if (durations.Count != 1) return null;
             var lora = graph[ComfyUiWorkflowVideoClient.MiniMaxH3LoraNodeId]?["inputs"];
-            if (lora is not null && lora["lora_name"]?.GetValue<string>() != ComfyUiWorkflowVideoClient.MiniMaxH3LoraFileName)
+            if (lora is not null && (lora["lora_name"]?.GetValue<string>() is not { } loraFileName
+                || !H3LoraCatalog.IsSafeFileName(loraFileName)
+                || (!string.Equals(loraFileName, ComfyUiWorkflowVideoClient.MiniMaxH3LoraFileName, StringComparison.Ordinal)
+                    && H3LoraCatalog.Find(H3LoraCatalog.Discover(profile.Service.ComfyUiRoot), loraFileName) is null)))
                 return null;
             var settings = new VideoGenerationSettings
             {
@@ -58,6 +61,8 @@ public static class VideoLegacyTake
                 Steps = sampler["steps"]!.GetValue<int>(), OutputFormat = save["format"]!.GetValue<string>(),
                 VideoCodec = save["codec"]!.GetValue<string>(), LoraEnabled = lora is not null,
                 LoraStrength = lora?["strength_model"]?.GetValue<double>() ?? VideoGenerationSettings.SafeDefaults.LoraStrength,
+                LoraFileName = lora?["lora_name"]?.GetValue<string>() is { } selected && selected != H3LoraCatalog.LegacyFileName
+                    ? selected : null,
             };
             if (settings.Validate().Count > 0 || capabilities.Validate(settings).Count > 0) return null;
 

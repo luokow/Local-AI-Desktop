@@ -172,12 +172,17 @@ try {
       }, undefined, requestOptions));
     }
     afterRecall = await probeModelService(loaded.config, root);
-    assert.equal(afterRecall.healthy, true, "a real recall must start the model when the policy is enabled");
-    assert.notEqual(afterRecall.identity, "mismatch", "the started model must match the shared identity");
-    startedProcess = await inspectWindowsProcess(afterRecall.pid);
-    assert.equal(path.resolve(startedProcess.ExecutablePath).toLowerCase(), path.resolve(root, loaded.config.server_executable).toLowerCase(), "the listener must use the configured server executable");
-    assert.match(startedProcess.CommandLine, new RegExp(`--alias\\s+${loaded.config.model_alias.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}`), "the process must use the configured alias");
-    assert.doesNotMatch(startedProcess.CommandLine, /--reasoning-budget\b/i, "the new process must not inherit an obsolete hidden reasoning budget");
+    assert.equal(recall.hit_count, recall.hits.length);
+    if (mode === "recall") {
+      assert.deepEqual(afterRecall, before, "Codex recall must not start, stop or replace the model");
+    } else {
+      assert.equal(afterRecall.healthy, true, "a real write must start the model when the policy is enabled");
+      assert.notEqual(afterRecall.identity, "mismatch", "the started model must match the shared identity");
+      startedProcess = await inspectWindowsProcess(afterRecall.pid);
+      assert.equal(path.resolve(startedProcess.ExecutablePath).toLowerCase(), path.resolve(root, loaded.config.server_executable).toLowerCase(), "the listener must use the configured server executable");
+      assert.match(startedProcess.CommandLine, new RegExp(`--alias\\s+${loaded.config.model_alias.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}`), "the process must use the configured alias");
+      assert.doesNotMatch(startedProcess.CommandLine, /--reasoning-budget\b/i, "the new process must not inherit an obsolete hidden reasoning budget");
+    }
   }
 
   console.log(JSON.stringify({

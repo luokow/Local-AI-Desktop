@@ -52,6 +52,7 @@ public sealed partial class VideoGenerationPanel
     private static string EditName(VideoClipChanges change)
     {
         var parts = new List<string>();
+        if (change.MotionRepair) parts.Add(Pick("动作轻量修复","Light motion repair"));
         if (change.Trimmed) parts.Add(Pick("截取片段", "Trimmed"));
         if (change.Cropped) parts.Add(Pick("裁剪画面", "Cropped"));
         if (change.Mute) parts.Add(Pick("静音", "Muted"));
@@ -83,7 +84,6 @@ public sealed partial class VideoGenerationPanel
             var child = session.RecordEdit(source, pending, hash,
                 new(source.Id, change, result.Width, result.Height, result.DurationSeconds, false));
             if (child is null) return (source, fallback);
-            BeginReview(session,child);
             pending = null;
             return (child, Pick(" · 已静音，原片已保留", " · Muted. Original kept."));
         }

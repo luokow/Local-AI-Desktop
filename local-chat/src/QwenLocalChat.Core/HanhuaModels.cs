@@ -107,7 +107,8 @@ public readonly record struct HanhuaProgressEvent(
     string? Outcome,
     int ImagePages,
     string RawLine,
-    bool IsJson);
+    bool IsJson,
+    string? ReviewState = null);
 
 public sealed record HanhuaSnapshot(
     [property: JsonPropertyName("schema_version")] int SchemaVersion,

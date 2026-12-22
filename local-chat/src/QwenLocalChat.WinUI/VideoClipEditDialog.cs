@@ -20,7 +20,7 @@ internal sealed class VideoClipEditDialog : ContentDialog
     private readonly TextBox[] _edges;
     private readonly CheckBox _mute;
     private readonly Border _shade, _outline;
-    private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+    private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Image _image = new() { Stretch = Stretch.Fill };
     private Point? _dragStart;
     private bool _updating;
@@ -29,12 +29,24 @@ internal sealed class VideoClipEditDialog : ContentDialog
     public VideoClipEditDialog(VideoClipInfo info)
     {
         _info = info;
+        ReadingTypography.SetInterfaceSize(_summary, 13);
+        Style = (Style)Application.Current.Resources["ProductDialogStyle"];
         Title = Pick("剪辑成片", "Edit clip");
         PrimaryButtonText = Pick("另存为新版本", "Save new version");
         CloseButtonText = Pick("取消", "Cancel");
         IsPrimaryButtonEnabled = false;
         var body = new StackPanel { Spacing = 10, MaxWidth = 380 };
-        Content = body;
+        // Larger UI text can make the crop controls taller than a short window.
+        // Keep the action buttons reachable without shrinking the frame preview or
+        // hiding the validation summary below the dialog edge.
+        Content = new ScrollViewer
+        {
+            Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
+            Content = body,
+            MaxHeight = 420,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
         var picture = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
         var scale = Math.Min(310d / info.Width, 154d / info.Height);
         picture.Width = info.Width * scale;
@@ -70,7 +82,7 @@ internal sealed class VideoClipEditDialog : ContentDialog
         var length = Seconds(info.DurationSeconds);
         body.Children.Add(new TextBlock { Text = IsEnglish
             ? $"Paused at {at} / {length} s   ·   Drag to crop"
-            : $"当前帧 {at} / {length} 秒   ·   在图上拖选保留区域", FontSize = 12,
+            : $"当前帧 {at} / {length} 秒   ·   在图上拖选保留区域", Style = (Style)Application.Current.Resources["ComposerMetaTextStyle"],
             TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
         _start = Field("ClipStart", Pick("起点（秒）", "Start (s)"), "0");
         _end = Field("ClipEnd", Pick("终点（秒）", "End (s)"), length);
@@ -79,10 +91,11 @@ internal sealed class VideoClipEditDialog : ContentDialog
             ActionButton("ClipMarkOut", Pick("到此帧之前", "End before frame"), () => _end.Text = at)));
         _edges = [Field("ClipLeft", Pick("左", "Left"), "0"), Field("ClipTop", Pick("上", "Top"), "0"),
             Field("ClipRight", Pick("右", "Right"), "0"), Field("ClipBottom", Pick("下", "Bottom"), "0")];
-        body.Children.Add(new TextBlock { Text = Pick("裁去边缘（像素）", "Remove from edges (px)"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        body.Children.Add(new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = Pick("裁去边缘（像素）", "Remove from edges (px)"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         body.Children.Add(Row(_edges));
         _mute = new CheckBox { Content = info.HasAudio ? Pick("去掉声音", "Mute") : Pick("原片无音轨", "No audio track"),
             IsEnabled = info.HasAudio, MinWidth = 0 };
+        ReadingTypography.SetInterfaceSize(_mute, 14);
         AutomationProperties.SetAutomationId(_mute, "ClipMute");
         body.Children.Add(Row(_mute, ActionButton("ClipReset", Pick("恢复原画幅", "Reset crop"), () => SetMargins(0, 0, 0, 0))));
         AutomationProperties.SetAutomationId(_summary, "ClipSummary");
@@ -113,7 +126,8 @@ internal sealed class VideoClipEditDialog : ContentDialog
 
     private static Button ActionButton(string id, string name, Action action)
     {
-        var button = new Button { Content = name, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+        var button = new Button { Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center }, Style = (Style)Application.Current.Resources["ToolbarButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+        AutomationProperties.SetName(button, name);
         AutomationProperties.SetAutomationId(button, id);
         button.Click += (_, _) => action();
         return button;

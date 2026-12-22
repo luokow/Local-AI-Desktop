@@ -22,6 +22,11 @@ $iss = Join-Path $root 'installer\LocalAI.iss'
 $publishRoot = Join-Path $root ('artifacts\release\LocalAI-' + $Version + '-win-x64')
 $artifactRoot = Join-Path (Split-Path -Parent $root) 'artifacts\releases'
 
+# Run the same baseline before staging, including for -SkipPublish packaging.
+# Keep the installer command's JSON output independent of the verifier's report.
+$uiBaseline = Join-Path $root 'tests\verify-winui-ui-baseline.ps1'
+& $uiBaseline | Out-Null
+
 if (!(Test-Path -LiteralPath $project)) { throw "WinUI project is missing: $project" }
 if (!(Test-Path -LiteralPath $sourceAssets)) { throw "WinUI assets are missing: $sourceAssets" }
 if (!(Test-Path -LiteralPath $stage)) { throw "Release staging script is missing: $stage" }
@@ -124,7 +129,7 @@ $assetPatterns = @(
     'Square44x44Logo.targetsize-24_altform-unplated.png',
     'Square44x44Logo.targetsize-48_altform-lightunplated.png',
     'StoreLogo.png', 'AppIcon.ico', 'Conversation*.png', 'AppIconMark.png',
-    'Brand*.png', 'Wide310x150Logo.scale-200.png'
+    'Brand*.png', 'Wide310x150Logo.scale-200.png', 'LocalAiSignature.png', 'GlassGrain.png'
 )
 foreach ($assetPattern in $assetPatterns) {
     Get-ChildItem -LiteralPath $sourceAssets -Filter $assetPattern -File |

@@ -338,5 +338,55 @@ internal static class EverydayReferenceTests
             Check(ChatReferenceSearch.ParseFor(msg,owner,[owner,source,more]).Count==0,"unwanted lookup "+msg);
         var picked=Find("别按上回读书会的来，改用《通知》的最终安排。",source,more);
         Check(picked?.SessionId==more.Id,"negation ends at the next positive instruction");
+        var historic=Chat("漆木食盒旧记录","旧记录的转运号是什么？","漆木食盒当时的临时转运号是 OLD-100。");
+        const string supplied="""
+            【交接卡 001】漆木食盒将送往北廊，临时转运号为 LQ-417。
+            【交接卡 002】漆木食盒改送东馆，临时转运号不变。
+            漆木食盒当时的临时转运号是什么？只回答编号。
+            """;
+        Check(ChatReferenceSearch.ParseFor(supplied,owner,[owner,historic]).Count==0,
+            "material supplied in this message must not trigger an old-chat lookup");
+        Check(Find("上回漆木食盒当时的临时转运号是什么？",historic)?.SessionId==historic.Id,
+            "an explicit old-chat recall must still find the old chat");
+        Check(Find("麻烦你帮我再确认一下这个问题。\n上回漆木食盒当时的临时转运号是什么？",historic)?.SessionId==historic.Id,
+            "a long preamble cannot cancel recall");
+        Check(Find("漆木食盒临时转运号是 NEW-102。\n上回漆木食盒当时的临时转运号是什么？",historic)?.SessionId==historic.Id,
+            "explicit old source despite a related current record");
+        Check(ChatReferenceSearch.ParseFor("周五读书会在西楼。周五读书会当时的地点是哪里？",owner,[owner,source]).Count==0,
+            "the supplied event can be on the same line");
+        const string namedOrder="请按原先顺序复述周末场地交接这个对话的原话。每条写明经手人和交接的具体时间。缺少具体信息的部分统一标成待核。";
+        var weekend=Chat("周末场地交接","归还时间？","钥匙于下午三点四十二分交给保管员。");
+        Check(ChatReferenceSearch.ParseFor(namedOrder,owner,[owner,weekend]).Count>0,
+            "format instructions are not a substitute for a named chat");
+        Check(ChatReferenceSearch.ParseFor(namedOrder,owner,[owner]).Count>0,
+            "a missing source remains missing even with detailed output instructions");
+        const string suppliedInOrder="""
+            【拜访转写 01】客户先说明了现有设备的使用情况。
+            【拜访转写 02】随后约定下周补发资料，并由我跟进。
+            请按原先顺序整理成日报。
+            """;
+        var similarOld=Chat("上周拜访记录","客户说明了设备使用情况。","下周补发资料。");
+        Check(ChatReferenceSearch.ParseFor(suppliedInOrder,owner,[owner]).Count==0,
+            "supplied material with an ordering instruction must stay ordinary without a similar old chat");
+        Check(ChatReferenceSearch.ParseFor(suppliedInOrder,owner,[owner,similarOld]).Count==0,
+            "supplied material with an ordering instruction must not be mistaken for an old-chat reference");
+        const string suppliedAfterOrder="""
+            请依照原先次序整理成日报。
+            客户先说明了现有设备的使用情况。
+            随后约定下周补发资料，并由我跟进。
+            """;
+        Check(ChatReferenceSearch.ParseFor(suppliedAfterOrder,owner,[owner,similarOld]).Count==0,
+            "an ordering instruction before supplied material must stay ordinary");
+        var adjacentRecall=ChatReferenceSearch.ParseFor(
+            "请按照原先顺序整理。上回漆木食盒当时的临时转运号是什么？",owner,[owner,historic]);
+        Check(adjacentRecall.Any(intent=>ChatReferenceSearch.Automatic(owner,[historic],intent)?.SessionId==historic.Id),
+            "an adjacent explicit old-chat recall must remain eligible");
+        var handover="上午第一位同事领回钥匙，午后另一位同事归还临时证件。当天均已登记。\n";
+        Check(ChatReferenceSearch.ParseFor(handover+"按原来次序整理，保留现场原话。",owner,[owner,source]).Count==0,
+            "standalone handover must not bring in a previous source");
+        Check(ChatReferenceSearch.ParseFor(handover+"按原先顺序整理上次聊天里的分工。",owner,[owner]).Count>0,
+            "new material does not fill a missing old source in the same instruction");
+        Check(ChatReferenceSearch.ParseFor(handover+"按原先顺序复述上周读书会的时间。",owner,[owner,source]).Count>0,
+            "ordering cannot cancel a separate history cue in the same instruction");
     }
 }

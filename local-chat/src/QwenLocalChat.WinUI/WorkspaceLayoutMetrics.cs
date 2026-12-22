@@ -19,16 +19,27 @@ internal static class WorkspaceLayoutMetrics
     // At this card width, the English labels plus the native mode/overflow
     // controls no longer fit beside the primary button. Use the actual card,
     // since the navigation rail and the landing column vary independently.
+    private static double ExtraLabelWidth =>
+        Math.Max(0, ((ReadingTypography)Application.Current.Resources["ReadingTypeScale"]).UiFontSize - 14);
+
+    // A short stacked workbench must leave a frame or a line of source above
+    // the inspector. Extra UI size grows the two title and four label rows.
+    internal static bool CompactStudioCaptions(double height) =>
+        height < 510 + 12 * ExtraLabelWidth;
+
     internal static bool NeedsShortComposerLabels(double cardWidth) =>
-        UiLanguage.IsEnglish && cardWidth is > 0 and < 440;
+        UiLanguage.IsEnglish && cardWidth > 0 && cardWidth < 440 + 14 * ExtraLabelWidth;
 
     // 168 for the two compact selectors, 12 between columns, 32 for More,
     // 6 between actions, 96 for the primary button, 34 for padding and borders.
-    internal static bool StackComposerActions(double width) => width is > 0 and < 348;
+    // Reserve room for the compact action labels as the UI type grows. Height
+    // budgeting and the actual rows must always use the same breakpoint.
+    internal static bool StackComposerActions(double width) =>
+        width > 0 && width < 348 + 9 * ExtraLabelWidth;
 
-    internal static void ArrangeComposerActions(double width, Grid row, FrameworkElement tools, FrameworkElement submit)
+    internal static void ArrangeComposerActions(double width, Grid row, FrameworkElement tools, FrameworkElement submit, bool separateSubmit = false)
     {
-        bool stack = StackComposerActions(width);
+        bool stack = separateSubmit || StackComposerActions(width);
         int toolsRow = Grid.GetRow(tools);
         int targetRow = stack ? toolsRow + 1 : toolsRow;
         if (Grid.GetRow(submit) == targetRow) return;
@@ -53,6 +64,12 @@ internal static class WorkspaceLayoutMetrics
     internal static double CaptionHeight => Double("WindowCaptionHeight");
     internal static double LandingColumnPreferredWidth => Double("WorkspaceLandingColumnPreferredWidth");
     internal static double LandingColumnMaximumWidth => Double("WorkspaceLandingColumnMaximumWidth");
+
+    // Keep a broad preview at intermediate widths, and give long controls
+    // more room once there is space for both panels.
+    internal static double InspectorWidth(double availableWidth) =>
+        Double(availableWidth >= 1180 ? "WorkspaceWideInspectorWidth" : "WorkspaceInspectorWidth");
+    internal static double InspectorGap(double availableWidth) => availableWidth >= 1180 ? 20 : 14;
 
     internal static double LandingColumnWidth(double availableWidth)
     {

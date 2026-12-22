@@ -6,6 +6,7 @@ import time
 import json
 
 import close_prompt
+from overlay_theme import enter_video_studio
 import chat_recovery_menu
 import run
 from operations import wait_for_workspace
@@ -35,6 +36,7 @@ def check_editor(exe, desktop, page, collapse):
         try:
             if video:
                 client.click("VideoModeItem")
+                enter_video_studio(client)
             client.set_value(editor, "原草稿 A")
             client.click(expand)
             client.set_value("ExpandedEditorText", final_text)
@@ -62,6 +64,9 @@ def check_retry(exe, desktop):
         attachment = root / "修订通知.txt"
         attachment.write_text("报告会改为16:30", encoding="utf-8")
         def prepare(directory):
+            # Exercise the recent row on the persistent side rail explicitly.
+            layout = directory / "local-chat/data/reading-layout.json"
+            run.put(layout, {**run.get(layout), "NavigationDock": "left"})
             draft = dict(id="retry", isDefaultTitle=True, draftInput=prompt, draftAttachmentPaths=[str(attachment)])
             run.put(directory / "local-chat/data/sessions.json", dict(version=1, activeId="retry", sessions=[draft]))
         client = open_client(exe, root, desktop, prepare)

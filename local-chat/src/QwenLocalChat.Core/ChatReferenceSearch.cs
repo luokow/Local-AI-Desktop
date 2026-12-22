@@ -23,6 +23,12 @@ public static partial class ChatReferenceSearch
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex Mention = new(@"(?:^|[\s，,、；;])@(?<title>[\p{L}\p{N}_-]{1,100})(?=$|[\s，。，,:：；;、])",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+    private static readonly Regex OutputStatus = new(
+        @"^(?:待|未|已)(?:确认|核实|复核|处理|完成|回复|签收|付款|发货|审批)$",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex SourceTail = new(
+        @"^\s*(?:的)?(?:记录|对话|聊天|会话|资料|材料|内容|原文|设定|那(?:段|条|份)|里(?:那)?(?:段|条|份)?|里面)",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     public static ChatReferenceIntent? Parse(string text) => ParseAll(text).FirstOrDefault();
 
@@ -67,6 +73,8 @@ public static partial class ChatReferenceSearch
             var query = m.Groups["title"].Value.Trim();
             if (query.Length == 0 || new[] { "不", "别", "无需", "不用", "不要", "禁止", "无须", "请勿",
                 "不再", "并非", "不要再", "无需再", "不用再", "别再", "不必", "不必再", "不能", "不需要", "不应", "不准", "不许", "我没让你", "没让你", "don't", "do not" }.Any(s => leading.EndsWith(s, StringComparison.OrdinalIgnoreCase))) continue;
+            var sourceTail = SourceTail.IsMatch(text[end..]);
+            if (key == "用" && OutputStatus.IsMatch(query) && !sourceTail) continue;
             var joint = key is "和" or "与" or "、" or "及" or "以及";
             if (joint && (result.Count == 0 || (leading.Length != 0 && Purpose(leading) is null)
                 || leading.IndexOfAny(['。','！','？','\n'])>=0)) continue;
@@ -76,13 +84,18 @@ public static partial class ChatReferenceSearch
             var suffixStart = matches[stop - 1].Index + matches[stop - 1].Length;
             var suffixEnd = stop < matches.Length ? matches[stop].Index : text.Length;
             if (suffixEnd < suffixStart) continue;
+            // A possessive qualifier belongs to this named source. With another
+            // separately named source following it, do not let the later source's
+            // style cue erase the first source merely because its qualifier is new.
+            var separateFollowingSource = stop < matches.Length && ExplicitReferenceVerb(matches[stop].Groups["key"].Value);
+            var namesSource = sourceTail || separateFollowingSource && text[suffixStart..suffixEnd].TrimStart().StartsWith("的", StringComparison.Ordinal);
             string[] pieces = [.. text[suffixStart..suffixEnd].Split(['，',',','。','；',';','\r','\n'])];
             var before = leading.Split(['，',',','。','；',';','、','\n']).Last().Trim();
             var purpose = Purpose(pieces[0]) ?? Purpose(before)
                 ?? (matches.Length == 1 ? Purpose(text[end..]) : null)
                 ?? (key is "模仿" ? "style" : key is "采用" ? "decision" : "raw");
             if (key is "按" or "按照" or "根据" or "照" or "照着" or "参照" or "采用" or "用" or "取"
-                && purpose == "raw" && !Has(text,"对话","聊天","会话","上次")) continue;
+                && purpose == "raw" && !namesSource && !Has(text,"对话","聊天","会话","上次")) continue;
             var intent = new ChatReferenceIntent(query,purpose);
             if (!result.Contains(intent)) result.Add(intent);
         }
@@ -97,6 +110,13 @@ public static partial class ChatReferenceSearch
             : Has(s,"结论","决定","确认","确定","规则","定的","定下","约定","安排","定好","定稿","时间","地点","金额","价格","数量","事实","原计划","约在","什么地方","碰头","集合","位置","数据","结果","敲定","说好","拍板","谈好","哪天","几点","几号","日期","在哪","哪儿","多少","地址","名额","单价","报价","约好","decision"," time ","price","location","agreed") ? "decision"
             : Has(s,"原文","原话","逐字") ? "raw" : null;
     }
+
+    // Do not treat a later “用……” output value as another source. The
+    // possessive-material rule is only for a separately and explicitly named
+    // source that the user asks to reuse.
+    private static bool ExplicitReferenceVerb(string key) => key is
+        "参考" or "引用" or "借用" or "借鉴" or "借" or "采用" or "取" or "照" or "照着" or "沿用" or
+        "按照" or "按" or "根据" or "参照" or "套用" or "模仿" or "沿袭" or "取自" or "出自" or "refer to" or "quote" or "use";
 
     private static bool Has(string text, params string[] words)
         => words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));

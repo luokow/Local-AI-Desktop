@@ -1,6 +1,9 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using QwenLocalChat.Core;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace QwenLocalChat_WinUI;
 
@@ -10,7 +13,7 @@ public sealed partial class MainPage
     {
         if (_sessions.Active.Manuscript is not { HasWork:true } book) return;
         var count=book.Parts.Count;
-        var label=count>0 ? UiLanguage.Pick($"当前稿  {count} 段",$"Draft  {count} sections")
+        var label=count>0 ? UiLanguage.Pick($"当前稿 · {count} 段",$"Draft · {count} sections")
             : UiLanguage.Pick("当前稿可撤销","Undo draft change");
         var button=MaterialAction(label,"ReviewManuscript");
         button.Click+=ChatManuscriptMenu_Click;
@@ -70,20 +73,28 @@ public sealed partial class MainPage
             preview.PlaceholderText=UiLanguage.Pick("从不同轮次选取开头、表格和结尾。这里只保存摘录，原回答不会变。",
                 "Collect an opening, a table or a closing from different replies. The originals stay intact.");
             var picker=ChatChoice(UiLanguage.Pick("选中一段","Section"),"ManuscriptPart",[],"");
+            var partCards=Identify(new ListView
+            {
+                CanDragItems=true, CanReorderItems=true, AllowDrop=true, SelectionMode=ListViewSelectionMode.Single,
+                MaxHeight=180, IsItemClickEnabled=true,
+            },"ManuscriptPartCards");
             var provenance=Identify(ChatNote(""),"ManuscriptOrigin");
-            provenance.FontSize=12;
+            ReadingTypography.SetInterfaceSize(provenance, 12);
             provenance.Opacity=.84;
             var bodyNote=Identify(ChatNote(""),"ManuscriptCheck");
             var add=MaterialAction(UiLanguage.Pick("选段加入","Add excerpt"),"ManuscriptAdd");
             var undo=MaterialAction(UiLanguage.Pick("撤销一步","Undo"),"ManuscriptUndo");
             var origin=MaterialAction(UiLanguage.Pick("看原句","Source"),"ManuscriptSource");
+            var toVideo=MaterialAction(UiLanguage.Pick("用当前稿起视频草稿","Start video draft from current draft"),"CreateVideoDraftFromManuscript");
             var up=MaterialAction(UiLanguage.Pick("上移","Up"),"ManuscriptUp");
             var down=MaterialAction(UiLanguage.Pick("下移","Down"),"ManuscriptDown");
             var remove=MaterialAction(UiLanguage.Pick("移除这段","Remove section"),"ManuscriptRemove");
             var clear=MaterialAction(UiLanguage.Pick("清除当前稿和撤销记录…","Clear draft and undo history…"),"ManuscriptClear");
             var actions=new StackPanel {Orientation=Orientation.Horizontal,Spacing=7,Children={add,undo,origin}};
+            if (VideoModeItem.Visibility == Visibility.Visible) actions.Children.Add(toVideo);
             var ordering=new StackPanel {Orientation=Orientation.Horizontal,Spacing=7,Children={up,down,remove}};
             panel.Children.Add(actions);
+            panel.Children.Add(partCards);
             panel.Children.Add(picker);
             panel.Children.Add(provenance);
             panel.Children.Add(ordering);
@@ -105,6 +116,7 @@ public sealed partial class MainPage
                 dialog.IsPrimaryButtonEnabled=dialog.IsSecondaryButtonEnabled=origin.IsEnabled=hasText;
                 origin.Visibility=picker.Visibility=ordering.Visibility=provenance.Visibility=hasText ? Visibility.Visible : Visibility.Collapsed;
                 undo.IsEnabled=book.UndoLog.Count>0;
+                toVideo.IsEnabled=book.Parts.Count>0;
                 clear.Visibility=book.HasWork ? Visibility.Visible : Visibility.Collapsed;
                 up.IsEnabled=index>0;
                 down.IsEnabled=index+1<book.Parts.Count;
@@ -121,10 +133,51 @@ public sealed partial class MainPage
                 if (save) SaveManuscript(owner,book);
                 reloading=true;
                 picker.Items.Clear();
+                partCards.Items.Clear();
                 for (int i=0;i<book.Parts.Count;i++)
+                {
                     picker.Items.Add(new ComboBoxItem {Tag=i.ToString(),
                         Content=$"{i+1}    {ConversationSession.ShortTitle(book.Parts[i].Text,25)}"});
+                    var label=$"{i+1}    {ConversationSession.ShortTitle(book.Parts[i].Text,80)}";
+                    var card=Identify(new ListViewItem { Tag=book.Parts[i].Id, Content=label },"ManuscriptPartCard_"+book.Parts[i].Id);
+                    AutomationProperties.SetName(card,label);
+                    var partIndex=i;
+                    card.DoubleTapped+=(_,_)=>
+                    {
+                        index=partIndex;
+                        request="edit";
+                        dialog.Hide();
+                    };
+                    var menu=new MenuFlyout();
+                    void Command(string id,string text,Action action)
+                    {
+                        var item=new MenuFlyoutItem {Text=text};
+                        AutomationProperties.SetAutomationId(item,id+"_"+book.Parts[partIndex].Id);
+                        item.Click+=(_,_)=>action();
+                        menu.Items.Add(item);
+                    }
+                    Command("ManuscriptCardEdit",UiLanguage.Pick("编辑段落","Edit section"),()=>
+                    {
+                        index=partIndex; request="edit"; dialog.Hide();
+                    });
+                    Command("ManuscriptCardSource",UiLanguage.Pick("看原句","View source"),()=>
+                    {
+                        index=partIndex; request="source"; dialog.Hide();
+                    });
+                    Command("ManuscriptCardCopy",UiLanguage.Pick("复制文字","Copy text"),()=>
+                    {
+                        var package=new DataPackage();
+                        package.SetText(book.Parts[partIndex].Text);
+                        Clipboard.SetContent(package);
+                        bodyNote.Text=UiLanguage.Pick("已复制当前段落。","Current section copied.");
+                    });
+                    menu.Items.Add(new MenuFlyoutSeparator());
+                    Command("ManuscriptCardRemove",UiLanguage.Pick("移除这段","Remove section"),()=>ShowBook(book.Remove(partIndex),partIndex));
+                    card.ContextFlyout=menu;
+                    partCards.Items.Add(card);
+                }
                 picker.SelectedIndex=book.Parts.Count==0 ? -1 : Math.Clamp(at,0,book.Parts.Count-1);
+                partCards.SelectedIndex=picker.SelectedIndex;
                 reloading=false;
                 preview.Text=book.Text;
                 checks=ManuscriptChecks(owner,book);
@@ -134,8 +187,22 @@ public sealed partial class MainPage
             }
             void Open(string action){ request=action;dialog.Hide(); }
             picker.SelectionChanged+=(_,_)=>Update();
+            partCards.SelectionChanged+=(_,_) =>
+            {
+                if (!reloading && partCards.SelectedIndex >= 0 && picker.SelectedIndex != partCards.SelectedIndex)
+                    picker.SelectedIndex=partCards.SelectedIndex;
+            };
+            partCards.DragItemsCompleted+=(_,_) =>
+            {
+                if (reloading) return;
+                var ids=partCards.Items.OfType<ListViewItem>().Select(item => item.Tag as string ?? "").ToArray();
+                var selected=partCards.SelectedIndex;
+                try { ShowBook(book.Reorder(ids), selected); }
+                catch (InvalidOperationException error) { bodyNote.Text=error.Message; ShowBook(book,index,false); }
+            };
             add.Click+=(_,_)=>Open("add");
             origin.Click+=(_,_)=>Open("source");
+            toVideo.Click+=(_,_)=>Open("video");
             clear.Click+=(_,_)=>Open("clear");
             up.Click+=(_,_)=>ShowBook(book.Move(index,-1),index-1);
             down.Click+=(_,_)=>ShowBook(book.Move(index,1),index+1);
@@ -158,6 +225,12 @@ public sealed partial class MainPage
                     SaveManuscript(owner,book.Append(picked));
                     index=book.Parts.Count;
                 }
+                continue;
+            }
+            if (request=="edit" && book.Parts.Count>0)
+            {
+                var edited=await EditManuscriptPartAsync(owner,book,Math.Clamp(index,0,book.Parts.Count-1));
+                if (edited!=book && Active()) SaveManuscript(owner,edited);
                 continue;
             }
             if (request=="clear")
@@ -186,6 +259,12 @@ public sealed partial class MainPage
                 current.IsReadOnly=true;
                 sourcePanel.Children.Add(current);
                 await ChatDialog(UiLanguage.Pick("对照原句","Compare source"),sourcePanel,UiLanguage.Pick("返回稿件","Back")).ShowAsync();
+                continue;
+            }
+            if (request=="video")
+            {
+                var source=ManuscriptSource(book);
+                if (source is not null && CreateVideoDraftFromChat(owner, source, book.Text)) return;
                 continue;
             }
             if (result==ContentDialogResult.Primary)

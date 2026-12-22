@@ -22,6 +22,7 @@ public sealed record VideoFilmPlan(string Id, string Original, VideoScene[] Scen
 {
     [JsonIgnore] public int Next => Array.FindIndex(Scenes, s => s.ClipId is null);
     [JsonIgnore] public double Duration => Scenes.Sum(s => s.Seconds);
+    public int ShotAt(double seconds) => Cuts.Count(cut => cut <= seconds + .001) + 1;
     [JsonIgnore] public double[] Cuts
     {
         get
@@ -210,6 +211,10 @@ public sealed record VideoCue(string Text, double Start, double End, string? Pat
 public sealed record VideoStory(string Original, VideoScene[] Scenes, VideoFinish Finish,
     VideoEditReason Error = VideoEditReason.None)
 {
+    // Preserve the planner's original shared and finishing directions through a card edit.
+    public string? SharedDirections { get; init; }
+    public string? FinishingDirections { get; init; }
+
     private static Regex Rule(string value) => new(value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(100));
     private static readonly Regex Single = Rule(@"一镜到底|不(?:用|要|许)?(?:自动)?(?:分镜|拆分|切镜头|分段)|单镜头|只有一镜|\b(?:one continuous (?:take|shot)|single (?:take|shot)|do not split|no cuts)\b");
@@ -450,6 +455,10 @@ public sealed record VideoStory(string Original, VideoScene[] Scenes, VideoFinis
             lines.AddRange(shared);
             shots[i] = new(action, string.Join("\n", lines), total/length+(i<total%length ? 1 : 0), ChangePlace:move && !change && !SwitchSubject.IsMatch(action));
         }
-        return new(request, shots, finish);
+        return new(request, shots, finish)
+        {
+            SharedDirections = shared.Count > 0 ? string.Join("，", shared) : null,
+            FinishingDirections = parsed.Instructions
+        };
     }
 }

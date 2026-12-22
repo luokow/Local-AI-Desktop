@@ -1,0 +1,1050 @@
+{
+  "schema_version": 1,
+  "groups": [
+    {
+      "id": "reviews",
+      "owner": "汉化复核与独立工具",
+      "shared_relation": "客户端内由 ReviewSession 承载，沿用原生窗口和公共资源。",
+      "independent_purpose": "保留各副本、编辑器及独立脚本的运行方式。",
+      "real_window": "tests/WorkspaceWindowProbe/native_review.py"
+    },
+    {
+      "id": "dialogs",
+      "owner": "各工作区和设置的调用方",
+      "shared_relation": "弹窗共享应用主题资源、主次操作层级和键盘焦点。",
+      "independent_purpose": "保留各任务的取消、确认和持久化范围。",
+      "real_window": "tests/WorkspaceWindowProbe/overlay_theme.py"
+    },
+    {
+      "id": "popups",
+      "owner": "各工作区和设置的调用方",
+      "shared_relation": "菜单和浮层共享弹出层表面、边框、文字与反馈。",
+      "independent_purpose": "保留局部选择和命令对象，不跨工作区写入。",
+      "real_window": "tests/WorkspaceWindowProbe/overlay_theme.py"
+    },
+    {
+      "id": "settings-navigation",
+      "owner": "设置页",
+      "shared_relation": "选择器与对应内容区成对出现，维持设置列宽和窄窗可达性。",
+      "independent_purpose": "每个分区保留自己的偏好和保存范围。",
+      "real_window": "tests/WorkspaceWindowProbe/settings_layout.py"
+    },
+    {
+      "id": "shell",
+      "owner": "三工作区共用壳层",
+      "shared_relation": "页面、用户控件和覆盖层保持既有工作区几何、文字和可达性。",
+      "independent_purpose": "保留对应任务状态和关闭语义。",
+      "real_window": "tests/WorkspaceWindowProbe/run.py"
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "user-control-3eb09be0a0e2",
+      "path": "ActivityDrawer.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "xaml-flyout-c60d8e8aec2e",
+      "path": "AppearanceSettingsView.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-c6e7cda3bda1",
+      "path": "AppearanceSettingsView.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-7256f14c628f",
+      "path": "AppearanceSettingsView.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout [occurrence 3]",
+      "group": "popups"
+    },
+    {
+      "id": "user-control-bec21ba50859",
+      "path": "AppearanceSettingsView.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-a2a8636799bb",
+      "path": "AppearanceSettingsView.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"StyleEditor\"",
+      "group": "shell"
+    },
+    {
+      "id": "content-dialog-815cb3460c24",
+      "path": "AppearanceSettingsView.xaml.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-708fb3a19d14",
+      "path": "AppearanceSettingsView.xaml.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "flyout-306a5618297f",
+      "path": "AppearanceSettingsView.xaml.cs",
+      "kind": "flyout",
+      "locator": "new Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "review-entry-53306b812290",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "review-entry",
+      "locator": "HanhuaCommand.ReviewStory(",
+      "group": "reviews"
+    },
+    {
+      "id": "review-entry-5dc939c26bcc",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "review-entry",
+      "locator": "HanhuaCommand.ReviewScreenshot(",
+      "group": "reviews"
+    },
+    {
+      "id": "review-entry-96656482b2d2",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "review-entry",
+      "locator": "HanhuaCommand.ReviewImage(",
+      "group": "reviews"
+    },
+    {
+      "id": "review-entry-a9138602b700",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "review-entry",
+      "locator": "HanhuaCommand.ReviewGame(",
+      "group": "reviews"
+    },
+    {
+      "id": "content-dialog-cb0743a8875d",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-850aa8cece6a",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "dialog-factory-call",
+      "locator": "GameDialogAsync(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-2ec90b6b8ed8",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "dialog-factory-call",
+      "locator": "GameDialogAsync( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-f4b428e58e34",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "dialog-factory-call",
+      "locator": "GameDialogAsync( [occurrence 3]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-8f330b4e3205",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "dialog-factory-call",
+      "locator": "GameDialogAsync( [occurrence 4]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-e3439aa94fe9",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "dialog-factory-call",
+      "locator": "GameDialogAsync( [occurrence 5]",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-65f6e85231f4",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "content-dialog-21baaf30d1ee",
+      "path": "HanhuaPanel.VisualReview.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "xaml-menu-flyout-e3e85af9e4b7",
+      "path": "HanhuaPanel.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-menu-flyout-0afe86a9dfe3",
+      "path": "HanhuaPanel.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-cd24b5c3373c",
+      "path": "HanhuaPanel.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "user-control-e560e12b5a93",
+      "path": "HanhuaPanel.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-effc2e0a2f12",
+      "path": "HanhuaPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"DuplicateConfirmBar\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-9261e78b6d0c",
+      "path": "HanhuaPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Grid x:Name=\"DuplicateConfirmGrid\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-7844c06d9048",
+      "path": "HanhuaPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"HanhuaGlossaryEditor\"",
+      "group": "shell"
+    },
+    {
+      "id": "dialog-factory-call-f4b6c342c1c7",
+      "path": "MainPage.ChatFiles.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "flyout-fa9571caddc0",
+      "path": "MainPage.InlineEditors.cs",
+      "kind": "flyout",
+      "locator": "new Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "dialog-factory-call-8fec60c63300",
+      "path": "MainPage.Manuscript.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-4347decfefb3",
+      "path": "MainPage.Manuscript.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-360934dd6a33",
+      "path": "MainPage.Manuscript.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-76ef00f55743",
+      "path": "MainPage.Manuscript.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 4]",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-4a0f6aded3af",
+      "path": "MainPage.Manuscript.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "dialog-factory-call-d1d37ed38f25",
+      "path": "MainPage.ManuscriptReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-fed6417e7493",
+      "path": "MainPage.ManuscriptReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-e3d5a5be2955",
+      "path": "MainPage.Navigation.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-db9f69bff80a",
+      "path": "MainPage.Navigation.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "dialog-factory-call-02b41a7554e5",
+      "path": "MainPage.Passage.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-e955acb8e21d",
+      "path": "MainPage.Progress.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-c4d85c4eff12",
+      "path": "MainPage.Progress.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "content-dialog-factory-6c4e1bd814b7",
+      "path": "MainPage.References.cs",
+      "kind": "content-dialog-factory",
+      "locator": "ContentDialog ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-b5a21e4e78f6",
+      "path": "MainPage.References.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-59e8eb9e9c01",
+      "path": "MainPage.References.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-1e3d4bd9108e",
+      "path": "MainPage.References.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-81ade76d8b70",
+      "path": "MainPage.Revisions.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-deaff1d4212a",
+      "path": "MainPage.Revisions.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-e26d216181a7",
+      "path": "MainPage.Revisions.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-4c849079d102",
+      "path": "MainPage.Rules.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-95f2f903574b",
+      "path": "MainPage.Rules.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-da25acfd187d",
+      "path": "MainPage.Rules.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-310d0f1d761f",
+      "path": "MainPage.Rules.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 4]",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-b671c0af48c3",
+      "path": "MainPage.Rules.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "dialog-factory-call-e56ab7bd3320",
+      "path": "MainPage.SourceReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-a123a1559028",
+      "path": "MainPage.SourceReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-a7da877a80d1",
+      "path": "MainPage.Starters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "dialog-factory-call-2e6a40c69bb6",
+      "path": "MainPage.Starters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-64764c42e77b",
+      "path": "MainPage.Starters.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-3751d90dca68",
+      "path": "MainPage.Starters.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "dialog-factory-call-1da0098bcff1",
+      "path": "MainPage.ThreadEdits.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "popup-4d95ba1e7ef0",
+      "path": "MainPage.TranscriptScrolling.cs",
+      "kind": "popup",
+      "locator": "new Popup",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-c307fcced3e2",
+      "path": "MainPage.Welcome.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-ecef59f8596b",
+      "path": "MainPage.Welcome.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "dialog-factory-call-de354f0f9c54",
+      "path": "MainPage.WorkspaceModules.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-cc1ec6ad1fe7",
+      "path": "MainPage.WorkspaceModules.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-menu-flyout-b109c1da12a6",
+      "path": "MainPage.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-menu-flyout-494cfecb341b",
+      "path": "MainPage.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-fdd3cb288f44",
+      "path": "MainPage.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-1ed399acc609",
+      "path": "MainPage.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "page-08e14a9a02a2",
+      "path": "MainPage.xaml",
+      "kind": "page",
+      "locator": "<Page",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-669bd02ff80e",
+      "path": "MainPage.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Grid x:Name=\"ExpandedEditorOverlay\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-66715adcd398",
+      "path": "MainPage.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"ExpandedEditorContent\"",
+      "group": "shell"
+    },
+    {
+      "id": "overlay-c589d0f720c5",
+      "path": "MainPage.xaml",
+      "kind": "overlay",
+      "locator": "x:Name=\"ExpandedEditorOverlay\"",
+      "group": "shell"
+    },
+    {
+      "id": "overlay-72f9034d4d59",
+      "path": "MainPage.xaml",
+      "kind": "overlay",
+      "locator": "x:Name=\"ClosePromptOverlay\"",
+      "group": "shell"
+    },
+    {
+      "id": "dialog-factory-call-adc07f2a2350",
+      "path": "MainPage.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "menu-flyout-ff1ddd4ff20b",
+      "path": "MainPage.xaml.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-e1b327580b75",
+      "path": "MainPage.xaml.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "window-c1c9653ed242",
+      "path": "MainWindow.xaml",
+      "kind": "window",
+      "locator": "<Window",
+      "group": "shell"
+    },
+    {
+      "id": "native-window-c54755ac636b",
+      "path": "MainWindow.xaml.cs",
+      "kind": "native-window",
+      "locator": "class MainWindow : Window",
+      "group": "shell"
+    },
+    {
+      "id": "content-dialog-cae3340d1c0b",
+      "path": "ReviewSession.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "native-window-5d90465c7f58",
+      "path": "ReviewWindow.cs",
+      "kind": "native-window",
+      "locator": "class ReviewWindow : Window",
+      "group": "reviews"
+    },
+    {
+      "id": "flyout-02ad5d998df2",
+      "path": "RuntimeSettingsPanel.Profiles.cs",
+      "kind": "flyout",
+      "locator": "new Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "user-control-3e63f731cb03",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "settings-selector-bb02c0dea7c7",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelGeneralSettingsSectionItem\" x:Name=\"GeneralSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-selector-1b320deff8dc",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelTextSettingsSectionItem\" x:Name=\"TextSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-selector-eeca0a554d9f",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelVideoSettingsSectionItem\" x:Name=\"VideoSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-selector-55d581175452",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelHanhuaSettingsSectionItem\" x:Name=\"HanhuaSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-selector-47b67177694c",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelReadingSettingsSectionItem\" x:Name=\"ReadingSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-selector-ce7672a70f5b",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelAppearanceSettingsSectionItem\" x:Name=\"AppearanceSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-selector-170db468408b",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Uid=\"RuntimeSettingsPanelStarterSettingsSectionItem\" x:Name=\"StarterSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-e6726ab4f296",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"GeneralSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-5d625b15da25",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"TextSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-c1ce4f2efc57",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"VideoSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-5e58316d8dde",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"HanhuaSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-b185f2ff369b",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"ReadingSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-ad4d2ee75471",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"AppearanceSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-bb9c0bfcae83",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"StarterSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "embedded-editor-confirm-4b5d535c7d72",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Grid x:Name=\"ReadingDisplayEditorGrid\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-cf0858966d93",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"DiscardConfirmBar\"",
+      "group": "shell"
+    },
+    {
+      "id": "user-control-928d22e0842a",
+      "path": "StarterSettingsView.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-828cf80e0ff2",
+      "path": "StarterSettingsView.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"StarterDeleteConfirm\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-eb3cb9ea27b0",
+      "path": "StarterSettingsView.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"StarterRestoreConfirm\"",
+      "group": "shell"
+    },
+    {
+      "id": "content-dialog-subclass-053656482a04",
+      "path": "VideoClipEditDialog.cs",
+      "kind": "content-dialog-subclass",
+      "locator": "class VideoClipEditDialog : ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "content-dialog-9d47daef3c15",
+      "path": "VideoGenerationPanel.HistoryVisual.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "content-dialog-e212159efed5",
+      "path": "VideoGenerationPanel.VisualEditing.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "content-dialog-fa652e7952a1",
+      "path": "VideoGenerationPanel.VisualEditing.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog [occurrence 2]",
+      "group": "dialogs"
+    },
+    {
+      "id": "xaml-flyout-75269decc59c",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-44c7b3f4a007",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-2914f5a2a12f",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout [occurrence 3]",
+      "group": "popups"
+    },
+    {
+      "id": "user-control-f9a4d9d4112a",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-23b1f30dc965",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<StackPanel x:Name=\"VideoLoraEditor\"",
+      "group": "shell"
+    },
+    {
+      "id": "overlay-013b9815b7b3",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "overlay",
+      "locator": "x:Name=\"VideoWorkflowOverlay\"",
+      "group": "shell"
+    },
+    {
+      "id": "content-dialog-63f22ba1159f",
+      "path": "VideoGenerationPanel.xaml.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "user-control-e1bb58e18b76",
+      "path": "VideoPromptTemplatePicker.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "content-dialog-subclass-5e83c3b3db7f",
+      "path": "VideoReviewDialog.cs",
+      "kind": "content-dialog-subclass",
+      "locator": "class VideoReviewDialog : ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "content-dialog-d5c5d55e7e68",
+      "path": "WorkspaceConfirmation.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs"
+    },
+    {
+      "id": "user-control-7c39b288dc9b",
+      "path": "WorkspaceIntroduction.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "menu-flyout-4b1e398ad1ce",
+      "path": "WorkspaceIntroduction.xaml.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
+      "id": "user-control-888e8827b8e2",
+      "path": "WorkspaceRecoveryView.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-5043d1a2ddb1",
+      "path": "WorkspaceRecoveryView.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<StackPanel x:Name=\"Confirmation\"",
+      "group": "shell"
+    },
+    {
+      "id": "user-control-e7ba83f310c2",
+      "path": "WorkspaceResizeBar.xaml",
+      "kind": "user-control",
+      "locator": "<UserControl",
+      "group": "shell"
+    },
+    {
+      "id": "tool-window-f00d1ea597f6",
+      "path": "../hanhua/tools/character_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-aa6f9fd1fd8b",
+      "path": "../hanhua/tools/game_advisor_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-75acb36bb2ff",
+      "path": "../hanhua/tools/game_assistant.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-b6014f75bada",
+      "path": "../hanhua/tools/image_region_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-db40a716ecfd",
+      "path": "../hanhua/tools/image_region_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel [occurrence 2]",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-9ff4ccc0641a",
+      "path": "../hanhua/tools/image_text_review.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-65b54a8de14d",
+      "path": "../hanhua/tools/memory_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-10dfae6f7bf6",
+      "path": "../hanhua/tools/one_click_rm.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-d69dc429d8c9",
+      "path": "../hanhua/tools/one_click_unity.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-ca1e1e02d85f",
+      "path": "../hanhua/tools/player_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-19ce082fa3c7",
+      "path": "../hanhua/tools/quality_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-10a36c86b8df",
+      "path": "../hanhua/tools/rm_text_review.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-d6f61cbdde27",
+      "path": "../hanhua/tools/rm_ui_editor.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-628dc6baca7f",
+      "path": "../hanhua/tools/rm_version_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-4e76facda288",
+      "path": "../hanhua/tools/story_edition_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-bdd24ce237af",
+      "path": "../hanhua/tools/story_external.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-1ba041f380b5",
+      "path": "../hanhua/tools/story_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-9a1f3a7b0cf2",
+      "path": "../hanhua/tools/story_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel [occurrence 2]",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-f7f0fc510c6c",
+      "path": "../hanhua/tools/story_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel [occurrence 3]",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-77d7b18d257c",
+      "path": "../hanhua/tools/story_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel [occurrence 4]",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-aa407afb5f5a",
+      "path": "../hanhua/tools/vision_window.py",
+      "kind": "tool-window",
+      "locator": "Tk",
+      "group": "reviews"
+    },
+    {
+      "id": "tool-window-57fa5034ed8a",
+      "path": "../hanhua/tools/vision_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews"
+    }
+  ]
+}

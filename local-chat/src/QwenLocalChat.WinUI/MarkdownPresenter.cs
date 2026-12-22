@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
 
@@ -13,6 +14,7 @@ public sealed class MarkdownPresenter : Grid
 {
     private readonly RichTextBlock _content;
     private readonly List<TableLayout> _tableLayouts = [];
+    private IReadOnlyList<MarkdownBlock> _renderedBlocks = [];
     private string _markdown = string.Empty;
 
     private static readonly DependencyProperty CodeCopyTextProperty = DependencyProperty.RegisterAttached(
@@ -40,17 +42,25 @@ public sealed class MarkdownPresenter : Grid
     private static void SetCodeCopyText(DependencyObject target, string text)
         => target.SetValue(CodeCopyTextProperty, text);
 
+    // Only normal transcript prose follows the display type ramp. Tables,
+    // quoted code, headings, manual reading settings and other hosts keep
+    // their own typography.
+    public static readonly DependencyProperty RoleProperty = DependencyProperty.Register(
+        nameof(Role), typeof(string), typeof(MarkdownPresenter), new PropertyMetadata("", OnBodyFontSizeChanged));
+    public string Role { get => (string)GetValue(RoleProperty); set => SetValue(RoleProperty, value); }
+    private bool _smallReadingColumn;
+
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(
         nameof(Text), typeof(string), typeof(MarkdownPresenter), new PropertyMetadata(string.Empty, OnTextChanged));
 
     public static readonly DependencyProperty BodyFontSizeProperty = DependencyProperty.Register(
-        nameof(BodyFontSize), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(14d, OnBodyFontSizeChanged));
+        nameof(BodyFontSize), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(17d, OnBodyFontSizeChanged));
 
     public static readonly DependencyProperty BodyLineHeightProperty = DependencyProperty.Register(
-        nameof(BodyLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(22d, OnBodyFontSizeChanged));
+        nameof(BodyLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(33d, OnBodyFontSizeChanged));
 
     public static readonly DependencyProperty ParagraphLineHeightProperty = DependencyProperty.Register(
-        nameof(ParagraphLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(22d, OnBodyFontSizeChanged));
+        nameof(ParagraphLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(33d, OnBodyFontSizeChanged));
 
     public static readonly DependencyProperty WrapCodeProperty = DependencyProperty.Register(
         nameof(WrapCode), typeof(bool), typeof(MarkdownPresenter), new PropertyMetadata(false, OnBodyFontSizeChanged));
@@ -65,7 +75,16 @@ public sealed class MarkdownPresenter : Grid
         };
         WatchSelection(_content);
         Children.Add(_content);
-        SizeChanged += (_, _) => FitTableViewports();
+        SizeChanged += (_, _) =>
+        {
+            FitTableViewports();
+            // Use the window's reading area, not the width of a short question.
+            if (XamlRoot is null || string.IsNullOrEmpty(Role)) return;
+            bool small = XamlRoot.Size.Width <= 650;
+            if (small == _smallReadingColumn) return;
+            _smallReadingColumn = small;
+            Render(forceFullRebuild: true);
+        };
     }
 
     internal event Action<MarkdownPresenter, RichTextBlock>? PassageChanged;
@@ -118,14 +137,31 @@ public sealed class MarkdownPresenter : Grid
     }
 
     private static void OnBodyFontSizeChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
-        => ((MarkdownPresenter)sender).Render();
+        => ((MarkdownPresenter)sender).Render(forceFullRebuild: true);
 
-    private void Render()
+    private void Render(bool forceFullRebuild = false)
     {
-        _content.Blocks.Clear();
-        _tableLayouts.Clear();
         var blocks = MarkdownPresentation.Parse(_markdown);
-        for (var index = 0; index < blocks.Count; index++)
+        var reusableBlocks = forceFullRebuild
+            ? 0
+            : MarkdownPresentation.StablePrefixBlockCount(_renderedBlocks, blocks);
+        // Consecutive table rows occupy a single paragraph and a single viewport.
+        var paragraphs = 0;
+        var tables = 0;
+        for (var i = 0; i < reusableBlocks; i++)
+        {
+            if (blocks[i].Kind == MarkdownBlockKind.TableRow)
+            {
+                if (i > 0 && blocks[i - 1].Kind == MarkdownBlockKind.TableRow) continue;
+                tables++;
+            }
+            paragraphs++;
+        }
+        if (paragraphs == 0) _content.Blocks.Clear();
+        else while (_content.Blocks.Count > paragraphs) _content.Blocks.RemoveAt(_content.Blocks.Count - 1);
+        if (_tableLayouts.Count > tables) _tableLayouts.RemoveRange(tables, _tableLayouts.Count - tables);
+
+        for (var index = reusableBlocks; index < blocks.Count; index++)
         {
             if (blocks[index].Kind != MarkdownBlockKind.TableRow)
             {
@@ -140,12 +176,15 @@ public sealed class MarkdownPresenter : Grid
                 index++;
             }
             index--;
-            _content.Blocks.Add(CreateTableParagraph(rows));
+            var table = CreateTableParagraph(rows);
+            _tableLayouts.Add(table.Layout);
+            _content.Blocks.Add(table.Paragraph);
         }
+        _renderedBlocks = blocks;
         FitTableViewports();
     }
 
-    private Paragraph CreateTableParagraph(IReadOnlyList<MarkdownBlock> rows)
+    private (Paragraph Paragraph, TableLayout Layout) CreateTableParagraph(IReadOnlyList<MarkdownBlock> rows)
     {
         var table = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         var columnCount = rows.Max(row => row.Cells?.Count ?? 0);
@@ -187,6 +226,8 @@ public sealed class MarkdownPresenter : Grid
         var topScrollbar = new ScrollBar
         {
             Orientation = Orientation.Horizontal,
+            // This standalone bar has no ScrollViewer to enable pointer hit testing.
+            IndicatorMode = ScrollingIndicatorMode.MouseIndicator,
             Height = 12,
             Margin = new Thickness(0, 0, 0, 2),
             Visibility = Visibility.Collapsed,
@@ -204,6 +245,7 @@ public sealed class MarkdownPresenter : Grid
         host.Children.Add(scroller);
 
         var layout = new TableLayout(table, scroller, topScrollbar, host, naturalWidths, codeColumns);
+        ConfigureHorizontalReading(scroller, topScrollbar);
         topScrollbar.ValueChanged += (_, args) =>
         {
             if (!layout.Syncing) scroller.ChangeView(args.NewValue, null, null, disableAnimation: true);
@@ -211,12 +253,88 @@ public sealed class MarkdownPresenter : Grid
         scroller.ViewChanged += (_, _) => UpdateTopScrollbar(layout);
         scroller.SizeChanged += (_, _) => UpdateTopScrollbar(layout);
         scroller.Loaded += (_, _) => UpdateTopScrollbar(layout);
-        _tableLayouts.Add(layout);
         ApplyTableViewport(layout, ActualWidth);
 
         var paragraph = new Paragraph { Margin = new Thickness(20 * rows[0].ListDepth, 2, 0, 10) };
         paragraph.Inlines.Add(new InlineUIContainer { Child = host });
-        return paragraph;
+        return (paragraph, layout);
+    }
+
+    internal static ScrollViewer? FindHorizontalReadingArea(DependencyObject? source)
+    {
+        ScrollViewer? area = null;
+        for (var node = source; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is ScrollBar or ButtonBase) return null;
+            if (node is MarkdownPresenter) return area;
+            if (node is not ScrollViewer viewer) continue;
+            if (viewer.HorizontalScrollMode != ScrollMode.Enabled || viewer.ScrollableWidth <= 0.5) return null;
+            area = viewer;
+        }
+        return null;
+    }
+
+    private static void ConfigureHorizontalReading(ScrollViewer view, ScrollBar? topBar = null)
+    {
+        PointerRoutedEventArgs? passing = null;
+        UIElement? surface = null;
+        ScrollBar? bottomBar = null;
+
+        static void SetHint(ScrollBar? bar, string? hint)
+        {
+            if (bar is null) return;
+            var current = ToolTipService.GetToolTip(bar) as ToolTip;
+            if (Equals(current?.Content, hint)) return;
+            if (current is not null) current.IsOpen = false;
+            ToolTipService.SetToolTip(bar, hint is null ? null : new ToolTip { Content = hint, PlacementTarget = bar });
+        }
+
+        void UpdateHint()
+        {
+            var hint = view.ScrollableWidth > 0.5
+                ? UiLanguage.Pick("按住 Shift，用滚轮左右查看", "Hold Shift and use the mouse wheel to scroll horizontally")
+                : null;
+            SetHint(topBar, hint);
+            SetHint(bottomBar, hint);
+            AutomationProperties.SetHelpText(view, hint ?? string.Empty);
+        }
+
+        // WinUI maps a vertical wheel to the only enabled axis. Bypass just this
+        // viewer, then let the transcript handle the original event and inertia.
+        void BeforeViewer(object sender, PointerRoutedEventArgs e)
+        {
+            if (e.KeyModifiers != Windows.System.VirtualKeyModifiers.None ||
+                e.GetCurrentPoint(view).Properties.IsHorizontalMouseWheel) return;
+            passing = e;
+            e.Handled = true;
+        }
+
+        view.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (!ReferenceEquals(passing, e)) return;
+            passing = null;
+            e.Handled = false;
+        }), handledEventsToo: true);
+
+        view.Loaded += (_, _) =>
+        {
+            if (surface is not null) surface.PointerWheelChanged -= BeforeViewer;
+            surface = VisualTreeHelper.GetChildrenCount(view) > 0 ? VisualTreeHelper.GetChild(view, 0) as UIElement : null;
+            if (surface is not null) surface.PointerWheelChanged += BeforeViewer;
+            bottomBar = FindHorizontalBar(view);
+            UpdateHint();
+        };
+        view.RegisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty, (_, _) => UpdateHint());
+    }
+
+    private static ScrollBar? FindHorizontalBar(DependencyObject element)
+    {
+        if (element is ScrollBar { Orientation: Orientation.Horizontal } bar) return bar;
+        // Look only in the template, never walk the rows of a large table.
+        if (element is ScrollContentPresenter) return null;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            if (FindHorizontalBar(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+        return null;
     }
 
     private RichTextBlock CreateCell(IReadOnlyList<MarkdownInline> inlines, bool isHeader)
@@ -294,6 +412,20 @@ public sealed class MarkdownPresenter : Grid
             excess -= reduction;
             if (excess <= 0) break;
         }
+        // Round shared column edges, not each width independently. At 150% a
+        // fitted table otherwise acquires a one-pixel horizontal scroll range.
+        if (excess <= 0 && XamlRoot is { } root)
+        {
+            var scale = root.RasterizationScale;
+            double edge = 0, previous = 0;
+            for (var i = 0; i < widths.Length; i++)
+            {
+                edge += widths[i];
+                var rounded = Math.Round(edge * scale) / scale;
+                widths[i] = rounded - previous;
+                previous = rounded;
+            }
+        }
         SetColumnWidths(layout.Table, widths);
     }
 
@@ -335,6 +467,17 @@ public sealed class MarkdownPresenter : Grid
             FontSize = BodyFontSize,
             LineHeight = EffectiveParagraphLineHeight,
         };
+
+        if (block.Kind == MarkdownBlockKind.Paragraph && block.ListDepth == 0 && Role is "reply" or "question"
+            && BodyFontSize == ReadingLayoutPreferences.SafeDefaults.BodyFontSize
+            && Math.Abs(EffectiveParagraphLineHeight - ReadingTypography.ParagraphHeight(ReadingLayoutPreferences.SafeDefaults)) < .01)
+        {
+            bool answer = Role == "reply";
+            paragraph.FontSize = _smallReadingColumn ? 15 : answer ? 19 : 17;
+            paragraph.LineHeight = paragraph.FontSize * (answer ? 1.95 : 1.8);
+            if (answer) paragraph.FontFamily = new FontFamily("SimSun, Microsoft YaHei UI");
+            else paragraph.Margin = new Thickness(0);
+        }
 
         switch (block.Kind)
         {
@@ -402,6 +545,7 @@ public sealed class MarkdownPresenter : Grid
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         AutomationProperties.SetName(viewport, WrapCode ? UiLanguage.Pick("可换行代码块", "Wrapped code block") : UiLanguage.Pick("可横向滚动代码块", "Horizontally scrollable code block"));
+        if (!WrapCode) ConfigureHorizontalReading(viewport);
 
         var copyCodeButton = new MessageCopyButton
         {

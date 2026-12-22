@@ -160,6 +160,115 @@ class TranslationQualityTests(unittest.TestCase):
         self.assertEqual(2, report["summary"]["attention"])
         self.assertEqual({"echo"}, {row["reason"] for row in report["items"]})
 
+    def test_local_game_rejects_lost_codes_before_a_good_line(self):
+        source = r"\I[3]切符を\V[4]枚ください。"
+        moved = "%1に%2を渡して。"
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(translate_direct, "load_local", return_value=("http://local", "", "local-json")),
+            patch.object(local_qwen, "probe", return_value=(True, "")),
+            patch.object(local_qwen, "fill_chunk", return_value=1),
+            patch.object(local_qwen, "post_chat", side_effect=[
+                {"choices": [{"message": {"content": json.dumps([text])}}]}
+                for text in ("请给我车票。", "请将%2交给%1。", "请打开门。")
+            ]) as request,
+        ):
+            data = {source: "", moved: "", "扉を開けてください。": ""}
+            dest = Path(folder) / "ManualTransFile.json"
+            translate_direct.translate_mapping(data, dest, engine="local", contexts={}, defer_control_errors=True)
+            report = json.loads((dest.parent / "translation-quality.json").read_text("utf8"))
+        self.assertEqual(3, request.call_count)
+        self.assertEqual(["", "请将%2交给%1。", "请打开门。"], list(data.values()))
+        self.assertEqual("control", report["items"][0]["reason"])
+        self.assertEqual({"total": 3, "valid": 2, "attention": 1}, report["summary"])
+
+    def test_control_only_batches_stay_reviewable(self):
+        protected = [fr"\I[{n}]鍵をくれ。" for n in range(4)]
+        for tail, prior in ((["扉を開けて。"], {}), ([], {}), ([], {"帰ろう。": "回去吧。"})):
+            with (
+                self.subTest(tail=tail, prior=prior),
+                tempfile.TemporaryDirectory() as folder,
+                patch.object(translate_direct, "load_local", return_value=("http://local", "", "local-json")),
+                patch.object(local_qwen, "probe", return_value=(True, "")),
+                patch.object(local_qwen, "fill_chunk", return_value=1),
+                patch.object(local_qwen, "post_chat", side_effect=[
+                    {"choices": [{"message": {"content": json.dumps([text])}}]}
+                    for text in ["把钥匙给我。"] * 4 + ["请开门。"]
+                ]) as request,
+            ):
+                dest = Path(folder) / "table.json"
+                data = {**prior, **dict.fromkeys(protected + tail, "")}
+                translate_direct.translate_mapping(data, dest, engine="local", contexts={}, defer_control_errors=True)
+                saved = json.loads(dest.read_text("utf8"))
+                report = json.loads((dest.parent / "translation-quality.json").read_text("utf8"))
+                self.assertEqual(4 + len(tail), request.call_count)
+                self.assertEqual({**prior, **dict.fromkeys(protected, ""), **({tail[0]: "请开门。"} if tail else {})}, saved)
+                self.assertEqual(protected, [r["source"] for r in report["items"] if r["reason"] == "control"])
+                self.assertEqual({"total": 4 + len(tail), "valid": len(tail), "attention": 4}, report["summary"])
+
+    def test_control_batches_do_not_reset_unrelated_failures(self):
+        lines = ["進め。", "最初。", r"\I[3]鍵をくれ。", "次へ。", "最後。", "後続。"]
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(translate_direct, "load_local", return_value=("http://local", "", "test")),
+            patch.object(local_qwen, "probe", return_value=(True, "")),
+            patch.object(local_qwen, "fill_chunk", return_value=1),
+            patch.object(translate_direct, "_call_with_retry", side_effect=[
+                ["前进。"], [""], ["给我钥匙。"], ["次へ。"], [""], ["继续。"]
+            ]) as request,
+        ):
+            dest = Path(folder) / "table.json"
+            with self.assertRaisesRegex(RuntimeError, "连续 3 批"):
+                translate_direct.translate_mapping(dict.fromkeys(lines, ""), dest, engine="local", defer_control_errors=True)
+            self.assertEqual(5, request.call_count)
+            quality = json.loads((dest.parent / "translation-quality.json").read_text("utf8"))
+            self.assertEqual(["", "empty", "control", "echo", "empty"], [r["reason"] for r in quality["items"]])
+
+    def test_control_and_empty_in_same_batch_still_stop(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(translate_direct, "load_local", return_value=("http://local", "", "test")),
+            patch.object(local_qwen, "probe", return_value=(True, "")),
+            patch.object(local_qwen, "fill_chunk", return_value=2),
+            patch.object(translate_direct, "_call_with_retry", return_value=["给我钥匙。", ""]) as request,
+        ):
+            dest = Path(folder) / "table.json"
+            with self.assertRaisesRegex(RuntimeError, "首批"):
+                translate_direct.translate_mapping(
+                    {r"\I[4]鍵をくれ。": "", "戸を開けて。": "", "後続。": ""},
+                    dest, engine="local", defer_control_errors=True,
+                )
+            self.assertEqual(1, request.call_count)
+            report = json.loads((dest.parent / "translation-quality.json").read_text("utf8"))
+            self.assertEqual(["control", "empty"], [r["reason"] for r in report["items"]])
+
+    def test_control_deferral_keeps_failure_guards(self):
+        sources = [fr"\I[{n}]鍵をくれ。" for n in range(4)]
+        for lines, reply, expected, count in (
+            (sources, [""], "首批", 1),
+            (sources, [sources[0]], "首批", 1),
+            (sources, ConnectionError(), "首批", 2),
+            (["{name}を呼ぶ。", "次へ進む。"], ["叫人过来。"], "首批", 1),
+            (["進め。", "次へ進む。"], [r"前进\N[1]。"], "首批", 1),
+            ([r"\I[2]{name}を呼ぶ。"], ["叫人过来。"], "首批", 1),
+            (sources, ["<|assistant|>给我钥匙。"], "首批", 1),
+        ):
+            with (
+                self.subTest(reply=reply, first=lines[0], expected=expected),
+                tempfile.TemporaryDirectory() as folder,
+                patch.object(translate_direct, "load_local", return_value=("http://local", "", "test")),
+                patch.object(local_qwen, "probe", return_value=(True, "")),
+                patch.object(local_qwen, "fill_chunk", return_value=1),
+                patch.object(translate_direct, "_call_with_retry", return_value=reply,
+                             side_effect=reply if isinstance(reply, Exception) else None) as call,
+            ):
+                with self.assertRaisesRegex(RuntimeError, expected):
+                    translate_direct.translate_mapping(
+                        dict.fromkeys(lines, ""), Path(folder) / "table.json",
+                        engine="local", contexts={}, defer_control_errors=True,
+                    )
+                self.assertEqual(count, call.call_count)
+
     def test_three_failed_batches_stop_after_a_valid_first_batch(self) -> None:
         replies = iter([["你好"], ["こんばんは"], ["またね"], ["さようなら"], ["不应请求"]])
         with tempfile.TemporaryDirectory() as temp, patch.object(
@@ -175,6 +284,110 @@ class TranslationQualityTests(unittest.TestCase):
             report = json.loads(dest.with_name("translation-quality.json").read_text(encoding="utf-8"))
         self.assertEqual(4, call.call_count)
         self.assertEqual({"valid", "attention"}, {row["state"] for row in report["items"]})
+
+    def test_content_rejections_after_progress_do_not_stop_a_resumed_game(self) -> None:
+        """A live model can reject several entries while later entries remain usable."""
+        replies = iter([["你好"], ["進みましょう。"], ["進みましょう。"], ["進みましょう。"], ["继续。"]])
+        with tempfile.TemporaryDirectory() as temp, patch.object(
+            translate_direct, "load_local", return_value=("http://local", "", "local")
+        ), patch.object(translate_direct.local_qwen, "probe", return_value=(True, "test")), patch.object(
+            translate_direct.local_qwen, "fill_chunk", return_value=1
+        ), patch.object(translate_direct, "_call_with_retry", side_effect=lambda *_args, **_kwargs: next(replies)) as call:
+            dest = Path(temp) / "table.json"
+            data = {"こんにちは": "", "進め。": "", "先へ進め。": "", "急げ。": "", "続ける": ""}
+            translate_direct.translate_mapping(data, dest, engine="local", contexts={})
+            report = json.loads(dest.with_name("translation-quality.json").read_text(encoding="utf-8"))
+        self.assertEqual(5, call.call_count)
+        self.assertEqual("继续。", data["続ける"])
+        self.assertEqual(["", "invalid", "invalid", "invalid", ""],
+                         [row["reason"] for row in report["items"]])
+
+    def test_resumed_content_rejection_and_unchanged_event_names_can_precede_first_success(self):
+        names = ["【店員】顔1", "【店員】顔2", "【店員】顔3"]
+        table = {"戻る": "回去", "入口を探す": "", **dict.fromkeys(names, ""), "続ける": ""}
+        contexts = {s: {"location": {"kind": "ceName"}} for s in names}
+        with (tempfile.TemporaryDirectory() as folder, patch.object(local_qwen, "probe", return_value=(True, "")),
+              patch.object(local_qwen, "fill_chunk", return_value=1),
+              patch.object(translate_direct, "_call_with_retry",
+                           side_effect=[["入口を寻找"], *[[s] for s in names], ["继续"]]) as request):
+            path = Path(folder) / "table.json"
+            translate_direct.translate_mapping(table, path, engine="local", contexts=contexts)
+            report = json.loads(path.with_name("translation-quality.json").read_text("utf8"))
+            self.assertEqual(5, request.call_count)
+            self.assertEqual({"total": 5, "valid": 1, "attention": 4}, report["summary"])
+            self.assertEqual(["回去", "", "", "", "", "继续"], list(table.values()))
+
+    def test_template_leak_or_lost_service_after_success_still_stops(self):
+        for reply in (["<|assistant|>坏译"], [""], ConnectionError("offline")):
+            with (self.subTest(reply=reply), tempfile.TemporaryDirectory() as folder,
+                  patch.object(local_qwen, "probe", return_value=(True, "")),
+                  patch.object(local_qwen, "fill_chunk", return_value=1),
+                  patch.object(translate_direct, "_call_with_retry",
+                               side_effect=[["你好"], *[reply]*6, ["不应请求"]]) as request):
+                table = dict.fromkeys(["こんにちは", "甲へ", "乙へ", "丙へ", "続ける"], "")
+                with self.assertRaisesRegex(RuntimeError, "连续 3 批"):
+                    translate_direct.translate_mapping(table, Path(folder)/"table.json", engine="local", contexts={})
+                self.assertEqual(7 if isinstance(reply, Exception) else 4, request.call_count)
+                self.assertEqual(["你好", "", "", "", ""], list(table.values()))
+
+    def test_same_labels_then_moved_or_missing_actor_marker_allow_later_dialogue(self):
+        source = "\\N[8]が帰った。\n門を閉じた。"
+        for retry in (r"回来了。 \n RPG0关上了大门。", r"回来了。 \n 关上了大门。"):
+            replies = ["睡眠", "回来了。\nRPG0关上了\n大门。", retry, "继续。"]
+            with (self.subTest(retry=retry), tempfile.TemporaryDirectory() as folder,
+                  patch.object(translate_direct, "load_local", return_value=("http://127.0.0.1", "", "sakura-galtransl")),
+                  patch.object(local_qwen, "probe", return_value=(True, "")),
+                  patch.object(local_qwen, "fill_chunk", return_value=1),
+                  patch.object(local_qwen, "post_chat", side_effect=[
+                      {"choices": [{"message": {"content": text}}]} for text in replies]) as request):
+                table = {"戻る": "返回", "睡眠": "", source: "", "続ける。": ""}
+                dest = Path(folder) / "table.json"
+                translate_direct.translate_mapping(table, dest, engine="local", contexts={}, defer_control_errors=True)
+                report = json.loads(dest.with_name("translation-quality.json").read_text("utf8"))
+                self.assertEqual(4, request.call_count)
+                self.assertEqual(["echo", "control", ""], [row["reason"] for row in report["items"]])
+                self.assertEqual(["返回", "", "", "继续。"], list(table.values()))
+                self.assertEqual("", report["items"][1]["translation"])
+
+    def test_bad_multiline_retry_is_not_evidence_of_a_usable_model(self):
+        source = "\\N[8]が帰った。\n門を閉じた。"
+        for retry in ("", "回来了。", r"回来了。 \n ", r"<|assistant|>回来了。 \n 关上门了。",
+                      r"??? \n !!!", r"回来了。 \n {bad}关门了。", r"が帰った。 \n 門を閉じた。"):
+            with (self.subTest(retry=retry), tempfile.TemporaryDirectory() as folder,
+                  patch.object(local_qwen, "probe", return_value=(True, "")),
+                  patch.object(local_qwen, "fill_chunk", return_value=1),
+                  patch.object(translate_direct, "_call_with_retry", return_value=[
+                      translate_direct._restore_game_lines(source, "回来了。", lambda _: retry)]) as request):
+                table = {"戻る": "返回", source: "", "続ける。": ""}
+                with self.assertRaisesRegex(RuntimeError, "首批"):
+                    translate_direct.translate_mapping(table, Path(folder)/"table.json", engine="local",
+                                                       contexts={}, defer_control_errors=True)
+                self.assertEqual(1, request.call_count)
+                self.assertEqual(["返回", "", ""], list(table.values()))
+
+    def test_near_source_repetition_is_review_only_but_runaway_or_template_still_stops(self):
+        source = "逃げろ！\n" + "あ" * 11
+        for text, stop in (("快逃！\n" + "啊" * 12, False), ("快逃！\n" + "啊" * 60, True),
+                           ("快逃！" + "啊" * 12 + "\n快点", True),
+                           ("<|assistant|>快逃！\n" + "啊" * 12, True)):
+            with (self.subTest(text=text), tempfile.TemporaryDirectory() as folder,
+                  patch.object(local_qwen, "probe", return_value=(True, "")),
+                  patch.object(local_qwen, "fill_chunk", return_value=1),
+                  patch.object(translate_direct, "_call_with_retry", side_effect=[[text], ["继续。"]]) as request):
+                table = {"戻る": "返回", source: "", "続ける。": ""}
+                dest = Path(folder)/"table.json"
+                with self.assertRaisesRegex(RuntimeError, "首批") if stop else contextlib.nullcontext():
+                    translate_direct.translate_mapping(table, dest, engine="local", contexts={})
+                self.assertEqual(1 if stop else 2, request.call_count)
+                self.assertEqual(["返回", "", "" if stop else "继续。"], list(table.values()))
+                report = json.loads(dest.with_name("translation-quality.json").read_text("utf8"))
+                self.assertEqual("invalid", report["items"][0]["reason"])
+
+    def test_unalignable_multiline_reply_is_reported_as_malformed(self) -> None:
+        source = "一行目。\n二行目。"
+        reply = translate_direct._restore_game_lines(source, "只有一行。", lambda _entry: "仍是一行。")
+        self.assertIsInstance(reply, translate_direct.MalformedGameReply)
+        self.assertEqual("malformed", translate_direct._quality_reason(source, reply))
 
     def test_first_batch_covers_menu_dialogue_placeholders_and_newlines(self) -> None:
         """A diverse first request catches bad model setup before a long run."""
@@ -235,6 +448,21 @@ class TranslationQualityTests(unittest.TestCase):
         self.assertIn("有效 1，待复核 1", progress[-1]["message"])
         self.assertIn("预计剩余", progress[-1]["message"])
         self.assertEqual(0, progress[-1]["empty"], "回显需要复核，但不是缺失响应")
+
+    def test_picture_style_only_header_stays_local_but_inline_variables_still_checked(self):
+        source = "\\PS[2]\r\n　\\c[21]主人公の名前\\C[0]を決めてください。"
+        contexts = [{"location": {"kind": "plugin_text"}}]
+        replies = ["@@RPG0@@主角的名字@@RPG1@@请自行决定。", "@@RPG0@@坏标记。"]
+        with patch.object(local_qwen, "post_chat", side_effect=[
+                {"choices": [{"message": {"content": t}}]} for t in replies]) as post:
+            def call():
+                return translate_direct.call("http://127.0.0.1", "", "sakura-galtransl", [source],
+                                             engine="local", contexts=contexts)[0]
+            self.assertEqual("\\PS[2]\r\n　\\c[21]主角的名字\\C[0]请自行决定。", call())
+            block = post.call_args.args[1]["messages"][-1]["content"].split("日文翻译成简体中文：\n")[-1]
+            self.assertEqual("@@RPG0@@主人公の名前@@RPG1@@を決めてください。", block)
+            self.assertIsInstance(call(), local_qwen.RejectedGameControls)
+            self.assertEqual(2, post.call_count)
 
     def test_sakura_multiline_rows_keep_neighbours_breaks_context_and_controls_without_waits(self):
         import re
@@ -400,7 +628,7 @@ class TranslationQualityTests(unittest.TestCase):
             report = json.loads(dest.with_name("translation-quality.json").read_text(encoding="utf-8"))
         self.assertEqual("你好", result["こんにちは"])
         self.assertEqual("", result["さようなら"])
-        self.assertEqual("empty", report["items"][-1]["reason"])
+        self.assertEqual("malformed", report["items"][-1]["reason"])
 
 
 if __name__ == "__main__":

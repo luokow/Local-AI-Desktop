@@ -64,7 +64,18 @@ def inspect(exe, out, receipt, root):
         client.click('AppearanceSettingsSectionItem')
 
     assets_root = exe.parent / 'Assets'
-    assets = {path.stem[5:]:Image.open(path).convert('RGBA') for path in assets_root.glob('Brand*.png')}
+    reviewed_pairs = theme_pairs.load_pairs()
+    # Most built-in marks follow Brand*.png.  The book-page preset deliberately
+    # uses the application mark, so load every reviewed mark from its paired
+    # manifest instead of silently excluding that preset from visual checking.
+    assets = {
+        theme.capitalize(): Image.open(assets_root / pair['brand']['path'].split('/')[-1]).convert('RGBA')
+        for theme, pair in reviewed_pairs.items()
+    }
+    # The retired gallery marks are still selectable and must be checked as
+    # possible stale icons even though neither appears on a preset card.
+    for key in LEGACY_GALLERY_ASSETS:
+        assets[key] = Image.open(assets_root / f'Brand{key}.png').convert('RGBA')
     matches = receipt['visibleIcons'] = {}
     def verify_home(name, expected, reject=()):
         frame = client.req('rects')
@@ -105,47 +116,79 @@ def inspect(exe, out, receipt, root):
                     name: sum(n for n, color in histogram if matcher(*color))
                     for name, matcher in PALETTE_MOTIFS[key].items()
                 }
+                if key == "Lemon" and identifier == "ChapterArtwork":
+                    # The illustration uses olive leaves above the fruit. The
+                    # brighter icon green misses those pixels even on the
+                    # reviewed original. Keep the area minimum, and also
+                    # require the leaf colour to be in the top of the image.
+                    upper = region.crop((0, 0, region.width, region.height // 2))
+                    counts["leaf"] = sum(n for n, (r, g, b) in upper.getcolors(total)
+                                         if g > r + 10 and g > b + 20 and g > 55)
                 minimum = .004 if identifier == 'BrandIconImage' else .003
                 missing = [name for name, count in counts.items() if count <= total * minimum]
                 assert not missing, f'{key}/{identifier}: missing palette cues {missing}: {counts}'
                 stats[identifier] = counts
             elif key == 'Monotype':
+                # The reviewed pencil illustration is warm grey, whereas its
+                # logo is neutral. Compare the actual drawing, including its
+                # tones and silhouette, to the pinned asset on this background.
+                if identifier == 'ChapterArtwork':
+                    reference = reviewed_pairs['monotype']['artwork']
+                    path = exe.parent / reference['path']
+                    import hashlib
+                    assert hashlib.sha256(path.read_bytes()).hexdigest() == reference['sha256']
+                    with Image.open(path) as art:
+                        match = compare(screenshot, art, box, scale)
+                    assert match['matched'], (key, identifier, match, box, scale)
+                    stats[identifier] = match
+                    continue
                 neutral = sum(n for n,c in histogram if max(c)-min(c) <= 2)
                 assert neutral >= total*.99, f'{key}/{identifier}: the artwork or mark has a color cast'
                 stats[identifier] = dict(grayPixels=neutral)
         receipt.setdefault('paletteMotifs', {})[key] = stats
 
     def verify_picker(frame, keys):
-        # ImageBrush decodes asynchronously. Inspect inside the 82-DIP artwork
-        # row, away from the card border, title and palette chips.
-        path = out / 'theme-picker.png'
-        scale = frame['scale']
-        deadline = time.monotonic() + 5
-        while True:
-            client.shot(path)
-            counts = {}
-            with Image.open(path) as image:
-                for key in keys:
-                    box = frame['bounds']['AppearancePreset' + key]
-                    x, y, w = (box[k] for k in ('x', 'y', 'w'))
-                    area = tuple(round(p * scale) for p in (x+17, y+16, x+w-17, y+88))
-                    region = image.crop(area).convert('RGB')
-                    counts[key] = len(region.getcolors(region.width * region.height))
-            if all(count > 8 for count in counts.values()):
-                receipt['pickerColorCounts'] = counts
-                return
-            if time.monotonic() >= deadline:
-                raise AssertionError(f'Artwork missing from theme picker: {counts}')
-            time.sleep(.12)
+        # Rows reflow with the available width. Bring each row on screen
+        # before inspecting its artwork, never sample a clipped screenshot.
+        rows = {}
+        for key in sorted(keys):
+            top = round(frame['bounds']['AppearancePreset' + key]['y'])
+            rows.setdefault(top, []).append(key)
+        counts = {}
+        for index, row in enumerate(rows.values()):
+            client.req('scroll-into-view', 'AppearancePreset' + row[0], 'center')
+            path = out / ('theme-picker.png' if index == 0 else f'theme-picker-{index}.png')
+            deadline = time.monotonic() + 5
+            while True:
+                frame = client.req('rects')
+                scale = frame['scale']
+                viewport = frame['bounds']['SettingsContentScrollViewer']
+                client.shot(path)
+                with Image.open(path) as image:
+                    for key in row:
+                        box = frame['bounds']['AppearancePreset' + key]
+                        x, y, w = (box[k] for k in ('x', 'y', 'w'))
+                        if y+16 < viewport['y'] or y+98 > viewport['y']+viewport['h']:
+                            counts[key] = 0
+                            continue
+                        area = tuple(round(p * scale) for p in (x+35, y+16, x+w-17, y+98))
+                        region = image.crop(area).convert('RGB')
+                        counts[key] = len(region.getcolors(region.width * region.height))
+                if all(counts[key] > 8 for key in row):
+                    break
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f'Artwork missing from theme picker: {counts}')
+                time.sleep(.12)
+        receipt['pickerColorCounts'] = counts
 
     try:
         client.start()
         client.resize(960, 740)
         open_appearance()
+        style_library.reveal_all_presets(client)
         frame=client.req('rects')
         bounds=frame['bounds']
         keys={id.removeprefix('AppearancePreset') for id in bounds if id.startswith('AppearancePreset')}
-        reviewed_pairs = theme_pairs.load_pairs()
         required = {key.capitalize() for key in reviewed_pairs}
         installed_assets = set(assets)
         required_files = {
@@ -155,6 +198,9 @@ def inspect(exe, out, receipt, root):
         actual_files = {
             path.name for pattern in ('Brand*.png', 'Conversation*.png')
             for path in assets_root.glob(pattern)
+        } | {
+            path.name for path in (assets_root / 'AppIconMark.png', assets_root / 'LocalAiSignature.png')
+            if path.is_file()
         }
         assert actual_files == required_files | LEGACY_GALLERY_FILES, (
             f'Artwork/mark files must be reviewed built-ins plus only legacy gallery files. '
@@ -173,7 +219,9 @@ def inspect(exe, out, receipt, root):
         assert {'Lemon', 'Gilt'}.issubset(keys), f'Refreshed Lemon/Gilt cards are missing: {keys}'
         verify_picker(frame, keys)
         for key in sorted(keys-{'Orbit'})+['Orbit']:
-            client.click('AppearancePreset'+key)
+            preset_id = 'AppearancePreset' + key
+            style_library.reveal_preset(client, preset_id)
+            client.click(preset_id)
             prefs = run.get(config)
             assert prefs['IconId'] == prefs['ArtworkId'] == key[0].lower()+key[1:], (key, prefs)
             name = 'theme-'+key.lower()+'.png'
@@ -183,6 +231,7 @@ def inspect(exe, out, receipt, root):
                 with Image.open(out / name) as image:
                     inspect_palette_motifs(key, client.req('rects'), image.convert('RGB'))
             open_appearance()
+            style_library.reveal_preset(client, preset_id)
             steps.append('theme-'+key.lower())
 
         # Non-square user image with transparency, both shapes are distinct from any preset.
@@ -220,8 +269,11 @@ def inspect(exe, out, receipt, root):
         client.click('AppearanceSaveStyleButton')
         saved = run.get(config)['Saved'][-1]
         assert saved['IconId'] == icon['Id'], saved
+        # Only the icon was chosen independently. A fresh style gets the signature artwork.
+        assert saved['ArtworkId'] == 'localai', saved
         client.click('AppearancePresetPine')
         preset_id = 'AppearancePreset' + saved['Id'][:1].upper() + saved['Id'][1:]
+        style_library.reveal_preset(client, preset_id)
         client.req('scroll-into-view', preset_id, 'center')
         client.click(preset_id)
         assert run.get(config)['IconId'] == icon['Id']
@@ -234,7 +286,7 @@ def inspect(exe, out, receipt, root):
         client.resize(960, 740)
         prefs = run.get(config)
         assert prefs['IconId'] == icon['Id'] and cached.is_file()
-        assert prefs['ArtworkId'] == 'orbit' and prefs['PaletteId'] == saved['Id']
+        assert prefs['ArtworkId'] == saved['ArtworkId'] and prefs['PaletteId'] == saved['Id']
         verify_home('restart-icon-home.png',custom,list(assets.values()))
         steps.append('restart-after-removing-source')
         style_library.inspect(client, config, out, receipt, open_appearance)

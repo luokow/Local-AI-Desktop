@@ -15,8 +15,12 @@ public sealed partial class MainPage
     private static string[] ReplyFacts(ChatQueuedTurn turn,string answer)
     {
         var prompt=turn.PlainPrompt ?? "";
-        if (turn.IsContinuation || turn.IsSegmentTurn || (!ChatFactReview.IsWriting(prompt)
-            && !ChatProgress.Resuming(prompt) && turn.Reference is null)) return [];
+        if (turn.IsContinuation || turn.IsSegmentTurn) return [];
+        if (ChatFactReview.MissingGameVariables(prompt, answer) is { } missing)
+            return missing.Length == 0 ? [] : [UiLanguage.Pick("译文缺少变量 ", "Missing in translation: ")
+                + string.Join(UiLanguage.Pick("、", ", "), missing.Take(5))
+                + (missing.Length > 5 ? "…" : "")];
+        if (!ChatFactReview.IsWriting(prompt) && !ChatProgress.Resuming(prompt) && turn.Reference is null) return [];
         var reviewed=new List<ChatFactDifference>();
         var primary=ChatFacts.Read(prompt);
         var inputs=new List<string> {prompt};
@@ -80,7 +84,7 @@ public sealed partial class MainPage
     private async Task OpenThreadChangesAsync(ConversationSession owner)
     {
         bool Ready()=>!_disposed && ReferenceEquals(owner,_sessions.Active)
-            && FindGeneration(owner.Id) is null && _chatQueue.Position(owner.Id) is null;
+            && FindGeneration(owner.Id) is null && _shared.ChatQueue.Position(owner.Id) is null;
         if (!Ready())
         {
             SetNotice(UiLanguage.Pick("请等本轮结束后再核对。","Wait for the reply to finish before reviewing."),WarningText);

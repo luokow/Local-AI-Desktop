@@ -301,7 +301,7 @@ public static class ComfyUiJobResponseParser
 public sealed class ComfyUiWorkflowVideoClient : IDisposable
 {
     internal const string MiniMaxH3LoraNodeId = "local_ai_h3_lora";
-    internal const string MiniMaxH3LoraFileName = "HMNSFW-Extreme-Realism.safetensors";
+    internal const string MiniMaxH3LoraFileName = H3LoraCatalog.LegacyFileName;
     // ComfyUI emits execution_success immediately before its queue worker publishes
     // the prompt record to /history. A few short probes bridge that publication gap
     // without delaying workflows whose published terminal record has no media output.
@@ -312,6 +312,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
     private readonly VideoModelProfile _profile;
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
+    private readonly string _comfyUiRoot;
     private string? _lastFingerprint;
     private DateTimeOffset _lastFingerprintChangeUtc = DateTimeOffset.UtcNow;
     private string? _socketClientId;
@@ -325,6 +326,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         if (profile.Adapter != "comfyui-workflow")
             throw new InvalidOperationException("不支持的视频档案适配器。");
         profile.Service.Validate(projectRoot);
+        _comfyUiRoot = profile.Service.ComfyUiRoot;
         _workflowPath = new VideoModelProfileCatalogStore(projectRoot, Path.Combine(projectRoot, "runtime", "video-model-profiles.json"))
             .ResolveWorkflowPath(profile.WorkflowPath);
         if (!File.Exists(_workflowPath))
@@ -490,7 +492,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         ApplyWorkflowParameters(graph, mapping, settings.Workflow?.Parameters ?? _profile.EffectiveWorkflow);
         settings.Workflow?.ConnectOutput(graph);
         ApplyMediaConditioning(graph, media, uploadedImages);
-        ApplyMiniMaxH3Lora(graph, mapping, _profile.SupportsH3Lora, settings);
+        ApplyMiniMaxH3Lora(graph, mapping, _profile.SupportsH3Lora, _comfyUiRoot, settings);
         mutate?.Invoke(graph);
         // Stash resolved seed for callers that need checkpoint metadata.
         graph["__resolved_seed"] = seed;
@@ -599,6 +601,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
         JsonObject graph,
         VideoNodeInputMapping mapping,
         bool supportsH3Lora,
+        string comfyUiRoot,
         VideoGenerationSettings settings)
     {
         if (!settings.LoraEnabled) return;
@@ -607,6 +610,11 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
 
         if (graph.ContainsKey(MiniMaxH3LoraNodeId))
             throw new InvalidOperationException("MiniMax H3 LoRA 节点 ID 与当前工作流冲突。");
+
+        var loraFileName = settings.LoraFileName is null
+            ? MiniMaxH3LoraFileName
+            : H3LoraCatalog.Find(H3LoraCatalog.Discover(comfyUiRoot), settings.LoraFileName)?.FileName
+                ?? throw new InvalidOperationException("选中的 MiniMax H3 LoRA 文件不存在或不兼容。");
 
         var shiftBinding = mapping.ShiftVideo
             ?? throw new InvalidOperationException("MiniMax H3 LoRA 缺少 shift 模型映射。");
@@ -624,7 +632,7 @@ public sealed class ComfyUiWorkflowVideoClient : IDisposable
             ["inputs"] = new JsonObject
             {
                 ["model"] = model.DeepClone(),
-                ["lora_name"] = MiniMaxH3LoraFileName,
+                ["lora_name"] = loraFileName,
                 ["strength_model"] = settings.LoraStrength,
             },
         };

@@ -218,6 +218,17 @@ def background_navigation(client, report, output, theme_id, language):
         prompt = 1 if expected == 0 else len(QUESTIONS)
         report[target] = {"fraction": actual, "tooltip": info["tooltip"],
                           "currentPrompt": assert_current_prompt(client, prompt)}
+    # An unloaded ListView can still report the last long session's scroll extent.
+    client.click("NewSessionButton")
+    for phase in ("new", "settled"):
+        bounds = client.req("rects")["bounds"]
+        assert "ChatEmptyState" in bounds and "MessageInput" in bounds
+        leaked = {"TranscriptQuestionNavigator", "GoToLatestTranscriptButton", "TranscriptGoToConversationStart",
+                  "ChatTaskStatusSurface", "ChatInputResizeReset"} & bounds.keys()
+        assert not leaked, (phase, leaked)
+        if phase == "new":
+            client.shot(output / f"home-after-scroll-{theme_id}.png")
+    report["emptyAfterLongChat"] = True
     client.select("SessionPicker", "other")
     assert "TranscriptQuestionJump_9" not in client.req("rects")["bounds"]
     report["singlePromptSessionHasNoNavigator"] = True

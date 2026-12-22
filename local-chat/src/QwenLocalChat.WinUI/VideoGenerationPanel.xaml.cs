@@ -56,8 +56,6 @@ public sealed partial class VideoGenerationPanel : UserControl
     private VideoProgressObservation? _lastProgressObservation;
     private double _mediaWidth;
     private double _mediaHeight;
-    private bool _isPointerOverPreview;
-    private bool _isPreviewKeyboardFocused;
     private string? _previewOutputPath;
     private long _previewLoadVersion;
     private readonly InputHistoryNavigator _promptHistory = new();
@@ -123,20 +121,35 @@ public sealed partial class VideoGenerationPanel : UserControl
     public VideoGenerationPanel()
     {
         InitializeComponent();
+        InitializeEditorialVideoLayout();
+        // Direct validation, version, workflow and task messages all use this
+        // text. Re-evaluate its parent as soon as the message changes.
+        VideoJobStatus.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+        {
+            _waitingForPrompt = false;
+            VideoJobStatus.Visibility = string.IsNullOrWhiteSpace(VideoJobStatus.Text)
+                ? Visibility.Collapsed : Visibility.Visible;
+            UpdateVideoWorkspaceChrome();
+        });
         ConfigureWorkflowLabels();
         VideoConditioningModeBox.SizeChanged += (_, _) => FitMediaModeLabels();
+        VideoConditioningModeBox.DropDownOpened += (_, _) => FitMediaModeLabels();
+        VideoConditioningModeBox.DropDownClosed += (_, _) => FitMediaModeLabels();
         VideoComposerSurface.SizeChanged += (_, e) =>
         {
-            WorkspaceLayoutMetrics.ArrangeComposerActions(e.NewSize.Width, VideoActionRow, VideoComposerTools, StartVideoButton);
+            ArrangeVideoComposerActions();
             UpdateLandingTail();
             if (WorkspaceLayoutMetrics.NeedsShortComposerLabels(e.PreviousSize.Width)
                 != WorkspaceLayoutMetrics.NeedsShortComposerLabels(e.NewSize.Width))
                 ShowShotPreview();
         };
+        VideoActionRow.SizeChanged += (_, _) => ArrangeVideoComposerActions();
+        StartVideoButton.SizeChanged += (_, _) => ArrangeVideoComposerActions();
         VideoInputResizeBar.ResizeBy += VideoInputResizeBar_ResizeBy;
         VideoInputResizeBar.RestoreAutomatic += VideoInputResizeBar_RestoreAutomatic;
         Loaded += (_, _) =>
         {
+            ApplyVideoStudioLayout();
             UpdatePromptLayout();
             UpdateLandingTail();
             RefreshShotPreview();
@@ -148,17 +161,14 @@ public sealed partial class VideoGenerationPanel : UserControl
             ApplyVideoInputRatio();
         };
         VideoPromptInput.TextChanged += VideoPromptInput_TextChanged;
+        VideoPromptInput.SizeChanged += (_, _) => FitPromptPlaceholder();
         VideoPromptInput.SelectionChanged += VideoPromptInput_SelectionChanged;
         Loaded += (_, _) =>
         {
-            NumberBoxEditDisplay.Attach(VideoJobWidthBox);
-            NumberBoxEditDisplay.Attach(VideoJobHeightBox);
-            NumberBoxEditDisplay.Attach(VideoJobDurationBox);
-            NumberBoxEditDisplay.Attach(VideoJobStepsBox);
-            NumberBoxEditDisplay.Attach(VideoJobSeedBox);
             VideoJobExtremeRealismLoraStrengthBox.NumberFormatter = NumberBoxEditDisplay.DecimalFormat(0.01, fractionDigits: 0);
-            NumberBoxEditDisplay.Attach(VideoJobExtremeRealismLoraStrengthBox);
         };
+        Loaded += (_, _) => RefreshGeneratingUi();
+        Unloaded += (_, _) => VideoJobActivityRing.IsActive = false;
     }
 
     public void Configure(
@@ -202,8 +212,14 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     public void NewSession()
     {
+        _watchRequestedFor = null;
         _sessions.CreateAndActivate(CaptureIntoSession);
+        _studioEntrySessions.Remove(_sessions.Active.Id);
+        // A new workspace starts with its canvas clear.  Do not carry the previous
+        // session's inspector over it; users can deliberately open it again.
+        SetJobParametersExpanded(false, focus: false);
         _ = ApplySessionToUiAsync(_sessions.Active);
+        VideoPromptInput.Focus(FocusState.Programmatic);
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -221,6 +237,8 @@ public sealed partial class VideoGenerationPanel : UserControl
             return;
 
         VideoJobStatus.Text = message;
+        VideoJobStatus.Visibility = Visibility.Visible;
+        UpdateVideoWorkspaceChrome();
     }
 
     /// <summary>Updates empty-state copy while preserving queued, active and error status.</summary>
@@ -236,6 +254,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoJobStatus.Text = _idleStatus;
             VideoJobStatus.Visibility = string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
         }
+        UpdateVideoWorkspaceChrome();
     }
 
     public async Task<bool> DeleteActiveSessionAsync()
@@ -248,6 +267,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (!IsViewingSession(sessionId)) return false;
         if (!_sessions.TryDeleteActive(CaptureIntoSession, out var next))
             return false;
+        _studioEntrySessions.Remove(sessionId);
         await ApplySessionToUiAsync(next);
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
@@ -258,14 +278,14 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         if (!_sessions.TryActivate(id, CaptureIntoSession, out var session))
             return false;
+        _watchRequestedFor = !string.IsNullOrWhiteSpace(session.LastOutputPath) && !IsRunning(id) && !IsQueued(id)
+            ? id : null;
+        SetJobParametersExpanded(false, focus: false);
         _ = ApplySessionToUiAsync(session);
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
-
-    private async void ClearVideoSessionButton_Click(object sender, RoutedEventArgs e)
-        => await ClearActiveSessionAsync();
 
     public async Task ClearActiveSessionAsync()
     {
@@ -285,7 +305,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (IsViewingSession(sessionId))
         {
             await ApplySessionToUiAsync(session);
-            VideoJobStatus.Text = UiLanguage.Pick("当前窗口已清空。成片文件仍在输出目录。", "The current workspace is cleared. Output files remain in the output folder.");
+            _briefVideoFeedback.Update(VideoJobStatus,
+                UiLanguage.Pick("当前窗口已清空。成片文件仍在输出目录。", "The current workspace is cleared. Output files remain in the output folder."), _idleStatus);
         }
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
@@ -304,7 +325,26 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
 
         _sessionStore.LoadInto(_sessions);
+        // Earlier builds persisted transient UI feedback in the task field. Retire
+        // only those exact literals, independent of the current interface language.
+        // Do this before rendering or capturing a session so neither the status row
+        // nor a subsequent normal save can bring an old notification back.
+        foreach (var session in _sessions.Sessions)
+        {
+            if (session.LastStatus is "已新建视频窗口。" or "New video window created."
+                or "已新建视频窗口。上一窗口的任务继续在后台跑。"
+                or "New video window created. The previous window's task continues in the background."
+                or "已删除视频窗口。" or "Video window deleted."
+                or "当前窗口已清空。成片文件仍在输出目录。"
+                or "The current workspace is cleared. Output files remain in the output folder."
+                or "等待开始" or "Waiting to start")
+            {
+                session.LastStatus = string.IsNullOrWhiteSpace(session.LastError) ? null : FailedStatus;
+            }
+        }
         _filmHistory = new(Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!, "video-runs.json"));
+        _watchRequestedFor = !string.IsNullOrWhiteSpace(_sessions.Active.LastOutputPath)
+            ? _sessions.Active.Id : null;
         ApplySessionToUi(_sessions.Active);
     }
 
@@ -482,13 +522,20 @@ public sealed partial class VideoGenerationPanel : UserControl
         }
     }
 
+    private bool _waitingForPrompt;
+    private readonly BriefFeedback _briefVideoFeedback = new();
+
     private void VideoPromptInput_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_detaching) return;
         UpdatePromptLayout();
         UpdateMentionPopup();
         if (_applyingSession) return;
+        if (_waitingForPrompt && !string.IsNullOrWhiteSpace(VideoPromptInput.Text))
+            VideoJobStatus.Text = _idleStatus;
         RememberComposerChange();
+        if (_commandTarget is null && _storyboardDraft is { } draft && !draft.Matches(VideoPromptInput.Text))
+            _storyboardDraft = null;
         ScheduleDraftPersist();
     }
 
@@ -568,7 +615,9 @@ public sealed partial class VideoGenerationPanel : UserControl
             ExtraSoundBox?.Text,
             ExtraMusicBox?.Text,
             ExtraIdentityBox?.Text,
-            _assembledOverride));
+            _assembledOverride,
+            _storyboardDraft));
+        RefreshChatSourcePresentation(session);
         _sessions.ApplySort();
     }
 
@@ -578,10 +627,12 @@ public sealed partial class VideoGenerationPanel : UserControl
     private async Task ApplySessionToUiAsync(VideoSession session, bool preservePreview = false)
     {
         if (VideoWorkflowOverlay.Visibility == Visibility.Visible) CloseWorkflowPanel();
+        if (preservePreview || session.Id != _watchRequestedFor) _watchRequestedFor = null;
         _applyingSession = true;
         try
         {
         VideoPromptInput.Text = session.DraftPrompt ?? string.Empty;
+        _storyboardDraft = session.StoryboardDraft;
         ResetComposerHistory(session);
         _appliedTemplate = session.DraftTemplate;
         _appliedTemplateTitle = CanonicalTemplateTitle(session.DraftTemplateTitle);
@@ -616,6 +667,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 if (overrides.RandomSeed is bool random) VideoJobRandomSeedToggle.IsOn = random;
                 if (overrides.LoraEnabled is bool loraEnabled) VideoJobExtremeRealismLoraToggle.IsOn = loraEnabled;
                 if (overrides.LoraStrength is double loraStrength) VideoJobExtremeRealismLoraStrengthBox.Value = loraStrength;
+                SetJobLora(overrides.LoraFileName ?? CurrentSettings.LoraFileName);
             }
             finally { _populatingJobParameters = false; }
             UpdateJobParameterSummary();
@@ -623,9 +675,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         RefreshMediaModeUi();
         UpdateAppliedTemplateUi();
         SetVideoError(session.LastError);
+        RefreshChatSourcePresentation(session);
         var isEmpty = string.IsNullOrWhiteSpace(session.LastStatus);
         VideoJobStatus.Text = isEmpty ? _idleStatus : DisplaySessionStatus(session.LastStatus, session.LastOutputPath, session.LastError);
         VideoJobStatus.Visibility = isEmpty && string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
+        if (HasMissingSessionOutput && !IsActiveSessionGenerating && !IsActiveSessionQueued && string.IsNullOrWhiteSpace(session.LastError))
+        {
+            VideoJobStatus.Text = UiLanguage.Pick($"找不到成片  {Path.GetFileName(session.LastOutputPath)}",
+                $"Clip missing  {Path.GetFileName(session.LastOutputPath)}");
+            VideoJobStatus.Visibility = Visibility.Visible;
+        }
         if (!preservePreview) ClearVideoPreview();
         RefreshGeneratingUi();
         if (!IsGenerating) RefreshResumeUi();
@@ -636,6 +695,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
             _applyingSession = false;
             RefreshShotPreview();
+            ScheduleStudioLayout();
         }
     }
 
@@ -657,6 +717,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         {
             VideoJobStatus.Visibility = Visibility.Visible;
             VideoJobStatus.Text = status;
+            UpdateVideoWorkspaceChrome();
         }
     }
 
@@ -789,6 +850,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoJobStatus.Text = string.IsNullOrWhiteSpace(_appliedTemplate)
                 ? UiLanguage.Pick("请输入视频提示词。", "Enter a video prompt.")
                 : UiLanguage.Pick("请先插入模板，或填写补充内容。", "Insert a template or enter additional prompt text.");
+            _waitingForPrompt = true;
             VideoPromptInput.Focus(FocusState.Programmatic);
             return;
         }
@@ -806,6 +868,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 RandomSeed = false,
                 LoraEnabled = resumeCheckpoint.LoraEnabled,
                 LoraStrength = resumeCheckpoint.LoraStrength,
+                LoraFileName = resumeCheckpoint.LoraFileName,
                 Workflow = resumeCheckpoint.Workflow,
             };
             RefreshPresetSummary();
@@ -823,6 +886,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 VideoJobRandomSeedToggle.IsOn = false;
                 VideoJobExtremeRealismLoraToggle.IsOn = settings.LoraEnabled;
                 VideoJobExtremeRealismLoraStrengthBox.Value = settings.LoraStrength;
+                SetJobLora(settings.LoraFileName);
             }
             finally { _populatingJobParameters = false; }
             UpdateJobParameterSummary();
@@ -959,7 +1023,6 @@ public sealed partial class VideoGenerationPanel : UserControl
                 var firstCompletion = owner.Versions.All(v => v.PromptId != _job.PromptId);
                 var clip = owner.RecordOutput(_runningRequest ?? request, _job.PromptId, output, digest);
                 FinishObservation(clip);
-                BeginReview(owner,clip);
                 var audioNote = "";
                 if (firstCompletion && VideoPromptComposer.Inspect(request.Prompt).RequiresSilentOutput)
                 {
@@ -968,6 +1031,10 @@ public sealed partial class VideoGenerationPanel : UserControl
                     if (_detaching || _sessions.Find(jobSessionId) != owner) return;
                     output = clip.OutputPath;
                 }
+                PersistSessions();
+                if (firstCompletion) await ReleaseOwnedVideoModelBeforeReviewAsync(_jobCts.Token);
+                if (_detaching || _sessions.Find(jobSessionId) != owner) return;
+                BeginReview(owner,clip,firstCompletion);
                 viewing = IsViewingSession(jobSessionId);
                 var status = UiLanguage.IsEnglish
                     ? $"Generation complete  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}"
@@ -1772,7 +1839,8 @@ public sealed partial class VideoGenerationPanel : UserControl
             if (!File.Exists(path))
             {
                 VideoJobStatus.Text = UiLanguage.Pick("当前成片已无法定位。", "The current output video can no longer be located.");
-                UpdateOpenOutputButtonState();
+                if (HasMissingSessionOutput) ClearVideoPreview();
+                else UpdateOpenOutputButtonState();
                 return;
             }
 
@@ -1786,11 +1854,16 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void UpdateOpenOutputButtonState()
     {
-        OpenVideoOutputButton.IsEnabled = File.Exists(SessionOutputPath);
+        var hasOutput = File.Exists(SessionOutputPath);
+        OpenVideoOutputButton.IsEnabled = hasOutput;
+        OpenVideoOutputButton.Visibility = hasOutput && string.IsNullOrEmpty(_previewOutputPath)
+            ? Visibility.Visible : Visibility.Collapsed;
         VideoPreviewOpenOutputButton.IsEnabled = File.Exists(_previewOutputPath);
-        RelocateVideoOutputButton.Visibility = HasMissingSessionOutput
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        var missing = HasMissingSessionOutput;
+        RelocateVideoOutputButton.Visibility = missing && !IsActiveSessionGenerating && !IsActiveSessionQueued
+            && string.IsNullOrWhiteSpace(_previewOutputPath) ? Visibility.Visible : Visibility.Collapsed;
+        if (missing) VideoIntroduction.Visibility = Visibility.Collapsed;
+        UpdatePreviewMetric();
     }
 
     public async Task<bool> IsServiceRunningAsync(CancellationToken cancellationToken = default)
@@ -1962,13 +2035,14 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoJobRandomSeedToggle.IsOn = settings.RandomSeed;
             VideoJobExtremeRealismLoraToggle.IsOn = settings.LoraEnabled;
             VideoJobExtremeRealismLoraStrengthBox.Value = settings.LoraStrength;
-            UpdateExtremeRealismLoraUi();
+            SetJobLora(settings.LoraFileName);
         }
         finally
         {
             _populatingJobParameters = false;
         }
         UpdateJobParameterSummary();
+        RefreshVisualAspectCards();
         PopulateGenerationPresets();
     }
 
@@ -1981,6 +2055,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         box.Value = value;
     }
 
+    private NumberBox? _committingNumber;
+    private string? PendingText(NumberBox box) => ReferenceEquals(box, _committingNumber) ? null : box.Text;
+
     private VideoGenerationOverrides ReadJobOverrides()
     {
         var supportsH3Lora = SupportsH3Lora;
@@ -1990,15 +2067,16 @@ public sealed partial class VideoGenerationPanel : UserControl
             Workflow = _activeWorkflow,
             AutomaticMedia = _automaticMedia ? true : null,
             AutomaticDuration = _automaticDuration,
-            Width = SettingsNumberInput.Whole(VideoJobWidthBox.Text, VideoJobWidthBox.Value),
-            Height = SettingsNumberInput.Whole(VideoJobHeightBox.Text, VideoJobHeightBox.Value),
-            DurationSeconds = SettingsNumberInput.Whole(VideoJobDurationBox.Text, VideoJobDurationBox.Value),
-            Steps = SettingsNumberInput.Whole(VideoJobStepsBox.Text, VideoJobStepsBox.Value),
-            Seed = SettingsNumberInput.Whole(VideoJobSeedBox.Text, VideoJobSeedBox.Value),
+            Width = SettingsNumberInput.Whole(PendingText(VideoJobWidthBox), VideoJobWidthBox.Value),
+            Height = SettingsNumberInput.Whole(PendingText(VideoJobHeightBox), VideoJobHeightBox.Value),
+            DurationSeconds = SettingsNumberInput.Whole(PendingText(VideoJobDurationBox), VideoJobDurationBox.Value),
+            Steps = SettingsNumberInput.Whole(PendingText(VideoJobStepsBox), VideoJobStepsBox.Value),
+            Seed = SettingsNumberInput.Whole(PendingText(VideoJobSeedBox), VideoJobSeedBox.Value),
             RandomSeed = VideoJobRandomSeedToggle.IsOn,
             LoraEnabled = supportsH3Lora && VideoJobExtremeRealismLoraToggle.IsOn,
+            LoraFileName = supportsH3Lora ? _jobLoraFileName : null,
             LoraStrength = SettingsNumberInput.Decimal(
-                VideoJobExtremeRealismLoraStrengthBox.Text,
+                PendingText(VideoJobExtremeRealismLoraStrengthBox),
                 VideoJobExtremeRealismLoraStrengthBox.Value),
         };
     }
@@ -2014,11 +2092,18 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoGenerationPresetPicker.Items.Clear();
             VideoGenerationPresetPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick("使用当前参数", "Use current parameters"), Tag = "" });
             foreach (var preset in _generationPresets.Where(item => item.ProfileId == CurrentProfile.Id))
-                VideoGenerationPresetPicker.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
+                VideoGenerationPresetPicker.Items.Add(NamedOption(preset.Name, preset.Id));
             VideoGenerationPresetPicker.SelectedIndex = 0;
             DeleteVideoGenerationPresetButton.IsEnabled = false;
         }
         finally { _populatingJobParameters = false; }
+    }
+
+    private static ComboBoxItem NamedOption(string title, string id)
+    {
+        var option = new ComboBoxItem { Tag = id };
+        WorkspaceLayoutMetrics.OptionText(option, title).MaxWidth = 320;
+        return option;
     }
 
     private void VideoGenerationPresetPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2051,10 +2136,11 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoJobRandomSeedToggle.IsOn = value.RandomSeed;
             VideoJobExtremeRealismLoraToggle.IsOn = value.LoraEnabled;
             VideoJobExtremeRealismLoraStrengthBox.Value = value.LoraStrength;
-            UpdateExtremeRealismLoraUi();
+            SetJobLora(value.LoraFileName);
         }
         finally { _populatingJobParameters = false; }
         UpdateJobParameterSummary();
+        RefreshVisualAspectCards();
     }
 
     private async void SaveVideoGenerationPresetButton_Click(object sender, RoutedEventArgs e)
@@ -2063,24 +2149,39 @@ public sealed partial class VideoGenerationPanel : UserControl
         AutomationProperties.SetAutomationId(nameBox, "VideoGenerationPresetName");
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, Title = UiLanguage.Pick("保存视频参数预设", "Save video parameter preset"),
+            Tag = new FloatingPanel.Purpose("video-preset"),
+            XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = UiLanguage.Pick("保存视频参数预设", "Save video parameter preset"),
             Content = nameBox,
             PrimaryButtonText = UiLanguage.Pick("保存", "Save"), CloseButtonText = UiLanguage.Pick("取消", "Cancel"), DefaultButton = ContentDialogButton.Primary,
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || dialog.Content is not TextBox { Text: var name }) return;
+        var profile = CurrentProfile.Id;
+        void ValidateName()
+        {
+            var duplicate = _generationPresets.Any(item => item.ProfileId == profile
+                && string.Equals(item.Name, nameBox.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(nameBox.Text) && !duplicate;
+            nameBox.Description = duplicate ? L("该模型已有同名预设，请换个名称。", "This model already has a preset with that name.") : null;
+        }
+        nameBox.TextChanged += (_, _) => ValidateName();
+        ValidateName();
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || profile != CurrentProfile.Id || dialog.Content is not TextBox { Text: var name }) return;
         name = name.Trim();
         if (string.IsNullOrWhiteSpace(name)) return;
-        var saved = _generationPresets.Where(item => item.ProfileId != CurrentProfile.Id
-            || !string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (_generationPresets.Any(item => item.ProfileId == profile && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))) return;
+        var saved = _generationPresets.ToList();
         saved.Add(new VideoGenerationPreset(Guid.NewGuid().ToString("N"), CurrentProfile.Id, name, ReadJobOverrides()));
         if (!TrySaveGenerationPresets(saved)) return;
         _generationPresets = saved;
         PopulateGenerationPresets();
     }
 
-    private void DeleteVideoGenerationPresetButton_Click(object sender, RoutedEventArgs e)
+    private async void DeleteVideoGenerationPresetButton_Click(object sender, RoutedEventArgs e)
     {
         if (VideoGenerationPresetPicker.SelectedItem is not ComboBoxItem { Tag: string id } || string.IsNullOrEmpty(id)) return;
+        var selected = _generationPresets.FirstOrDefault(item => item.Id == id && item.ProfileId == CurrentProfile.Id);
+        if (selected is null || !await WorkspaceConfirmation.AskAsync(this, "ConfirmDeleteVideoPreset",
+            L("删除参数预设？", "Delete preset?"), L($"将移除「{selected.Name}」，当前草稿的参数会保留。", $"Remove “{selected.Name}”. Current draft settings will remain."),
+            L("删除预设", "Delete preset")) || selected.ProfileId != CurrentProfile.Id) return;
         var saved = _generationPresets.Where(item => item.Id != id || item.ProfileId != CurrentProfile.Id).ToList();
         if (!TrySaveGenerationPresets(saved)) return;
         _generationPresets = saved;
@@ -2107,7 +2208,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         var settings = ReadJobOverrides().ApplyTo(CurrentSettings);
         // Same meta style as chat "上下文 / 输出上限": compact values only, no extra labels.
         VideoPresetText.Text = $"{settings.Width} × {settings.Height}";
-        VideoDurationSummaryText.Text = UiLanguage.IsEnglish ? $"{settings.DurationSeconds} sec" : $"{settings.DurationSeconds} 秒";
+        if (_clipSeconds <= 0) UpdatePreviewMetric(settings.DurationSeconds);
+        VideoDurationSummaryText.Text = L($"{settings.DurationSeconds} 秒", $"{settings.DurationSeconds} sec");
+        SyncDraftChoices();
         ScheduleShotPreview();
     }
 
@@ -2116,7 +2219,11 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (_populatingJobParameters) return;
         if (sender == VideoJobDurationBox) _automaticDuration = false;
         if (sender == VideoJobWidthBox || sender == VideoJobHeightBox || sender == VideoJobStepsBox) _qualityMode = VideoQuality.Manual;
-        MarkJobParametersEdited();
+        // WinUI raises ValueChanged before updating NumberBox.Text. Commit the new
+        // value for this field while keeping uncommitted text in the other fields.
+        _committingNumber = sender;
+        try { MarkJobParametersEdited(); }
+        finally { _committingNumber = null; }
     }
 
     private void VideoJobRandomSeedToggle_Toggled(object sender, RoutedEventArgs e)
@@ -2138,6 +2245,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void MarkJobParametersEdited()
     {
         UpdateJobParameterSummary();
+        RefreshVisualAspectCards();
         if (VideoGenerationPresetPicker is not null)
         {
             _populatingJobParameters = true;
@@ -2152,7 +2260,8 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void UpdateExtremeRealismLoraUi()
     {
-        VideoJobExtremeRealismLoraToggle.Visibility = SupportsH3Lora ? Visibility.Visible : Visibility.Collapsed;
+        VideoLoraEdit.Visibility = VideoJobExtremeRealismLoraToggle.Visibility = SupportsH3Lora ? Visibility.Visible : Visibility.Collapsed;
+        if (SupportsH3Lora) UpdateLoraName();
         VideoJobExtremeRealismLoraStrengthBox.Visibility = SupportsH3Lora ? Visibility.Visible : Visibility.Collapsed;
         VideoJobExtremeRealismLoraStrengthBox.IsEnabled = SupportsH3Lora && VideoJobExtremeRealismLoraToggle.IsOn;
     }
@@ -2175,22 +2284,34 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         if (e.Key != VirtualKey.Escape) return;
         e.Handled = true;
-        SetJobParametersExpanded(false);
+        if (VideoLoraEditor.Visibility == Visibility.Visible) CloseLoraEditor();
+        else SetJobParametersExpanded(false);
     }
 
-    private void SetJobParametersExpanded(bool expanded)
+    private void SetJobParametersExpanded(bool expanded, bool focus = true)
     {
+        VideoLoraEditor.Visibility = Visibility.Collapsed;
+        if (expanded)
+        {
+            if (WatchingClip) ShowClipEditor(focus: false);
+            RefreshLoraFiles();
+        }
         VideoJobParametersDetails.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         VideoJobParametersChevron.Glyph = expanded ? "\uE76B" : "\uE76C";
         AutomationProperties.SetName(VideoJobParametersToggle, expanded
             ? UiLanguage.Pick("收起本次生成参数", "Collapse generation parameters")
             : UiLanguage.Pick("展开本次生成参数", "Expand generation parameters"));
         ArrangeVideoJobParameters();
+        UpdateLandingTail();
         UpdatePromptLayout();
-        if (expanded)
-            CloseVideoJobParametersButton.Focus(FocusState.Programmatic);
-        else
-            VideoJobParametersToggle.Focus(FocusState.Programmatic);
+        if (!focus) return;
+        void FocusPane()
+        {
+            if (expanded != EditingParameters) return;
+            (expanded ? CloseVideoJobParametersButton : VideoJobParametersToggle).Focus(FocusState.Programmatic);
+        }
+        FocusPane();
+        DispatcherQueue.TryEnqueue(FocusPane);
     }
 
     private void FocusMediaInput(VideoMediaValidationIssue issue)
@@ -2215,23 +2336,30 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void ArrangeVideoJobParameters()
     {
-        const double paneGap = 12;
-        const double dockedWorkspaceWidth = 1080;
-
-        var expanded = VideoJobParametersDetails.Visibility == Visibility.Visible;
-        var docked = ActualWidth >= dockedWorkspaceWidth;
-        Grid.SetColumn(VideoJobParametersDetails, docked ? 1 : 0);
-        VideoJobParametersDetails.VerticalAlignment = VerticalAlignment.Stretch;
-        VideoJobParametersDetails.Height = double.NaN;
-        VideoJobParametersDetails.Margin = docked ? new Thickness(paneGap, 0, 0, 0) : new Thickness(0);
-        // The narrow drawer remains inside the preview row, so it cannot overlap the composer.
-        VideoPreviewRegion.Margin = expanded && !docked
-            ? new Thickness(0, 0, VideoJobParametersDetails.Width + paneGap, 0)
-            : new Thickness(0);
+        var split = IsVideoStudioSplitLayout;
+        Grid.SetColumn(VideoJobParametersDetails, split ? 1 : 0);
+        Grid.SetColumnSpan(VideoJobParametersDetails, split ? 1 : 2);
+        Grid.SetRowSpan(VideoJobParametersDetails, split ? 1 : 4);
+        VideoContentHost.Visibility = EditingParameters && !split ? Visibility.Collapsed : Visibility.Visible;
+        VideoComposerSurface.Visibility = EditingParameters || WatchingClip ? Visibility.Collapsed : Visibility.Visible;
+        VideoInputResizeBar.Visibility = StudioControls || EditingParameters || WatchingClip ? Visibility.Collapsed : Visibility.Visible;
+        if (EditingParameters || WatchingClip) VideoLandingTailRow.Height = new GridLength(0);
     }
 
     private void UpdatePromptLayout()
     {
+        if (IsVideoStudioSplitLayout)
+        {
+            VideoPromptInput.ClearValue(FrameworkElement.HeightProperty);
+            VideoPromptInput.MaxHeight = double.PositiveInfinity;
+            return;
+        }
+        if (StackedStudio)
+        {
+            VideoPromptInput.MaxHeight = VideoPromptInput.Height =
+                Math.Clamp(VideoLayoutRoot.ActualHeight - 475, 42, 94);
+            return;
+        }
         var protectPreview = UseNarrowVideoComposer();
         VideoPromptInput.MaxHeight = protectPreview ? NarrowAutomaticPromptMaximumHeight : 188;
         if (HasAppliedTemplate) return;
@@ -2288,11 +2416,27 @@ public sealed partial class VideoGenerationPanel : UserControl
             ApplyProgressUi(observation with { Elapsed = DisplayElapsed });
     }
 
+    private string? _backgroundNotice;
+
+    internal void ShowBackgroundNotice()
+    {
+        if (!HasRunningJob || IsActiveSessionGenerating || IsActiveSessionQueued
+            || (!string.IsNullOrWhiteSpace(VideoJobStatus.Text) && VideoJobStatus.Text != _idleStatus)
+            || _idleStatus != UiLanguage.Pick("就绪", "Ready")) return;
+        _backgroundNotice = UiLanguage.Pick("另一窗口仍在生成。", "Another video is still generating.");
+        ShowWorkspaceNotice(_backgroundNotice);
+    }
+
     private void RefreshGeneratingUi()
     {
         var generating = IsActiveSessionGenerating;
         var queued = IsActiveSessionQueued;
         var occupied = HasRunningJob && !generating;
+        if (!occupied && _backgroundNotice is not null)
+        {
+            if (VideoJobStatus.Text == _backgroundNotice) VideoJobStatus.Text = _idleStatus;
+            _backgroundNotice = null;
+        }
         StartVideoButton.IsEnabled = !_preparingTake && _clipOperation is null;
         CancelVideoButton.IsEnabled = generating && !_cancelOnReceipt || queued;
         VideoPromptInput.IsEnabled = true;
@@ -2320,6 +2464,8 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoJobPercentText.Visibility = Visibility.Collapsed;
         }
         VideoJobProgress.Visibility = generating ? Visibility.Visible : Visibility.Collapsed;
+        VideoJobActivityRing.IsActive = generating;
+        VideoJobActivityRing.Visibility = generating ? Visibility.Visible : Visibility.Collapsed;
         CancelVideoButton.Visibility = generating ? Visibility.Visible : Visibility.Collapsed;
         if (queued)
             CancelVideoButton.Visibility = Visibility.Visible;
@@ -2331,6 +2477,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         UpdateVideoResultPresentation();
         UpdateVideoIntroductionVisibility();
         UpdateOpenOutputButtonState();
+        UpdateVideoWorkspaceChrome();
     }
 
     /// <summary>
@@ -2381,6 +2528,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             RetryVideoButton.Visibility = Visibility.Collapsed;
             ResumeVideoButton.Content = UiLanguage.Pick("重新连接","Reconnect");
             ResumeVideoButton.Visibility = Visibility.Visible;
+            UpdateVideoWorkspaceChrome();
             return;
         }
         if (!IsGenerating && !IsActiveSessionQueued && _sessions.Sessions.Count > 0 && ActiveSession.PendingFilm?.Film is { } film)
@@ -2389,8 +2537,12 @@ public sealed partial class VideoGenerationPanel : UserControl
             ResumeVideoButton.Visibility = Visibility.Visible;
             ResumeVideoButton.Content = film.Next < 0 ? UiLanguage.Pick("继续合成", "Finish film") : UiLanguage.Pick("继续拍摄", "Resume film");
             if (string.IsNullOrWhiteSpace(_fullError))
+            {
                 VideoJobStatus.Text = film.Next < 0 ? UiLanguage.Pick("镜头已备齐，可继续合成。", "All shots are ready to join.")
                     : UiLanguage.Pick($"可从第 {film.Next+1}/{film.Scenes.Length} 镜继续。", $"Resume at shot {film.Next+1}/{film.Scenes.Length}.");
+                VideoJobStatus.Visibility = Visibility.Visible;
+            }
+            UpdateVideoWorkspaceChrome();
             return;
         }
         ResumeVideoButton.Content = UiLanguage.Pick("继续生成", "Resume");
@@ -2398,9 +2550,13 @@ public sealed partial class VideoGenerationPanel : UserControl
         var canResume = !IsGenerating && checkpoint is not null;
         ResumeVideoButton.Visibility = canResume ? Visibility.Visible : Visibility.Collapsed;
         if (canResume && string.IsNullOrWhiteSpace(_fullError))
+        {
             VideoJobStatus.Text = UiLanguage.IsEnglish
                 ? $"Previous task can resume: {checkpoint!.CompletedSteps}/{checkpoint.Steps} steps completed"
                 : $"可继续上次任务：已完成 {checkpoint!.CompletedSteps}/{checkpoint.Steps} 步";
+            VideoJobStatus.Visibility = Visibility.Visible;
+        }
+        UpdateVideoWorkspaceChrome();
     }
 
     // The checkpoint file is global, while a video window is not.  Centralizing this gate keeps
@@ -2456,11 +2612,16 @@ public sealed partial class VideoGenerationPanel : UserControl
         _mediaWidth = properties.Width;
         _mediaHeight = properties.Height;
         _clipSeconds = properties.Duration.TotalSeconds;
-        UpdateVideoPreviewLayout();
+        DetachPreviewPlayer();
         VideoPreview.Source = MediaSource.CreateFromStorageFile(file);
+        AttachPreviewPlayer();
         VideoPreviewFrame.Visibility = Visibility.Visible;
         VideoPreview.Visibility = Visibility.Visible;
         _previewOutputPath = output;
+        SetPreviewTimelineVisible(true);
+        ApplyVideoStudioLayout();
+        ScheduleStudioLayout();
+        UpdateVideoPreviewLayout();
         if (ActiveSession.SelectedVersion is { } selected && selected.OutputPath == output)
             BeginReview(ActiveSession,selected);
         UpdatePromptModeHints();
@@ -2488,6 +2649,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void ClearVideoPreview()
     {
         _previewLoadVersion++;
+        DetachPreviewPlayer();
         VideoPreview.Source = null;
         VideoPreview.Visibility = Visibility.Collapsed;
         VideoPreviewFrame.Visibility = Visibility.Collapsed;
@@ -2496,18 +2658,43 @@ public sealed partial class VideoGenerationPanel : UserControl
         _clipSeconds = 0;
         _mediaWidth = 0;
         _mediaHeight = 0;
+        SetPreviewTimelineVisible(false);
+        ScheduleStudioLayout();
         UpdateVideoIntroductionVisibility();
         UpdateOpenOutputButtonState();
+        UpdateVideoWorkspaceChrome();
     }
 
     private void UpdateVideoIntroductionVisibility()
     {
         if (VideoIntroduction is null) return;
-        var showIntroduction = string.IsNullOrWhiteSpace(_previewOutputPath)
+        var showIntroduction = string.IsNullOrWhiteSpace(_previewOutputPath) && !HasMissingSessionOutput
             && !IsActiveSessionGenerating
             && !IsActiveSessionQueued;
         VideoIntroduction.Visibility = showIntroduction ? Visibility.Visible : Visibility.Collapsed;
         UpdateLandingTail();
+    }
+
+    private void UpdateVideoWorkspaceChrome()
+    {
+        if (VideoTaskStatusSurface is null || VideoPreviewCaption is null) return;
+        var session = _sessions.Sessions.Count == 0 ? null : _sessions.Active;
+        var hasLiveWork = IsActiveSessionGenerating || IsActiveSessionQueued || !string.IsNullOrWhiteSpace(_fullError);
+        var hasRecoveryAction = ResumeVideoButton.Visibility == Visibility.Visible
+            || RetryVideoButton.Visibility == Visibility.Visible
+            || RelocateVideoOutputButton.Visibility == Visibility.Visible;
+        var hasStatusNotice = VideoJobStatus.Visibility == Visibility.Visible
+            && !string.IsNullOrWhiteSpace(VideoJobStatus.Text)
+            && !string.Equals(VideoJobStatus.Text, UiLanguage.Pick("就绪", "Ready"), StringComparison.Ordinal);
+        var hasOutputPresentation = !string.IsNullOrWhiteSpace(_previewOutputPath)
+            || session?.SelectedVersion is not null;
+
+        var completion = HasClip && (VideoJobStatus.Text.StartsWith("生成完成", StringComparison.Ordinal)
+            || VideoJobStatus.Text.StartsWith("Generation complete", StringComparison.OrdinalIgnoreCase));
+        VideoTaskStatusSurface.Visibility = hasLiveWork || hasRecoveryAction || hasStatusNotice && !completion
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        UpdateVideoPreviewCaption(hasOutputPresentation);
     }
 
     private void UpdateVideoResultPresentation()
@@ -2516,6 +2703,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (string.IsNullOrWhiteSpace(_previewOutputPath) && !hasHistory)
         {
             VideoResultSummary.Visibility = Visibility.Collapsed;
+            UpdateVideoWorkspaceChrome();
             return;
         }
         RefreshVersionActions();
@@ -2532,39 +2720,38 @@ public sealed partial class VideoGenerationPanel : UserControl
                 : dimensions;
         ShowVersionDetail();
         UpdateVideoResultLayout();
+        UpdateVideoWorkspaceChrome();
+    }
+
+    private void UpdateVideoPreviewCaption(bool hasOutput)
+    {
+        // The result card already shows the clip metadata. On short canvases
+        // give the player that space and keep both playback controls usable.
+        var shortPlayer = _mediaHeight > 0 && VideoPreviewRegion.ActualHeight < 240;
+        VideoPreviewCaption.Visibility = !shortPlayer && (StudioControls
+            || hasOutput && RelocateVideoOutputButton.Visibility != Visibility.Visible
+            || IsActiveSessionGenerating || IsActiveSessionQueued)
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void VideoPreviewRegion_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        UpdateVideoPreviewLayout();
+        UpdateVideoPreviewCaption(!string.IsNullOrWhiteSpace(_previewOutputPath)
+            || _sessions.Sessions.Count > 0 && _sessions.Active.SelectedVersion is not null);
+        UpdateStudioAspectFrame(VideoStudioEmptyPreview.Visibility == Visibility.Visible);
     }
+
+    private void VideoStudioCompositionHost_SizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateStudioAspectFrame(VideoStudioEmptyPreview.Visibility == Visibility.Visible);
+
+    private void VideoPreviewViewport_SizeChanged(object sender, SizeChangedEventArgs e)
+        => UpdateVideoPreviewLayout();
 
     private void VideoLayoutRoot_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        ApplyVideoStudioLayout();
         UpdateLandingTail();
         UpdateVideoResultLayout();
-    }
-
-    private void UpdateVideoResultLayout()
-    {
-        if (VideoResultSummaryGrid is null) return;
-        var width = VideoLayoutRoot.ActualWidth;
-        var narrow = width < (UiLanguage.IsEnglish ? 1056 : 906);
-        var stack = width < (UiLanguage.IsEnglish ? 780 : 650);
-        Grid.SetColumn(VideoClipActions, stack ? 0 : 1);
-        Grid.SetRow(VideoClipActions, stack ? 1 : 0);
-        VideoResultSummaryGrid.ColumnDefinitions[1].Width = narrow
-            ? new GridLength(0)
-            : GridLength.Auto;
-        Grid.SetColumn(VideoVersionActions, narrow ? 0 : 1);
-        Grid.SetRow(VideoVersionActions, narrow ? 1 : 0);
-        VideoVersionActions.HorizontalAlignment = narrow
-            ? HorizontalAlignment.Left
-            : HorizontalAlignment.Stretch;
-        VideoResultNameText.MaxLines = narrow ? 2 : 1;
-        VideoResultDetailText.MaxLines = narrow ? 2 : 1;
-        VideoResultNameText.TextWrapping = narrow ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        VideoResultDetailText.TextWrapping = narrow ? TextWrapping.Wrap : TextWrapping.NoWrap;
     }
 
     internal WorkspaceIntroduction Introduction => VideoIntroduction;
@@ -2572,13 +2759,23 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void UpdateLandingTail()
     {
         if (VideoComposerSurface is null) return;
+        UpdateStudioPreviewPresentation();
+        if (StudioControls || WatchingClip || EditingParameters)
+        {
+            VideoLandingTailRow.Height = new GridLength(0);
+            VideoInputResizeBar.ShowReset(false);
+            Introduction.MaxWidth = double.PositiveInfinity;
+            VideoComposerSurface.MaxWidth = double.PositiveInfinity;
+            return;
+        }
         bool landing = Introduction.Visibility == Visibility.Visible;
+        VideoInputResizeBar.ShowReset(!landing || _sharedComposerHeight.HasValue);
         var columnWidth = WorkspaceLayoutMetrics.LandingColumnWidth(VideoLayoutRoot.ActualWidth);
         Introduction.MaxWidth = landing ? columnWidth : double.PositiveInfinity;
         VideoComposerSurface.MaxWidth = VideoInputResizeBar.MaxWidth = landing ? columnWidth : double.PositiveInfinity;
         WorkspaceIntroduction.ArrangeTail(
             VideoLandingTailRow,
-            landing,
+            landing && VideoJobParametersDetails.Visibility != Visibility.Visible,
             VideoLayoutRoot.ActualHeight - VideoLayoutRoot.RowDefinitions[4].ActualHeight,
             VideoComposerSurface,
             manualCardHeight: _sharedComposerHeight,
@@ -2590,46 +2787,18 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         VideoPreviewSizeButton.Visibility = _mediaWidth > 0 && _mediaHeight > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdatePreviewSizeAction();
-        if (_previewActualSize && _mediaWidth > 0 && _mediaHeight > 0)
-        {
-            var scale = XamlRoot?.RasterizationScale ?? 1d;
-            VideoPreviewFrame.Width = _mediaWidth / scale + 20;
-            VideoPreviewFrame.Height = _mediaHeight / scale + 20;
-            return;
-        }
-        var size = VideoPreviewLayout.Fit(VideoPreviewRegion.ActualWidth, VideoPreviewRegion.ActualHeight, _mediaWidth, _mediaHeight);
-        VideoPreviewFrame.Width = size.Width;
-        VideoPreviewFrame.Height = size.Height;
+        var padding = VideoPreviewFrame.Padding;
+        var border = VideoPreviewFrame.BorderThickness;
+        var insetX = padding.Left + padding.Right + border.Left + border.Right;
+        var insetY = padding.Top + padding.Bottom + border.Top + border.Bottom;
+        var scale = XamlRoot?.RasterizationScale ?? 1d;
+        var size = _previewActualSize
+            ? new VideoPreviewSize(_mediaWidth / scale, _mediaHeight / scale)
+            : VideoPreviewLayout.Fit(VideoPreviewViewport.ActualWidth - insetX,
+                VideoPreviewViewport.ActualHeight - insetY, _mediaWidth, _mediaHeight);
+        VideoPreviewFrame.Width = size.Width + insetX;
+        VideoPreviewFrame.Height = size.Height + insetY;
     }
-
-    private void VideoPreview_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        _isPointerOverPreview = true;
-        UpdateTransportControlsVisibility();
-    }
-
-    private void VideoPreview_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        _isPointerOverPreview = false;
-        UpdateTransportControlsVisibility();
-    }
-
-    private void VideoPreview_GotFocus(object sender, RoutedEventArgs e)
-    {
-        _isPreviewKeyboardFocused = true;
-        UpdateTransportControlsVisibility();
-    }
-
-    private void VideoPreview_LostFocus(object sender, RoutedEventArgs e)
-    {
-        _isPreviewKeyboardFocused = false;
-        UpdateTransportControlsVisibility();
-    }
-
-    private void UpdateTransportControlsVisibility()
-        => VideoPreview.AreTransportControlsEnabled = VideoPreviewInteraction.ShouldShowControls(
-            _isPointerOverPreview,
-            _isPreviewKeyboardFocused);
 
     private async void VideoPromptInput_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -2659,7 +2828,10 @@ public sealed partial class VideoGenerationPanel : UserControl
             }
         }
 
-        if (!shift && (e.Key == VirtualKey.Up || e.Key == VirtualKey.Down) && !input.Text.Contains('\n'))
+        if (!shift && e.Key is VirtualKey.Up or VirtualKey.Down
+            && !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down)
+            && !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down)
+            && ComposerTextBoxLayout.CanRecall(input))
         {
             e.Handled = true;
             var recalled = e.Key == VirtualKey.Up
@@ -2681,11 +2853,14 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void ExpandVideoInputButton_Click(object sender, RoutedEventArgs e)
         => OpenVideoPromptEditor();
 
+    internal TextBox? EditablePrompt => HasAppliedTemplate ? null : VideoPromptInput;
+    internal void FocusPrompt() => (HasAppliedTemplate ? ExtraActionBox : VideoPromptInput).Focus(FocusState.Programmatic);
+
     private void OpenVideoPromptEditor()
         => ExpandedTextRequested?.Invoke(
             HasAppliedTemplate
                 ? UiLanguage.Pick("查看并修改完整提示词", "View and edit full prompt")
-                : UiLanguage.Pick("展开编辑视频提示词", "Expand video prompt editor"),
+                : UiLanguage.Pick("编辑视频提示词", "Edit video prompt"),
             HasAppliedTemplate ? CurrentAssembledPrompt() : (VideoPromptInput.Text ?? ""),
             false);
 
@@ -2724,6 +2899,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoJobStatus.Text = VideoErrorPresentation.Summarize(_fullError);
         }
         RetryVideoButton.Visibility = !IsGenerating && _fullError is not null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateVideoWorkspaceChrome();
     }
 
     private void RefreshRetryVideoPresentation()
@@ -2891,6 +3067,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (VideoTemplatePicker is not null) VideoTemplatePicker.Visibility = Visibility.Collapsed;
         if (VideoConditioningModeBox.SelectedItem is ComboBoxItem { Tag: VideoConditioningMode mode })
             _conditioningMode = mode;
+        UpdateStudioModeButtons();
         UpdateMediaSlotVisibility();
         if (!_applyingSession) FlushActiveDraft();
     }
@@ -2915,12 +3092,26 @@ public sealed partial class VideoGenerationPanel : UserControl
         UpdatePromptModeHints();
     }
 
-    private void UpdatePromptModeHints()
+    private void FitPromptPlaceholder()
     {
-        VideoPromptInput.PlaceholderText = _previewOutputPath is not null
+        var full = _previewOutputPath is not null
             ? UiLanguage.Pick("描述新镜头，或直接说怎么改这版，例如「只保留前三秒」", "Describe a new shot or edit this take, e.g. “Keep the first 3 seconds”.")
             : PromptPlaceholder(_conditioningMode);
-        var tagHint = VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
+        var input = VideoPromptInput;
+        var label = new TextBlock { Text = full, FontFamily = input.FontFamily, FontSize = input.FontSize };
+        label.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var compact = input.ActualWidth > 0 && label.DesiredSize.Width > input.ActualWidth - input.Padding.Left - input.Padding.Right - 8;
+        input.PlaceholderText = !compact ? full : _previewOutputPath is not null
+            ? UiLanguage.Pick("新镜头或修改要求", "New shot or edit")
+            : UiLanguage.Pick("描述画面与声音", "Describe the scene");
+        ToolTipService.SetToolTip(input, compact ? full : null);
+    }
+
+    private void UpdatePromptModeHints()
+    {
+        FitPromptPlaceholder();
+        var mentionable = MentionCandidates().Count != 0;
+        var tagHint = !mentionable ? "" : VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
             ? CurrentReferenceHint()
             : PromptTagHint(_conditioningMode);
         if (string.IsNullOrWhiteSpace(tagHint))
@@ -2935,19 +3126,18 @@ public sealed partial class VideoGenerationPanel : UserControl
             VideoPromptTagHintText.Visibility = Visibility.Visible;
         }
 
-        var mentionable = VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
-            || VideoMediaCapabilities.IsKeyframeFamily(_conditioningMode);
-        if (VideoMentionHintText is not null)
-            VideoMentionHintText.Visibility = mentionable ? Visibility.Visible : Visibility.Collapsed;
+        if (StudioMentionHelp is not null)
+            StudioMentionHelp.Visibility = mentionable ? Visibility.Visible : Visibility.Collapsed;
         if (InsertVideoPromptTemplateButton is not null)
         {
             var canInsert = CanInsertPromptTemplate;
-            InsertVideoPromptTemplateButton.Visibility = canInsert ? Visibility.Visible : Visibility.Collapsed;
+            InsertVideoPromptTemplateButton.Visibility = canInsert && !StudioControls ? Visibility.Visible : Visibility.Collapsed;
             if (!canInsert && VideoTemplatePicker is not null)
                 VideoTemplatePicker.Visibility = Visibility.Collapsed;
         }
         if (!mentionable) HideMentionPopup();
         UpdateAppliedTemplateUi();
+        UpdateStudioModeButtons();
     }
 
     internal IReadOnlyList<VideoPromptMention> MentionCandidates()
@@ -2977,7 +3167,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         foreach (var (mode, label) in _mediaModeLabels)
         {
             var name = DisplayMediaMode(mode);
-            label.Text = mode == VideoConditioningMode.Text && width >= (UiLanguage.IsEnglish ? 130 : 108)
+            label.Text = width >= (UiLanguage.IsEnglish ? 130 : 108)
                 ? name : mode switch
                 {
                     VideoConditioningMode.Text => UiLanguage.Pick("文字", "Text"),
@@ -3055,37 +3245,61 @@ public sealed partial class VideoGenerationPanel : UserControl
         return UiLanguage.IsEnglish ? string.Join("; ", parts) + "; type @ to insert." : string.Join("；", parts) + "；输入 @ 插入";
     }
 
-    private void VideoComposerTools_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void ArrangeVideoComposerActions()
     {
-        // The rail and primary button each take a variable share of the window.
-        // Fit the remaining tool strip, keeping the mode selector flexible.
-        var width = e.NewSize.Width;
-        if (width <= 0 || VideoInlineActions is null) return;
-        var english = UiLanguage.IsEnglish;
-        var summary = width >= (english ? 690 : 548);
-        var expanded = width >= (english ? 590 : 464);
-        var overflow = width < (english ? 480 : 352);
-        var iconOnly = width < (english ? 244 : 192);
-        VideoPresetText.Visibility = VideoDurationSummaryText.Visibility =
-            summary ? Visibility.Visible : Visibility.Collapsed;
-        ExpandVideoInputButton.Visibility = VideoComposerInfoButton.Visibility =
-            expanded ? Visibility.Visible : Visibility.Collapsed;
-        VideoComposerMoreButton.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
-        VideoParameterLabel.Visibility = VideoJobParametersChevron.Visibility =
-            iconOnly ? Visibility.Collapsed : Visibility.Visible;
-        VideoParameterIcon.Visibility = iconOnly ? Visibility.Visible : Visibility.Collapsed;
-        ToolTipService.SetToolTip(VideoJobParametersToggle, VideoParameterLabel.Text);
-
-        // Keep the same button instances, localization and per-session visibility.
-        if (overflow == VideoOverflowActions.Children.Contains(VideoWorkflowsButton)) return;
-        VideoComposerMoreButton.Flyout?.Hide();
-        var from = overflow ? VideoInlineActions : VideoOverflowActions;
-        var to = overflow ? VideoOverflowActions : VideoInlineActions;
-        var index = overflow ? 0 : 1;
-        from.Children.Remove(InsertVideoPromptTemplateButton);
-        from.Children.Remove(VideoWorkflowsButton);
-        to.Children.Insert(index, InsertVideoPromptTemplateButton);
-        to.Children.Insert(index + 1, VideoWorkflowsButton);
+        var cardWidth = VideoComposerSurface.ActualWidth;
+        if (cardWidth <= 0 || VideoActionRow.ActualWidth <= 0) return;
+        bool wide = IsVideoStudioSplitLayout;
+        bool header = StudioControls;
+        WorkspaceLayoutMetrics.ArrangeComposerActions(cardWidth, VideoActionRow, VideoComposerTools, StartVideoButton, wide);
+        Grid.SetColumn(StartVideoButton, wide ? 0 : 1);
+        Grid.SetColumnSpan(StartVideoButton, wide ? 2 : 1);
+        StartVideoButton.HorizontalAlignment = wide ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+        var width = VideoActionRow.ActualWidth;
+        if (!wide && !WorkspaceLayoutMetrics.StackComposerActions(cardWidth))
+            width -= StartVideoButton.ActualWidth + VideoActionRow.ColumnSpacing;
+        // Reparent the actual controls: mode, workflow and template must never
+        // have two visible entries that toggle each other's state.
+        var tools = header ? (Panel)StudioHeaderTools : VideoInlineActions;
+        if (!tools.Children.Contains(VideoComposerMoreButton))
+        {
+            VideoComposerMoreButton.Flyout?.Hide();
+            MoveToPanel(VideoComposerMoreButton, tools);
+        }
+        VideoComposerMoreButton.Visibility = Visibility.Visible;
+        StudioToolsLabel.Text = L("创作工具", "Tools");
+        StudioToolsLabel.Visibility = header ? Visibility.Visible : Visibility.Collapsed;
+        StudioToolsGlyph.Glyph = header ? "\uE70D" : "\uE712";
+        var big = _readingLayout.UiFontSize >= 18;
+        var inline = !header && width >= (UiLanguage.IsEnglish ? 405 : 338) + (big ? 50 : 0);
+        var useModeRow = header && (HasClip || _conditioningMode != VideoConditioningMode.Text);
+        var modeHost = useModeRow ? StudioModeRow : header || !inline ? StudioModeMenu : StudioInlineMode;
+        MoveToPanel(VideoConditioningModeBox, modeHost);
+        StudioModeRow.Visibility = useModeRow ? Visibility.Visible : Visibility.Collapsed;
+        StudioModeChoice.Visibility = !useModeRow ? Visibility.Visible : Visibility.Collapsed;
+        StudioInlineMode.Visibility = modeHost == StudioInlineMode ? Visibility.Visible : Visibility.Collapsed;
+        StudioModeMenu.Visibility = modeHost == StudioModeMenu ? Visibility.Visible : Visibility.Collapsed;
+        VideoComposerTools.ColumnDefinitions[0].Width = modeHost == StudioInlineMode ? new GridLength(122) : new GridLength(0);
+        VideoComposerTools.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+        VideoComposerTools.ColumnSpacing = modeHost == StudioInlineMode ? 5 : 0;
+        VideoInlineActions.HorizontalAlignment = HorizontalAlignment.Stretch;
+        VideoParameterLabel.Text = header ? L("生成参数", "Settings") : L("参数", "Settings");
+        VideoParameterLabel.Visibility = VideoJobParametersChevron.Visibility = width > (UiLanguage.IsEnglish ? 250 : 205) || header
+            ? Visibility.Visible : Visibility.Collapsed;
+        VideoParameterIcon.Visibility = Visibility.Visible;
+        var labelWidth = UiLanguage.IsEnglish ? 286 : 270;
+        var showDetails = wide && width >= labelWidth + (big ? 42 : 0);
+        VideoPresetText.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
+        VideoDurationSummaryText.Visibility = showDetails && width >= 298 + (big ? 50 : 0) ? Visibility.Visible : Visibility.Collapsed;
+        VideoJobParametersToggle.HorizontalContentAlignment = HorizontalAlignment.Left;
+        VideoJobParametersToggle.Padding = new Thickness(4,0,4,0);
+        VideoJobParametersToggle.Width = wide ? Math.Max(84, width - 2) : double.NaN;
+        ToolTipService.SetToolTip(VideoJobParametersToggle, $"{VideoParameterLabel.Text}  {VideoPresetText.Text}  {VideoDurationSummaryText.Text}");
+        bool showInlineTemplate = !header && width >= (UiLanguage.IsEnglish ? 300 : 250) + (big ? 55 : 0) + (inline ? 122 : 0);
+        MoveToPanel(InsertVideoPromptTemplateButton, showInlineTemplate ? VideoInlineActions : VideoOverflowActions, 1);
+        InsertVideoPromptTemplateButton.Visibility = !header && CanInsertPromptTemplate ? Visibility.Visible : Visibility.Collapsed;
+        MoveToPanel(ExpandVideoInputButton, !header && width < 221 ? VideoOverflowActions : VideoInlineActions, 2);
+        ExpandVideoInputButton.Visibility = header ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void InsertVideoPromptTemplateButton_Click(object sender, RoutedEventArgs e)
@@ -3095,6 +3309,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (VideoTemplatePicker.Visibility == Visibility.Visible)
         {
             VideoTemplatePicker.Visibility = Visibility.Collapsed;
+            UpdateStudioModeButtons();
             return;
         }
         VideoTemplatePicker.Refresh(
@@ -3102,6 +3317,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             CurrentTemplateMedia(),
             _templatePhrasesProvider?.Invoke());
         VideoTemplatePicker.Visibility = Visibility.Visible;
+        UpdateStudioModeButtons();
     }
 
     private void VideoTemplatePicker_InsertRequested(object sender, VideoPromptTemplateInsert insert)
@@ -3138,7 +3354,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     private int CurrentDurationSeconds()
     {
         if (VideoJobDurationBox is null) return CurrentSettings.DurationSeconds;
-        return SettingsNumberInput.Whole(VideoJobDurationBox.Text, VideoJobDurationBox.Value);
+        return SettingsNumberInput.Whole(PendingText(VideoJobDurationBox), VideoJobDurationBox.Value);
     }
 
     private void ApplySessionExtras(VideoSession session)
@@ -3182,19 +3398,26 @@ public sealed partial class VideoGenerationPanel : UserControl
         _assembledOverride = null;
         UpdateAppliedTemplateUi();
         FlushActiveDraft();
-        ExtraActionBox?.Focus(FocusState.Programmatic);
+        if (extrasSource is null) ExtraActionBox?.Focus(FocusState.Programmatic);
     }
 
     private void ClearAppliedTemplateButton_Click(object sender, RoutedEventArgs e)
     {
-        var action = ExtraActionBox?.Text?.Trim();
-        if (!string.IsNullOrWhiteSpace(action) && string.IsNullOrWhiteSpace(VideoPromptInput.Text))
-            VideoPromptInput.Text = action;
+        // The hidden text box still contains the pre-template draft. Rebuild
+        // from the current slots, or keep the user's hand-edited full text.
+        var extras = ReadSlotExtras();
+        var plain = !string.IsNullOrWhiteSpace(_assembledOverride) ? _assembledOverride
+            : string.IsNullOrWhiteSpace(extras.Sound) && string.IsNullOrWhiteSpace(extras.Music)
+                && string.IsNullOrWhiteSpace(extras.Identity) ? extras.Action
+            : VideoPromptComposer.WriteExtras(extras, CurrentPhrases());
+        VideoPromptInput.Text = plain;
         _appliedTemplate = null;
         _appliedTemplateTitle = null;
         _assembledOverride = null;
         UpdateAppliedTemplateUi();
         FlushActiveDraft();
+        VideoPromptInput.Focus(FocusState.Programmatic);
+        VideoPromptInput.Select(VideoPromptInput.Text.Length, 0);
     }
 
     private void PromptSlot_TextChanged(object sender, TextChangedEventArgs e)
@@ -3385,7 +3608,11 @@ public sealed partial class VideoGenerationPanel : UserControl
         FirstFramePathText.Text = FirstFrameLabel();
         LastFramePathText.Text = string.IsNullOrWhiteSpace(_lastFramePath) ? UiLanguage.Pick("未选择", "Not selected") : Path.GetFileName(_lastFramePath);
         SetStillThumbnail(FirstFrameThumbHost, FirstFrameThumb, _firstFramePath);
+        RefreshOpeningFrame();
         SetStillThumbnail(LastFrameThumbHost, LastFrameThumb, _lastFramePath);
+        PreviewFirstFrameButton.IsEnabled = !string.IsNullOrWhiteSpace(_firstFramePath) && File.Exists(_firstFramePath);
+        PreviewLastFrameButton.IsEnabled = !string.IsNullOrWhiteSpace(_lastFramePath) && File.Exists(_lastFramePath);
+        SwapVideoFramesButton.IsEnabled = PreviewFirstFrameButton.IsEnabled && PreviewLastFrameButton.IsEnabled;
         ScheduleShotPreview();
         RebuildReferenceMediaSlots();
         if (!_applyingSession) FlushActiveDraft();
@@ -3567,11 +3794,23 @@ public sealed partial class VideoGenerationPanel : UserControl
         AutomationProperties.SetName(clearButton, UiLanguage.IsEnglish ? $"Clear {label}" : "清除" + label);
         clearButton.Click += (_, _) => clear();
 
+        var previewButton = new Button
+        {
+            Content = UiLanguage.Pick("预览", "Preview"),
+            Style = (Style)Application.Current.Resources["ToolbarButtonStyle"],
+            Visibility = IsImagePath(fullPath) ? Visibility.Visible : Visibility.Collapsed,
+        };
+        AutomationProperties.SetAutomationId(previewButton, "PreviewReference_" + mediaKind + "_" + label);
+        AutomationProperties.SetName(previewButton, UiLanguage.IsEnglish ? $"Preview {label}" : "预览" + label);
+        previewButton.Click += (_, _) => ShowImagePreview(fullPath,
+            UiLanguage.IsEnglish ? $"Reference {label}" : "参考" + label + "预览");
+
         var row = new Grid
         {
             ColumnSpacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -3587,10 +3826,12 @@ public sealed partial class VideoGenerationPanel : UserControl
         Grid.SetColumn(thumb, 0);
         Grid.SetColumn(labelText, 1);
         Grid.SetColumn(nameButton, 2);
-        Grid.SetColumn(clearButton, 3);
+        Grid.SetColumn(previewButton, 3);
+        Grid.SetColumn(clearButton, 4);
         row.Children.Add(thumb);
         row.Children.Add(labelText);
         row.Children.Add(nameButton);
+        row.Children.Add(previewButton);
         row.Children.Add(clearButton);
 
         return new Border

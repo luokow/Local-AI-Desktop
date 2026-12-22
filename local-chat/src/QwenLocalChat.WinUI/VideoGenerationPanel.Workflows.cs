@@ -50,7 +50,7 @@ public sealed partial class VideoGenerationPanel
             "Edit in local ComfyUI. Read the graph for validation, then generate from the video page.");
         WorkflowScope.Text = L("模板保存画幅、步数、采样和风格设置。素材、正向提示词、时长和种子沿用当前草稿。",
             "Templates store dimensions, steps, sampling and style. Media, positive prompt, duration and seed stay in this draft.");
-        WorkflowName.PlaceholderText = L("输入模板名", "Template name");
+        WorkflowName.PlaceholderText = L("输入模板名，同名时自动加序号", "Template name · duplicates are numbered");
         AutomationProperties.SetName(WorkflowTemplatePicker, WorkflowLibraryTitle.Text);
         AutomationProperties.SetName(WorkflowQualityPicker, L("视频画质", "Video quality"));
         AutomationProperties.SetName(WorkflowName, WorkflowName.PlaceholderText);
@@ -239,7 +239,22 @@ public sealed partial class VideoGenerationPanel
         try { _savedWorkflows = _workflows!.Load(); }
         catch (Exception ex) { _savedWorkflows = []; ShowWorkflowMessage(ex.Message); }
         RefreshWorkflowPanel();
-        WorkflowQualityPicker.Focus(FocusState.Programmatic);
+        // A closing flyout restores focus to its opener. Move into the new
+        // panel only after that restoration, and prevent focus escaping to it.
+        void FocusWorkflow()
+        {
+            if (VideoWorkflowOverlay.Visibility == Visibility.Visible && WorkflowOverview.Visibility == Visibility.Visible)
+                WorkflowClose.Focus(FocusState.Programmatic);
+        }
+        FocusWorkflow();
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FocusWorkflow);
+    }
+
+    private void WorkflowBackdrop_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, VideoWorkflowOverlay)) return;
+        e.Handled = true;
+        WorkflowClose_Click(WorkflowClose, e);
     }
 
     private void CloseWorkflowPanel()
@@ -322,12 +337,12 @@ public sealed partial class VideoGenerationPanel
                 foreach (var item in _savedWorkflows.Where(x => x.Tuning.ProfileId == CurrentProfile.Id))
                 {
                     if (item.Tuning == _activeWorkflow) selected = WorkflowTemplatePicker.Items.Count;
-                    WorkflowTemplatePicker.Items.Add(new ComboBoxItem { Content = item.Tuning.Name, Tag = item.Id });
+                    WorkflowTemplatePicker.Items.Add(NamedOption(item.Tuning.Name, item.Id));
                 }
                 if (_activeWorkflow != null && selected == 0)
                 {
                     selected = WorkflowTemplatePicker.Items.Count;
-                    WorkflowTemplatePicker.Items.Add(new ComboBoxItem { Content = L("草稿 · ", "Draft · ") + _activeWorkflow.Name, Tag = "snapshot" });
+                    WorkflowTemplatePicker.Items.Add(NamedOption(L("草稿 · ", "Draft · ") + _activeWorkflow.Name, "snapshot"));
                 }
                 WorkflowTemplatePicker.SelectedIndex = selected;
             }
@@ -369,7 +384,7 @@ public sealed partial class VideoGenerationPanel
         var p = job.Workflow?.Parameters ?? CurrentProfile.EffectiveWorkflow;
         var parts = new List<string> { $"{p.SamplerName} / {p.Scheduler}", $"CFG {p.Cfg}",
             L("视频偏移 ", "Video shift ") + p.ShiftVideo, L("音频偏移 ", "Audio shift ") + p.ShiftAudio,
-            job.LoraEnabled ? L("写实 LoRA ", "Realism LoRA ") + job.LoraStrength : L("无 LoRA", "LoRA off"),
+            job.LoraEnabled ? LoraLabel(job.LoraFileName) + " " + job.LoraStrength : L("无 LoRA", "LoRA off"),
             VideoWorkflowTuning.CanResume(p) ? L("支持断点", "Checkpoint-compatible") : L("整段生成，不能续跑", "No checkpoint resume") };
         if (job.Workflow?.Sharpen != null) parts.Add(L("锐化", "Sharpen"));
         if (p.NegativePrompt is { Length: > 0 }) parts.Add(L("负面提示词 ", "Negative prompt ") + p.NegativePrompt);
@@ -404,6 +419,7 @@ public sealed partial class VideoGenerationPanel
                 {
                     VideoJobExtremeRealismLoraToggle.IsOn = CurrentSettings.LoraEnabled;
                     VideoJobExtremeRealismLoraStrengthBox.Value = CurrentSettings.LoraStrength;
+                    SetJobLora(CurrentSettings.LoraFileName);
                 }
                 finally { _populatingJobParameters = false; }
                 await UpdateAutomaticParametersAsync();
@@ -444,7 +460,7 @@ public sealed partial class VideoGenerationPanel
             tuning = tuning with { Name = name };
             tuning.Verify(profile, path);
             var next = _importCandidate == null
-                ? new VideoWorkflowTemplate(Guid.NewGuid().ToString("N"), tuning, job.Width, job.Height, job.Steps, job.LoraEnabled, job.LoraStrength)
+                ? new VideoWorkflowTemplate(Guid.NewGuid().ToString("N"), tuning, job.Width, job.Height, job.Steps, job.LoraEnabled, job.LoraStrength, job.LoraFileName)
                 : _importCandidate with { Tuning = tuning };
             var chosen = next.Apply(ReadJobOverrides());
             if (profile.Capabilities.Validate(chosen.ApplyTo(CurrentSettings)).Count != 0)

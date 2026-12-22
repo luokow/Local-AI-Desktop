@@ -73,11 +73,33 @@ public static partial class ChatReferenceSearch
         @"|(?:时|约|定|敲定|确定|说|说过|提过|当中|约好|里面|那边|曾经|到底|那里|最后|里的|之前|约定|还记得)+$");
     private static readonly Regex ImmediateUse = Phrase(
         @"(?:按|照|用|学|借|拿|根据|参照|模仿|沿用|采用|取自|按照|依照|参考)(?:一下|那份|这个|那篇|一份)?$");
+    private static readonly Regex OrderingCue = Phrase(
+        @"(?:按照?|依照|照)(?:原先|原来|之前)的?(?:顺序|次序|先后)");
+
     private static Regex Phrase(string pattern) => new(pattern,RegexOptions.CultureInvariant|RegexOptions.IgnoreCase|RegexOptions.NonBacktracking);
 
     private static bool RejectsPrevious(string? next)
         => next is not null && RejectsSource(next) &&
             Has(next,"不要用了","不用了","先别用","不合适","别再用","不作数","作废","不要再用","不要引用","不用参考");
+
+    // An ordering instruction can describe material supplied in this request,
+    // either before or after it. Do not turn it into an old-chat lookup unless
+    // this or an adjacent clause names an earlier source.
+    private static bool OrdersSuppliedMaterial(string line,string previous,string next,string text,int index)
+    {
+        if (!OrderingCue.IsMatch(line)) return false;
+        var withoutOrdering=OrderingCue.Replace(line," ");
+        if (Has(withoutOrdering,"对话","聊天") || RecallCue.IsMatch(withoutOrdering) || AsksForHistory.IsMatch(withoutOrdering)
+            || PriorSource.IsMatch(previous) || PriorSource.IsMatch(next)) return false;
+        return HasSuppliedMaterial(text[..index]) || HasSuppliedMaterial(text[(index+line.Length)..]);
+    }
+
+    private static bool HasSuppliedMaterial(string text)
+    {
+        var supplied=Boundaries.Split(text).Where(part=>!string.IsNullOrWhiteSpace(part)).ToArray();
+        var length=supplied.Sum(part=>part.Trim().Length);
+        return length>=60 || supplied.Length>=2 && length>=24;
+    }
 
     private static IEnumerable<ConversationSession> Eligible(ConversationSession owner,IEnumerable<ConversationSession> chats)
         => chats.Where(s=>s.Id!=owner.Id && !s.IsDefaultTitle && s.Title.Trim().Length>0
@@ -206,7 +228,16 @@ public static partial class ChatReferenceSearch
                    Has(line,"那次","那回","那份","那段","上次","上回","之前聊"))
                 || ShortQuestion.Matches(line).LastOrDefault() is { } m && m.Index+m.Length==line.TrimEnd().Length);
             if (history && !priorTask) continue;
+            if (OrdersSuppliedMaterial(line,previous,next,text,index)) continue;
             var parts=Subjects(line);
+            // “当时” can refer to an event described in this very message. Require
+            // the same subject in the supplied material, not just a long preamble.
+            // Never suppress a separate old-chat request or a named source.
+            if (index > 0 && line.Contains("当时") && !reuse && !reuseNext && !PriorSource.IsMatch(line)
+                && !PriorSource.IsMatch(previous) && !PriorSource.IsMatch(next)
+                && !AsksForHistory.IsMatch(line) && !Recount.IsMatch(line)
+                && Overlap(text[..index], parts).Longest.Length >= 2)
+                continue;
             var title=Key(line);
             var hits=new List<TopicHit>();
             foreach(var chat in names)

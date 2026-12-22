@@ -19,6 +19,7 @@ sys.path.insert(0, str(TOOLS))
 
 import local_qwen  # noqa: E402
 import position_translation  # noqa: E402
+import rm_choice_review  # noqa: E402
 import rm_embed  # noqa: E402
 import translate_direct  # noqa: E402
 
@@ -440,7 +441,7 @@ def publish_text_review(source: Path, dest: Path, work: Path, *, engine: str = "
         return "未生成正文复核入口。"
 
 
-def check_game_copy(source: Path, dest: Path, work: Path, echoed_labels=()) -> tuple[str, bool]:
+def check_game_copy(source: Path, dest: Path, work: Path, echoed_labels=(), *, notices=None) -> tuple[str, bool]:
     """Audit the written data, without editing it or starting another model."""
     try:
         import review_quality
@@ -458,6 +459,11 @@ def check_game_copy(source: Path, dest: Path, work: Path, echoed_labels=()) -> t
         rm_text_review._atomic_json(work / "正文自动质检.json", report)
         counts = report["counts"]
         text = f"正文核对 {report['verified']}/{report['positions']} 处，其中 {report['translated_positions']} 处为译文。"
+        if report.get("kana_positions"):
+            notice = f"副本中还有 {report['kana_positions']} 处正文或选项含假名，请到「复核正文 → 待复核」检查。"
+            text += notice
+            if notices is not None:
+                notices.append(notice)
         if suspects:
             text+=f"有 {suspects} 处译名建议查看“复核正文 → 本作词表与核译”。"
         story=report.get("story",{})
@@ -473,6 +479,70 @@ def check_game_copy(source: Path, dest: Path, work: Path, echoed_labels=()) -> t
     except Exception as exc:
         log(f"正文核对未完成：{type(exc).__name__}: {exc}")
         return "正文核对未完成，仍可从复核正文检查。", False
+
+
+def _scene_decisions(state, rows, pending, protected, terms, decisions, choice_decisions):
+    """Only fresh translations may acquire new wording. Keep old values available for review."""
+    import rm_name_consistency
+    import rm_scene_choice
+    import rm_text_review
+
+    table = state.translations
+    editable = pending - protected
+    saved = state.state.get("initial_context", {})
+    variants = {}
+    for row in rows:
+        if decisions and row["source"] in editable and row["kind"] == "message":
+            key = position_translation.game_key(row["source"],row["location"])
+            decision = decisions.get(key, {})
+            if decision.get("translation") and not decision.get("origin"):
+                variants[key] = (row["source"], decision["translation"])
+    names, name_flags = rm_name_consistency.reconcile(
+        table, state.locations, protected=table.keys() - editable, glossary=terms, variants=variants)
+    for key, (source, _) in variants.items():
+        if key in names and rm_text_review.writable(source,names[key]):
+            decisions[key]["translation"] = names[key]
+        elif key in name_flags:
+            decisions[key]["warning"] = name_flags[key]
+    choices, choice_flags = rm_scene_choice.review(
+        table, state.locations, editable, protected=protected, data_dir=state.source_data)
+    plate_rows = []
+    for row in rows:
+        if row["kind"] != "message":
+            continue
+        if variants and row["source"] in editable:
+            key = position_translation.game_key(row["source"], row["location"])
+            if key in variants:
+                row = {**row,"translation":decisions[key]["translation"]}
+        plate_rows.append(row)
+    plates = rm_name_consistency.consecutive_plates(plate_rows, state.locations, editable)
+    results = {}
+    for row in rows:
+        source, loc = row["source"], row["location"]
+        if (row["kind"] not in rm_embed.DISPLAY_TEXT or source in protected or not table.get(source)
+                or row["status"] == "kept" or not rm_text_review.writable(source, table[source])):
+            continue
+        key = position_translation.game_key(source, loc)
+        if (key in variants and row["id"] in plates and rm_text_review.writable(source, plates[row["id"]])):
+            decisions[key]["translation"] = plates[row["id"]]
+        if key in decisions or key in choice_decisions or saved.get(key, {}).get("translation"):
+            continue
+        proposal = choices.get(key)
+        if (row["kind"] == "choice" and source in editable
+                and translate_direct.missing_choice_action(source, table[source], terms)):
+            # A shared source can also be narration. Never blank or overwrite
+            # the unrelated occurrences to protect this one button.
+            proposal = {"origin":"rm_choice_missing_action", "base":table[source],
+                        "translation":source, "warning":"选项只剩括注"}
+        elif row["id"] in plates:
+            proposal = {"origin":"rm_name", "base":table[source], "translation":plates[row["id"]]}
+        elif source in names and source in editable:
+            proposal = {"origin":"rm_name", "base":table[source], "translation":names[source]}
+        if proposal and rm_text_review.writable(source, proposal["translation"]):
+            results[key] = proposal
+        elif flag := name_flags.get(source) or choice_flags.get(key):
+            results[key] = {"origin":"rm_review", "base":table[source], "warning":flag}
+    return results
 
 
 def fill_project_names(items, locations, eligible, prior_review):
@@ -631,6 +701,7 @@ def translate_one(
     if dest.resolve() != extract_root.resolve():
         (dest / "来源.txt").write_text(str(extract_root), encoding="utf-8")
 
+    resumed_output = extract_root.resolve() == dest.resolve()
     # A prior text-review run records the exact generated JSON.  Refuse a new
     # translation before it can overwrite user changes made inside the copy.
     review_state = work / "正文复核.json"
@@ -644,6 +715,20 @@ def translate_one(
         except ValueError as exc:
             log(f"停止重新翻译：{exc}")
             return 1
+    # Resuming an already-written copy cannot rebuild it from the vanished
+    # original, but its saved explicit decisions still bound automated repair.
+    resumed_protected = set()
+    if resumed_output and review_state.is_file():
+        try:
+            saved_review = json.loads(review_state.read_text(encoding="utf-8-sig"))
+            if isinstance(saved_review, dict):
+                resumed_protected.update(saved_review.get("kept", ()))
+                resumed_protected.update(saved_review.get("global_locks", ()))
+                resumed_protected.update((saved_review.get("global_previous") or {}).keys())
+                resumed_protected.update(edit.get("source") for edit in (saved_review.get("overrides") or {}).values()
+                                        if isinstance(edit, dict) and isinstance(edit.get("source"), str))
+        except (OSError, ValueError, json.JSONDecodeError):
+            log("旧正文复核记录无法读取；不会把它当作人工保护依据。")
 
     if textures_only:
         log("只处理已验证贴图；正文不会抽取、翻译或写回。")
@@ -672,10 +757,35 @@ def translate_one(
     local_qwen.emit("phase", "extract", message="正在抽文本")
     items, locations = rm_embed.extract_game(extract_data, require_kana=require_kana)
     extracted_keys = set(items)
-    resumed_output = extract_root.resolve() == dest.resolve()
     reused = merge_old_trans(items, trans_path, keep_unextracted=resumed_output)
     if reused:
         log(f"沿用上次译文 {reused} 句。")
+    protected_names = set(prior_review.state["kept"]) if prior_review else set()
+    protected_names.update(resumed_protected)
+    if prior_review:
+        protected_names.update(prior_review.state["global_locks"])
+        protected_names.update(prior_review.state["global_previous"])
+        protected_names.update(edit.get("source") for edit in prior_review.state["overrides"].values())
+    if engine == "local":
+        import actor_names
+        terms = local_qwen.local_terms(os.environ.get("HANHUA_GLOSSARY", ""))
+        if terms:
+            protected_names.update(s for s in items if any(local_qwen.matched_terms(s, terms)))
+        if prior_review:
+            protected_names.update(v.get("source") for v in prior_review.state.get("characters", {}).values())
+        protected_names.update(items.keys() - extracted_keys)
+        reopened_names = actor_names.reopen_ambiguous_actor_names(items, locations, protected=protected_names)
+        if prior_review or resumed_output or (work / "locations.json").is_file():
+            # Saved dialogue can contain deliberate honorifics. Resuming a
+            # workspace must not rewrite it before even the first checkpoint.
+            flagged_lines = {s for s, v in items.items() if s not in protected_names
+                             and actor_names.runtime_actor_text_problem(s, v)}
+        else:
+            flagged_lines = actor_names.review_cached_actor_texts(items, protected=protected_names)
+        if reopened_names:
+            log(f"{len(reopened_names)} 个角色名曾被译成人称代词，已列入重译。")
+        if flagged_lines:
+            log(f"{len(flagged_lines)} 条角色名与相邻称呼需要核对，已保留旧译。")
     eligible = extracted_keys - (set(prior_review.state["kept"]) if prior_review else set())
     names = fill_project_names(items, locations, eligible, prior_review) if engine == "local" else 0
     templates = {}
@@ -711,17 +821,21 @@ def translate_one(
             items.update(current.translations)
             rm_text_review._atomic_json(trans_path,items)
         log(f"沿用旧版未变化的机译 {count} 条。人工决定请在对比旧版中确认。")
+    partial = set()
+    if engine == "local" and not resumed_output:
+        import rm_second_pass
+        # Occurrence-specific repairs are not disposable empty dictionary cells.
+        if prior_review:
+            covered, partial = rm_second_pass.covered_sources(prior_review, items, locations, terms)
+            eligible -= covered
+            eligible -= set(prior_review.state["global_previous"]) | set(prior_review.state["global_locks"])
     pending = {key for key in eligible if not items.get(key) or items[key] == key}
     groups = {}
     if engine == "local" and pending and not resumed_output:
         protected = set(prior_review.state["global_locks"]) if prior_review else set()
         if prior_review:
             protected.update(r.get("source") for r in prior_review.state["overrides"].values())
-        groups = position_translation.candidates(
-            (source, position_translation.game_key(source, loc), position_translation.dialogue(loc))
-            for source, entries in locations.items() if source in pending and source not in protected and len(entries) > 1
-            for loc in entries if loc.get("kind") == "message"
-        )
+        groups = position_translation.game_candidates(locations, pending - protected)
         if prior_review and prior_review.state.get("characters"):
             from character_memory import Book
             current = rm_text_review.load(extract_root, dest, work)
@@ -754,6 +868,8 @@ def translate_one(
             suppressed={p.get("source") for p in prior_review.state.get("characters",{}).values()} if prior_review else ())
         if book["records"]:
             local_qwen.emit("phase", "extract", message=f"已核对 {len(book['by_name'])} 个游戏名称和关联用途。")
+    if engine == "local":
+        actor_names.enrich_contexts(extract_data, locations, contexts)
     (work / "translation-context.json").write_text(
         json.dumps({"version": 1, "contexts": contexts}, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -763,6 +879,7 @@ def translate_one(
         shutil.copy2(actors, work / "Actors.json")
     log(f"抽出 {len(extracted_keys)} 句。")
 
+    speaker_bodies = {}
     empty = len(pending)
     if empty == 0:
         log("没有需要翻的句子（可能已经汉化过）。")
@@ -783,6 +900,11 @@ def translate_one(
         try:
             translate_direct.translate_mapping(
                 items, trans_path, engine=engine, eligible_keys=eligible,
+                defer_control_errors=(engine == "local"),
+                game_locations=locations,
+                protected_names=protected_names,
+                resuming_game=bool(prior_review and reused),
+                speaker_bodies=speaker_bodies if not resumed_output else None,
                 contexts=contexts, **({"separate": position_translation.planned_sources(groups)} if groups else {}),
             )
         except RuntimeError as exc:
@@ -814,14 +936,64 @@ def translate_one(
                 "origin": "rm_template", "base": trans[key], "translation": templates[key]}
     log("正在写回游戏文件…")
     local_qwen.emit("phase", "inject", message="正在写回游戏文件")
-    if prior_review or decisions:
+    choice_decisions = {}
+    scene_decisions = {}
+    if engine == "local" and not resumed_output:
+        choice_state = rm_text_review.load(extract_root, dest, work)
+        # Re-evaluate machine decisions against the current neighbours and
+        # glossary, independently of the previous run's suggestions.
+        saved = choice_state.state.get("initial_context", {})
+        for key in list(saved):
+            if saved[key].get("origin") in {"rm_button_bound_choice", "rm_adjacent_choice_term", "rm_review"}:
+                saved.pop(key)
+        choice_terms = local_qwen.local_terms(os.environ.get("HANHUA_GLOSSARY", ""))
+        choice_rows = choice_state.rows(terms=choice_terms)
+        choice_suggestions = rm_choice_review.term_consistency_suggestions(choice_rows, terms=choice_terms)
+        # Review adds branch fingerprints. Use that same location for the
+        # lookup and the saved decision, including on the next write-back.
+        button_bound = rm_choice_review.button_bound_locations(extract_data, choice_state.locations)
+        for row in choice_rows:
+            key = position_translation.game_key(row["source"], row["location"])
+            if key in button_bound:
+                choice_decisions[key] = {
+                    "origin": "rm_button_bound_choice", "base": row["global_translation"], "translation": row["source"],
+                }
+                continue
+            value = choice_suggestions.get(key)
+            if value and key not in decisions:
+                choice_decisions[key] = {
+                    "origin": "rm_adjacent_choice_term", "base": row["global_translation"], "translation": value,
+                }
+        scene_decisions = _scene_decisions(choice_state, choice_rows, pending, protected_names, choice_terms,
+                                           decisions, choice_decisions)
+        choice_decisions.update(scene_decisions)
+        # The global key remains empty and retryable. A per-position suggestion
+        # preserves both the original name and every manual or earlier decision.
+        for row in choice_rows:
+            src = row["source"]
+            if src not in speaker_bodies or src in protected_names or row["kind"] != "message":
+                continue
+            key = position_translation.game_key(src, row["location"])
+            if key in decisions or key in choice_decisions or saved.get(key, {}).get("translation"):
+                continue
+            choice_decisions[key] = {
+                "origin": "rm_speaker_body", "base": row["global_translation"],
+                "translation": speaker_bodies[src], "warning": "署名待核，正文已译",
+            }
+    if prior_review or decisions or choice_decisions:
         current = rm_text_review.load(extract_root, dest, work)
         initial = current.state.get("initial_context", {})
         for key in list(initial):
-            if initial[key].get("origin") == "rm_template":
+            if initial[key].get("origin") == "rm_template" or (
+                engine == "local" and not resumed_output and initial[key].get("origin") in
+                {"rm_button_bound_choice", "rm_adjacent_choice_term", "rm_review"}
+            ):
                 initial.pop(key)
         if decisions:
             current.state.setdefault("initial_context", {}).update(decisions)
+            current.save()
+        if choice_decisions:
+            current.state.setdefault("initial_context", {}).update(choice_decisions)
             current.save()
         elif prior_review and current.state != prior_review.state:
             current.save()
@@ -842,36 +1014,62 @@ def translate_one(
     inherited_images=inherit_textures(texture_parent,work,dest)
     write_open_bat(dest)
     text_review_message = publish_text_review(extract_root, dest, work, engine=engine)
+    second_notice = ""
+    resolved = set()
+    if engine == "local" and not resumed_output:
+        second_notice, resolved, more_keys, more_locations = rm_second_pass.run(
+            extract_root, dest, work, pending | partial, choice_terms)
+        filled += more_keys
+        written_locations += more_locations
     # The quality ledger distinguishes a model echo from an actually missing
     # response even though both intentionally remain retryable blank entries
     # in ManualTransFile.json.
-    empty_after = sum(1 for key in eligible if not trans.get(key))
+    empty_after = sum(1 for key in eligible - resolved if not trans.get(key))
+    resume_message = ""
+    if reused and pending:
+        added = sum(key in resolved or bool(trans.get(key)) and trans[key] != key and key not in unsafe for key in pending)
+        resume_message = f"本轮续译处理 {len(pending)} 条，新增 {added} 条，未采用 {len(pending) - added} 条。"
     unchanged = sum(1 for key in extracted_keys if trans.get(key) == key)
     invalid = 0
+    control_errors = 0
     echoed_labels = set()
     if empty:
         try:
             quality = json.loads((work / "translation-quality.json").read_text(encoding="utf-8-sig"))
+            unresolved = extracted_keys - resolved
             reasons = {
                 row.get("source"): row.get("reason")
-                for row in quality.get("items", []) if isinstance(row, dict) and row.get("source") in extracted_keys
+                for row in quality.get("items", []) if isinstance(row, dict) and row.get("source") in unresolved
             }
             echoed_labels = {src for src, reason in reasons.items() if reason == "echo"
                              and translate_direct.ambiguous_label({"source": src, "reason": reason})}
             empty_after = sum(reason == "empty" for reason in reasons.values())
             unchanged += sum(reason == "echo" for reason in reasons.values())
-            invalid = sum(reason in ("invalid", "placeholder") for reason in reasons.values())
+            invalid = sum(reason in ("invalid", "placeholder", "malformed", "actor_name") for reason in reasons.values())
+            rejected = {src for src, reason in reasons.items() if reason == "control"}
+            control_errors = len(rejected)
+            if rejected and (prior_review or decisions):
+                # A saved manual or contextual choice may already cover every occurrence.
+                control_errors = len({r["source"] for r in current.rows()
+                                      if r["source"] in rejected and not r["translation"] and r["status"] != "kept"})
         except (OSError, ValueError, json.JSONDecodeError):
             pass
     audit_message = review_message = ""
+    notices = []
     checked = None
     if engine == "local" and not resumed_output:
         local_qwen.emit("phase", "inject", message="正在核对中文副本中的正文、选项和术语。")
-        audit_message, checked = check_game_copy(extract_root, dest, work, echoed_labels)
+        audit_message, checked = check_game_copy(extract_root, dest, work, echoed_labels, notices=notices)
         review_message = review_game_ui(extract_root, dest, work, ready=checked)
     written = f"已写入 {filled} 条译文，覆盖游戏中 {written_locations} 处。"
+    if speaker_bodies:
+        written += f"其中 {len(speaker_bodies)} 条正文已译，署名待核。"
     texture = texture_result_message(texture_receipt)
     notes = []
+    if scene_decisions:
+        changed_names = sum(d["origin"] == "rm_name" for d in scene_decisions.values())
+        changed_choices = sum(d["origin"] == "rm_scene_deferred_action" for d in scene_decisions.values())
+        notes.append(f"按位置统一姓名 {changed_names} 处，结合分支调整选项 {changed_choices} 处。")
     if inherited_images:
         notes.append(inherited_images)
     if names:
@@ -892,6 +1090,8 @@ def translate_one(
         notes.append(f"{unchanged} 条与原文相同。")
     if empty_after:
         notes.append(f"{empty_after} 条未获得译文。")
+    control_notice = (f"{control_errors} 条控制符异常，已保留原文。请到「复核正文 → 待复核」查看。"
+                      if control_errors else "")
     if invalid:
         notes.append(f"{invalid} 条译文校验未通过，已保留待复核。")
     if unsafe & extracted_keys:
@@ -899,7 +1099,7 @@ def translate_one(
     # CLI users need the path. The desktop already offers a launch button,
     # a review action and a result folder. Emit a short status once, keeping
     # the detailed counts in the log instead of repeating them on every surface.
-    terminal = written + audit_message + texture + review_message + text_review_message + "".join(notes)
+    terminal = control_notice + resume_message + written + audit_message + texture + review_message + text_review_message + "".join(notes)
     if local_qwen.PROGRESS_JSONL and checked is not None:
         if not checked:
             terminal = "未能确认中文副本已正确写入。请打开结果目录核对。"
@@ -908,7 +1108,11 @@ def translate_one(
         blocked = len(unsafe & extracted_keys)
         if blocked:
             terminal += f"{blocked} 条旧译有控制码或内容异常，已跳过，请复核正文。"
-        if invalid or empty_after:
+        terminal = control_notice + resume_message + terminal
+        terminal += "".join(notices)
+        if resume_message and (invalid or empty_after or unchanged):
+            terminal += "请到「复核正文」核对未采用的条目。"
+        elif invalid or empty_after:
             terminal += f"另有 {invalid + empty_after} 条未获有效译文，保留原文。"
         if "未完成" in review_message:
             terminal += "贴图检查未完成，保留原图。"
@@ -932,7 +1136,7 @@ def translate_one(
         image_pages=getattr(texture_receipt, "updated", 0),
         output=str(dest),
         outcome="writeback_review" if checked is False else "writeback_complete",
-        message=terminal,
+        message=terminal + second_notice,
     )
     if not local_qwen.PROGRESS_JSONL and checked is not False:
         log("")

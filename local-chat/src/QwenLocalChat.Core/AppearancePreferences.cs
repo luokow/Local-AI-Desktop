@@ -86,6 +86,10 @@ public static class AppearanceCatalog
         new("tempo", "律动标识（旧版）", "BrandTempo.png")
     ];
 
+    // Keep the original gallery ID for custom styles saved before the preset existed.
+    public const string Signature = "localai";
+    public const string Ripple = "ripple";
+
     private static readonly IReadOnlyDictionary<string, string> LegacyPresetReplacements =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -110,7 +114,11 @@ public static class AppearanceCatalog
         new("gilt", "鎏金", "墨黑、暖黑与鎏金", new("#151514", "#242321", "#F4CB75"),
             "金线楼阁", "ConversationGilt.png", "BrandGilt.png"),
         new("monotype", "墨版", "炭黑、雾灰与白", new("#151515", "#FAFAFA", "#202020"),
-            "黑白曲廊", "ConversationMonotype.png", "BrandMonotype.png")
+            "黑白曲廊", "ConversationMonotype.png", "BrandMonotype.png"),
+        new(Signature, "书页", "书页米、暖白与靛蓝", new("#FCF0DF", "#FFF8ED", "#343565"),
+            "Local AI 默认题图", "LocalAiSignature.png", "AppIconMark.png"),
+        new(Ripple, "青漪", "青绿、浅水色与碧青", new("#183C35", "#EFF8F3", "#0B7068"),
+            "荷塘游鲤", "ConversationRipple.png", "BrandRipple.png")
     ];
 
     public static IReadOnlyList<AppearanceArtwork> Artworks { get; } =
@@ -141,6 +149,9 @@ public sealed record AppearancePreferences
     public string PaletteId { get; init; } = "pine";
     public string ArtworkId { get; init; } = "pine";
     public string Placement { get; init; } = "header";
+    // Visibility is independent from the selected image. Older files omit this
+    // value, so the initializer deliberately preserves their visible artwork.
+    public bool ShowArtwork { get; init; } = true;
     public AppearanceColors? CustomColors { get; init; }
     public string CustomArtworkId { get; init; } = "pine";
     public string CustomPlacement { get; init; } = "header";
@@ -151,6 +162,8 @@ public sealed record AppearancePreferences
     public string CustomIconId { get; init; } = "auto";
     public IReadOnlyList<ImportedBrandIcon> IconLibrary { get; init; } = [];
     public IReadOnlyList<SavedAppearance> Saved { get; init; } = [];
+    // The gallery is a view. Never reorder the catalog, saved objects or artwork pickers.
+    public string[] StyleOrder { get; init; } = [];
     // Saved entries whose IDs match the catalog are user overrides. Keeping them
     // separate from the catalog lets later app updates add or revise defaults.
     public IReadOnlyList<string> HiddenBuiltInPresetIds { get; init; } = [];
@@ -188,6 +201,23 @@ public sealed record AppearancePreferences
             true, saved is not null, hidden) { EditableName = actual.Name };
     }).ToArray();
     [JsonIgnore] public IReadOnlyList<AppearanceOption> ManageableAppearances =>
+        StyleOrder.Length == 0 ? VisibleStyles : VisibleStyles.OrderBy(item =>
+        {
+            int index = Array.IndexOf(StyleOrder, item.Id);
+            return index < 0 ? int.MaxValue : index;
+        }).ToArray();
+
+    public AppearancePreferences MoveStyle(string source, string target)
+    {
+        var ids = ManageableAppearances.Select(style => style.Id).ToList();
+        int from = ids.IndexOf(source), to = ids.IndexOf(target);
+        if (from < 0 || to < 0 || from == to) return this;
+        ids.RemoveAt(from);
+        ids.Insert(to, source);
+        return this with { StyleOrder = ids.ToArray() };
+    }
+
+    private IReadOnlyList<AppearanceOption> VisibleStyles =>
         [.. BuiltInAppearances.Where(item => !item.IsHidden),
          .. Saved.Where(item => !AppearanceCatalog.Presets.Any(p => p.Id == item.Id)).Select(item =>
              new AppearanceOption(item.Id, item.Name, "自定义搭配", item.Colors, item.ArtworkId, item.Placement,
@@ -213,20 +243,57 @@ public sealed record AppearancePreferences
         throw new ArgumentException("找不到这套搭配，请重新选择。");
     }
 
-    public AppearancePreferences WithColors(AppearanceColors colors) => this with
+    public AppearancePreferences WithColors(AppearanceColors colors)
     {
-        PaletteId = "custom", CustomColors = colors.Normalize(),
-        CustomArtworkId = ArtworkId, CustomPlacement = Placement, CustomIconId = IconId
-    };
+        // A preset may already have independent artwork, including "none",
+        // or a separate mark. Replace only the defaults it still supplies.
+        var basis = Combination is null ? Preset : null;
+        var artworkId = basis is not null && ArtworkId == basis.ArtworkId ? AppearanceCatalog.Signature : ArtworkId;
+        var iconId = basis is not null && (IconId == "auto" || IconId == basis.IconId) ? AppearanceCatalog.Signature : IconId;
+        return this with
+        {
+            PaletteId = "custom", CustomColors = colors.Normalize(),
+            ArtworkId = artworkId,
+            IconId = iconId, CustomArtworkId = artworkId,
+            CustomPlacement = Placement, CustomIconId = iconId
+        };
+    }
 
     private bool HasArtwork(string id) => id == "none"
         || AppearanceCatalog.Artworks.Any(a => a.Id == id) || Library.Any(a => a.Id == id);
 
     public WorkspaceArtwork ArtworkFor(string workspace)
     {
+        // Hiding artwork is a presentation preference only: retain both the
+        // global choice and every workspace override so they can reappear.
+        return ShowArtwork ? ConfiguredArtworkFor(workspace) : new WorkspaceArtwork("none", Placement, 0.16);
+    }
+
+    public WorkspaceArtwork ConfiguredArtworkFor(string workspace)
+    {
         if (WorkspaceArtworkOverrides.TryGetValue(workspace, out var overrideValue) && HasArtwork(overrideValue.ArtworkId))
             return overrideValue.Normalize();
         return new WorkspaceArtwork(ArtworkId, Placement, 0.16);
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasConfiguredArtwork => ArtworkId != "none" || WorkspaceArtworkOverrides.Values.Any(
+        image => image.ArtworkId != "none" && HasArtwork(image.ArtworkId));
+
+    public AppearancePreferences SetArtworkVisible(bool visible)
+    {
+        if (!visible) return this with { ShowArtwork = false };
+        if (HasConfiguredArtwork) return this with { ShowArtwork = true };
+
+        // A legacy or deliberately blank selection has no image to reveal.
+        // Prefer the selected style's own artwork, then an existing custom
+        // choice, and finally a stable built-in default.
+        var fallback = Combination?.ArtworkId ?? Preset?.ArtworkId;
+        if (string.IsNullOrWhiteSpace(fallback) || fallback == "none" || !HasArtwork(fallback))
+            fallback = CustomArtworkId != "none" && HasArtwork(CustomArtworkId)
+                ? CustomArtworkId
+                : AppearanceCatalog.Presets[0].ArtworkId;
+        return WithImage(fallback, Placement) with { ShowArtwork = true };
     }
 
     public AppearancePreferences SetWorkspaceArtwork(string workspace, string artworkId, string placement, double opacity)
@@ -293,6 +360,7 @@ public sealed record AppearancePreferences
         return updated with
         {
             Saved = updated.Saved.Where(s => s.Id != id).ToArray(),
+            StyleOrder = isBuiltIn ? StyleOrder : StyleOrder.Where(key => key != id).ToArray(),
             HiddenBuiltInPresetIds = isBuiltIn
                 ? [.. updated.HiddenBuiltInPresetIds.Where(p => p != id), id]
                 : updated.HiddenBuiltInPresetIds
@@ -313,6 +381,14 @@ public sealed record AppearancePreferences
     public AppearancePreferences AddImage(ImportedArtwork image)
     {
         var updated = Library.Any(a => a.Id == image.Id) ? this : this with { Library = [.. Library, image] };
+        // The first upload fills the new named style's placeholder. Other
+        // gallery selections and previously saved pictures stay independent.
+        if (ArtworkId == AppearanceCatalog.Signature && Combination is { ArtworkId: AppearanceCatalog.Signature } style
+            && style.Id.StartsWith("saved-", StringComparison.Ordinal))
+            updated = updated with
+            {
+                Saved = Saved.Select(s => s.Id == style.Id ? s with { ArtworkId = image.Id } : s).ToArray()
+            };
         return updated.WithImage(image.Id, Placement);
     }
 
@@ -382,6 +458,8 @@ public sealed record AppearancePreferences
         prefs = prefs with
         {
             PaletteId = normalizedPaletteId,
+            StyleOrder = (StyleOrder ?? []).Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal).ToArray(),
             ArtworkId = Image(normalizedArtworkId), Placement = Place(Placement), IconId = Icon(activeIcon, normalizedPaletteId, activeSaved?.Colors ?? prefs.CustomColors),
             CustomArtworkId = Image(CustomArtworkId), CustomPlacement = Place(CustomPlacement), CustomIconId = Icon(CustomIconId, "custom", prefs.CustomColors),
             Saved = (Saved ?? []).Where(s => s != null && (s.Id?.StartsWith("saved-", StringComparison.Ordinal) == true

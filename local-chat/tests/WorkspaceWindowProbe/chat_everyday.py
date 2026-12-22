@@ -2,9 +2,8 @@
 import time
 
 import run
-from chat_continuity import find, fixture, pairs, restart, run_cases, session, wait_json
+from chat_continuity import find, fixture, named, pairs, restart, run_cases, session, wait_json
 from chat_reference import choose, read
-from chat_sources import named
 
 
 def visible(c, key, expected=True):
@@ -24,6 +23,34 @@ def no_dialog(c):
         c.ensure_running()
         return
     raise AssertionError("Unexpected blocking dialog")
+
+
+def confirm_passage(exe):
+    selected = "守闸人用青铜顶针开闸。"
+    source = "开头。" + selected + "结尾。"
+    def configure(_):
+        return [session("A", ["写一段。", source], draftInput="留稿",
+                        taskProgress=dict(confirmed="旧设定", paused="后记", mode="pause")),
+                session("B", ["甲", "乙"], taskProgress=dict(confirmed="另一份"))]
+    with fixture(exe, configure) as (c, root, doc, req):
+        c.resize(840,700)
+        for action in ("cancel","primary"):
+            if action == "primary":
+                c.req("select-rich-range","","开头。")
+            assert c.req("select-rich-range","",selected)["selected"] == selected
+            visible(c,"QuoteSelectedText")
+            visible(c,"ConfirmSelectedText")
+            c.click("ConfirmSelectedText")
+            assert read(c,"SelectedConfirmedDraft",selected) == selected
+            choose(c,action)
+            if action == "cancel":
+                assert find(run.get(doc))["taskProgress"]["confirmed"] == "旧设定"
+        saved = wait_json(doc,lambda d:find(d)["taskProgress"]["confirmed"] == selected)
+        assert find(saved)["taskProgress"]["mode"] == "pause"
+        assert find(saved)["taskProgress"]["paused"] == "后记"
+        assert find(saved)["history"][1]["content"] == source and find(saved)["draftInput"] == "留稿"
+        assert find(saved,"B")["taskProgress"]["confirmed"] == "另一份" and not req.exists()
+        return dict(selected=selected,otherChatUnchanged=True)
 
 
 def passage(exe, question=False):
@@ -314,7 +341,7 @@ def skip_missing(exe):
         return dict(prompt=prompt,body=wire[-1]["content"],keptAvailable=True)
 
 
-CASES=dict(everyday_reply=passage,everyday_question=lambda exe:passage(exe,True),
+CASES=dict(confirmed_passage=confirm_passage,everyday_reply=passage,everyday_question=lambda exe:passage(exe,True),
            direct_undo=direct_undo,colloquial=colloquial,competitors=competitors,skip_missing=skip_missing,long_passage=long_passage,other_source=other_source,
            edit_no_match=edit_no_match,different_qualifier=different_qualifier,
            recall_procedure=recall_or_adapt,adapt_procedure=lambda exe:recall_or_adapt(exe,True),

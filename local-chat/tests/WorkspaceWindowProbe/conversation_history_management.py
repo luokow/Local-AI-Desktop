@@ -57,6 +57,12 @@ def run_journey(exe, root, desktop, out):
         assert client.req("selected", "SessionPicker")["id"] == "remove"
         assert client.info("DeleteSessionButton")["enabled"]
         client.click("DeleteSessionButton")
+        assert client.req("dialog-choice", "cancel")["result"] == "None"
+        time.sleep(.28)
+        assert client.req("selected", "SessionPicker")["id"] == "remove"
+        client.click("DeleteSessionButton")
+        assert client.req("dialog-choice", "primary")["result"] == "Primary"
+        time.sleep(.36)
 
         def deletion_saved():
             document = run.get(sessions_path)
@@ -70,6 +76,12 @@ def run_journey(exe, root, desktop, out):
 
         clear_item = menu_item(client, "MoreActionsButton", "ClearConversationButton", "清空当前会话")
         client.click("ClearConversationButton")
+        assert client.req("dialog-choice", "cancel")["result"] == "None"
+        time.sleep(.28)
+        menu_item(client, "MoreActionsButton", "ClearConversationButton", "清空当前会话")
+        client.click("ClearConversationButton")
+        assert client.req("dialog-choice", "primary")["result"] == "Primary"
+        time.sleep(.36)
 
         def clear_saved():
             session = run.get(sessions_path)["sessions"][0]

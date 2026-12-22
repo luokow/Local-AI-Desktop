@@ -10,9 +10,10 @@ public sealed partial class MainPage
     private string _displayedChatIdle = string.Empty;
     private Dictionary<(string Id, int Width), ImageSource> _artworkImages = [];
 
-    private void ApplyArtwork()
+    private void ApplyArtwork() => RenderArtwork(AppearanceController.Current);
+
+    private void RenderArtwork(AppearancePreferences prefs)
     {
-        var prefs = AppearanceController.Current;
         var nextImages = new Dictionary<(string Id, int Width), ImageSource>();
         ImageSource? Image(string id, int width)
         {
@@ -23,6 +24,13 @@ public sealed partial class MainPage
             return image;
         }
 
+        var canvas = ((SolidColorBrush)Application.Current.Resources["WindowBackgroundBrush"]).Color;
+        var accent = ((SolidColorBrush)Application.Current.Resources["AccentBrush"]).Color;
+        var dark = canvas.R + canvas.G + canvas.B < 380;
+        // Keep dark paper neutral across the reading area. Only the far edge picks up the accent.
+        PaperLight.Color = Windows.UI.Color.FromArgb((byte)(dark ? 0 : 132), 255, 255, 255);
+        PaperMiddle.Color = Windows.UI.Color.FromArgb((byte)(dark ? 0 : 34), 255, 255, 255);
+        PaperTint.Color = Windows.UI.Color.FromArgb((byte)(dark ? 4 : 8), accent.R, accent.G, accent.B);
         var selectedArtwork = prefs.ArtworkFor(CurrentWorkspaceKey ?? "chat");
         var backdrop = selectedArtwork.Placement == "background";
         WorkspaceBackdrop.Source = backdrop ? Image(selectedArtwork.ArtworkId, 1920) : null;
@@ -40,13 +48,27 @@ public sealed partial class MainPage
         void ApplyIntroduction(WorkspaceIntroduction introduction, string workspace)
         {
             var copy = UiWorkspaceText.For(prefs, workspace);
+            introduction.InterfaceMotion = _reading.InterfaceMotion;
+            introduction.SimpleChatHome = workspace == "chat" && !prefs.PageTextOverrides.ContainsKey(workspace);
             introduction.Section = copy.Section;
             introduction.Heading = copy.Heading;
             introduction.Description = copy.Description;
             if (workspace == "hanhua")
                 HanhuaPanel.SetGameIntroduction(copy, prefs.PageTextOverrides.ContainsKey(workspace));
             var art = prefs.ArtworkFor(workspace);
-            introduction.SetArtwork(art.Placement == "header" ? Image(art.ArtworkId, 640) : null);
+            var header = art.Placement == "header" ? Image(art.ArtworkId, 960) : null;
+            introduction.SetArtwork(header, art.ArtworkId);
+            if (workspace != "chat")
+            {
+                StudioIntro.InterfaceMotion = _reading.InterfaceMotion;
+                StudioIntro.SimpleChatHome = !prefs.PageTextOverrides.ContainsKey(workspace);
+                StudioIntro.Section = copy.Section;
+                StudioIntro.Heading = copy.Heading;
+                StudioIntro.Description = copy.Description;
+                StudioIntro.SetArtwork(header, art.ArtworkId);
+            }
+            if (workspace == "video")
+                VideoPanel.SetStudioArtwork(header, prefs.PageTextOverrides.ContainsKey(workspace));
         }
         // Mode selection calls ApplyArtwork again. Decode only the visible
         // workspace's header, especially when each page has a custom image.
@@ -54,6 +76,8 @@ public sealed partial class MainPage
         else if (SelectedWorkspace == HanhuaModeItem) ApplyIntroduction(HanhuaPanel.Introduction, "hanhua");
         else ApplyIntroduction(ChatIntroduction, "chat");
         ApplyWorkspaceIdleStatus(prefs);
+        UpdateRailLandscape();
+        RefreshModelSignal();
         _artworkImages = nextImages;
         UpdateChatLandingLayout();
     }
@@ -62,14 +86,14 @@ public sealed partial class MainPage
     {
         var chatIdle = UiWorkspaceText.For(prefs, "chat").Idle;
         var previousStartupNotice = StartupModelPlan.ChatNoticeForTextServiceAvailability(false);
-        if (_generations.Count == 0
+        if (_shared.Generations.Count == 0
             && (string.IsNullOrWhiteSpace(NoticeText.Text)
                 || string.Equals(NoticeText.Text, previousStartupNotice, StringComparison.Ordinal)
                 || string.Equals(NoticeText.Text, _displayedChatIdle, StringComparison.Ordinal)
                 || string.Equals(NoticeText.Text, UiLanguage.Pick("等待开始", "Waiting to start"), StringComparison.Ordinal)))
         {
             NoticeText.Text = chatIdle;
-            NoticeText.Visibility = string.IsNullOrWhiteSpace(chatIdle) ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+            UpdateChatNoticeVisibility();
             NoticeText.Foreground = MutedText;
         }
         _displayedChatIdle = chatIdle;

@@ -34,6 +34,7 @@ READING = {
         "VideoCtrlEnter": True,
         "RecentCount": 12,
         "Pins": ["chat/chat-history"],
+        "HistoryOrder": ["video/video-same-title", "video/video-history"],
     },
 }
 
@@ -52,6 +53,7 @@ def _read_layout(root: Path) -> dict:
 
 
 def _wait_layout(root: Path, predicate, label: str) -> dict:
+    layout = None
     deadline = time.monotonic() + 4
     while time.monotonic() < deadline:
         try:
@@ -62,7 +64,7 @@ def _wait_layout(root: Path, predicate, label: str) -> dict:
         if predicate(layout):
             return layout
         time.sleep(.06)
-    raise AssertionError(f"reading layout did not persist {label}")
+    raise AssertionError(f"reading layout did not persist {label}; last read = {layout}")
 
 
 def _assert_workspace_unchanged(layout: dict, expected: dict):
@@ -149,7 +151,7 @@ def verify(client, root: Path):
                        value.get("ManualInputRatio"), value.get("CompactDensity"),
                        value.get("ChatReadingWidth"), value.get("WrapCode"),
                        value.get("WideSettings"))
-        == (14, 15, 14, 100, None, False, 1040, True, False),
+        == (17, 15, 14, 114, None, False, 1040, True, False),
         "whole Reading and layout reset",
     )
     _assert_workspace_unchanged(all_defaults, workspace_preferences)

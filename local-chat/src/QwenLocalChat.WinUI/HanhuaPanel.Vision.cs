@@ -16,9 +16,11 @@ public sealed partial class HanhuaPanel
         var descriptor = CurrentVision();
         start.Environment[HanhuaVision.EnvironmentKey] = descriptor;
         start.Environment[HanhuaVision.StoryEnvironmentKey] = album is null ? "1" : "0";
+        using var ui = new ReviewSession(start);
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException(UiLanguage.Pick("无法打开复核。", "Cannot open review."));
         var stderr = process.StandardError.ReadToEndAsync();
+        var review = ui.RunAsync(process);
         var ownsRenderer = false;
         CancellationTokenSource? startToken = null;
         Task pending = Task.CompletedTask;
@@ -107,6 +109,7 @@ public sealed partial class HanhuaPanel
                     await PrepareAsync(HanhuaGpuNeed.GalTransl, CancellationToken.None);
             }
             await process.WaitForExitAsync();
+            await review;
             var error = (await stderr).Trim();
             if (session == _sessions.Active.Id && !ViewingRunning && process.ExitCode != 0)
                 SetIdleStatus(error.Length > 0 ? error.Split('\n')[^1] : UiLanguage.Pick("复核未能打开，请检查工具包。", "Check the translation pack before retrying."));

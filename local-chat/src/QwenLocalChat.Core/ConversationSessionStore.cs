@@ -79,12 +79,13 @@ public sealed class ConversationSessionStore(string path)
     {
         if (workspace.Sessions.Count == 0) return;
 
+        var snapshot = workspace.ForPersistence();
         var document = new SessionsDocument
         {
             Version = CurrentVersion,
-            ActiveId = workspace.Active.Id,
+            ActiveId = snapshot.ActiveId,
             ChatRules = workspace.ChatRules.ToList(),
-            Sessions = workspace.Sessions.Select(ToDto).ToList(),
+            Sessions = snapshot.Sessions.Select(ToDto).ToList(),
         };
 
         var directory = System.IO.Path.GetDirectoryName(Path)

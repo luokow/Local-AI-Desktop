@@ -70,13 +70,24 @@ internal static class ChatDecisionContext
         // Keep the exchange that a correction may qualify ("the second one",
         // "leave the date alone"), all subsequent revisions and the latest pair.
         var result = messages.GetRange(0, prefix);
-        bool found = false;
-        bool changed = prefix < anchor && IsRevision(messages[prefix].Content);
+        var topicStart = prefix;
         for (int i = prefix; i < anchor; i += 2)
+        {
+            if (IsNewTopic(messages[i].Content, otherTask)) topicStart = i;
+        }
+        bool found = false;
+        bool changed = topicStart < anchor && IsRevision(messages[topicStart].Content);
+        for (int i = topicStart; i < anchor; i += 2)
         {
             bool nextChanged = i + 2 < anchor && IsRevision(messages[i + 2].Content);
             found |= changed;
-            if (i == anchor - 2 || changed || nextChanged)
+            // The opening exchange after the most recent explicit topic change
+            // is often where unchanged constraints were set. Keep it alongside
+            // a later correction, even when a short intervening task separated
+            // the two. Do not recast an uploaded source as conversational history.
+            bool openingUserCondition = i == topicStart && messages[i].Role == "user" &&
+                messages[i].Sources is null && !messages[i].Content.Contains("<attached_file ");
+            if (openingUserCondition || i == anchor - 2 || changed || nextChanged)
             {
                 result.Add(messages[i]);
                 result.Add(messages[i + 1]);

@@ -85,6 +85,10 @@ public sealed record VideoGenerationSettings
     [JsonPropertyName("lora_strength")]
     public double LoraStrength { get; init; } = 0.8;
 
+    [JsonPropertyName("lora_file_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LoraFileName { get; init; }
+
     [JsonPropertyName("workflow")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VideoWorkflowTuning? Workflow { get; init; }
@@ -102,6 +106,7 @@ public sealed record VideoGenerationSettings
             OutputFormat = string.IsNullOrWhiteSpace(OutputFormat) ? "mp4" : OutputFormat.Trim().ToLowerInvariant(),
             VideoCodec = string.IsNullOrWhiteSpace(VideoCodec) ? "auto" : VideoCodec.Trim().ToLowerInvariant(),
             LoraStrength = double.IsFinite(LoraStrength) ? Math.Clamp(LoraStrength, 0, 1.0) : 0.8,
+            LoraFileName = LoraFileName?.Trim(),
         };
 
     public IReadOnlyList<string> Validate()
@@ -116,6 +121,8 @@ public sealed record VideoGenerationSettings
         if (VideoCodec is not ("auto" or "h264")) errors.Add("视频编码必须是自动或 H.264");
         if (!double.IsFinite(LoraStrength) || LoraStrength is < 0 or > 1.0)
             errors.Add("LoRA 强度必须在 0 到 1 之间");
+        if (LoraFileName is not null && !H3LoraCatalog.IsSafeFileName(LoraFileName))
+            errors.Add("LoRA 文件名无效");
         return errors;
     }
 }
@@ -134,6 +141,7 @@ public sealed record VideoGenerationOverrides
     public bool? RandomSeed { get; init; }
     public bool? LoraEnabled { get; init; }
     public double? LoraStrength { get; init; }
+    public string? LoraFileName { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public VideoWorkflowTuning? Workflow { get; init; }
@@ -157,6 +165,7 @@ public sealed record VideoGenerationOverrides
             RandomSeed = RandomSeed ?? defaults.RandomSeed,
             LoraEnabled = LoraEnabled ?? defaults.LoraEnabled,
             LoraStrength = LoraStrength ?? defaults.LoraStrength,
+            LoraFileName = LoraFileName ?? defaults.LoraFileName,
             Workflow = Workflow,
         };
     }

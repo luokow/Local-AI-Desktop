@@ -48,7 +48,10 @@ def wait_until(predicate, seconds=8):
 
 
 def choose_folder(client, folder):
-    client.click("HanhuaPickFolderSurface")
+    bounds = client.req("rects")["bounds"]
+    picker = "HomeFolderPicker" if "StudioHomeCard" in bounds else "HanhuaPickFolderSurface"
+    assert client.info(picker)["enabled"], f"Disabled picker: {picker}"
+    client.click(picker)
     assert run.drive_native_folder_picker(client, folder) == "selected"
     run.wait_value(client, "HanhuaSourcePath", str(folder))
 
@@ -130,8 +133,9 @@ def run_queue_probe(exe, out):
             wait_until(lambda: client.info("HanhuaPickFolderSurface")["enabled"] is False)
             # B remains fully editable while A owns the execution slot.
             b_id = select_new_task(client)
-            assert client.info("HanhuaPickFolderSurface")["enabled"], "B picker disabled while A runs"
+            assert client.info("HomeFolderPicker")["enabled"], "B home picker disabled while A runs"
             choose_folder(client, b)
+            assert client.info("HanhuaPickFolderSurface")["enabled"], "B workbench picker disabled while A runs"
             assert client.info("HanhuaComposerStartButton")["label"] == "加入队列"
             client.click("HanhuaComposerStartButton")
             assert client.info("HanhuaComposerStartButton")["label"] == "更新队列"

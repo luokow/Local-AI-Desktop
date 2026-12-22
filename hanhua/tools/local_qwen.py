@@ -94,6 +94,8 @@ def emit(kind: str, phase: str, **kwargs: Any) -> None:
         "outcome": str(kwargs.get("outcome") or ""),
         "image_pages": int(kwargs.get("image_pages", 0) or 0),
     }
+    if kwargs.get("review_state"):
+        rec["review_state"] = str(kwargs["review_state"])
     sys.stdout.write(json.dumps(rec, ensure_ascii=False) + "\n")
     sys.stdout.flush()
 
@@ -601,6 +603,19 @@ _PARTICLE_RE = re.compile(r"[はをがにでともの]")
 _NAME_KANA_RE = re.compile(r"[\u4e00-\u9fff]{2,}[\u3041-\u3096]{3,}")
 
 
+def exact_measure(source: str, value: str) -> bool:
+    # Technical labels can share the whole noun. Allow a translated measure
+    # only when the entire label, including the number, is accounted for.
+    compact = "".join(source.split()).translate(_FULLWIDTH_DIGITS)
+    measure = re.fullmatch(r"([\u4e00-\u9fff]+[0-9]+(?:\.[0-9]+)?)(単位|時間|日間|年間|円)", compact)
+    if measure:
+        units = {"単位": "单位", "時間": "小时", "日間": "天", "年間": "年", "円": "日元"}
+        expected = measure[1].translate(_JP_SIMP) + units[measure[2]]
+        if "".join(value.split()).translate(_FULLWIDTH_DIGITS) == expected:
+            return True
+    return False
+
+
 def is_kanji_transliteration(src: str, dst: str) -> bool:
     """True when dst is mostly simplified-kanji copy of OCR, e.g. 推済時→推济时."""
     source = str(src or "")
@@ -612,6 +627,8 @@ def is_kanji_transliteration(src: str, dst: str) -> bool:
         or len(_HIRA_RE.findall(source)) >= 3
         or re.search(r"[0-9０-９]{4}\s*年", source)
     ):
+        return False
+    if exact_measure(source, value):
         return False
     src_han = "".join(_HAN_RE.findall(source)).translate(_JP_SIMP)
     dst_han = "".join(_HAN_RE.findall(value))
@@ -1000,14 +1017,20 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 # RPG Maker commands are executed from left to right. In contrast, numbered message
 # arguments may move with the translated grammar. Keep them protected separately.
 _RPG_ORDERED_RE = re.compile(
-    r"\\(?:(?i:[cnivpg]|msgev|fs|px|py)\[[^\]\r\n]*\]|[Gg](?![a-zA-Z])|[{}.$|!<>^])"
+    # Includes the picture plugins' preset, outline, font and database escapes.
+    r"\\(?:(?i:[cnivpgfs]|msgev|fs|px|py|ps|ol|ow|oc|ss|item|weapon|armor|skill|state)"
+    r"\[[^\]\r\n]*\]|(?i:g|oc|cr|fr)(?![a-zA-Z])|[{}.$|!<>^])"
 )
 _RPG_SLOT_RE = re.compile(r"(?<!%)%[1-9]\d*(?![\d$])")
 _CODE_RE = re.compile(_RPG_ORDERED_RE.pattern + "|" + _RPG_SLOT_RE.pattern)
+# MV/MZ first collapse pairs to literal backslashes. A regular expression
+# matching only the last slash cannot distinguish a literal name from a slot.
+_ESCAPE_RUN = re.compile(r"\\+(?:[a-zA-Z]+\[[^\]\r\n]*\]|[{}.$|!<>^@]|(?i:g|oc|cr|fr)(?![a-zA-Z]))?")
 
 
 def same_game_controls(source: str, translated: str) -> bool:
     return (_RPG_ORDERED_RE.findall(source) == _RPG_ORDERED_RE.findall(translated)
+            and _ESCAPE_RUN.findall(source) == _ESCAPE_RUN.findall(translated)
             and sorted(_RPG_SLOT_RE.findall(source)) == sorted(_RPG_SLOT_RE.findall(translated)))
 
 
@@ -1045,7 +1068,13 @@ def translation_context_text(contexts: list[Any] | None) -> str:
         rows.append({"index": index, "context": encoded[:800]})
     if not rows:
         return ""
-    return "\n翻译参考，仅用于理解本条，绝不能增添到译文：\n" + json.dumps(
+    context_rows = [item for item in contexts if isinstance(item, dict)]
+    actor_note = ""
+    if any(item.get("actor_name") for item in context_rows):
+        actor_note += "角色姓名须作为专名转写，不可译成‘你、我、他、她’等人称代词。"
+    if any(item.get("runtime_actor_names") for item in context_rows):
+        actor_note += "角色名控制码会在游戏运行时展开为专名；原样保留控制码，并把相邻敬称译成自然中文称呼，不可把控制码当作代词。"
+    return "\n翻译参考，仅用于理解本条，绝不能增添到译文：" + actor_note + "\n" + json.dumps(
         rows, ensure_ascii=False, separators=(",", ":")
     )[:4000] + "\n"
 
@@ -1064,6 +1093,29 @@ def _sakura_glossary(glossary: str) -> str:
         if left and right:
             lines["term", left] = f"{left}->{right}"
     return "\n".join(lines.values())
+
+
+def glossary_for_texts(glossary: str, texts: list[str]) -> str:
+    """Keep only entries whose Japanese source is in this request.
+
+    A batch glossary is guidance rather than shared history.  Sending entries
+    unrelated to every source can steer short OCR fragments toward a term from
+    another panel.  User terms retain their original spelling and notes when
+    they actually match.
+    """
+    sources = [str(text or "") for text in texts]
+    kept: list[str] = []
+    for raw in str(glossary or "").splitlines():
+        row = raw.strip()
+        if not row or row.startswith("#"):
+            continue
+        separator = "->" if "->" in row else "=" if "=" in row else ""
+        if not separator:
+            continue
+        source, target = (part.strip() for part in row.split(separator, 1))
+        if source and target and any(source in text for text in sources):
+            kept.append(row)
+    return "\n".join(kept)
 
 
 def galtransl_user_content(
@@ -1100,7 +1152,7 @@ def galtransl_glossary(data: dict[str, str], limit: int = 24) -> str:
     if re.search(r"くん|君", blob) and not any(r.startswith("センパイ->") for r in rows):
         rows.insert(0, "先輩->学长 #男性前辈")
         rows.insert(0, "センパイ->学长 #男性前辈")
-    if not any(r.startswith("夢って->") for r in rows):
+    if re.search(r"夢って|私の夢", blob) and not any(r.startswith("夢って->") for r in rows):
         rows.insert(0, "私の夢->我的梦想")
         rows.insert(0, "夢って->说起来梦想是 #不是梦里；夢の中/夢で才是做梦")
     if re.search(r"くるみ", blob) and not any(r.startswith("くるみ->") for r in rows):
@@ -1386,9 +1438,87 @@ def restore_batch(texts: list[str], helds: list[list[str]]) -> list[str]:
 
 _FULLWIDTH_DIGITS = str.maketrans("０１２３４５６７８９", "0123456789")
 _GAL_GAME_MARK = re.compile(
+    # An intact delimiter is itself the boundary next to a Latin label.
+    # A malformed token still needs both word boundaries, even when a
+    # neighbouring marker in the same reply was intact.
+    r"(?<![@＠])@@RPG([0-9]{1,4})@@(?![@＠])|"
     r"(?<![a-zA-Z0-9_@＠])[@＠]{0,4}[RＲ][PＰ][GＧ]([0-9０-９]{1,4})[@＠]{0,4}(?![a-zA-Z0-9_@＠])"
 )
 _GAL_GAME_ID = re.compile(r"[RＲ][PＰ][GＧ][0-9０-９]+")
+
+
+class RejectedGameControls(str):
+    """Nonempty reply rejected for damaged controls. Remains blank for all consumers."""
+
+
+_ITEM_ICON = re.compile(r"\\[Ii]\[[0-9]+\]")
+_ITEM_SPAN = re.compile(r"\\[Cc]\[[1-9]\d*\]\\[Ii]\[\d+\]([^\\\r\n]*)\\[Cc]\[0\]")
+_FINAL_PAUSES = re.compile(r"(?:\\[|.!])+[ 　]*$")
+
+
+def game_icon_scope_ok(source, value, glossary=""):
+    """A coloured item is one display unit. Check both the label and the text outside it."""
+    if not _ITEM_ICON.search(source):
+        return True
+    if not same_game_controls(source, value) or len(source.splitlines()) != len(value.splitlines()):
+        return False
+    terms = local_terms(glossary)
+    for before, after in zip(source.splitlines(), value.splitlines()):
+        if not _ITEM_ICON.search(before):
+            continue
+        if not same_game_controls(before, after):
+            return False
+        if _FINAL_PAUSES.findall(before.rstrip()) != _FINAL_PAUSES.findall(after.rstrip()):
+            return False
+        labels, translated = list(_ITEM_SPAN.finditer(before)), list(_ITEM_SPAN.finditer(after))
+        if len(labels) != len(translated):
+            return False
+        for original, current in zip(labels, translated):
+            label, result = original[1], current[1]
+            if (not _HAN_RE.search(result) or re.search(r"[。！？!?，,；;]", result)
+                    or label in after and label not in result
+                    or any(t["target"] in value and t["target"] not in result for t in matched_terms(label, terms))
+                    or re.search(r"[到得取出交用买卖收拿捡给失获]了", result)):
+                return False
+            # An isolated Japanese direct object followed by a predicate
+            # requires a verb outside the Chinese label, ahead of the icon.
+            if (not before[:original.start()].strip() and before[original.end():].startswith("を")
+                    and not _HAN_RE.search(after[:current.start()])):
+                return False
+        def outside(s):
+            return _CODE_RE.sub("", _ITEM_SPAN.sub("", s))
+        if (labels and len(re.findall("[ぁ-ゖァ-ヺ一-鿿]", outside(before))) >= 2
+                and not _HAN_RE.search(outside(after))):
+            return False
+        # For an open colour state keep the icon attached to the following
+        # word, not punctuation or a pause inside that word.
+        for original, current in zip(_ITEM_ICON.split(before)[1:], _ITEM_ICON.split(after)[1:]):
+            if re.match(r"\s*[ぁ-ゖァ-ヺ一-鿿]", original) and not re.match(r"\s*[一-鿿]", current):
+                return False
+    return True
+
+
+def _adjacent_item_marks(source, value, held):
+    """Only absorb delimiters between consecutive, explicitly numbered item controls."""
+    if (not _ITEM_ICON.search(source) or r"\\" in source or re.search("[@＠]", source)
+            or _CODE_RE.search(value)):
+        return RejectedGameControls()
+    ids = list(_GAL_GAME_ID.finditer(value))
+    if [m[0][3:].translate(_FULLWIDTH_DIGITS) for m in ids] != [str(i) for i in range(len(held))]:
+        return RejectedGameControls()
+    if not all(value[m.start()-1:m.start()] in ("@", "＠") and value[m.end():m.end()+1] in ("@", "＠")
+               for m in ids):
+        return RejectedGameControls()
+    # Only runs between two known ids can belong to both delimiters.
+    starts, ends = {m.start() for m in ids}, {m.end() for m in ids}
+    for run in re.finditer("[@＠]+", value):
+        sides = int(run.end() in starts) + int(run.start() in ends)
+        if len(run[0]) > 4 * sides:
+            return RejectedGameControls()
+    restored = _GAL_GAME_ID.sub(lambda m: held[int(m[0][3:])], value).translate(str.maketrans("", "", "@＠"))
+    if payload_problem(source, restored) or not game_icon_scope_ok(source, restored):
+        return RejectedGameControls()
+    return restored
 
 
 def _restore_game_line(source: str, value: str, held: list[str]) -> str:
@@ -1401,13 +1531,14 @@ def _restore_game_line(source: str, value: str, held: list[str]) -> str:
     # Match every marker in the *original reply*, including its correctly formed
     # neighbours. Mixed raw controls and generated markers cannot be reconciled.
     matches = list(_GAL_GAME_MARK.finditer(value))
-    indices = [m[1].translate(_FULLWIDTH_DIGITS) for m in matches]
+    indices = [(m[1] or m[2]).translate(_FULLWIDTH_DIGITS) for m in matches]
     if (len(indices) != len(held) or set(indices) != {str(i) for i in range(len(held))}
             or _CODE_RE.search(value)):
-        return ""
-    restored = _GAL_GAME_MARK.sub(lambda m: held[int(m[1])], value)
-    if _GAL_GAME_ID.search(restored) or not same_game_controls(source, restored):
-        return ""
+        return _adjacent_item_marks(source, value, held)
+    restored = _GAL_GAME_MARK.sub(lambda m: held[int(m[1] or m[2])], value)
+    if (_GAL_GAME_ID.search(restored) or not same_game_controls(source, restored)
+            or not game_icon_scope_ok(source, restored)):
+        return RejectedGameControls()
     return restored
 
 
@@ -1540,6 +1671,7 @@ def translate_chat(
     leftover: bool = False,
     source_language: str = "Japanese",
     contexts: list[Any] | None = None,
+    max_tokens: int = 2048,
 ) -> list[str]:
     if (len(texts)==1 and source_language=="Japanese" and system==GAME_SYSTEM and contexts
             and is_galtransl_model(model) and is_loopback_url(url)
@@ -1547,7 +1679,9 @@ def translate_chat(
         masked,slots=counted
         raw=translate_chat(url,key,model,[masked],system,timeout=timeout,temperature=temperature,glossary=glossary,
                            leftover=leftover,source_language=source_language,contexts=contexts)
-        return [_restore_count_slots(texts[0],raw[0],slots)] if len(raw)==1 else [""]
+        if len(raw) != 1 or not raw[0].strip():
+            return [""]
+        return [_restore_count_slots(texts[0], raw[0], slots) or RejectedGameControls()]
     if contexts and any(isinstance(ctx, dict) and ctx.get("character") for ctx in contexts):
         from character_memory import local_glossary
         if len(texts) != 1 or len(contexts) != 1 or not is_loopback_url(url):
@@ -1556,7 +1690,7 @@ def translate_chat(
     protected, helds = protect_batch(texts)
     payload = chat_payload(
         model, protected, system, glossary=glossary, leftover=leftover, temperature=temperature,
-        source_language=source_language, contexts=contexts,
+        source_language=source_language, contexts=contexts, max_tokens=max_tokens,
     )
     data = post_chat(url, payload, key, timeout=timeout)
     raw = message_text(data)
@@ -1616,6 +1750,7 @@ def translate_texts(
     leftover: bool = False,
     timeout: int = TIMEOUT,
     contexts: list[Any] | None = None,
+    temperature: float | None = None,
 ) -> list[str]:
     name = str(model or active_local_model() or LOCAL_MODEL).strip() or LOCAL_MODEL
     return translate_chat(
@@ -1628,6 +1763,7 @@ def translate_texts(
         leftover=leftover,
         timeout=timeout,
         contexts=contexts,
+        **({"temperature": temperature} if temperature is not None else {}),
     )
 
 

@@ -51,15 +51,16 @@ public sealed record VideoWorkflowTuning(
 public sealed record VideoWorkflowSharpen(int Radius, double Sigma, double Alpha);
 
 public sealed record VideoWorkflowTemplate(string Id, VideoWorkflowTuning Tuning,
-    int Width, int Height, int Steps, bool LoraEnabled, double LoraStrength)
+    int Width, int Height, int Steps, bool LoraEnabled, double LoraStrength, string? LoraFileName = null)
 {
     public bool IsValid() => Guid.TryParseExact(Id, "N", out _) && Tuning?.IsValid() == true
         && Width is >= 64 and <= 4096 && Height is >= 64 and <= 4096 && Steps is >= 1 and <= 1000
-        && LoraStrength is >= 0 and <= 1;
+        && LoraStrength is >= 0 and <= 1
+        && (LoraFileName is null || H3LoraCatalog.IsSafeFileName(LoraFileName));
 
     public VideoGenerationOverrides Apply(VideoGenerationOverrides current) => current with
     {
-        Width = Width, Height = Height, Steps = Steps, LoraEnabled = LoraEnabled, LoraStrength = LoraStrength,
+        Width = Width, Height = Height, Steps = Steps, LoraEnabled = LoraEnabled, LoraStrength = LoraStrength, LoraFileName = LoraFileName,
         Workflow = Tuning, QualityMode = VideoQuality.Manual
     };
 }

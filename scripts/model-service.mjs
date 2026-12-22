@@ -364,14 +364,14 @@ function pathHash(value) {
   return crypto.createHash("sha256").update(path.resolve(value).toUpperCase(), "utf8").digest("hex");
 }
 
-export async function appendLifecycleEvent({ root, config, configSha256: digest, action, reason, result, pid = null, errorCode = null }) {
+export async function appendLifecycleEvent({ root, config, configSha256: digest, client = "memos-codex", action, reason, result, pid = null, errorCode = null }) {
   const logPath = path.join(root, "runtime", "logs", "model-service-lifecycle.jsonl");
   await fsp.mkdir(path.dirname(logPath), { recursive: true });
   const record = {
     schema_version: 1,
     event_id: crypto.randomUUID().replaceAll("-", ""),
     timestamp: new Date().toISOString(),
-    client: "memos-codex",
+    client, client_pid: process.pid,
     action,
     reason,
     result,
@@ -385,14 +385,14 @@ export async function appendLifecycleEvent({ root, config, configSha256: digest,
   await fsp.appendFile(logPath, `${JSON.stringify(record)}\n`, "utf8");
 }
 
-export async function spawnModelProcess(config, root) {
+export async function spawnModelProcess(config, root, { detached = false } = {}) {
   const executable = resolveConfiguredPath(root, config.server_executable);
   const logPath = path.join(root, "runtime", "logs", "llama-server.log");
   await fsp.mkdir(path.dirname(logPath), { recursive: true });
   const logHandle = fs.openSync(logPath, "a");
   try {
     return spawn(executable, buildLaunchArguments(config, root), {
-      cwd: path.dirname(executable),
+      cwd: path.dirname(executable), detached,
       windowsHide: true,
       stdio: ["ignore", logHandle, logHandle],
     });
@@ -405,14 +405,15 @@ export async function ensureModelService({ root, reason, ownerClient = "memos-co
   const loadConfig = dependencies.loadConfig ?? (() => loadModelServiceConfig({ root }));
   const probe = dependencies.probe ?? ((config) => probeModelService(config, root));
   const spawnModel = dependencies.spawnModel ?? ((config) => spawnModelProcess(config, root));
-  const appendEvent = dependencies.appendEvent ?? ((event) => appendLifecycleEvent({ root, ...event }));
+  const appendEvent = dependencies.appendEvent ?? ((event) => appendLifecycleEvent({ root, client: ownerClient, ...event }));
   let loaded = await loadConfig();
   let state = await probe(loaded.config);
   if (state.identity === "mismatch") throw new ModelServiceError(state.errorCode ?? "service_identity_mismatch", "healthy local model service identity does not match shared config");
-  if (state.healthy) {
+  const reuse = async () => {
     await appendEvent({ ...loaded, action: "reuse", reason, result: state.identity === "partial" ? "partial" : "success", pid: state.pid });
     return { reused: true, pid: state.pid, identity: state.identity, config: loaded.config, configSha256: loaded.configSha256 };
-  }
+  };
+  if (state.healthy) return reuse();
   if (!loaded.config.auto_start_on_demand) throw new ModelServiceError("auto_start_disabled", "shared config disables on-demand model startup");
 
   const lockPath = path.join(root, "runtime", "locks", "model-service-start.lock");
@@ -427,16 +428,17 @@ export async function ensureModelService({ root, reason, ownerClient = "memos-co
   if (lease === null) {
     state = await probe(loaded.config);
     if (!state.healthy || state.identity === "mismatch") throw new ModelServiceError("service_identity_mismatch", "service became healthy but identity validation failed");
-    return { reused: true, pid: state.pid, identity: state.identity, config: loaded.config, configSha256: loaded.configSha256 };
+    return await reuse();
   }
 
   try {
     loaded = await loadConfig();
     state = await probe(loaded.config);
     if (state.identity === "mismatch") throw new ModelServiceError(state.errorCode ?? "service_identity_mismatch", "healthy local model service identity does not match shared config after lock acquisition");
-    if (state.healthy) return { reused: true, pid: state.pid, identity: state.identity, config: loaded.config, configSha256: loaded.configSha256 };
+    if (state.healthy) return await reuse();
     if (!loaded.config.auto_start_on_demand) throw new ModelServiceError("auto_start_disabled", "shared config disables on-demand model startup");
     if (state.portOccupied) throw new ModelServiceError("port_occupied", `port ${loaded.config.port} became occupied before model startup`);
+    const launchedAt = Date.now();
     const child = await spawnModel(loaded.config);
     const deadline = Date.now() + loaded.config.startup_timeout_seconds * 1000;
     while (Date.now() < deadline) {
@@ -445,7 +447,7 @@ export async function ensureModelService({ root, reason, ownerClient = "memos-co
       if (state.identity === "mismatch") throw new ModelServiceError(state.errorCode ?? "service_identity_mismatch", "started service identity does not match shared config");
       if (state.healthy) {
         await appendEvent({ ...loaded, action: "start", reason, result: state.identity === "partial" ? "partial" : "success", pid: child?.pid ?? state.pid });
-        return { reused: false, pid: child?.pid ?? state.pid, identity: state.identity, child, config: loaded.config, configSha256: loaded.configSha256 };
+        return { reused: false, pid: child?.pid ?? state.pid, identity: state.identity, child, launchedAt, config: loaded.config, configSha256: loaded.configSha256 };
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }

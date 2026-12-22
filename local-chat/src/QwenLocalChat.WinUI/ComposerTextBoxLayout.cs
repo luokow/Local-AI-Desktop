@@ -7,6 +7,19 @@ namespace QwenLocalChat_WinUI;
 
 internal static class ComposerTextBoxLayout
 {
+    public static bool CanRecall(TextBox input)
+    {
+        // Soft wrapping has no newline in Text. Let the TextBox handle normal
+        // selection and vertical navigation on every visually multiline draft.
+        var text = input.Text;
+        if (input.SelectionLength > 0 || text.Contains('\r') || text.Contains('\n')) return false;
+        if (text.Length == 0) return true;
+        if (input.SelectionStart != text.Length || input.ActualWidth <= 0) return false;
+        var first = input.GetRectFromCharacterIndex(0, false);
+        var last = input.GetRectFromCharacterIndex(text.Length - 1, true);
+        return first.Height > 0 && last.Height > 0 && Math.Abs(first.Y - last.Y) < 1;
+    }
+
     public static void Apply(TextBox input, double viewportHeight, bool auxiliarySectionExpanded = false)
     {
         var availableTextWidth = input.ActualWidth - input.Padding.Left - input.Padding.Right;

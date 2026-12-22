@@ -8,41 +8,13 @@ import time
 import traceback
 from pathlib import Path
 
-import pywintypes
 import win32con as con
-import win32gui as gui
 import win32service as svc
 
 import run
+from run import drive_native_file_picker
 from footer_actions import MEDIA_FIXTURE, wait_until
 from window_layout import normal_close
-
-
-def drive_native_file_picker(client, file_path=None):
-    """Select or cancel the current native FileOpenPicker on the private desktop."""
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        for window in client.desk.EnumDesktopWindows():
-            try:
-                if gui.GetClassName(window) != "#32770" or not gui.IsWindowVisible(window):
-                    continue
-            except pywintypes.error as error:
-                if error.winerror != 1400:
-                    raise
-                continue
-            if file_path is None:
-                gui.PostMessage(window, con.WM_CLOSE, 0, 0)
-                return "cancelled"
-            edits = []
-            gui.EnumChildWindows(window, lambda hwnd, _: edits.append(hwnd)
-                                 if gui.GetClassName(hwnd) == "Edit" and gui.IsWindowVisible(hwnd) else None, None)
-            if not edits:
-                continue
-            gui.SendMessage(edits[-1], con.WM_SETTEXT, 0, str(file_path))
-            gui.PostMessage(gui.GetDlgItem(window, 1), con.BM_CLICK, 0, 0)
-            return "selected"
-        time.sleep(.05)
-    raise RuntimeError("Native output relocation picker was unavailable")
 
 
 def prepare(root, large_fixture=False):
@@ -130,12 +102,16 @@ def verify(exe, out, large_fixture=False):
                 return "无法读取视频" in (client.req("value", "VideoJobStatus").get("value") or "")
             wait_until(client, invalid_finished)
             assert "RelocateVideoOutputButton" in client.req("rects")["bounds"]
-            assert not client.info("OpenVideoOutputButton")["enabled"]
+            invalid_bounds = client.req("rects")["bounds"]
+            assert "OpenVideoOutputButton" not in invalid_bounds
+            if "VideoPreviewOpenOutputButton" in invalid_bounds:
+                assert not client.info("VideoPreviewOpenOutputButton")["enabled"]
+            assert persisted_path(client, "video-history") == str(original)
 
             client.click("RelocateVideoOutputButton")
             assert drive_native_file_picker(client, moved) == "selected"
             wait_until(client, lambda: persisted_path(client, "video-history") == str(moved))
-            wait_until(client, lambda: client.info("OpenVideoOutputButton")["enabled"])
+            wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
             relocated_player = wait_for_playable_preview(client)
 
             # The native picker is modal, so switching sessions while it is open is
@@ -146,7 +122,7 @@ def verify(exe, out, large_fixture=False):
             client.start(preserve_settings=True)
             client.click("VideoModeItem")
             client.select("VideoSessionPicker", "video-history")
-            wait_until(client, lambda: client.info("OpenVideoOutputButton")["enabled"])
+            wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
             reopened_player = wait_for_playable_preview(client)
             assert persisted_path(client, "video-history") == str(moved)
             normal_close(client)

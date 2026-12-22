@@ -5,14 +5,13 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
-import tempfile
 import time
 import traceback
 import urllib.request
 import win32api
-import win32com.client
 
 import run
+import explorer_probe
 
 
 def prepare_services(root):
@@ -65,26 +64,14 @@ def listening(port):
 
 
 def open_folder_from_settings(client, button, target, success_message):
-    windows = win32com.client.Dispatch("Shell.Application").Windows
-    existing = {window.HWND for window in windows()}
-    client.click(button)
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        for window in windows():
-            try:
-                if Path(window.Document.Folder.Self.Path) != target:
-                    continue
-                if window.HWND not in existing:
-                    window.Quit()
-                return {"directory": str(target), "explorerWindowObserved": True}
-            except (AttributeError, run.pywintypes.com_error):
-                continue
-        time.sleep(.15)
-    # Some shells do not publish an isolated desktop's windows through ShellWindows.
-    # The settings page reports success only after Windows accepts LaunchFolderAsync.
-    assert target.is_dir() and client.req("contains", success_message)["contains"], (
-        f"Neither an Explorer window nor a successful Windows folder launch was observed for {target}")
-    return {"directory": str(target), "windowsAccepted": True, "explorerWindowObserved": False}
+    before = explorer_probe.windows(client)
+    try:
+        client.click(button)
+        view = explorer_probe.finish(client, before, target)
+    except Exception as exc:
+        raise explorer_probe.ExplorerError(f"Opening {target} failed: {exc}") from exc
+    assert client.req("contains", success_message)["contains"], success_message
+    return dict(view, windowsAccepted=True)
 
 
 def open_logs(client):
@@ -361,7 +348,7 @@ def inspect(exe, out, root, receipt):
     finally:
         (root / "enable-model-fixture").unlink(missing_ok=True)
         client.stop()
-        desk.CloseDesktop()
+        run.close_desktop(desk)
 
 
 if __name__ == "__main__":
@@ -373,7 +360,7 @@ if __name__ == "__main__":
     receipt = {"status": "RUNNING", "sha256": run.sha(args.exe), "models": {}}
     run.put(args.out / "receipt.json", receipt)
     try:
-        with tempfile.TemporaryDirectory(prefix="localai-model-controls-", ignore_cleanup_errors=True) as temp:
+        with explorer_probe.workspace("localai-model-controls-") as temp:
             inspect(args.exe, args.out, Path(temp), receipt)
         receipt["status"] = "PASS"
     except Exception:

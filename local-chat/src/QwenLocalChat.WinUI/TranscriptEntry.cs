@@ -52,11 +52,25 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public Brush LabelBrush { get; set; }
     public double LabelFontSize { get; set; }
     /// <summary>Only the user's own turns receive the quiet visual anchor in the transcript.</summary>
+    public HorizontalAlignment MessageAlignment => CanEdit ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+    private bool _clipped;
+    public string ClipCaption => _clipped ? UiLanguage.Pick("已摘录", "Clipped") : UiLanguage.Pick("摘录", "Clip");
+    public string QuoteCaption => UiLanguage.Pick("引用", "Quote");
+    internal void SetClipped(bool value)
+    {
+        if (_clipped == value) return;
+        _clipped = value;
+        OnPropertyChanged(nameof(ClipCaption));
+    }
+    public string ClipLabel => UiLanguage.Pick("临时摘录到本对话，退出后清空", "Clip to this chat until you exit");
     public Brush MessageSurfaceBrush => CanEdit
         ? (Brush)Application.Current.Resources["UserMessageBrush"]
         : (Brush)Application.Current.Resources["TransparentBrush"];
-    public Thickness MessagePadding => CanEdit ? new Thickness(16, 9, 16, 11) : new Thickness(0);
-    public CornerRadius MessageCornerRadius => CanEdit ? new CornerRadius(12) : new CornerRadius(0);
+    public Thickness MessagePadding => CanEdit ? new Thickness(19, 11, 19, 12) : new Thickness(0);
+    public CornerRadius MessageCornerRadius => CanEdit ? new CornerRadius(18, 4, 18, 18) : new CornerRadius(0);
+    public string ProseRole => IsAssistant ? "reply" : CanEdit ? "question" : "";
+    public bool CompactCopy => !IsAssistant;
+    public string VideoCaption => UiLanguage.Pick("转视频", "To video");
     public bool IsAssistant => TranscriptPresentationPolicy.IsAssistant(Label);
     public Visibility AssistantVisibility => IsAssistant ? Visibility.Visible : Visibility.Collapsed;
     public Visibility CopyVisibility => !_isEditing && TranscriptPresentationPolicy.CanCopy(Label)
@@ -77,6 +91,16 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         SentReference = source;
         OnPropertyChanged(nameof(SourceVisibility));
     }
+    private bool _videoAvailable;
+    public Visibility VideoDraftVisibility => _videoAvailable && IsAssistant && !_isStreaming && !_isEditing
+        ? Visibility.Visible : Visibility.Collapsed;
+    internal void SetVideoAvailable(bool available)
+    {
+        if (_videoAvailable == available) return;
+        _videoAvailable = available;
+        OnPropertyChanged(nameof(VideoDraftVisibility));
+    }
+
     public Visibility ReadVisibility => IsAssistant && !_isEditing ? Visibility.Visible : Visibility.Collapsed;
     public string ReadLabel => UiLanguage.Pick("展开阅读", "Read full response");
     public string ReadAutomationLabel => UiLanguage.Pick("阅读完整回复", "Read full response");
@@ -111,6 +135,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         if (_isStreaming) return;
         _isStreaming = true;
         OnPropertyChanged(nameof(ReviseVisibility));
+        OnPropertyChanged(nameof(VideoDraftVisibility));
         OnPropertyChanged(nameof(IsStreaming));
         OnPropertyChanged(nameof(StreamingVisibility));
         OnPropertyChanged(nameof(FormattedVisibility));
@@ -122,6 +147,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         if (!_isStreaming) return;
         _isStreaming = false;
         OnPropertyChanged(nameof(ReviseVisibility));
+        OnPropertyChanged(nameof(VideoDraftVisibility));
         OnPropertyChanged(nameof(IsStreaming));
         // Visibility props stay constant (always Markdown); still notify for any binding that watches them.
         OnPropertyChanged(nameof(StreamingVisibility));
@@ -173,6 +199,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(CopyVisibility));
         OnPropertyChanged(nameof(ReadVisibility));
+        OnPropertyChanged(nameof(VideoDraftVisibility));
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(EditVisibility));
         OnPropertyChanged(nameof(EditingVisibility));

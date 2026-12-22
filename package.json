@@ -11,6 +11,7 @@
     "accept:lifecycle:recall": "node scripts/lifecycle-acceptance.mjs recall",
     "accept:lifecycle:remember": "node scripts/lifecycle-acceptance.mjs remember-isolated",
     "accept:lifecycle:correction": "node scripts/lifecycle-acceptance.mjs correction-isolated",
+    "accept:memory:isolation": "node scripts/memory-isolation.mjs",
     "accept:lock-cross-language": "node scripts/cross-language-lock-acceptance.mjs",
     "smoke": "node scripts/smoke-test.mjs",
     "verify:embedding": "node scripts/verify-offline-embedding.mjs"

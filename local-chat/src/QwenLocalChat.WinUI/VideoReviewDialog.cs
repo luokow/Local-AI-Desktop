@@ -10,18 +10,26 @@ namespace QwenLocalChat_WinUI;
 internal sealed class VideoReviewDialog : ContentDialog
 {
     public double? Position { get; private set; }
+    public string? ReshootPrompt { get; private set; }
 
     public VideoReviewDialog(VideoReview result, VideoFilmPlan? film)
     {
+        Style = (Style)Application.Current.Resources["ProductDialogStyle"];
         Title = Pick("回看成片", "Review video");
         CloseButtonText = Pick("关闭", "Close");
         AutomationProperties.SetAutomationId(this,"VideoReviewDialog");
         var body = new StackPanel { Spacing = 10, MaxWidth = 418 };
-        Content = new ScrollViewer { Content = body, MaxHeight = 410, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Content = new ScrollViewer
+        {
+            Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
+            Content = body,
+            MaxHeight = 410,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
         void Info(string message,string id)
         {
-            var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14, IsTextSelectionEnabled = true };
+            var text = new TextBlock { Text = message, Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], IsTextSelectionEnabled = true };
             AutomationProperties.SetAutomationId(text,id);
             body.Children.Add(text);
         }
@@ -39,12 +47,52 @@ internal sealed class VideoReviewDialog : ContentDialog
                 $"Expected count ({subject}) in {result.SubjectVisible}/{result.SubjectChecks} samples. Distance, low light or obstructions can hide details."),
                 "VideoReviewSubjects");
         }
+        if (result.PoseSamples > 0)
+            Info(Pick($"抽查 {result.PoseSamples} 帧肢体，其中 {result.FootSamples} 帧识别到双脚。遮挡和出画时可能漏检。",
+                $"Pose sampled in {result.PoseSamples} frames, both feet found in {result.FootSamples}. Occlusions can hide defects."),"VideoReviewPose");
+        else if (result.PoseStatus!=null)
+            Info(Pick("没有足够的可靠姿态数据，请人工核对肢体和落脚。",
+                "Insufficient pose data. Check limbs and foot contact manually."),"VideoReviewPose");
         if (result.FaceFrames > 0)
             Info(Pick($"抽查 {result.FaceFrames} 帧，最多识别到 {result.MaximumFaces} 张脸。侧脸可能漏检。",
                 $"Up to {result.MaximumFaces} faces detected in {result.FaceFrames} samples. Profiles and occlusions can be missed."),"VideoReviewFaces");
         if (result.Issues.All(f=>f.Code=="cut"))
             Info(Pick("暂未发现明显的画面或音轨异常。请再看一遍动作和细节是否符合要求。",
                 "No obvious picture or audio issues detected. Check that the action and details match your request."),"VideoReviewNormal");
+        if (film is { Scenes.Length: > 1 })
+        {
+            var issue = result.Issues.Where(f => f.Code is "motion-break" or "unstable-detail" or "limb-break" or "foot-slide")
+                .OrderBy(f => f.Seconds).FirstOrDefault();
+            var shot = issue is null ? 1 : film.ShotAt(issue.Seconds);
+            Info(Pick("选中要修改的一镜。填入后可补充动作，生成时保留其他镜头和原版。",
+                "Choose one shot. You can add directions before generating. Other shots and the original version are retained."),"VideoReviewRetake");
+            var choices = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(choices, Pick("选择要重拍的镜头", "Select a shot to retake"));
+            AutomationProperties.SetAutomationId(choices, "VideoReviewReshootPicker");
+            for (int i = 0; i < film.Scenes.Length; i++)
+            {
+                var scene = film.Scenes[i];
+                var label = Pick($"第 {i + 1} 镜 · {scene.Seconds:0.#} 秒　", $"Shot {i + 1} · {scene.Seconds:0.#} s   ");
+                choices.Items.Add(new ComboBoxItem { Tag = (i + 1).ToString(), Content = new TextBlock {
+                    MaxWidth = 324, TextTrimming = TextTrimming.CharacterEllipsis, Text = label + scene.Action } });
+            }
+            choices.SelectedIndex = Math.Clamp(shot - 1, 0, film.Scenes.Length - 1);
+            body.Children.Add(choices);
+            var reshoot = new Button
+            {
+                Content = Pick("填入单镜重拍要求", "Prepare retake"),
+                Style = (Style)Application.Current.Resources["ToolbarButtonStyle"]
+            };
+            AutomationProperties.SetAutomationId(reshoot, "VideoReviewReshootShot");
+            reshoot.Click += (_, _) =>
+            {
+                if (choices.SelectedIndex < 0) return;
+                shot = choices.SelectedIndex + 1;
+                ReshootPrompt = Pick($"只重拍第{shot}镜，", $"Reshoot shot {shot}, ");
+                Hide();
+            };
+            body.Children.Add(reshoot);
+        }
         if (result.Issues.Length > 0)
             Info(Pick("点时间可暂停回看，核对后再决定是否修改。",
                 "Select a time to pause and review the frame."),"VideoReviewHelp");
@@ -59,7 +107,7 @@ internal sealed class VideoReviewDialog : ContentDialog
         {
             var seconds = Math.Clamp(issue.Seconds,0, Math.Max(0,result.DurationSeconds-1/Math.Max(1,result.Fps)));
             var label = $"{(int)(seconds/60):00}:{seconds%60:00.00}   {Explain(issue,film)}";
-            var button = new Button { Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+            var button = new Button { Style = (Style)Application.Current.Resources["ToolbarButtonStyle"], Content = new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = label },
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(10,7,10,7), MinHeight = 38 };
             AutomationProperties.SetName(button,label);
@@ -67,14 +115,12 @@ internal sealed class VideoReviewDialog : ContentDialog
             button.Click += (_,_) => { Position = seconds; Hide(); };
             body.Children.Add(button);
         }
-        if (film is { Scenes.Length: > 1 })
-            Info(Pick("想改其中一镜，可在输入框写「只重拍第二镜，动作放慢」。其他镜头会保留。",
-                "To change one shot, try “Reshoot shot 2 with slower movement”. The other shots are kept."),"VideoReviewRetake");
     }
 
     private static string Explain(VideoFlag issue,VideoFilmPlan? film)
     {
-        var number = film == null ? 1 : film.Cuts.Count(c=>c<=issue.Seconds+.001)+1;
+        var number = film?.ShotAt(issue.Seconds) ?? 1;
+        var shot = film is { Scenes.Length: > 1 } ? Pick($"第 {number} 镜，", $"Shot {number}. ") : "";
         return issue.Code switch
         {
             "cut" => Pick($"第 {number} 镜开始，核对主体外观和衔接", $"Shot {number} starts. Check appearance and continuity"),
@@ -82,7 +128,12 @@ internal sealed class VideoReviewDialog : ContentDialog
             "direction" => Pick("主要运动可能与要求反向，核对主体方向","Check movement direction against your request"),
             "black" => Pick($"画面接近全黑约 {issue.Value:0.##} 秒",$"Nearly black for {issue.Value:0.##} s"),
             "flash" => Pick("亮度突变后迅速恢复，检查闪帧","Brief brightness change. Check for a flash"),
-            "unstable-detail" => Pick("细节持续闪动，回看动作轮廓和背景是否变形","Persistent shimmer. Check moving outlines and background distortion"),
+            "limb-break" => shot + Pick("肢体疑似变形，检查相邻帧的关节和轮廓","Possible limb distortion. Compare joints and outlines in adjacent frames"),
+            "foot-slide" => shot + Pick("落脚后疑似滑动，请对照地面纹理回看","Possible foot sliding. Compare contact with the ground texture"),
+            "motion-break" => shot + Pick("局部画面疑似跳动。对照前后帧检查轮廓和接触位置，可试着放慢动作",
+                "Possible local jump. Compare outlines and contact points in adjacent frames. Try slowing the action"),
+            "unstable-detail" => shot + Pick("细节持续闪动，检查轮廓和背景是否变形。可减少同时发生的动作",
+                "Persistent shimmer. Check outlines and background distortion. Try fewer actions at once"),
             "freeze" => Pick($"画面约 {issue.Value:0.##} 秒没有明显变化，检查动作",$"Little change for {issue.Value:0.##} s. Check movement"),
             "timing" => Pick("视频帧时间不连续，检查是否卡顿","Irregular frame times. Check for stutter"),
             "quiet" => Pick("音轨几乎无声，检查音量","Very quiet audio. Check volume"),
@@ -95,7 +146,8 @@ internal sealed class VideoReviewDialog : ContentDialog
             "face-review" => Pick("未能自动计数，核对人数和面部变化","Face count unavailable. Check people and faces"),
             "appearance" => Pick("核对人物五官和外观是否连贯","Check facial details and appearance"),
             "hands" => Pick("核对手指和持物动作","Check fingers and object handling"),
-            "occlusion" => Pick("核对遮挡前后的动作是否连贯","Check motion through occlusion"),
+            "occlusion" => Pick("按描述抽查遮挡。核对前后位置和动作，必要时写明谁挡住谁",
+                "Occlusion requested. Check depth and motion. Specify which object passes in front if needed"),
             _ => Pick("检查画面和声音","Check picture and sound")
         };
     }

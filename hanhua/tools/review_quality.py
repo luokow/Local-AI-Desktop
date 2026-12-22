@@ -21,6 +21,7 @@ class Report:
         self.verified = 0
         self.translated_positions = 0
         self.unsafe_positions = 0
+        self.kana_positions = 0
 
     def add(self, kind, file, row=None, detail="", *, level="review", actual=None, box=None, ref=None, source=None,
             tags=(), priority=None):
@@ -82,7 +83,7 @@ def row_missing_terms(row, text, terms):
 
 
 def _check_text(report, row, text, terms, *, actual=False):
-    from rm_text_review import preserves_controls
+    from rm_text_review import preserves_controls, display_warnings
     from rm_choice_review import check_action
     source, file = row["source"], row["file"]
     if row["status"] == "kept" or row.get("kind") == "repair":
@@ -91,13 +92,15 @@ def _check_text(report, row, text, terms, *, actual=False):
         report.add(kind, file, row, detail, level=level, actual=text if actual else None)
 
     flags = tm.warnings(source, text) + check_action(row.get("action"), text, terms) if actual else row["warnings"]
+    if actual and row.get("kind") in ("message","choice","scroll","plugin_text"):
+        flags.extend(display_warnings(source, text))
     if row.get("kind") in ("message","choice","scroll"):
         import story_context as sc
         # Re-evaluate the actual body too, even when a different table was loaded.
         cues = sc.flags(source,text)
         flags = list(dict.fromkeys([*flags, *(x for x in cues if x in (sc.PERSON,sc.DRIFT,sc.NUMBER))]))
     for flag in flags:
-        if flag == "译文异常":
+        if flag in ("译文异常", "控制码变化"):
             continue  # Explain the specific fault below, including for old tables.
         if flag == "名称与用途待核":
             issue(flag, row.get("object_context", "核对原始用途与图标。"))
@@ -407,6 +410,9 @@ def _field(data, loc):
 
 
 def _commands(data, owner):
+    if owner.startswith("troop:"):
+        _, tid, _, page = owner.split(":")
+        return _by_id(data, int(tid))["pages"][int(page)]["list"]
     if owner.startswith("common:"):
         return _by_id(data, int(owner.split(":")[1]))["list"]
     if owner.startswith("event:"):
@@ -429,7 +435,7 @@ def _block(commands, i):
 
 def _align(original, output, expected):
     """Map source command offsets onto actual output, including 101 headers added by wrapping."""
-    from rm_embed import MAX_DIALOG_LINE
+    from rm_embed import MAX_DIALOG_LINE, picture_text
     i = j = 0
     positions = {}
     while i < len(original) and j < len(output):
@@ -445,7 +451,11 @@ def _align(original, output, expected):
         if code in (320, 324, 325) and a[0] != b[0]:
             break
         if code not in (101, 102, 320, 324, 325) and a != b:
-            break
+            # Only args.text may differ. Compare the plugin, command,
+            # editor label and every other argument to the source.
+            if (code != 357 or picture_text(a) is None or picture_text(b) is None
+                    or b != [*a[:3], {**a[3], "text": b[3]["text"]}, *a[4:]]):
+                break
         ni, src_lines = _block(original, i)
         nj, dst_lines = _block(output, j)
         if code == 101:
@@ -476,6 +486,11 @@ def _command_text(row, positions):
         return left["parameters"][0][k], right["parameters"][0][k]
     if kind == "actor_field" and left["code"] in (320, 324, 325):
         return left["parameters"][1], right["parameters"][1]
+    if kind == "plugin_text" and left["code"] == 357:
+        from rm_embed import picture_text
+        params = left["parameters"]
+        if loc.get("field") == f"{params[0]}.{params[1]}.text":
+            return picture_text(params), picture_text(right["parameters"])
     raise ValueError("命令已变化")
 
 
@@ -484,6 +499,7 @@ _BAD = (KeyError, TypeError, ValueError, IndexError, StopIteration, AttributeErr
 
 def _compare_game(report, file, source, output, rows, terms, checkpoint):
     from rm_text_review import writable
+    import rm_embed
     owners = defaultdict(list)
     for row in rows:
         owners[row["location"].get("owner", "")].append(row)
@@ -508,6 +524,8 @@ def _compare_game(report, file, source, output, rows, terms, checkpoint):
                 report.add("位置待核", file, row, "未找到唯一对应的位置，不能确认已写回。")
                 continue
             wanted = (row["translation"] or row["source"]).replace("\r", "")
+            if row["kind"] in rm_embed.DISPLAY_TEXT and row["status"] != "kept" and rm_embed.visible_kana(actual):
+                report.kana_positions += 1
             # Table agreement alone cannot catch a bad translation copied verbatim.
             # A blocked table with intact originals is safe to launch.
             unsafe = actual != src and not writable(src, actual)
@@ -598,4 +616,5 @@ def inspect_game(state, terms=None, *, progress=None, checkpoint=lambda: None, e
     checkpoint()
     _game_current(state)
     return {**report.result(), "translated_positions": report.translated_positions,
+            "kana_positions": report.kana_positions,
             "unsafe_positions": report.unsafe_positions}

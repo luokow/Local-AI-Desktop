@@ -14,7 +14,7 @@ public sealed record ReadingLayoutPreferences
     public const double MinimumManualInputRatio = 0.15;
     public const double MaximumManualInputRatio = 0.75;
 
-    public int BodyFontSize { get; init; } = 14;
+    public int BodyFontSize { get; init; } = 17;
     public int InputFontSize { get; init; } = 15;
     public int UiFontSize { get; init; } = 14;
     public double? ManualInputRatio { get; init; }
@@ -27,8 +27,14 @@ public sealed record ReadingLayoutPreferences
     public bool LogWrap { get; init; } = true;
     public bool LogFollow { get; init; } = true;
     public bool CompactDensity { get; init; }
+    // The workspace shell owns the actual placement.  This normalized value is
+    // shared by chat, video and translation so a theme or page switch cannot
+    // silently move the navigation back to a different edge.
+    public string NavigationDock { get; init; } = "top";
+    public bool PinHistory { get; init; }
+    public bool InterfaceMotion { get; init; } = true;
     public bool ShowStatusBadges { get; init; } = true;
-    public int LineSpacingPercent { get; init; } = 100;
+    public int LineSpacingPercent { get; init; } = 114;
     // Zero uses the available width of the workspace.
     public int ChatReadingWidth { get; init; } = 1040;
     public bool WrapCode { get; init; } = true;
@@ -48,6 +54,12 @@ public sealed record ReadingLayoutPreferences
         value is double ratio && double.IsFinite(ratio)
             ? Math.Clamp(ratio, MinimumManualInputRatio, MaximumManualInputRatio)
             : null;
+
+    public static string NormalizeNavigationDock(string? value)
+    {
+        var dock = value?.Trim().ToLowerInvariant();
+        return dock is "top" or "bottom" or "left" or "right" ? dock : "top";
+    }
 
     public static ReadingLayoutPreferences SafeDefaults { get; } = new();
 
@@ -71,6 +83,7 @@ public sealed record ReadingLayoutPreferences
             UiFontSize = Math.Clamp(UiFontSize, MinimumUiFontSize, MaximumUiFontSize),
             LineSpacingPercent = Math.Clamp(LineSpacingPercent, 85, 135),
             ChatReadingWidth = ChatReadingWidth switch { 0 => 0, 720 => 720, _ => 1040 },
+            NavigationDock = NormalizeNavigationDock(NavigationDock),
             ManualInputRatio = sharedComposerRatio,
             VideoInputRatio = null,
             HanhuaInputRatio = null,

@@ -26,6 +26,13 @@ internal static class ChatAutomaticTests
         Check("主题用“海边见”，写一封邀请函。");
         Check("我在看《春夜》和《青鸟》，它们有什么区别？");
         Check("收件地址是 support@studio.example，今天寄出。");
+        Check("只使用以下记录回复。尚无收货确认就用“待确认”。");
+        Check("请只输出状态；未核实就用『待核实』。");
+        Check("请只输出状态；没有人工复核就用“待复核”。");
+        Check("引用《缺失材料》的结论。", new ChatReferenceIntent("缺失材料", "decision"));
+        Check("用“缺失材料”的记录。", new ChatReferenceIntent("缺失材料", "raw"));
+        Check("用“待确认”的记录。", new ChatReferenceIntent("待确认", "raw"));
+        Check("用《待确认》里那段。", new ChatReferenceIntent("待确认", "raw"));
     }
 
     public static void Style()

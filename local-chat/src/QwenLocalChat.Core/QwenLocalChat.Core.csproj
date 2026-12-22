@@ -8,6 +8,9 @@
   <ItemGroup>
     <EmbeddedResource Include="VideoClipWorker.py" LogicalName="VideoClipWorker.py" />
     <EmbeddedResource Include="VideoStudioWorker.py" LogicalName="VideoStudioWorker.py" />
+    <EmbeddedResource Include="VideoGait.py" LogicalName="VideoGait.py" />
+    <EmbeddedResource Include="VideoPose.py" LogicalName="VideoPose.py" />
+    <EmbeddedResource Include="VideoLightRepair.py" LogicalName="VideoLightRepair.py" />
     <EmbeddedResource Include="VideoCreationInspectWorker.py" LogicalName="VideoCreationInspectWorker.py" />
     <PackageReference Include="Markdig" Version="1.1.2" />
     <PackageReference Include="PdfPig" Version="0.1.15" />

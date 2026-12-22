@@ -58,6 +58,20 @@ public sealed partial class HanhuaPanel
             : review ? UiLanguage.Pick("复核正文", "Review text") : UiLanguage.Pick("查看清单", "View report");
         HanhuaReviewButton.Content = title;
         AutomationProperties.SetName(HanhuaReviewButton, title);
+        // These are aliases for the existing review workflow, not a parallel or mock review state.
+        HanhuaCompareButton.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaCompareButton.IsEnabled = image && HanhuaReviewButton.IsEnabled;
+        HanhuaInlineReviewButton.Visibility = HanhuaReviewButton.Visibility;
+        HanhuaInlineReviewButton.IsEnabled = HanhuaReviewButton.IsEnabled;
+        HanhuaInlineReviewButton.Content = title;
+        AutomationProperties.SetName(HanhuaInlineReviewButton, title);
+        if (HanhuaResultToolsButton is not null)
+        {
+            HanhuaResultToolsButton.Content = UiLanguage.Pick("结果操作", "Result actions");
+            HanhuaResultToolsButton.Visibility = hasOutput && displayed?.Kind == HanhuaKind.Game
+                ? Visibility.Visible : Visibility.Collapsed;
+            HanhuaResultToolsButton.IsEnabled = !busy && !_managingGame && !_reviewRendering && !playing;
+        }
         void SetItem(MenuFlyoutItem item, string label, bool visible, bool enabled = true)
         {
             item.Text = label;
@@ -82,20 +96,55 @@ public sealed partial class HanhuaPanel
         SetItem(HanhuaUnityRestoreItem, UiLanguage.Pick("撤回本次汉化", "Undo translation"), installed, !playing && !IsBusy);
     }
 
+    private void HanhuaResultToolsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var job = DisplayedJob();
+        if (job is not { Kind: HanhuaKind.Game, OutputPath.Length: > 0 } || !MatchesGameSelection(job)) return;
+        var menu = new MenuFlyout();
+        MenuFlyoutItem Add(string id, string text, RoutedEventHandler click, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
+            AutomationProperties.SetAutomationId(item, id);
+            if (enabled) item.Click += click;
+            menu.Items.Add(item);
+            return item;
+        }
+        Add("HanhuaResultToolsOpen", UiLanguage.Pick("启动或打开当前副本", "Launch or open this copy"), OpenOutputButton_Click,
+            OpenHanhuaOutputButton.IsEnabled);
+        if (HanhuaReviewButton.Visibility == Visibility.Visible)
+            Add("HanhuaResultToolsReview", HanhuaReviewButton.Content?.ToString() ?? UiLanguage.Pick("复核", "Review"), ReviewGame_Click,
+                HanhuaReviewButton.IsEnabled);
+        if (HanhuaUnityTermsItem.Visibility == Visibility.Visible)
+            Add("HanhuaResultToolsTerms", HanhuaUnityTermsItem.Text, async (_, _) => await ManageUnityAsync("--terms-impact"),
+                HanhuaUnityTermsItem.IsEnabled);
+        if (HanhuaUnityRestoreItem.Visibility == Visibility.Visible)
+            Add("HanhuaResultToolsRestore", HanhuaUnityRestoreItem.Text, async (_, _) => await ManageUnityAsync("--restore"),
+                HanhuaUnityRestoreItem.IsEnabled);
+        menu.ShowAt(HanhuaResultToolsButton);
+    }
+
     private async Task<ContentDialogResult> GameDialogAsync(string title, string message,
-        string? primary = null, string? secondary = null, TextBox? input = null)
+        string? primary = null, string? secondary = null, TextBox? input = null,
+        [System.Runtime.CompilerServices.CallerMemberName] string owner = "")
     {
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        body.Children.Add(new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
         if (input != null) body.Children.Add(input);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
             Title = title,
-            Content = new ScrollViewer { Content = body, MaxHeight = Math.Max(140, Math.Min(360, ActualHeight - 220)) },
+            Tag = new FloatingPanel.Purpose("game-" + owner),
+            Content = new ScrollViewer
+            {
+                Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
+                Content = body,
+                MaxHeight = Math.Max(140, Math.Min(360, ActualHeight - 220))
+            },
             PrimaryButtonText = primary ?? "",
             SecondaryButtonText = secondary ?? "",
+            // Keep destructive confirmations secondary to the safe default.
             DefaultButton = ContentDialogButton.Close,
             CloseButtonText = primary is null ? UiLanguage.Pick("关闭", "Close") : UiLanguage.Pick("取消", "Cancel"),
         };
@@ -261,6 +310,9 @@ public sealed partial class HanhuaPanel
     }
 
     private async void ReviewGame_Click(object sender, RoutedEventArgs e)
+        => await ReviewGameAsync(sender, e);
+
+    private async Task ReviewGameAsync(object sender, RoutedEventArgs e, string? focusImagePage = null, string? focusImageId = null)
     {
         if (_managingGame || IsBusy || _settings is null) return;
         var screenshot = ReferenceEquals(sender, HanhuaScreenshotItem);
@@ -300,7 +352,7 @@ public sealed partial class HanhuaPanel
             ValidateGlossaryLength(glossary);
             var engine = SelectedEngine;
             var launch = standalone ? HanhuaCommand.ReviewScreenshot(settings, glossary)
-                : album is not null ? HanhuaCommand.ReviewImage(settings, album, FillPort(), FillModel(settings), glossary)
+                : album is not null ? HanhuaCommand.ReviewImage(settings, album, FillPort(), FillModel(settings), glossary, focusImagePage, focusImageId)
                 : HanhuaCommand.ReviewGame(settings, engine, output, FillModel(settings), FillPort(), glossary);
             var start = HanhuaProcessHost.CreateStartInfo(launch, redirect: true);
             start.RedirectStandardInput = true;

@@ -338,11 +338,17 @@ public static class HanhuaCommand
     }
 
     public static HanhuaLaunch ReviewImage(LocalChatSettings settings, string work, int? localPort,
-        string? localModel = null, string? glossary = null)
+        string? localModel = null, string? glossary = null, string? focusPage = null, string? focusId = null)
     {
-        var launch = Python(settings, "image_text_review.py", ["--work", Path.GetFullPath(work)], includeMit: true);
+        var arguments = new List<string> { "--work", Path.GetFullPath(work) };
+        if (!string.IsNullOrWhiteSpace(focusPage)) arguments.AddRange(["--focus-page", focusPage]);
+        if (!string.IsNullOrWhiteSpace(focusId)) arguments.AddRange(["--focus-id", focusId]);
+        var launch = Python(settings, "image_text_review.py", arguments, includeMit: true);
         return WithGlossary(AttachLocalPort(WithFillModel(launch, settings, localModel), localPort), glossary);
     }
+
+    public static HanhuaLaunch ReviewImageLocations(LocalChatSettings settings, string work)
+        => Python(settings, "image_text_review.py", ["--work", Path.GetFullPath(work), "--locations-json"], includeMit: true);
 
     public static HanhuaGpuNeed GpuNeed(HanhuaKind kind, HanhuaEngine engine, HanhuaPhase phase)
     {

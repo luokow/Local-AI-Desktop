@@ -4,9 +4,8 @@ import time
 from PIL import Image
 
 import run
-from chat_continuity import find, fixture, pairs, request, restart, run_cases, session, wait_json
+from chat_continuity import find, fixture, named, pairs, request, restart, run_cases, session, wait_json
 from chat_reference import choose, read
-from chat_sources import named
 
 
 def no_question(c, req):
@@ -335,9 +334,19 @@ def conflict_only(exe):
     with fixture(exe,configure) as (c,root,doc,req):
         c.click("SendButton")
         read(c,"QuoteConflict","时间")
-        read(c,"ReferencePreview_0",a)
-        read(c,"ReferencePreview_1",b)
-        assert not req.exists() and not c.req("contains", sample)["contains"], "the style source was offered as a conflicting fact"
+        # The home page also shows the style sample as a recent conversation
+        # behind the dialog. Inspect the two actual choices, not all windows.
+        assert read(c,"ReferencePreview_0",a) == a
+        assert read(c,"ReferencePreview_1",b) == b
+        assert not req.exists(), "sent before resolving the time conflict"
+        for key in ("ReferencePreview_2", "QuoteHeading_2"):
+            try:
+                c.info(key)
+            except RuntimeError as error:
+                if f"No interactive element has id {key}." not in str(error):
+                    raise
+            else:
+                raise AssertionError("the style source was offered as a conflicting fact")
         read(c,"QuoteQuickNote","发送")
         (root/"reply-to-chat").touch()
         choose(c,"secondary")

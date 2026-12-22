@@ -233,6 +233,23 @@ class ComicWorker:
     """Runs only in the isolated, offline comic subprocess."""
     def __init__(self):
         self.model = None
+        self.alternate = None
+
+    def _second_reading(self, image, result):
+        """Extra evidence only. Never upgrade the existing acceptance or character choices."""
+        if self.alternate is False or tq._norm(result["standard"]) == tq._norm(result["comic"]):
+            return
+        try:
+            if self.alternate is None:
+                from bubble_recall_local import pack_root
+                from manga_assist import HAYAI, load_hayai
+                self.alternate = load_hayai(pack_root() / "models" / HAYAI)
+            guess = self.alternate(image).strip()
+            if (0 < len(guess) <= 160 and tq._norm(guess)
+                    and tq._norm(guess) not in (tq._norm(result["standard"]), tq._norm(result["comic"]))):
+                result["hayai_reading"] = guess
+        except Exception:
+            self.alternate = False
 
     def compare_crop(self, image, rows):
         with redirect_stdout(sys.stderr):
@@ -244,6 +261,8 @@ class ComicWorker:
                     self.model = _ocr_engine()
                 reading = self.model(image)
                 text, vertical = reading_order(rows)
-                return [dict(compare(text, reading), vertical=vertical)]
+                result = dict(compare(text, reading), vertical=vertical)
+                self._second_reading(image, result)
+                return [result]
             except Exception:
                 return [dict(error="unavailable")]

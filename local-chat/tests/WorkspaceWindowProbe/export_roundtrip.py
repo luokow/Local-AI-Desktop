@@ -12,6 +12,7 @@ import win32con as con
 import win32service as svc
 
 import run
+import explorer_probe
 from installed_release import InstalledClient
 from operations import wait_for_workspace
 
@@ -39,6 +40,19 @@ def menu_item(client, opener, item, label):
         assert details["label"] == label, details
         return details
     raise AssertionError(f"The {label!r} menu item did not open.")
+
+
+def export_conversation(client, destination):
+    before = explorer_probe.windows(client)
+    menu_item(client, "MoreActionsButton", "ExportConversationButton", "导出对话")
+    client.click("ExportConversationButton")
+    try:
+        picker = run.drive_native_folder_picker(client, destination)
+        run.wait_value(client, "ChatWorkspaceStatus", f"已保存：{destination}", seconds=15)
+        view = explorer_probe.finish(client, before, destination.parent, destination)
+    except Exception as exc:
+        raise explorer_probe.ExplorerError(f"Export to {destination} failed: {exc}") from exc
+    return picker, view
 
 
 def read_with_windows_text_reader(destination):
@@ -92,10 +106,7 @@ def check(executable, output):
             try:
                 client.start()
                 wait_for_workspace(client)
-                menu_item(client, "MoreActionsButton", "ExportConversationButton", "导出对话")
-                client.click("ExportConversationButton")
-                report["conversationPicker"] = run.drive_native_folder_picker(client, conversation_destination)
-                run.wait_value(client, "ChatWorkspaceStatus", f"已保存：{conversation_destination}", seconds=12)
+                report["conversationPicker"], report["reveal"] = export_conversation(client, conversation_destination)
                 conversation = conversation_destination.read_text(encoding="utf-8")
                 assert conversation_destination.suffix == ".md"
                 assert conversation.startswith("# Local AI 对话导出"), conversation
@@ -126,7 +137,7 @@ def check(executable, output):
         report["trace"] = traceback.format_exc()
         raise
     finally:
-        desktop[1].CloseDesktop()
+        run.close_desktop(desktop[1])
         run.put(output / "receipt.json", report)
 
 

@@ -8,14 +8,16 @@ using Windows.Globalization.NumberFormatting;
 
 namespace QwenLocalChat_WinUI;
 
-/// <summary>
-/// NumberBox inline spinners plus the inner TextBox delete glyph leave about one
-/// digit of viewport, so editing 18135 shows only 35. Hide that glyph and keep the
-/// leading digits in view. Never mutate layout from LayoutUpdated: that creates a WinUI
-/// layout cycle when the NumberBox template reacts to the changed button metrics.
-/// </summary>
-internal static class NumberBoxEditDisplay
+// Attach through both NumberBox styles. SettingsCard may realize its content after
+// the settings page has loaded, so a one-time visual-tree walk can miss the editor.
+public sealed class NumberBoxEditDisplay : DependencyObject
 {
+    public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
+        "Enabled", typeof(bool), typeof(NumberBoxEditDisplay), new PropertyMetadata(false, EnabledChanged));
+
+    public static bool GetEnabled(DependencyObject target) => (bool)target.GetValue(EnabledProperty);
+    public static void SetEnabled(DependencyObject target, bool value) => target.SetValue(EnabledProperty, value);
+
     private sealed class ApplyState
     {
         public bool Pending;
@@ -35,22 +37,20 @@ internal static class NumberBoxEditDisplay
         },
     };
 
-    public static void AttachTree(DependencyObject root)
+    private static void EnabledChanged(DependencyObject target, DependencyPropertyChangedEventArgs args)
     {
-        foreach (var box in EnumerateDescendants<NumberBox>(root))
-            Attach(box);
-    }
-
-    public static void Attach(NumberBox box)
-    {
-        box.Loaded -= Box_Loaded;
+        if (target is not NumberBox box) return;
+        if (!(bool)args.NewValue)
+        {
+            box.Loaded -= Box_Loaded;
+            box.GotFocus -= Box_GotFocus;
+            box.ValueChanged -= Box_ValueChanged;
+            return;
+        }
         box.Loaded += Box_Loaded;
-        box.GotFocus -= Box_GotFocus;
         box.GotFocus += Box_GotFocus;
-        box.ValueChanged -= Box_ValueChanged;
         box.ValueChanged += Box_ValueChanged;
-        if (box.IsLoaded)
-            QueueApply(box);
+        if (box.IsLoaded) QueueApply(box);
     }
 
     private static void Box_Loaded(object sender, RoutedEventArgs e)
@@ -107,7 +107,7 @@ internal static class NumberBoxEditDisplay
 
     private static void ConfigureSpinButtonToolTips(NumberBox box)
     {
-        foreach (var button in EnumerateDescendants<Button>(box))
+        foreach (var button in EnumerateDescendants<ButtonBase>(box))
         {
             var direction = button.Name switch
             {
@@ -151,8 +151,10 @@ internal static class NumberBoxEditDisplay
     {
         var input = root as TextBox ?? FindDescendant<TextBox>(root);
         if (input is null) return;
-        foreach (var button in EnumerateDescendants<Button>(input))
+        foreach (var button in EnumerateDescendants<ButtonBase>(input))
         {
+            if (button.Name != "DeleteButton") continue;
+            if (button.MaxWidth != 0) button.MaxWidth = 0;
             if (button.Visibility != Visibility.Collapsed) button.Visibility = Visibility.Collapsed;
             if (button.Width != 0) button.Width = 0;
             if (button.MinWidth != 0) button.MinWidth = 0;

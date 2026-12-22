@@ -9,11 +9,11 @@ namespace QwenLocalChat_WinUI;
 [Bindable]
 public sealed class ReadingTypography : DependencyObject, IValueConverter
 {
-    public static readonly DependencyProperty BodyFontSizeProperty = RegisterSize(nameof(BodyFontSize), 14);
-    public static readonly DependencyProperty BodyLineHeightProperty = RegisterSize(nameof(BodyLineHeight), 24);
+    public static readonly DependencyProperty BodyFontSizeProperty = RegisterSize(nameof(BodyFontSize), 17);
+    public static readonly DependencyProperty BodyLineHeightProperty = RegisterSize(nameof(BodyLineHeight), 33);
     public static readonly DependencyProperty InputFontSizeProperty = RegisterSize(nameof(InputFontSize), 15);
     public static readonly DependencyProperty UiFontSizeProperty = RegisterSize(nameof(UiFontSize), 14);
-    public static readonly DependencyProperty LineSpacingPercentProperty = RegisterSize(nameof(LineSpacingPercent), 100);
+    public static readonly DependencyProperty LineSpacingPercentProperty = RegisterSize(nameof(LineSpacingPercent), 114);
     public static readonly DependencyProperty WrapCodeProperty = DependencyProperty.Register(nameof(WrapCode), typeof(bool), typeof(ReadingTypography), new PropertyMetadata(false));
     public static readonly DependencyProperty MessageSpacingProperty = DependencyProperty.Register(nameof(MessageSpacing), typeof(Thickness), typeof(ReadingTypography), new PropertyMetadata(new Thickness(0, 0, 0, 20)));
 
@@ -28,11 +28,14 @@ public sealed class ReadingTypography : DependencyObject, IValueConverter
     private static DependencyProperty RegisterSize(string name, double initial)
         => DependencyProperty.Register(name, typeof(double), typeof(ReadingTypography), new PropertyMetadata(initial));
 
+    internal static double ParagraphHeight(ReadingLayoutPreferences preferences)
+        => preferences.BodyFontSize * 24.0 / 14 * preferences.LineSpacingPercent / 100d;
+
     public void Apply(ReadingLayoutPreferences preferences)
     {
         SetValue(BodyFontSizeProperty, (double)preferences.BodyFontSize);
         SetValue(LineSpacingPercentProperty, preferences.LineSpacingPercent);
-        SetValue(BodyLineHeightProperty, preferences.BodyFontSize * 24.0 / 14 * preferences.LineSpacingPercent / 100d);
+        SetValue(BodyLineHeightProperty, ParagraphHeight(preferences));
         SetValue(InputFontSizeProperty, (double)preferences.InputFontSize);
         SetValue(UiFontSizeProperty, (double)preferences.UiFontSize);
         SetValue(WrapCodeProperty, preferences.WrapCode);

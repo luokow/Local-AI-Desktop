@@ -29,11 +29,37 @@ def dialogue(location):
     return ctx
 
 
+def game_candidates(locations, pending):
+    """A named question can disambiguate a reply without becoming its speaker's history."""
+    import story_context
+
+    repeated = {s for s in pending if s and len(s) <= 48 and len(locations.get(s, ())) > 1}
+    if not repeated:
+        return {}
+    scenes = story_context.scene_rows(
+        dict(source=s, location=loc) for s, entries in locations.items() for loc in entries
+        if loc.get("kind") == "message")
+    positions = []
+    for row in scenes:
+        source, loc = row["source"], row["location"]
+        if source not in repeated:
+            continue
+        ctx = dialogue(loc)
+        who = ctx["speaker"].strip()
+        if who and not row["ambiguous"] and row["previous"]:
+            last = row["previous"][0]
+            name, question = last["speaker"].strip(), last["source"].strip()
+            if name and name != who and question.endswith(("?", "？")):
+                ctx["对话线索"] = f"{name[:30]}「{question}」\n{who[:30]}「{source}」"
+        positions.append((source, game_key(source, loc), ctx))
+    return candidates(positions)
+
+
 def candidates(positions):
     """Group only genuinely different contexts, irrespective of page or event names."""
     grouped = defaultdict(dict)
     for source, key, context in positions:
-        if not source or len(source) > 48 or not any(context.get(k) for k in ("previous", "following", "choices")):
+        if not source or len(source) > 48 or not any(context.get(k) for k in ("previous", "following", "choices", "对话线索")):
             continue
         signature = tm.fingerprint(context)
         grouped[source].setdefault(signature, (context, []))[1].append(key)

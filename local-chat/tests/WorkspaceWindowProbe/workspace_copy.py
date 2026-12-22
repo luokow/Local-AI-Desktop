@@ -3,9 +3,13 @@ from footer_actions import open_settings
 from geometry import contains
 from operations import wait_for_workspace
 
-PAGES = {"chat": ("ChatModeItem", "ChatWorkspaceStatus"),
-         "video": ("VideoModeItem", "VideoJobStatus"),
-         "hanhua": ("HanhuaModeItem", "HanhuaJobStatus")}
+PAGES = {"chat": "ChatModeItem", "video": "VideoModeItem", "hanhua": "HanhuaModeItem"}
+EMPTY_TASK_CHROME = {
+    "chat": ("ChatTaskStatusSurface", "ChatCommandSurface"),
+    "video": ("VideoTaskStatusSurface", "VideoComposerSurface", "VideoCommandSurface"),
+    "hanhua": ("HanhuaTaskStatusSurface", "HanhuaComposerSurface", "HanhuaCommandSurface",
+                "HanhuaMoreButton", "HanhuaGlossaryQuickButton", "HanhuaComposerStartButton"),
+}
 
 
 def read(client, control):
@@ -59,11 +63,14 @@ def verify(client, root):
     original_chat = read(client, "PageTextHeading")
     draft_heading = "尚未保存的对话标题 "
     client.set_value("PageTextHeading", draft_heading)
+    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     assert read(client, "PageTextHeading") == draft_heading, "Changing artwork target discarded the text draft"
     client.select("WorkspaceArtworkPicker", "cinema")
     client.select("WorkspaceArtworkWorkspacePicker", "chat")
     client.select("PageTextWorkspace", "hanhua")
+    if "AppearancePresetCoast" not in client.req("rects")["bounds"]:
+        client.expand("AppearanceMoreThemesExpander")
     client.click("AppearancePresetCoast")
     assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "coast", "A visited but unedited workspace stopped following the theme"
     client.set_value("WorkspaceArtworkOpacity", "32")
@@ -90,32 +97,32 @@ def verify(client, root):
         client.click("SavePageText")
     client.click("CloseSettingsButton")
 
-    def inspect(width):
-        client.resize(width, 732)
-        labels = {}
-        for key, (selector, status) in PAGES.items():
+    def inspect(width, height=732, *, require_section=False):
+        client.resize(width, height, allow_offscreen=width > 960 or height > 740)
+        for key, selector in PAGES.items():
             client.click(selector)
             assert read(client, "ChapterTitle") == "首页 " + key
             assert read(client, "ChapterSubtitle") == "本页说明 " + key
-            assert read(client, "SectionLabel") == key.upper()
-            assert read(client, status) == "当前空闲 " + key, (key, read(client, status))
-            labels[key] = client.req("rects")["bounds"][status]
-        for axis in ("x", "y"):
-            values = [r[axis] for r in labels.values()]
-            assert max(values) - min(values) <= 2, (width, axis, labels)
-        client.click("HanhuaMoreButton")
-        assert client.info("HanhuaMoreGlossaryItem")["enabled"]
-        assert client.info("HanhuaMoreOptionsItem")["enabled"]
-        client.click("HanhuaMoreGlossaryItem")
-        assert "HanhuaGlossaryText" in client.req("rects")["bounds"], "More must open the current task's editable glossary"
-        client.click("HanhuaMoreButton")
-        client.click("HanhuaMoreGlossaryItem")
-        client.click("HanhuaMoreButton")
-        client.click("HanhuaMoreOptionsItem")
-        assert client.info("HanhuaKind")["expanded"], "task options must open the available translation types"
-        client.req("collapse", "HanhuaKind")
-        return labels
+            # The shared landing deliberately hides the optional kicker when
+            # the introduction is shallow, keeping the title and composer
+            # intact.  Verify the customized text where the available space
+            # requires it, while retaining the normal-size title, subtitle
+            # and status checks below.
+            bounds = client.req("rects")["bounds"]
+            if require_section:
+                assert "SectionLabel" in bounds, (width, height, key, bounds)
+            if "SectionLabel" in bounds:
+                assert read(client, "SectionLabel") == key.upper()
+            stale = [item for item in EMPTY_TASK_CHROME[key] if item in bounds]
+            # A user-authored idle line is a real homepage setting. It must
+            # survive reopening, unlike the generic Ready row and task controls.
+            if key == "chat" and "ChatTaskStatusSurface" in stale:
+                assert read(client, "ChatWorkspaceStatus") == "当前空闲 chat"
+                stale.remove("ChatTaskStatusSurface")
+            assert not stale, (key, "empty homepage exposed task chrome", stale)
+        return {"homepage": True}
 
+    spacious = inspect(1720, 1026, require_section=True)
     wide = inspect(944)
     narrow = inspect(540)
     client.stop()
@@ -138,6 +145,6 @@ def verify(client, root):
     assert read(client, "ChapterTitle") == original["video"]
     client.click("ChatModeItem")
     assert read(client, "ChapterTitle") == "首页 chat", "reset affected another workspace"
-    return {"defaultHeadings": original, "wide": wide, "narrow": narrow, "restart": True,
+    return {"defaultHeadings": original, "spacious": spacious, "wide": wide, "narrow": narrow, "restart": True,
             "hideField": True, "resetOnlySelected": True, "pinLabel": "未置顶",
             "pinLayouts": pin_layouts}

@@ -148,6 +148,8 @@ public sealed class VideoSessionStore(string path)
         ExtraMusic = session.ExtraMusic,
         ExtraIdentity = session.ExtraIdentity,
         AssembledOverride = session.AssembledOverride,
+        StoryboardDraft = session.StoryboardDraft,
+        DraftChatSource = session.DraftChatSource,
         PromptTagSources = session.PromptTagSources,
         Width = session.JobOverrides?.Width,
         Height = session.JobOverrides?.Height,
@@ -157,6 +159,7 @@ public sealed class VideoSessionStore(string path)
         RandomSeed = session.JobOverrides?.RandomSeed,
         LoraEnabled = session.JobOverrides?.LoraEnabled,
         LoraStrength = session.JobOverrides?.LoraStrength,
+        LoraFileName = session.JobOverrides?.LoraFileName,
         Workflow = session.JobOverrides?.Workflow,
         QualityMode = session.JobOverrides?.QualityMode,
         AutomaticMedia = session.JobOverrides?.AutomaticMedia,
@@ -171,7 +174,7 @@ public sealed class VideoSessionStore(string path)
         VideoGenerationOverrides? overrides = null;
         if (dto.Width is not null || dto.Height is not null || dto.DurationSeconds is not null
             || dto.Steps is not null || dto.Seed is not null || dto.RandomSeed is not null
-            || dto.LoraEnabled is not null || dto.LoraStrength is not null || dto.Workflow is not null || dto.QualityMode is not null)
+            || dto.LoraEnabled is not null || dto.LoraStrength is not null || dto.LoraFileName is not null || dto.Workflow is not null || dto.QualityMode is not null)
         {
             overrides = new VideoGenerationOverrides
             {
@@ -183,6 +186,7 @@ public sealed class VideoSessionStore(string path)
                 RandomSeed = dto.RandomSeed,
                 LoraEnabled = dto.LoraEnabled,
                 LoraStrength = dto.LoraStrength,
+                LoraFileName = dto.LoraFileName,
                 Workflow = dto.Workflow,
                 QualityMode = dto.QualityMode,
                 AutomaticMedia = dto.AutomaticMedia,
@@ -224,6 +228,8 @@ public sealed class VideoSessionStore(string path)
             ExtraMusic = dto.ExtraMusic ?? "",
             ExtraIdentity = dto.ExtraIdentity ?? "",
             AssembledOverride = dto.AssembledOverride,
+            StoryboardDraft = dto.StoryboardDraft,
+            DraftChatSource = dto.DraftChatSource,
             PromptTagSources = dto.PromptTagSources,
         };
         session.LoadVersions(dto.Versions, dto.SelectedVersionId);
@@ -321,6 +327,12 @@ public sealed class VideoSessionStore(string path)
         [JsonPropertyName("assembledOverride")]
         public string? AssembledOverride { get; set; }
 
+        [JsonPropertyName("storyboardDraft")]
+        public VideoStoryboardDraft? StoryboardDraft { get; set; }
+
+        [JsonPropertyName("draftChatSource")]
+        public ChatReference? DraftChatSource { get; set; }
+
         [JsonPropertyName("promptTagSources")]
         public Dictionary<string, string>? PromptTagSources { get; set; }
 
@@ -347,6 +359,9 @@ public sealed class VideoSessionStore(string path)
 
         [JsonPropertyName("loraStrength")]
         public double? LoraStrength { get; set; }
+
+        [JsonPropertyName("loraFileName")]
+        public string? LoraFileName { get; set; }
         public VideoWorkflowTuning? Workflow { get; set; }
         public string? QualityMode { get; set; }
         public bool? AutomaticMedia { get; set; }

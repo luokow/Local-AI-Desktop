@@ -65,6 +65,11 @@ def analyze(state, *, terms=None, check=True):
         state.check_review_inputs()
     terms=_terms() if terms is None else review_quality.glossary(terms)
     all_rows=state.rows(terms=terms)
+    return analyze_rows(state, all_rows, terms)
+
+
+def analyze_rows(state, all_rows, terms):
+    """From one consistent read, including any unsaved first-pass context."""
     scenes=sc.scene_rows(all_rows)
     from character_memory import Book
     book=Book(state,rows=all_rows,terms=terms)

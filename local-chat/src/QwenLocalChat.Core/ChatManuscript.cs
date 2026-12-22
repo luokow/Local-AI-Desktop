@@ -62,8 +62,26 @@ public sealed record ChatManuscript(
         return Record(parts,new("move",moved.Id,index));
     }
 
+    /// <summary>Apply the visual list order without touching the source snapshots.</summary>
+    public ChatManuscript Reorder(IEnumerable<string> ids)
+    {
+        var requested = (ids ?? []).ToArray();
+        if (requested.Length != Parts.Count || requested.Distinct(StringComparer.Ordinal).Count() != Parts.Count
+            || requested.Except(Parts.Select(part => part.Id), StringComparer.Ordinal).Any())
+            throw new InvalidOperationException("稿件排序不完整。请重新打开后再试。");
+        var result = this;
+        for (var target = 0; target < requested.Length; target++)
+        {
+            var at = result.Parts.ToList().FindIndex(part => part.Id == requested[target]);
+            while (at > target) { result = result.Move(at, -1); at--; }
+            while (at < target) { result = result.Move(at, 1); at++; }
+        }
+        return result;
+    }
+
     public ChatManuscript Remove(int index)
     {
+        if (index<0 || index>=Parts.Count) throw new ArgumentOutOfRangeException(nameof(index));
         var parts=Parts.ToList();
         var old=parts[index];
         parts.RemoveAt(index);

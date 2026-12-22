@@ -116,7 +116,7 @@ public sealed partial class MainPage
             }
             var note=Identify(ChatNote(""),"ProgressOrigin_"+k);
             note.Opacity=.82;
-            note.FontSize=12;
+            ReadingTypography.SetInterfaceSize(note, 12);
             note.MaxLines=2;
             note.TextTrimming=TextTrimming.CharacterEllipsis;
             void UpdateOrigin()

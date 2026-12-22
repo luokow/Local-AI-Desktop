@@ -21,14 +21,16 @@ public sealed partial class VideoGenerationPanel
     private void ArrangeFrameSlots(double width)
     {
         var pair = _conditioningMode == VideoConditioningMode.FirstLastFrame;
-        var stacked = pair && width is > 0 and < 570;
+        var stacked = pair && width > 0 && width < (UiLanguage.IsEnglish ? 770 : 626);
+        SwapVideoFramesButton.Visibility = pair ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(SwapVideoFramesButton, stacked ? 2 : 1);
         Grid.SetColumnSpan(FirstFrameSlot, pair && !stacked ? 1 : 2);
         Grid.SetColumnSpan(LastFrameSlot, pair && !stacked ? 1 : 2);
         Grid.SetColumn(LastFrameSlot, pair && !stacked ? 1 : 0);
         Grid.SetRow(LastFrameSlot, stacked ? 1 : 0);
-        // With a thumbnail and a localized frame name the two buttons need
-        // their own line before the slot runs out of horizontal room.
-        bool wrap = width is > 0 and < 278;
+        // Leave room for the localized file name alongside preview, replace and clear.
+        var available = pair && !stacked ? (width - VideoMediaSlots.ColumnSpacing) / 2 : width;
+        bool wrap = available > 0 && available < (UiLanguage.IsEnglish ? 370 : 300);
         PlaceFrameActions(FirstFrameSlot, FirstFrameActions, wrap);
         PlaceFrameActions(LastFrameSlot, LastFrameActions, wrap);
     }

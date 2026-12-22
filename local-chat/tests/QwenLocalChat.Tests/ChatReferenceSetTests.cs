@@ -12,7 +12,10 @@ internal static class ChatReferenceSetTests
         var first = ChatReferenceSearch.Parse("参考《周五评审》的结论，借用《上周的通知》的口吻。");
         Check(first is { Query: "周五评审", Purpose: "decision" }, $"first reference was {first}");
         void Expect(string prompt, params ChatReferenceIntent[] expected)
-            => Check(ChatReferenceSearch.ParseAll(prompt).SequenceEqual(expected), prompt);
+        {
+            var actual = ChatReferenceSearch.ParseAll(prompt);
+            Check(actual.SequenceEqual(expected), $"{prompt} -> {string.Join(" / ", actual.Select(x => $"{x.Query} {x.Purpose}"))}");
+        }
         Expect("参考《周五评审》的结论，借用《上周的通知》的口吻。",
             new("周五评审","decision"),new("上周的通知","style"));
         Expect("参考《交货确认》的结论，借用《老客户回信》的口吻。只说收到样册。",
@@ -20,6 +23,34 @@ internal static class ChatReferenceSetTests
         Expect("时间按《排期》，语气照《范例》。",new("排期","decision"),new("范例","style"));
         Expect("参考《上周的通知》的写法，参考《周五评审》的最新安排。",
             new("上周的通知","style"),new("周五评审","decision"));
+        // A setting supplies facts. A later style reference must not change its purpose.
+        Expect("按照《石桥场景卡》的设定，借用《沙丘分镜》的写法，写提示词。",
+            new("石桥场景卡","raw"),new("沙丘分镜","style"));
+        Expect("按照《雾岛人物卡》的设定，借用《旧庄园对话》的口吻，写短篇。",
+            new("雾岛人物卡","raw"),new("旧庄园对话","style"));
+        Expect("按照《雾岛人物卡》的人设，借用《沙丘分镜》的写法，写提示词。",
+            new("雾岛人物卡","raw"),new("沙丘分镜","style"));
+        Expect("按照《渡夜术语表》的译名，借用《沙丘分镜》的写法，写提示词。",
+            new("渡夜术语表","raw"),new("沙丘分镜","style"));
+        Expect("按照《旧庄园对话》的风格，借用《沙丘分镜》的写法，写提示词。",
+            new("旧庄园对话","style"),new("沙丘分镜","style"));
+        Expect("按照《石桥场景卡》的设定，写提示词。", new ChatReferenceIntent("石桥场景卡","raw"));
+        Expect("用《春江》的标题做海报，文字用“限时免费”。");
+        var owner = Sample("owner", "当前创作", "只保留当前会话。");
+        var card = Sample("card", "石桥场景卡", "桥身有两处缺口，邮差穿墨绿雨披。");
+        var example = Sample("example", "沙丘分镜", "镜头从平视侧面跟拍。");
+        var named = ChatReferenceSearch.ParseFor("按照《石桥场景卡》的设定，借用《沙丘分镜》的写法，写提示词。",
+            owner, [owner, card, example]);
+        Check(named.SequenceEqual(new[] { new ChatReferenceIntent("石桥场景卡", "raw"),
+            new ChatReferenceIntent("沙丘分镜", "style") }), "named setting and style sources were not kept separate");
+        var profile = Sample("profile", "雾岛人物卡", "阿葵左耳失聪，带着青铜顶针。");
+        var glossary = Sample("glossary", "渡夜术语表", "灯守、灰之庭与灯之种的固定译名。");
+        Check(ChatReferenceSearch.ParseFor("按照《雾岛人物卡》的人设，借用《沙丘分镜》的写法，写提示词。",
+            owner, [owner, profile, example]).SequenceEqual(new[] { new ChatReferenceIntent("雾岛人物卡", "raw"),
+            new ChatReferenceIntent("沙丘分镜", "style") }), "named persona and style sources were not kept separate");
+        Check(ChatReferenceSearch.ParseFor("按照《渡夜术语表》的译名，借用《沙丘分镜》的写法，写提示词。",
+            owner, [owner, glossary, example]).SequenceEqual(new[] { new ChatReferenceIntent("渡夜术语表", "raw"),
+            new ChatReferenceIntent("沙丘分镜", "style") }), "named glossary and style sources were not kept separate");
         Expect("参考《甲》和《乙》的结论",new("甲","decision"),new("乙","decision"));
         Expect("不要参考《甲》的写法，参考《乙》的结论",new ChatReferenceIntent("乙","decision"));
         Expect("@甲 的安排，@乙 的语气",new("甲","decision"),new("乙","style"));
@@ -68,6 +99,19 @@ internal static class ChatReferenceSetTests
 
     public static void Recheck()
     {
+        var cardNumber = ChatFactReview.Compare("当前清单是 9个、10个、11个、12个。", "交接卡 086 只改了目的地。");
+        Check(!cardNumber.Any(x=>x.Kind=="amount"), "a card number followed by an adverb was treated as a quantity");
+        var renamedCard = ChatFactReview.Compare("当前清单是 9个、10个、11个、12个。", "记录 204 只换了签收人。");
+        Check(!renamedCard.Any(x=>x.Kind=="amount"), "a second card number followed by an adverb was treated as a quantity");
+        var changedCranes = ChatFactReview.Compare("架子上有 86 只纸鹤。", "架子上有 87 只纸鹤。", flagMissing:true);
+        Check(changedCranes.Any(x=>x.Kind=="amount" && x.Expected=="86 只" && x.Found=="87 只"),
+            "a real count change must still be reviewed");
+        Check(ChatFacts.Read("从库房取了12个纸盒。").GetValueOrDefault("amount")?.SetEquals(["12个"])==true,
+            "non-只 units must remain available to review callers");
+        foreach (var source in new[] { "交接卡 086 改了目的地", "交接卡 086 只改了目的地", "记录 204 只换了签收人", "工单：51只更新了备注" })
+            Check(!ChatFacts.Read(source).ContainsKey("amount"), "record id: " + source);
+        foreach (var source in new[] { "有86只改装玩具", "86只换了项圈的猫", "86只纸鹤", "库存86只" })
+            Check(ChatFacts.Read(source)["amount"].Contains("86只"), "counter: " + source);
         var a=Sample("a","排期","周五评审会 16:30 在 312 室开始。");
         var b=Sample("b","排期","周五评审会 16:30 在 312 室开始。");
         var c=Sample("c","口吻","王老师，周一上午 09:15 麻烦您来一趟。");

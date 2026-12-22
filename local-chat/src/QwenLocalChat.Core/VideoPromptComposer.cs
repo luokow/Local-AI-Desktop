@@ -386,7 +386,7 @@ public static class VideoPromptComposer
         }
 
         var current = "description";
-        foreach (var raw in extras.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'))
+        foreach (var raw in ExtraLines(extras, phrases))
         {
             if (TryMatchSlotHeader(raw, phrases, out var slot, out var rest))
             {
@@ -399,6 +399,54 @@ public static class VideoPromptComposer
         return slots;
     }
 
+    // Chat drafts often put several labeled fields on one line. Only interpret
+    // a complete sequence, never a lone label, a quotation or a table row.
+    private static readonly Regex PipedHeader = new(
+        @"“[^”]*”|「[^」]*」|『[^』]*』|""[^""]*""|‘[^’]*’|" +
+        @"(?:^|(?<=[\s。！？!?；;，,.]))(?<name>[\p{L}_]+)[ \t]*[｜|]|(?<other>[｜|])",
+        RegexOptions.CultureInvariant);
+
+    private static IEnumerable<string> ExtraLines(string extras, VideoPromptTemplatePhrases phrases)
+    {
+        var lines = extras.ReplaceLineEndings("\n").Split('\n');
+        if (extras.IndexOfAny(['｜', '|']) < 0) return lines;
+
+        var expanded = new List<string>();
+        for (var i = 0; i < lines.Length;)
+        {
+            var start = i;
+            var count = expanded.Count;
+            while (i < lines.Length && ReadPipedLine(lines[i].Trim(), phrases) is { Length: > 0 } fields)
+            {
+                expanded.AddRange(fields);
+                i++;
+            }
+            if (expanded.Count == count) expanded.Add(lines[i++]);
+            else if (expanded.Count == count + 1) expanded[count] = lines[start];
+        }
+        return expanded;
+    }
+
+    private static string[] ReadPipedLine(string line, VideoPromptTemplatePhrases phrases)
+    {
+        if (line.IndexOfAny(['｜', '|']) < 0) return [];
+        var matches = PipedHeader.Matches(line);
+        if (matches.Any(m => m.Groups["other"].Success)) return [];
+        var headers = matches.Where(m => m.Groups["name"].Success).ToArray();
+        if (headers.Length == 0 || headers[0].Index != 0) return [];
+        var fields = new string[headers.Length];
+        for (var i = 0; i < headers.Length; i++)
+        {
+            var header = headers[i];
+            var end = i + 1 < headers.Length ? headers[i + 1].Index : line.Length;
+            var value = line[(header.Index + header.Length)..end].Trim();
+            if (value.Length == 0) return [];
+            fields[i] = header.Groups["name"].Value + "：" + value;
+            if (!TryMatchSlotHeader(fields[i], phrases, out _, out _)) return [];
+        }
+        return fields;
+    }
+
     private static bool TryMatchSlotHeader(string line, VideoPromptTemplatePhrases phrases, out string slot, out string rest)
     {
         slot = "description";
@@ -408,6 +456,11 @@ public static class VideoPromptComposer
         if (split <= 0) return false;
         var name = trimmed[..split].Trim();
         rest = trimmed[(split + 1)..].Trim();
+        if (name is "限制" or "限制条件")
+        {
+            slot = IsAudioOnlyRestriction(rest) ? "overall_soundscape" : "description";
+            return true;
+        }
         var canonical = CanonicalSlot(name, phrases);
         if (canonical is null) return false;
         slot = canonical;
@@ -419,7 +472,7 @@ public static class VideoPromptComposer
         var builtIn = name.Trim().ToLowerInvariant() switch
         {
             "detailed_description" or "integrated_multimodal_description"
-                or "description" or "画面" or "镜头" or "动作" or "补充" or "画面描述" => "description",
+                or "description" or "画面" or "镜头" or "运镜" or "动作" or "补充" or "画面描述" => "description",
             "overall_soundscape" or "soundscape" or "声音" or "音效" or "环境声" => "overall_soundscape",
             "non_diegetic_music" or "music" or "配乐" or "音乐" => "non_diegetic_music",
             "subject_definitions" or "subject" or "身份" or "外观" => "subject_definitions",
@@ -755,6 +808,15 @@ public static class VideoPromptComposer
             || notes.Contains("嗯啊", StringComparison.Ordinal);
         if (!hasAudio) return false;
         return !SuggestsVisualAction(notes);
+    }
+
+    private static bool IsAudioOnlyRestriction(string notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return false;
+        if (SuggestsVisualAction(notes)
+            || ContainsAny(notes, "文字", "字幕", "切镜", "剪辑", "画面", "出现人物", "水印", "标志", "logo"))
+            return false;
+        return ContainsAny(notes, "声", "音", "配乐", "旁白", "对白", "说话", "sound", "audio", "music", "silent", "mute");
     }
 
     internal static bool SuggestsCamera(string notes)

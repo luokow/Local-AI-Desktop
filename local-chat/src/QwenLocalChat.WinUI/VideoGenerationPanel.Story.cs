@@ -11,6 +11,8 @@ public sealed partial class VideoGenerationPanel
         if (!SupportsH3Lora || HasAppliedTemplate || !string.IsNullOrEmpty(_assembledOverride)) return null;
         var audio = VideoMediaCapabilities.IsReferenceFamily(_conditioningMode) && _referenceAudioPaths.Count == 1
             ? _referenceAudioPaths[0] : null;
+        if (_automaticDuration && _storyboardDraft is { } draft && draft.Matches(text))
+            return draft.ToStory(CurrentProfile.Capabilities, text == draft.ToPrompt(true), audio);
         return VideoStory.Plan(text, CurrentProfile.Capabilities, !_automaticDuration,
             _automaticDuration ? CurrentSettings.DurationSeconds : CurrentDurationSeconds(), audio);
     }
@@ -181,7 +183,7 @@ public sealed partial class VideoGenerationPanel
             var end = story.Scenes.Length > 1 ? picture.LastFramePath : null;
             film = film with
             {
-                Recipe = new(job.Origin.Editor with { Text=story.Original },recipeMedia,allInputs,profile.Id,
+                Recipe = new(job.Origin.Editor with { Text=story.Original, Storyboard = _storyboardDraft is { } draft && draft.Matches(story.Original) ? draft : null },recipeMedia,allInputs,profile.Id,
                     job.Origin.WorkflowSha256,_automaticDuration),
                 Finish = await BindFinishAsync(ChooseVoice(story.Finish,story.Original), CancellationToken.None),
                 ClosingFrame = end,

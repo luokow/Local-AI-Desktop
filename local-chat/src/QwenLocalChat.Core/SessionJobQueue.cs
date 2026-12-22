@@ -106,4 +106,6 @@ public sealed record ChatQueuedTurn(
     ChatProgress? SubmittedProgress = null)
 {
     public string TurnId { get; } = Guid.NewGuid().ToString("N");
+    public long ImageVersion { get; init; }
+    public bool ReusesImage { get; init; }
 }

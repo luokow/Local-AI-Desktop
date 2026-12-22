@@ -11,6 +11,30 @@ internal static class ChatGeneralTests
         .SelectMany(i => new[] { new ChatMessage("user", $"question {i}"), new ChatMessage("assistant", $"answer {i}") })
         .ToArray();
 
+    public static void SingleValueFollowUp()
+    {
+        const string original = "库房已把编号改为 PN-42，只给编号。";
+        const string submitted = original + "\n\n请保留原编号。";
+        ChatMessage[] history = [new("user", original) { TurnId = "one" }, new("assistant", "PN-42") { TurnId = "one" }];
+        ChatMessage[] sent = [new("user", submitted)];
+        var prefix = new SingleValuePrefix("a", history.ToArray(), sent);
+        FittedPrompt Fit(string session, ChatMessage[] records, int room = 800)
+            => prefix.FitAsync(session, records, "现在哪里？只答地名。",
+                new LiteralPromptTokens(m => m[0].Content == submitted ? 701 : 680),
+                new(room + 512, 256), default).GetAwaiter().GetResult();
+        var next = Fit("a", history);
+        Check(next.Messages[0].Content == submitted && next.PromptTokens == 701,
+            "changed the actual previous user request or counted a different template");
+        Check(history[0].Content == original && next.Messages[1].Content == "PN-42" && next.Messages[2].Content == "现在哪里？只答地名。",
+            "request instructions changed the stored text, answer or current prompt");
+        Check(Fit("b", history).Messages[0].Content == original, "reused across sessions");
+        Check(Fit("a", [history[0], history[1] with { Content = "PN-33" }]).Messages[0].Content == original,
+            "reused after an edit");
+        var small = Fit("a", history, 700);
+        Check(small.Messages.Count == 3 && small.Messages[0].Content == original && small.PromptTokens == 680,
+            "optional instructions displaced real history");
+    }
+
     public static void FollowUp()
     {
         var history = History(5);
@@ -218,6 +242,26 @@ internal static class ChatGeneralTests
         var named = Fit(ask,[chat[0],chat[1],new("user","馆名改成“文化馆”，其他不变。"),chat[3],..chat[6..]]);
         Check(named.Messages[0].Role == "system" && named.Messages[3].Content.Contains("“文化馆”"),
             "a quoted name in a real correction was lost");
+        ChatMessage[] separated = [
+            new("user", "周三出发，住两天，带帐篷。"), new("assistant", "好。"),
+            new("user", "先列交通方案。"), new("assistant", "可以坐火车。"),
+            new("user", "地点改成银杏亭。"), new("assistant", "明白。"),
+            new("user", "写一篇长报告。"), new("assistant", new string('z', 4300)),
+            new("user", "今天天气如何？"), new("assistant", "晴。")];
+        var separatedFit = Fit("按最后确认的来，只写日期、天数、装备和地点。", separated);
+        Check(separatedFit.Messages.Contains(separated[0]) && separatedFit.Messages.Contains(separated[4]) &&
+            separatedFit.Messages[^1].Content.Contains("日期、天数、装备和地点"),
+            "a later correction dropped earlier unchanged user conditions");
+        ChatMessage[] switched = [
+            new("user", "小说标题改成夜雨。"), new("assistant", "很不错。"),
+            new("user", "换个话题，周三出发，住两天，带帐篷。"), new("assistant", "好。"),
+            new("user", "地点改成银杏亭。"), new("assistant", "明白。"),
+            new("user", "写一篇长报告。"), new("assistant", new string('z', 4300)),
+            new("user", "今天天气如何？"), new("assistant", "晴。")];
+        var switchedFit = Fit("按最后确认的来，只写日期、天数、装备和地点。", switched);
+        Check(!switchedFit.Messages.Contains(switched[0]) && switchedFit.Messages.Contains(switched[2]) &&
+            switchedFit.Messages.Contains(switched[4]) && switchedFit.Messages[^1].Content.Contains("日期、天数、装备和地点"),
+            "an unrelated topic before a switch displaced the active conditions or correction");
         Check(Fit("那三天呢？", [..chat,new("user",ask),new("assistant","周二西馆。"),
             new("user","换个话题，游泳练几天？"),new("assistant","两天。")]).Messages[0] == chat[^2],
             "reused a correction through an intervening change of subject");

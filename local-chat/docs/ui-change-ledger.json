@@ -1,123 +1,360 @@
 {
   "schema_version": 1,
-  "change_scope": "继续优化视频创作、成片回看、中断恢复、分镜和本机后期。保留聊天、视频和汉化三页外框、主按钮、空态、状态归属、底栏、窄窗排列和最大化工作区边缘。",
+  "change_scope": "成片先看片，编辑与调参按需展开。档案可管理，避免丢稿、焦点穿透和重复命令。支持同库多窗口及隔离测试。修复动效切页后三页可见控件点空，覆盖完整输入正文及目录提示。独立弹窗首次居中、可移动、按用途恢复位置。保留布局和功能，按日常设置打磨七个设置分区，修正模型相对路径误报，补足汉化目录提示、阅读动作与工具状态层级。沿用七页布局，统一工作台标题的实际字号与基线，细化深色材质、分段控件、主题标记和分组留白，保住大字窄窗的真实内容。细化内容表面、外观顺序、工作台层级与间距、聊天工具和动作样式。模型和汉化共六项路径默认点选，保留手动编辑。按确认的七页效果稿更新三个首页、阅读列、视频、汉化和外观。沿用其余原有约束。统一弹窗、菜单、内嵌编辑、设置和独立复核窗口的主题与操作。按用户选定 v3 原稿重新对照聊天、视频、汉化、外观等六页与动效；保留视频创作、成片回看、中断恢复、分镜和本机后期，及聊天、视频、汉化三页外框、主按钮、空态、状态归属、底栏、窄窗排列和最大化工作区边缘。",
   "baseline_paths": [
+    "D:/codex/artifacts/local-ai-layout-review-20261221/界面布局对照.html",
     "docs/winui-ui-baseline.md",
-    "docs/winui-ui-baseline.json"
+    "docs/winui-ui-baseline.json",
+    "D:/codex/artifacts/local-ai-ui-study-20261220/Local AI 布局对照.html",
+    "D:/codex/artifacts/local-ai-ui-study-20261220/source/v3-brief.md",
+    "D:/codex/artifacts/local-ai-59-interaction-review-20261221/工作台布局对照.html"
   ],
   "recovery": {
     "strategy": "git-diff",
     "location": "当前工作区的受限源码和配置差异；模型、输出、缓存与凭据不属于恢复对象",
     "rollback": "按本账本的 affected_surfaces 逐项恢复对应源码和配置，不覆盖无关用户修改"
   },
+  "review_scope": {
+    "entrypoints": [
+      {
+        "entry_id": "review-entry-53306b812290",
+        "acceptance_check": "story",
+        "surface_ids": [
+          "review-dialogue-and-story"
+        ]
+      },
+      {
+        "entry_id": "review-entry-5dc939c26bcc",
+        "acceptance_check": "screenshot",
+        "surface_ids": [
+          "review-image-and-screenshot",
+          "review-dialogs-and-pickers"
+        ]
+      },
+      {
+        "entry_id": "review-entry-96656482b2d2",
+        "acceptance_check": "image",
+        "surface_ids": [
+          "review-image-and-screenshot"
+        ]
+      },
+      {
+        "entry_id": "review-entry-a9138602b700",
+        "acceptance_check": "game",
+        "surface_ids": [
+          "review-dialogue-and-story"
+        ]
+      }
+    ]
+  },
   "affected_surfaces": [
+    {
+      "id": "review-dialogue-and-story",
+      "intended_change": "正文复核、剧情审校和子工具沿用主窗口外观，返回原任务和选中位置。",
+      "preserve": [
+        "按具体位置写回中文副本",
+        "未确认草稿、角色记忆和原作归属"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "runtime",
+        "packaged"
+      ]
+    },
+    {
+      "id": "review-image-and-screenshot",
+      "intended_change": "从结果页定位具体气泡。截图与图片预览沿用原始像素和用户缩放。",
+      "preserve": [
+        "选图取消不替换原目标",
+        "按页和气泡编号保存"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "runtime",
+        "packaged"
+      ]
+    },
+    {
+      "id": "review-dialogs-and-pickers",
+      "intended_change": "原生确认框保留编辑草稿。系统选择器只把本次选择交给对应窗口。",
+      "preserve": [
+        "未保存编辑继续可见",
+        "系统选择只回传本次结果"
+      ],
+      "change_kinds": [
+        "functional",
+        "runtime"
+      ]
+    },
+    {
+      "id": "dialog-commands",
+      "intended_change": "展开编辑窗分清标题、提示、正文与焦点，输入字号沿用原框。移动标题、按用途记忆、恢复居中，保住输入与确认。应用内弹窗、浮层和菜单随所属窗口的纸面、墨色和界面字号。主次操作、菜单和独立确认遵循原有语义。原生对话框等按钮加载后再应用配色，默认操作与同排按钮等高，最小高度 40。",
+      "preserve": [
+        "保持取消、焦点、回车默认项和草稿归属。",
+        "保留独立外观、系统选择器、媒体标记、输入和界面两类字号。"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "packaged"
+      ]
+    },
     {
       "id": "video-film",
       "intended_change": "在日常视频输入框和展开编辑器预览整片与局部后期。按计划逐镜拍摄并合成，成片旁可定位检查结果。允许保留已拍镜头继续、只改一镜。回看可跳到连续闪动处，已有可编辑旁白可以只换音色。",
-      "preserve": ["现有状态带、预览比例、版本栏、播放控件和焦点", "保留手调、单镜头、原片和未提交草稿", "仅恢复当前会话的工作，切页、重开和同名记录按 Id 选择", "中英文、窄窗、深浅主题和键盘入口"],
-      "change_kinds": ["functional", "temporal", "runtime", "visual", "packaged"]
+      "preserve": [
+        "现有状态带、预览比例、版本栏、播放控件和焦点",
+        "保留手调、单镜头、原片和未提交草稿",
+        "仅恢复当前会话的工作，切页、重开和同名记录按 Id 选择",
+        "中英文、窄窗、深浅主题和键盘入口"
+      ],
+      "change_kinds": [
+        "functional",
+        "temporal",
+        "runtime",
+        "visual",
+        "packaged"
+      ]
     },
     {
       "id": "video-natural-create-and-edit",
       "intended_change": "在视频输入框和展开编辑器预览将提交的拍摄要求。已选成片时，明确的修改指令显示对应的本地处理、接拍、重拍或恢复动作。全片静音单独核对输出音轨。",
-      "preserve": ["手动时长、画幅、画质、模板及明确声画要求", "原片、独立草稿、选中版本、来源和生成参数", "普通创作不触发剪辑，编辑不偷偷启动推理", "同名会话、排队与重开后按 Id 恢复", "中英文、窄窗、浅色与深色、聊天和汉化工作区"],
-      "change_kinds": ["functional", "temporal"]
+      "preserve": [
+        "手动时长、画幅、画质、模板及明确声画要求",
+        "原片、独立草稿、选中版本、来源和生成参数",
+        "普通创作不触发剪辑，编辑不偷偷启动推理",
+        "同名会话、排队与重开后按 Id 恢复",
+        "中英文、窄窗、浅色与深色、聊天和汉化工作区"
+      ],
+      "change_kinds": [
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "chat-everyday-context",
       "intended_change": "普通聊天减少服务未开启时的等待，窗口紧张时尽量保住上一轮完整问答。等首字时更新已有计时，收到第一段就显示。普通输入不因写作题材引入旧对话。",
-      "preserve": ["手选和点名引用、项目约定与会话指令", "记忆开关、会话隔离与输入草稿", "中英文、深色窄窗与浅色常规窗口", "切换会话、停止或完成后的提示不被计时覆盖", "长回复阅读位置和完整存档"],
-      "change_kinds": ["functional", "temporal"]
+      "preserve": [
+        "手选和点名引用、项目约定与会话指令",
+        "记忆开关、会话隔离与输入草稿",
+        "中英文、深色窄窗与浅色常规窗口",
+        "切换会话、停止或完成后的提示不被计时覆盖",
+        "长回复阅读位置和完整存档"
+      ],
+      "change_kinds": [
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "startup-and-first-workspace",
       "intended_change": "从桌面打开后直接进入指定工作区。聊天先能输入，历史在后台读取，视频、汉化和设置内容按需创建。保留首帧前的空白和总用时证据。",
-      "preserve": ["窗口位置、尺寸、系统按钮与重复启动", "自选标识、背景和配色", "三页启动偏好、历史、草稿与中断恢复", "缺失工作区的恢复入口", "模型启动策略和状态归属", "设置关闭后保持控件、放开焦点和命中"],
-      "change_kinds": ["visual", "temporal", "functional", "packaged"]
+      "preserve": [
+        "窗口位置、尺寸、系统按钮与重复启动",
+        "自选标识、背景和配色",
+        "三页启动偏好、历史、草稿与中断恢复",
+        "缺失工作区的恢复入口",
+        "模型启动策略和状态归属",
+        "设置关闭后保持控件、放开焦点和命中"
+      ],
+      "change_kinds": [
+        "visual",
+        "temporal",
+        "functional",
+        "packaged"
+      ]
     },
     {
       "id": "chat-question-navigation",
       "intended_change": "聊天记录的提问刻度、首尾按钮与滚动条整体向右移 12 DIP。右侧刻度指示当前读到的提问，指向刻度可以预览问题并跳到对应轮次。",
-      "preserve": ["正文与代码的起点和换行宽度", "首尾跳转、下方复制按钮和原生滚动条之间的间距及命中范围", "空会话和输入框的边缘", "各会话和同名提问的归属", "各款配色、键盘焦点和读屏名称"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "preserve": [
+        "正文与代码的起点和换行宽度",
+        "首尾跳转、下方复制按钮和原生滚动条之间的间距及命中范围",
+        "空会话和输入框的边缘",
+        "各会话和同名提问的归属",
+        "各款配色、键盘焦点和读屏名称"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "chat-message-copy-and-reading",
-      "intended_change": "提问和回复页尾常驻紧凑复制图标。长消息页尾离屏后，鼠标进入该条消息正文任意位置才在右侧对话跳转条的回到最新下方同列显示临时图标，移出消息即收起；正文和代码不为它预留横向空白，提问刻度与首尾跳转位置保持稳定。代码有独立复制操作。滚动条按拖动进度移动，提问刻度按当前会话定位，也可回到对话开头或最新消息。选中文字使用当前配色，模块快捷键提示归左栏。",
-      "preserve": ["提问显示的原文与附件名", "旧版 Qwen 回复的可读纯文本", "代码缩进、文字选区和系统消息样式", "发送时定位本轮提问"],
-      "change_kinds": ["functional", "visual"]
+      "intended_change": "提问保留紧凑复制图标，回复的复制和转视频配文字，会话工具栏与阅读列对齐。长消息页尾离屏后，鼠标进入该条消息正文任意位置才在右侧对话跳转条的回到最新下方同列显示临时图标，移出消息即收起；正文和代码不为它预留横向空白，提问刻度与首尾跳转位置保持稳定。代码有独立复制操作。滚动条按拖动进度移动，提问刻度按当前会话定位，也可回到对话开头或最新消息。选中文字使用当前配色，模块快捷键提示归左栏。",
+      "preserve": [
+        "提问显示的原文与附件名",
+        "旧版 Qwen 回复的可读纯文本",
+        "代码缩进、文字选区和系统消息样式",
+        "发送时定位本轮提问"
+      ],
+      "change_kinds": [
+        "functional",
+        "visual"
+      ]
     },
     {
       "id": "single-image-translation-delivery",
       "intended_change": "图片任务可以选定一张原图，也可以选整个目录。单图结果可从当前任务另存。",
-      "preserve": ["同目录的其他图片", "已有批量图片任务的目录与续翻", "游戏目录选择和队列", "其他会话的结果及两种主题的已有按钮样式"],
-      "change_kinds": ["functional"]
+      "preserve": [
+        "同目录的其他图片",
+        "已有批量图片任务的目录与续翻",
+        "游戏目录选择和队列",
+        "其他会话的结果及两种主题的已有按钮样式"
+      ],
+      "change_kinds": [
+        "functional"
+      ]
     },
     {
       "id": "media-selection-and-translation-output",
       "intended_change": "视频素材和汉化环境文件使用当前窗口的系统选择器。直接用关键帧生成时按所选模式标明图片和时间。不同来源的同名 RPG Maker 游戏分别保存副本和译表，结果区分同文和空译。",
-      "preserve": ["各视频模式的素材类型、单选与多选", "用户自选风格、声场、配乐、插入的模板和编辑后的完整提示词", "模型、Python 与云端配置各自的文件筛选", "已有游戏的译表、来源记录和用户自选工具包"],
-      "change_kinds": ["functional"]
+      "preserve": [
+        "各视频模式的素材类型、单选与多选",
+        "用户自选风格、声场、配乐、插入的模板和编辑后的完整提示词",
+        "模型、Python 与云端配置各自的文件筛选",
+        "已有游戏的译表、来源记录和用户自选工具包"
+      ],
+      "change_kinds": [
+        "functional"
+      ]
     },
     {
       "id": "first-task-and-workspace-reconnection",
       "intended_change": "缺文本或视频环境时从当前任务抵达对应配置。已迁移的工作区失联时支持重连或明确切换。修改早期提问后，生成成功才替换后续对话。",
-      "preserve": ["其他工作区和原草稿可用", "正常启动和已有模型档案", "原工作区与安装版数据各自保留", "当前任务所属会话及后续历史"],
-      "change_kinds": ["functional", "visual"]
+      "preserve": [
+        "其他工作区和原草稿可用",
+        "正常启动和已有模型档案",
+        "原工作区与安装版数据各自保留",
+        "当前任务所属会话及后续历史"
+      ],
+      "change_kinds": [
+        "functional",
+        "visual"
+      ]
     },
     {
       "id": "workspace-task-recovery-and-delivery",
       "intended_change": "从最后一稿恢复聊天或视频，按会话找回失败提交及附件，允许单独保存回复。汉化可以边运行边准备下一项，视频支持手动重新定位失效的成片路径。",
-      "preserve": ["聊天与视频的草稿、附件和用户自定标题", "汉化任务及队列顺序、独立取消和旧结果", "现有完整对话导出、各会话的成片归属、中英文与窄窗入口"],
-      "change_kinds": ["functional", "visual"]
+      "preserve": [
+        "聊天与视频的草稿、附件和用户自定标题",
+        "汉化任务及队列顺序、独立取消和旧结果",
+        "现有完整对话导出、各会话的成片归属、中英文与窄窗入口"
+      ],
+      "change_kinds": [
+        "functional",
+        "visual"
+      ]
     },
     {
       "id": "workspace-guidance",
       "intended_change": "导航快捷键保留在悬浮提示，最近记录的标题截断时可查看全文。视频生成前的校验把用户带到需要修正的输入。",
-      "preserve": ["宽窄窗切换、三页快捷键和无障碍名称", "各主题的侧栏选中态、会话历史和用户自定义标题", "视频错误详情、任务恢复和生成设置"],
-      "change_kinds": ["visual", "functional"]
+      "preserve": [
+        "宽窄窗切换、三页快捷键和无障碍名称",
+        "各主题的侧栏选中态、会话历史和用户自定义标题",
+        "视频错误详情、任务恢复和生成设置"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional"
+      ]
     },
     {
       "id": "apricot-tempo-and-responsive-settings",
       "intended_change": "杏庭用淡藤紫纸面、桑葚紫侧栏和紫藤月洞窗。律动用深靛和琥珀主操作，题图可见洋红灯光、唱臂和唱片。两张横幅由 ImageGen 原创，窗口小标由 generate-reference-theme-assets.py 绘制。设置六页共用居中、可放宽的外框。",
-      "preserve": ["原预设 ID 和显式保存的搭配", "纸墨的原配色及独立桌面图标", "普通、窄、宽、最大化和还原时的页签、内容及关闭操作"],
-      "change_kinds": ["visual", "functional"]
+      "preserve": [
+        "原预设 ID 和显式保存的搭配",
+        "纸墨的原配色及独立桌面图标",
+        "普通、窄、宽、最大化和还原时的页签、内容及关闭操作"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional"
+      ]
     },
     {
       "id": "wide-landing-and-window-restore",
       "intended_change": "三页首页随宽窗扩展，工具栏标题和选中记录共用文字基线。首次打开窗口居中，之后恢复用户正常退出时的位置、尺寸和最大化状态。",
-      "preserve": ["普通窗口与窄窗的输入操作和共享高度", "已有对话的阅读宽度和任务选择器", "关闭确认中的取消操作"],
-      "change_kinds": ["functional", "visual"]
+      "preserve": [
+        "普通窗口与窄窗的输入操作和共享高度",
+        "已有对话的阅读宽度和任务选择器",
+        "关闭确认中的取消操作"
+      ],
+      "change_kinds": [
+        "functional",
+        "visual"
+      ]
     },
     {
       "id": "installer-workspace-copy-and-task-menu",
       "intended_change": "按截图修正置顶开关文字重叠、三页空闲提示与基线、汉化更多菜单；外观可分别保存和还原三页首页文字。",
-      "preserve": ["工作中、错误和模型状态仍传达实际状态", "旧版外观默认值、各工作区历史与新建入口", "在安装后的窄窗和宽窗检查汉化选项与排版，重启核对自定义值"],
-      "change_kinds": ["functional", "visual"]
+      "preserve": [
+        "工作中、错误和模型状态仍传达实际状态",
+        "旧版外观默认值、各工作区历史与新建入口",
+        "在安装后的窄窗和宽窗检查汉化选项与排版，重启核对自定义值"
+      ],
+      "change_kinds": [
+        "functional",
+        "visual"
+      ]
     },
     {
       "id": "footer-command-scope",
       "intended_change": "三个工作区的更多菜单与底栏按当前会话、任务或成片执行。视频档案共享输出目录与新汉化任务的默认引擎由设置管理。",
-      "preserve": ["聊天导出和清空、视频继续重试取消和清空、汉化结果补译取消", "旧汉化任务的引擎和各视频会话的成片归属", "宽窄窗口中当前输入的编辑操作"],
-      "change_kinds": ["functional", "temporal"]
+      "preserve": [
+        "聊天导出和清空、视频继续重试取消和清空、汉化结果补译取消",
+        "旧汉化任务的引擎和各视频会话的成片归属",
+        "宽窄窗口中当前输入的编辑操作"
+      ],
+      "change_kinds": [
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "workspace-model-and-settings-actions",
       "intended_change": "各工作区从原按钮启动或关闭当前本地模型，长期记忆、保存日志与日志目录归入设置。律动参考 Spotify 的亮绿，配炭黑、石墨灰和浅色唱片封套。题图与侧栏图标共用黑胶和绿色圆心。",
-      "preserve": ["核对实际服务身份和正在处理的任务，模型操作不能误关其他服务", "三页对齐、当前会话操作和已有偏好", "其余七套风格、用户对律动的覆盖和独立的桌面图标"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "preserve": [
+        "核对实际服务身份和正在处理的任务，模型操作不能误关其他服务",
+        "三页对齐、当前会话操作和已有偏好",
+        "其余七套风格、用户对律动的覆盖和独立的桌面图标"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "appearance-style-library",
-      "intended_change": "外观设置内提供纸墨、放映、律动、墨版等有配对题图和标识的风格。内置风格和用户风格都可按稳定 ID 编辑、删除，修改后的内置风格可以恢复。",
-      "preserve": ["原有四套预设、旧版命名搭配、上传图库和独立的桌面图标", "三页共用外观、输入卡几何与各自会话", "取消编辑前后颜色和素材相同，删除当前风格后重启仍有可用外观"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "intended_change": "调色器只从标题移动。预览和选项标题同级，增加宽窗分组间距，用勾选标出当前项。更多主题收起时居中。外观设置内提供纸墨、放映、律动、墨版等有配对题图和标识的风格。内置风格和用户风格都可按稳定 ID 编辑、删除，修改后的内置风格可以恢复。",
+      "preserve": [
+        "原有四套预设、旧版命名搭配、上传图库和独立的桌面图标",
+        "三页共用外观、输入卡几何与各自会话",
+        "取消编辑前后颜色和素材相同，删除当前风格后重启仍有可用外观"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "editorial-workspaces",
-      "intended_change": "三页共用分栏题头，标题和简述成组。聊天快捷模块从输入框下方填入草稿。视频在成片旁显示属于当前会话的文件信息，汉化明确显示目录选择动作和已选目录。",
-      "preserve": ["现有主题、题图与标识搭配、自定义上传和无图模式", "输入卡外框、正文起点和主按钮对齐，三页共用手动高度与自动恢复", "草稿、成片和已选路径只属于各自任务，快捷模块保持可编辑", "宽窄窗、键盘与目录选择器取消及更换"],
-      "change_kinds": ["visual", "functional"]
+      "intended_change": "视频与汉化两侧标题共用可缩放半粗样式，预览与参数分层。三页共用分栏题头，标题和简述成组。聊天快捷模块从输入框下方填入草稿。视频在成片旁显示属于当前会话的文件信息，汉化明确显示目录选择动作和已选目录。",
+      "preserve": [
+        "现有主题、题图与标识搭配、自定义上传和无图模式",
+        "输入卡外框、正文起点和主按钮对齐，三页共用手动高度与自动恢复",
+        "草稿、成片和已选路径只属于各自任务，快捷模块保持可编辑",
+        "宽窄窗、键盘与目录选择器取消及更换"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional"
+      ]
     },
     {
       "id": "linked-composer-height",
@@ -136,7 +373,7 @@
     },
     {
       "id": "composer-interior",
-      "intended_change": "在同尺寸下从聊天切到视频再到汉化，对齐卡片内正文起点、操作边缘与主按钮，消除整卡滚动条覆盖控件。汉化使用可激活的目录选择行，选择后仍可更换。",
+      "intended_change": "动效保留阴影和位移，三页切换后可见位置命中原控件。在同尺寸下从聊天切到视频再到汉化，对齐卡片内正文起点、操作边缘与主按钮，消除整卡滚动条覆盖控件。汉化使用可激活的目录选择行，选择后仍可更换。",
       "preserve": [
         "原主题和引言、空态与底栏",
         "聊天和视频可直接编辑长文本，草稿、附件和选项各归本页",
@@ -151,106 +388,531 @@
     },
     {
       "id": "shared-shell",
-      "intended_change": "默认采用松山，其他外观按纸面颜色切换原生浅色或深色控件。以 186–200 DIP 可选色 WorkspaceRail 固定左侧品牌、按当前工作区的新建、原生 ListView 模式导航、当前工作区最近记录与底部设置。ModeSelector 继续保留 ChatModeItem、VideoModeItem、HanhuaModeItem 的自动化 ID；主区默认使用暖纸背景，窄窗以顶部对应 picker 恢复会话。",
-      "preserve": ["三个模式的键盘快捷键和可访问选择行为", "会话归属与模型生命周期", "页面切换时纵向节奏稳定", "模式和各页面状态归属不串用", "聊天提示的颜色语义、视频和汉化的进度、失败详情与复制能力"],
-      "change_kinds": ["visual", "functional"]
+      "intended_change": "允许三个导航项按原位菜单改名、长按调位。仅改变显示名与顺序，不改变当前页、稳定标识、Ctrl+1/2/3 对应关系、隐藏设置或草稿。保留画布、输入、焦点与玻璃的独立层次，深色纸面边缘弱着色。默认采用松山，其他外观按纸面颜色切换原生浅色或深色控件。WorkspaceRail 在顶部、底部、左侧、右侧间切换。保留品牌、新建、原生 ListView、最近记录和设置。加入跨工作区查找、任务中心及临时摘录夹。ModeSelector 继续保留 ChatModeItem、VideoModeItem、HanhuaModeItem 的自动化 ID；主区默认使用暖纸背景，窄窗以顶部对应 picker 恢复会话。",
+      "preserve": [
+        "三个模式的键盘快捷键和可访问选择行为",
+        "会话归属与模型生命周期",
+        "页面切换时纵向节奏稳定",
+        "模式和各页面状态归属不串用",
+        "聊天提示的颜色语义、视频和汉化的进度、失败详情与复制能力"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional"
+      ]
     },
     {
       "id": "workspace-history-and-introduction",
-      "intended_change": "三页最近记录各自投影真实持久化会话，过滤空占位。视频默认等待状态和清空提示不进入历史，草稿视频使用提示词截取作为识别名。汉化持久化 UpdatedAt，老数据没有时间时保留原顺序。三页空态使用 WorkspaceIntroduction，最大 720 DIP 内容列，题图和文案按空间渐进收缩，尾部留白由共享算法与真实输入高度共同分配。",
-      "preserve": ["点击记录先切换工作区再恢复实际内容", "聊天草稿跨工作区切换不丢失", "顶部 picker 保留为窄窗恢复入口", "输入比例优先于空态留白", "64 DIP 底栏和 16 DIP 底部安全留白"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "intended_change": "同一数据根多个窗口分别编辑不同会话，未编辑空窗不抢恢复，最近为零保留置顶。首页编辑器居中，按用途恢复位置，正文保留选择与编辑。三页新建时使用 v3 同一首页壳：题图、章节标签、标题、说明、真实输入卡、主按钮和最近记录共用中轴与边界；各页真实输入、参数和目录选择不被样稿替代。视频默认等待状态和清空提示不进入历史，草稿视频使用提示词截取作为识别名。汉化持久化 UpdatedAt，老数据没有时间时保留原顺序。",
+      "preserve": [
+        "点击记录先切换工作区再恢复实际内容",
+        "聊天草稿跨工作区切换不丢失",
+        "顶部 picker 保留为窄窗恢复入口",
+        "输入比例优先于空态留白",
+        "64 DIP 底栏和 16 DIP 底部安全留白",
+        "旧任务直接恢复各自工作态，不回退为首页"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "chat-composer",
-      "intended_change": "聊天首屏以展示题头、版画、说明与真实 MessageInput 建立入口；空聊天在自动或已保存手动输入比例下均保留居中起笔，实际编辑器高度按偏好。编辑器采用暖纸表面、墨绿焦点与墨绿白字主按钮；有历史时正文进入独立居中阅读区。侧栏新建会话保留 NewSessionButton，宽窗 ResumeRecentChat 指向首条非活跃且有真实问答的会话；窄窗才显示 RecentChatStrip。",
-      "preserve": ["发送按钮位于紧凑第二行最右并垂直居中", "输入字体、共享输入高度算法、附件列表", "快捷键与历史", "生成期间输入仍可编辑", "真实 SYSTEM 错误和消息仍在聊天记录中", "根层展开编辑", "原生滚动与问题锚点"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "intended_change": "选区、光标和焦点随展开与收起，明确区分复制选区与全文。空白正文下半截也能点入。减淡快捷项和最近记录分隔，标题与摘要随界面字号缩放。聊天首屏以 v3 题头、版画、说明与真实 MessageInput 建立入口；空聊天在自动或已保存手动输入比例下均保留居中起笔，实际编辑器高度按偏好。仅在发送后展开独立居中阅读列、消息操作和摘录夹；输入、换行和取消不展开。普通宽窗 MarkdownPresenter 提问为 17 DIP/1.8 行高，答复为 19 DIP 明体/1.95 行高，保留用户显式字号与行距。",
+      "preserve": [
+        "发送按钮位于紧凑第二行最右并垂直居中",
+        "输入字体、共享输入高度算法、附件列表",
+        "快捷键与历史",
+        "生成期间输入仍可编辑",
+        "真实 SYSTEM 错误和消息仍在聊天记录中",
+        "根层展开编辑",
+        "原生滚动与问题锚点",
+        "紧凑工作区按 v3 缩小且用户显式排版设置独立保存"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "video-composer",
-      "intended_change": "视频提示词保留展开、素材和本次参数，输入位于上排，模式、参数、展开、信息与生成位于下排。窄窗折叠次要工具到更多菜单。详细参数使用原预览区域。",
-      "preserve": ["模型名只在顶部显示", "折叠时输入卡仅显示分辨率和时长", "主按钮位置与聊天一致", "视频状态不进入聊天区", "全局视频设置仍作为新任务初始值", "参数展开不遮挡输入卡标题、底部命令栏或模式工具栏", "常规 960×740 窗口展开本次参数后底部命令栏仍完整可见", "详细字段继续使用圆角内容面且可通过键盘访问"],
-      "change_kinds": ["visual", "functional"]
+      "intended_change": "创作时保留描述、画幅、时长与生成，详细参数占用草稿栏，模板与展开各一个入口。",
+      "preserve": [
+        "顶部模型身份与全局默认参数",
+        "草稿与成片设置分开",
+        "可见画面、返回入口及键盘可达性",
+        "运行中取消、失败时重试和恢复",
+        "同名预设保护"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional"
+      ]
     },
     {
       "id": "video-preview",
-      "intended_change": "按视频窗口恢复已绑定成片并按媒体比例显示；新建/清空窗口保持空白，不抢输出目录最新文件。空预览使用当前任务的实际宽高比显示取景角标，并与真实媒体互斥。",
-      "preserve": ["圆角预览面", "控件默认隐藏", "悬浮或键盘焦点才显示控件", "不为布局测试重新生成视频"],
-      "change_kinds": ["visual", "temporal"]
+      "intended_change": "未出片时按画幅示意。打开已完成的任务先看片，显示当前版本、尺寸和时长，编辑时保留对照。",
+      "preserve": [
+        "只读当前会话绑定的文件",
+        "一条可操作的播放栏，适应横竖画幅和短片",
+        "无成片时的预演定位",
+        "不为布局测试重新生成视频"
+      ],
+      "change_kinds": [
+        "visual",
+        "temporal"
+      ]
     },
     {
       "id": "hanhua-composer",
-      "intended_change": "上排为可点击的目录选择行，选定后显示更换操作与路径。下排保留种类、引擎、说明和开始汉化，未选择目录时不能开始。取消选择不改记录。",
-      "preserve": ["开始汉化是正文行唯一主按钮", "目录选择器、补翻译、取消和任务排队语义", "任务日志、进度、失败详情和当前会话状态属于汉化页", "条件重复确认可以扩展本页高度"],
-      "change_kinds": ["visual", "functional"]
+      "intended_change": "目录图标和提示与选择目录按钮共用入口。短窗减少重复说明，为实际原文和等待状态保留可见空间。汉化首页居中提示文件夹，保留类型和选择目录按钮。校对样本按行号、原文、译文状态分列；仅在成功选定目录后展开左校对区、右目录与设置。选定后显示更换操作与路径。下排保留种类、引擎、说明和开始汉化，未选择目录时不能开始；取消选择不改记录也不展开。",
+      "preserve": [
+        "开始汉化是正文行唯一主按钮",
+        "目录选择器、补翻译、取消和任务排队语义",
+        "任务日志、进度、失败详情和当前会话状态属于汉化页",
+        "条件重复确认可以扩展本页高度"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional"
+      ]
     },
     {
       "id": "settings-drawer",
-      "intended_change": "设置随全局外观变化，页眉和内容列最大宽 880；每项仍为 SettingsCard，少用生成项进入 SettingsExpander。侧栏底部的唯一 SettingsButton 按当前模式打开文本、视频或汉化分区；视频与汉化工作区不再重复设置按钮。阅读与布局继续独立存储。外观独立保存预设、自定义三色、图片和呈现位置，可保存具名搭配。上传图片仅保存到本地图库，移除图片应保护仍引用它的搭配。",
-      "preserve": ["文本和视频设置同构", "数字框不横向拉伸", "下拉不横向拉满", "模型启动按钮位于主页面", "点页面空白不关闭设置", "恢复默认值和保存在滚动内容里", "阅读偏好不写入模型设置", "没有 720 居中槽", "关闭后焦点返回 SettingsButton"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "intended_change": "单一固定保存和返回，档案宽窗卡片、窄窗选择框互斥。宽窗固定可完整显示的预览，小窗提供简略和完整预览。模型文件与当前档案相邻，视频参数按宽度配对并保留同次折叠选择。自动、待保存、下次启动和单独保存分别提示。设置随全局外观变化，外观页在宽窗的分区导航下保持左侧搭配预览与右侧选项并排，页眉和内容按设置宽度同步；同类常规项使用分组 SettingsCard，少用生成项进入 SettingsExpander。侧栏底部的唯一 SettingsButton 按当前模式打开文本、视频或汉化分区；视频与汉化工作区不再重复设置按钮。阅读与布局继续独立存储。外观独立保存预设、自定义三色、图片和呈现位置，可保存具名搭配。上传图片仅保存到本地图库，移除图片应保护仍引用它的搭配。",
+      "preserve": [
+        "文本和视频设置同构",
+        "数字框不横向拉伸",
+        "下拉不横向拉满",
+        "模型启动按钮位于主页面",
+        "点页面空白不关闭设置",
+        "恢复默认值和保存在滚动内容里",
+        "阅读偏好不写入模型设置",
+        "没有 720 居中槽",
+        "关闭后焦点返回 SettingsButton"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "exit-overlay",
-      "intended_change": "提供仅退出、退出并关闭模型服务、取消三项",
-      "preserve": ["点 X 后立即显示首帧", "仅退出不停止服务", "取消返回应用", "不用已知崩溃路径 ContentDialog"],
-      "change_kinds": ["visual", "functional", "temporal", "runtime"]
+      "intended_change": "移动退出确认卡时仍遮住底层。提供仅退出、退出并关闭模型服务、取消三项",
+      "preserve": [
+        "点 X 后立即显示首帧",
+        "仅退出不停止服务",
+        "取消返回应用",
+        "不用已知崩溃路径 ContentDialog"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal",
+        "runtime"
+      ]
     },
     {
       "id": "model-profiles",
-      "intended_change": "从本地档案读取模型名称、路径、端口与工作流映射，并让视频档案的帧率、帧对齐、媒体上限和工作流采样参数在视频设置分区中可发现、可编辑、可保存；默认按本机安全上限，设置控件可调到工作流最大值",
-      "preserve": ["界面不写死当前部署模型名", "目录选择器真实弹出", "选择结果持久化", "生命周期状态来自运行时", "工作流与节点映射不在普通参数编辑中被隐式改写"],
-      "change_kinds": ["functional", "runtime"]
+      "intended_change": "按稳定 ID 增删改排，保留原件、未提交的字段、独立填字和预设引用。从本地档案读取模型名称、路径、端口与工作流映射，并让视频档案的帧率、帧对齐、媒体上限和工作流采样参数在视频设置分区中可发现、可编辑、可保存；默认按本机安全上限，设置控件可调到工作流最大值",
+      "preserve": [
+        "界面不写死当前部署模型名",
+        "目录选择器真实弹出",
+        "选择结果持久化",
+        "生命周期状态来自运行时",
+        "工作流与节点映射不在普通参数编辑中被隐式改写"
+      ],
+      "change_kinds": [
+        "functional",
+        "runtime"
+      ]
     },
     {
       "id": "lemon-gilt-and-native-caption",
       "intended_change": "2026-12-12 按用户要求用柠夏和鎏金替换杏庭和律动，同步题图、标识与配色。切换时让原生按钮和相邻标题栏共用画布背景。",
-      "preserve": ["其余六款默认搭配", "自选图库、标识、已编辑搭配和独立桌面图标", "启动首帧、窗口失焦、按钮悬停和退出遮罩"],
-      "change_kinds": ["visual", "functional", "temporal"]
+      "preserve": [
+        "其余六款默认搭配",
+        "自选图库、标识、已编辑搭配和独立桌面图标",
+        "启动首帧、窗口失焦、按钮悬停和退出遮罩"
+      ],
+      "change_kinds": [
+        "visual",
+        "functional",
+        "temporal"
+      ]
     },
     {
       "id": "video-workflow",
       "intended_change": "将视频设置完整映射到选定 ComfyUI 工作流",
-      "preserve": ["已成功 H3 图的节点映射", "SaveVideo format 和 codec 必填输入", "错误正文完整可复制", "文件位置选中实际输出文件"],
-      "change_kinds": ["functional", "runtime", "packaged"]
+      "preserve": [
+        "已成功 H3 图的节点映射",
+        "SaveVideo format 和 codec 必填输入",
+        "错误正文完整可复制",
+        "文件位置选中实际输出文件"
+      ],
+      "change_kinds": [
+        "functional",
+        "runtime",
+        "packaged"
+      ]
     }
   ],
   "paired_surfaces": [
     {
+      "left": "video-preview",
+      "right": "hanhua-composer",
+      "shared_relations": [
+        "分栏两侧标题实际字号、字重和基线，缩小后内容完整落在预览视口内"
+      ],
+      "state_owners": [
+        "视频取景框跟随所选画幅和可用空间",
+        "汉化首行跟随本任务所选目录和实际样本"
+      ]
+    },
+    {
+      "left": "review-dialogue-and-story",
+      "right": "review-image-and-screenshot",
+      "shared_relations": [
+        "主题、字号、列表、编辑和子窗口返回"
+      ],
+      "state_owners": [
+        "正文按对白位置保存",
+        "图片按页和气泡编号保存"
+      ]
+    },
+    {
+      "left": "review-dialogue-and-story",
+      "right": "review-dialogs-and-pickers",
+      "shared_relations": [
+        "未保存草稿的确认、取消和关闭"
+      ],
+      "state_owners": [
+        "编辑窗保留草稿",
+        "对话框只回传本次决定"
+      ]
+    },
+    {
+      "left": "review-image-and-screenshot",
+      "right": "review-dialogs-and-pickers",
+      "shared_relations": [
+        "选择、取消和结果回传"
+      ],
+      "state_owners": [
+        "截图窗口只取得用户所选图像",
+        "复核页继续绑定原作与当前副本"
+      ]
+    },
+    {
+      "left": "video-film",
+      "right": "video-natural-create-and-edit",
+      "shared_relations": [
+        "分镜预览、修改和应用后重开"
+      ],
+      "state_owners": [
+        "已生成成片与待提交草稿分开"
+      ]
+    },
+    {
+      "left": "chat-everyday-context",
+      "right": "chat-composer",
+      "shared_relations": [
+        "首问和历史会话的输入与取消入口"
+      ],
+      "state_owners": [
+        "上次回复与本次提问按会话保存"
+      ]
+    },
+    {
+      "left": "startup-and-first-workspace",
+      "right": "first-task-and-workspace-reconnection",
+      "shared_relations": [
+        "从启动进入可用的工作区"
+      ],
+      "state_owners": [
+        "重连与切换安装版分别确认"
+      ]
+    },
+    {
+      "left": "chat-question-navigation",
+      "right": "chat-message-copy-and-reading",
+      "shared_relations": [
+        "正文区滚动和边缘操作可达性"
+      ],
+      "state_owners": [
+        "提问定位与复制内容不串条目"
+      ]
+    },
+    {
+      "left": "single-image-translation-delivery",
+      "right": "media-selection-and-translation-output",
+      "shared_relations": [
+        "本机图片选择和输出路径"
+      ],
+      "state_owners": [
+        "单图与目录分别确定输出范围"
+      ]
+    },
+    {
+      "left": "workspace-task-recovery-and-delivery",
+      "right": "workspace-guidance",
+      "shared_relations": [
+        "任务失败或中断后提供返回入口"
+      ],
+      "state_owners": [
+        "各工作区的恢复内容和历史不互相替换"
+      ]
+    },
+    {
+      "left": "apricot-tempo-and-responsive-settings",
+      "right": "lemon-gilt-and-native-caption",
+      "shared_relations": [
+        "预设纸面、题图与标题栏同步"
+      ],
+      "state_owners": [
+        "旧标识迁移不替换用户自选搭配"
+      ]
+    },
+    {
+      "left": "wide-landing-and-window-restore",
+      "right": "workspace-history-and-introduction",
+      "shared_relations": [
+        "重开时外框与空态对齐，四向三档新建和往返检查题图、文字中轴、卡片边缘、主按钮和底栏；工作态可按任务分栏"
+      ],
+      "state_owners": [
+        "从真实历史判断当前工作区的可用入口"
+      ]
+    },
+    {
+      "left": "installer-workspace-copy-and-task-menu",
+      "right": "footer-command-scope",
+      "shared_relations": [
+        "菜单和底栏操作依当前任务显示"
+      ],
+      "state_owners": [
+        "窗口复制与单个任务命令各自生效"
+      ]
+    },
+    {
+      "left": "workspace-model-and-settings-actions",
+      "right": "model-profiles",
+      "shared_relations": [
+        "选择档案后显示实际模型状态"
+      ],
+      "state_owners": [
+        "不同模型的启动和保存互相独立"
+      ]
+    },
+    {
+      "left": "appearance-style-library",
+      "right": "shared-shell",
+      "shared_relations": [
+        "切换外观同时更新三页色板和反馈"
+      ],
+      "state_owners": [
+        "保留单独选择的题图和标识"
+      ]
+    },
+    {
+      "left": "editorial-workspaces",
+      "right": "hanhua-composer",
+      "shared_relations": [
+        "工作区题头和输入卡片排列；汉化首页与聊天、视频共用 720 至 840 DIP 内容列，窄窗等宽收缩"
+      ],
+      "state_owners": [
+        "汉化文件与聊天提示独立"
+      ]
+    },
+    {
+      "left": "linked-composer-height",
+      "right": "composer-interior",
+      "shared_relations": [
+        "三页卡片联动缩放和内边距"
+      ],
+      "state_owners": [
+        "每页内容和展开状态独立"
+      ]
+    },
+    {
+      "left": "video-preview",
+      "right": "video-workflow",
+      "shared_relations": [
+        "当前成片与工作流修改入口"
+      ],
+      "state_owners": [
+        "原片与新参数草稿分开"
+      ]
+    },
+    {
+      "left": "settings-drawer",
+      "right": "exit-overlay",
+      "shared_relations": [
+        "覆盖时保持焦点和取消返回"
+      ],
+      "state_owners": [
+        "丢弃设置和退出应用分别确认"
+      ]
+    },
+    {
+      "left": "dialog-commands",
+      "right": "shared-shell",
+      "shared_relations": [
+        "对话框、菜单、浮层沿用工作区色板、角色字号和主次命令"
+      ],
+      "state_owners": [
+        "承接窗口主题，取消不写入，危险命令不成为默认确认"
+      ]
+    },
+    {
       "left": "chat-composer",
       "right": "video-composer",
-      "shared_relations": ["共享输入表面、展开编辑、主按钮视觉和 Enter 与 Shift+Enter 行为；聊天以紧凑两行替代视频的三行信息架构"],
-      "state_owners": ["聊天会话、回复和错误只属于聊天页", "视频任务、进度、错误和会话反馈只属于视频页", "汉化任务、进度、错误和会话反馈只属于汉化页"]
+      "shared_relations": [
+        "共享输入表面、展开编辑、主按钮视觉和 Enter 与 Shift+Enter 行为；聊天以紧凑两行替代视频的三行信息架构"
+      ],
+      "state_owners": [
+        "聊天会话、回复和错误只属于聊天页",
+        "视频任务、进度、错误和会话反馈只属于视频页",
+        "汉化任务、进度、错误和会话反馈只属于汉化页"
+      ]
     },
     {
       "left": "text-settings",
       "right": "video-settings",
-      "shared_relations": ["模型档案选择", "选择本地目录", "重置与保存位置", "字段宽度和说明层级"],
-      "state_owners": ["文本运行时状态属于文本模型", "视频运行时状态属于视频模型"]
+      "shared_relations": [
+        "模型档案选择",
+        "选择本地目录",
+        "重置与保存位置",
+        "字段宽度和说明层级"
+      ],
+      "state_owners": [
+        "文本运行时状态属于文本模型",
+        "视频运行时状态属于视频模型"
+      ]
     }
   ],
   "runtime_contracts": [
     {
       "integration": "WinUI 视频页、H3 逐镜任务、嵌入式本机视频处理、随片保存的 H3 录音、可选离线中文语音与 Windows 语音",
       "authoritative_source": "runtime/workflows/minimax-h3-api.json、真实工作流历史与输出、PyAV 时间基、逐句 WAV 摘要、mandarin/files.json、音轨采样与 Windows.Media.SpeechSynthesis",
-      "required_inputs": ["稳定的会话、镜头、版本标识与输入哈希", "当前档案的尺寸、时长、种子、首尾帧和音频", "已完成镜头、目标时间轴与用户指定的字幕或语音"],
+      "required_inputs": [
+        "稳定的会话、镜头、版本标识与输入哈希",
+        "当前档案的尺寸、时长、种子、首尾帧和音频",
+        "已完成镜头、目标时间轴与用户指定的字幕或语音"
+      ],
       "verification": "私有工作区核对实际提交、原片、最终帧数、接缝、声音与中断恢复。多镜头重拍只多一次生成。对照异常段与正常运动。用同一份文稿区分原声与后加旁白，选中旧版换音色，核对其他内容和旧文件不变。在视频页另存时验证第二句录音变动和第三句缺失。应指出录音句序，保留成片和可切换的音色。各主题共用原有状态栏。"
     },
     {
       "integration": "ComfyUI SaveVideo",
       "authoritative_source": "目标 ComfyUI 的本地节点 schema 与已经成功的 H3 API 工作流",
-      "required_inputs": ["video", "fps", "filename_prefix", "format", "codec"],
+      "required_inputs": [
+        "video",
+        "fps",
+        "filename_prefix",
+        "format",
+        "codec"
+      ],
       "verification": "提交前比较节点映射，并由核心回归断言 format=mp4 与 codec=auto；真实生成验收另行执行"
     },
     {
       "integration": "文本与视频模型生命周期",
       "authoritative_source": "本地服务管理器的端口、进程身份和健康端点",
-      "required_inputs": ["selected profile", "runtime path", "port", "start arguments"],
+      "required_inputs": [
+        "selected profile",
+        "runtime path",
+        "port",
+        "start arguments"
+      ],
       "verification": "分别验证冷启动、启动失败、已启动、释放和退出两分支，不以固定文案代替状态"
     }
   ],
   "acceptance": [
+    {
+      "kind": "real-window",
+      "claim": "播放、编辑和调参保留画面，成片和下一次生成的参数可区分。",
+      "procedure": "实测短竖片和横片的播放、暂停、定位、播完重播、切版和重开。另验无片预演和窄窗。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "档案增删排序能保存并重开，取消后原文件和引用不变。",
+      "procedure": "用本地文件和目录选取，跨卡、跨分区、改名、移动、保存重开、移除重开，核对磁盘档案。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "后台独立根不占日常入口，同一根的再次启动保留两个窗口的编辑。",
+      "procedure": "用 window_ownership、task_windows 和 workspace_reconnect 核对实际启动、活动对话、服务和关窗后数据。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "聊天、视频展开前后使用相同的自选输入字号。完整回复保留选择、复制和引用，三种状态的正文与标题、提示及操作区分层。",
+      "procedure": "运行关联项检查，比较界面字号 14、输入字号 17 时原框和展开框实测值。另用英文大字、窄窗、深浅主题，检查空白与长文、移焦和拖动、实际指令展开及收起后的草稿。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "动效切换后可见落点有效，输入、选择和取消生效。可移动弹窗首次居中，重启恢复各自位置。",
+      "procedure": "按工作区 UI SOP 的三个工作区连续切换、弹窗移动与位置恢复，检查 window-layout、prototype_acceptance.py、customization.py 的首命中、输入行为和重启前后位置，单列物理拖动覆盖情况。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "主题排序、宽窗页尾、小窗首排、模型文件和汉化路径均可核实。视频档案折叠和切页保留，各编辑区保留原保存范围。",
+      "procedure": "按工作区 UI SOP 的设置页实窗复验执行 settings_layout.py、settings_paths.py 和 customization.py。对照真实文件的相对路径、绝对路径与缺失文件，并检查首页与实际工作台的不同入口。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "三页首页和阅读保留输入与焦点层次，工作台层次清楚，短窗能看清实际画幅或首行原文，外观选择和展开状态明确。",
+      "procedure": "按工作区 SOP 的七页材质与文字复验，对照放映同尺寸实窗。用 prototype_acceptance.py 读取标题基线与首行可视边界，另用 settings_layout.py 验展开和恢复。"
+    },
+    {
+      "reference": "layout-20261221#chat-home",
+      "kind": "real-window",
+      "expected": "宽窗首页与最近记录共用 840 上限，保留手动高度、快捷项和调节手柄。",
+      "claim": "宽窗首页与最近记录共用 840 上限，保留手动高度、快捷项和调节手柄。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
+    {
+      "reference": "layout-20261221#video-home",
+      "kind": "real-window",
+      "expected": "同列输入提示词，导入首帧为次按钮，进入创作为主按钮。",
+      "claim": "同列输入提示词，导入首帧为次按钮，进入创作为主按钮。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
+    {
+      "reference": "layout-20261221#hanhua-home",
+      "kind": "real-window",
+      "expected": "同列显示文件夹提示，选择游戏或图片时更新文案，取消保留原页。",
+      "claim": "同列显示文件夹提示，选择游戏或图片时更新文案，取消保留原页。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
+    {
+      "reference": "layout-20261221#reading",
+      "kind": "real-window",
+      "expected": "会话栏跟随阅读列，回复提供带文字的复制与转视频操作。",
+      "claim": "会话栏跟随阅读列，回复提供带文字的复制与转视频操作。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
+    {
+      "reference": "layout-20261221#video",
+      "kind": "real-window",
+      "expected": "右栏宽 386，题图上限 346 × 173，画幅与时间轴分别读回实际尺寸和时长。",
+      "claim": "右栏宽 386，题图上限 346 × 173，画幅与时间轴分别读回实际尺寸和时长。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
+    {
+      "reference": "layout-20261221#hanhua",
+      "kind": "real-window",
+      "expected": "右栏宽 386，目录先显示末级名，左边行号和两列标题对齐原文与等待状态。",
+      "claim": "右栏宽 386，目录先显示末级名，左边行号和两列标题对齐原文与等待状态。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
+    {
+      "reference": "layout-20261221#settings",
+      "kind": "real-window",
+      "expected": "设置导航位于预览和选项上方，预览显示当前题图、示例问答、输入和主色按钮。",
+      "claim": "设置导航位于预览和选项上方，预览显示当前题图、示例问答、输入和主色按钮。",
+      "procedure": "按 workspace-ui-sop.md 的七页样式与布局、七页细节与设置项语义对照同状态整窗、实际控件边界和相邻操作。"
+    },
     {
       "claim": "视频页输入、版本与回看保持可用",
       "kind": "real-window",
@@ -266,11 +928,31 @@
       "kind": "runtime",
       "procedure": "根据视频页预览输入多镜剧情，查实际 H3 工作流历史、首尾画面与整片音轨。另验本地多版本拼接、旁白和增强，不得覆盖已有文件。"
     },
-    {"kind":"temporal","claim":"双击桌面快捷方式后直接显示主页，省去等待启动动画的时间。","procedure":"在私有桌面由 ShellExecuteEx 打开用户的 .lnk，核对目标、进程和窗口。空会话和带历史各重复启动，连续用 PrintWindow 读取真实窗口。对照旧版记录从调用快捷方式到主页的总时间、首次可见后的空白和取图耗时。单看窗口可见后的耗时会漏掉隐藏等待。"},
-    {"kind":"temporal","claim":"聊天首屏可以输入，恢复历史不能覆盖新输入。","procedure":"在隔离根启动，首屏向输入框写入文本，再核对读回的历史和原草稿。若图标先出现但仍要等主页、输入被还原或关闭后历史丢失，均视为失败。"},
-    {"kind":"real-window","claim":"按偏好直接进入工作区，保留主题和按需初始化。","procedure":"分别验证纸墨、星夜等主题和聊天、视频、汉化启动偏好。聊天默认不建其他两页，进入各页再核对侧栏、会话、工作区状态和设置首次打开。"},
-    {"kind":"functional","claim":"工作区和设置保留原有行为。","procedure":"切换聊天、视频、汉化，首次打开设置，再次进入设置，核对模型状态与会话恢复。关闭后重开并覆盖工作区失效的情形。"},
-    {"kind":"artifact-identity","claim":"日常入口使用已验的安装版。","procedure":"对照发布清单逐一核对安装文件，读取桌面和开始菜单的实际目标，从对应安装目录重跑启动验收。"},
+    {
+      "kind": "temporal",
+      "claim": "双击桌面快捷方式后直接显示主页，省去等待启动动画的时间。",
+      "procedure": "在私有桌面由 ShellExecuteEx 打开用户的 .lnk，核对目标、进程和窗口。空会话和带历史各重复启动，连续用 PrintWindow 读取真实窗口。对照旧版记录从调用快捷方式到主页的总时间、首次可见后的空白和取图耗时。单看窗口可见后的耗时会漏掉隐藏等待。"
+    },
+    {
+      "kind": "temporal",
+      "claim": "聊天首屏可以输入，恢复历史不能覆盖新输入。",
+      "procedure": "在隔离根启动，首屏向输入框写入文本，再核对读回的历史和原草稿。若图标先出现但仍要等主页、输入被还原或关闭后历史丢失，均视为失败。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "按偏好直接进入工作区，保留主题和按需初始化。",
+      "procedure": "分别验证纸墨、星夜等主题和聊天、视频、汉化启动偏好。聊天默认不建其他两页，进入各页再核对侧栏、会话、工作区状态和设置首次打开。"
+    },
+    {
+      "kind": "functional",
+      "claim": "工作区和设置保留原有行为。",
+      "procedure": "切换聊天、视频、汉化，首次打开设置，再次进入设置，核对模型状态与会话恢复。关闭后重开并覆盖工作区失效的情形。"
+    },
+    {
+      "kind": "artifact-identity",
+      "claim": "日常入口使用已验的安装版。",
+      "procedure": "对照发布清单逐一核对安装文件，读取桌面和开始菜单的实际目标，从对应安装目录重跑启动验收。"
+    },
     {
       "kind": "real-window",
       "claim": "读者能在右侧找到当前一轮并选择另一轮。",
@@ -321,28 +1003,139 @@
       "claim": "汉化主区域明确用于选择目录且能实际激活",
       "procedure": "在隔离窗口从空任务激活目录行，检查原生选择器。选择测试目录后再取消更换并切页返回，核对原目录。聊天和视频仍能输入。"
     },
-    {"claim": "用户可以维护首页快捷模块及提示词", "kind": "real-window", "procedure": "新建模块并保存多行提示词，回首页点击核对，重启后改名改词再试。删除并单独恢复内置项，确认其他模块保持不变。"},
-    {"claim": "主题图片、窗口内图标、颜色和桌面图标遵循独立持久化语义", "kind": "real-window", "procedure": "在隔离数据目录逐项套用预设、上传背景和窗口内图标、编辑 HEX 颜色。套用主题应选中该主题保存的图片和标识，但不删除图库自定义素材或已保存搭配。桌面图标单独完成包资源与快捷方式刷新验收。"},
-    {"claim": "三页历史恢复与共同几何满足当前工作区基准", "kind": "real-window", "procedure": "运行带包身份的 verify-workspace-frame 或 deploy-winui -VerifyLayout。隔离 fixture 验证三页恢复不同内容、默认视频空窗口不进入最近列表、统一新建和聊天草稿保留；普通、窄窗、宽窗、最大化、还原、紧凑普通、紧凑窄窗及手动比例检查共同 x、y、w 误差不超过 3 DIP，关闭按钮低于 32 DIP 标题区至少 4 DIP。"},
-    {"claim": "三个起笔按钮接入真实聊天流程", "kind": "runtime", "procedure": "在隔离客户端中逐一点击整理笔记、润色文稿、比较方案，补充各自材料后发送，逐条核对本地模型回复与原材料。笔记只采用该事项已给的时间和负责人，润色保留人称和确定程度，比较区分已知事实与条件建议。"},
-    {"claim": "三页输入和聚焦、用户轮次、只读状态、视频画幅与汉化阶段采用批准的层次", "kind": "real-window", "procedure": "在注册客户端使用演示会话，对比普通、窄窗、最大化与还原；核对焦点和横竖画幅，使用本地进度样例检查阶段与百分比"},
-    {"claim": "基准中声明的 XAML 关系与运行时映射仍存在", "kind": "static", "procedure": "运行 tests/verify-winui-ui-baseline.ps1 和核心合约测试"},
-    {"claim": "本次参数覆盖当前请求且不改写全局默认；视频档案参数可验证、保存并重载", "kind": "functional", "procedure": "运行 QwenLocalChat.Tests 中本次参数与视频档案编辑回归，再运行完整套件"},
-    {"claim": "输入、设置、模型档案、输出定位和退出逻辑可用", "kind": "functional", "procedure": "运行 QwenLocalChat.Tests 完整套件"},
-    {"claim": "聊天、视频和汉化的默认输入卡、主按钮和空态在相同窗口尺寸下对齐且无裁切；跨页会话反馈不串用", "kind": "real-window", "procedure": "在已注册 AppX 中逐页检查默认、条件展开和状态样例；从视频或汉化新建/切换后再进入聊天，聊天提示不得变更；本轮汉化只验证界面状态，不启动真实模型生成"},
-    {"claim": "最大化与还原后，三页的顶部工具栏、状态、主内容、输入卡和底栏仍共享 WorkspaceLayoutHost 左右边缘，聊天仅在内部阅读列限制行宽", "kind": "real-window", "procedure": "在已注册 AppX 的工作区运行 tests/verify-workspace-layout.ps1，逐页测量普通、系统最大化和还原状态下的外框，记录 DPI、实测宽度及是否跨过 1040 DIP。每页另检查空态与一项长内容、展开态或错误详情态，观察首帧和稳定帧的裁切或跳动。"},
-    {"claim": "关闭首帧、长回复锚点、悬浮控件、缩放、最大化还原与选择器按时序工作", "kind": "temporal", "procedure": "真实窗口交互或 UIA 记录时间过程；最大化和还原各需记录首帧及稳定帧"},
-    {"claim": "目标本地模型服务接收完整契约并报告真实生命周期", "kind": "runtime", "procedure": "在授权后执行受控服务启动与最小请求；视频布局测试只使用现有媒体"},
-    {"claim": "用户启动的 AppX 与本次构建一致", "kind": "artifact-identity", "procedure": "部署脚本核对构建 DLL、AppX DLL SHA-256 与 AUMID"},
-    {"claim": "设置页两侧空白、卡片内下拉宽度、保存行是否压住下一张卡，都在当前窗口上核对", "kind": "real-window", "procedure": "当前构建已打开后运行 tests/verify-settings-layout.ps1。tests/verify-winui-ui-baseline.ps1 只跑其中的 -SelfTest，不代替打开窗口"},
-    {"kind": "real-window", "claim": "关闭按钮在设置页内切换密度后仍避开系统标题栏", "procedure": "普通窗从标准切到紧凑，关闭设置再进入，恢复标准。分别核对是否处于客户端区域及关闭动作的实际结果。"},
-    {"kind": "real-window", "claim": "三页同名历史记录可以明确恢复各自的内容", "procedure": "每页准备两条同名而内容不同的记录，在宽窗左栏和窄窗顶部逐条选择。核对持久化标识和正文、提示词或目录，空记录不得混入。"},
-    {"kind": "real-window", "claim": "主题标识实际显示正确，切换与恢复能被画面验证", "procedure": "从设置中逐一选取主题，检验侧栏图像与对应资源相符、与其他标识有区别。上传非方形透明图片，在保存、重新套用和移走原文件重启后对照图像。"},
-    {"kind": "temporal", "claim": "切换明暗主题时，右上角三个系统按钮下方没有单独抢先换色的方块。", "procedure": "运行 WorkspaceWindowProbe/theme_caption.py，触发每次切换时连续采集原生窗口，确认画布真的变色，逐帧比较三个按钮和相邻标题栏。用 close_prompt.py 复核失焦、重新激活和退出遮罩。"},
-    {"kind": "artifact-identity", "claim": "错误候选发布被拒绝并回退至上一版安装", "procedure": "关闭客户端，在有已验版本时执行 tests/verify-rejected-release.ps1。确认拒绝来自实窗错图检查，并核对恢复后包身份、路径及全部文件哈希。最后再通过普通发布复验正确版本。"}
+    {
+      "claim": "用户可以维护首页快捷模块及提示词",
+      "kind": "real-window",
+      "procedure": "新建模块并保存多行提示词，回首页点击核对，重启后改名改词再试。删除并单独恢复内置项，确认其他模块保持不变。"
+    },
+    {
+      "claim": "主题图片、窗口内图标、颜色和桌面图标遵循独立持久化语义",
+      "kind": "real-window",
+      "procedure": "在隔离数据目录逐项套用预设、上传背景和窗口内图标、编辑 HEX 颜色。套用主题应选中该主题保存的图片和标识，但不删除图库自定义素材或已保存搭配。桌面图标单独完成包资源与快捷方式刷新验收。"
+    },
+    {
+      "claim": "三页历史恢复与共同几何满足当前工作区基准",
+      "kind": "real-window",
+      "procedure": "运行带包身份的 verify-workspace-frame 或 deploy-winui -VerifyLayout。隔离 fixture 验证三页恢复不同内容、默认视频空窗口不进入最近列表、统一新建和聊天草稿保留；普通、窄窗、宽窗、最大化、还原、紧凑普通、紧凑窄窗及手动比例检查共同 x、y、w 误差不超过 3 DIP，关闭按钮低于 32 DIP 标题区至少 4 DIP。"
+    },
+    {
+      "claim": "三个起笔按钮接入真实聊天流程",
+      "kind": "runtime",
+      "procedure": "在隔离客户端中逐一点击整理笔记、润色文稿、比较方案，补充各自材料后发送，逐条核对本地模型回复与原材料。笔记只采用该事项已给的时间和负责人，润色保留人称和确定程度，比较区分已知事实与条件建议。"
+    },
+    {
+      "claim": "三页输入和聚焦、用户轮次、只读状态、视频画幅与汉化阶段采用批准的层次",
+      "kind": "real-window",
+      "procedure": "在注册客户端使用演示会话，对比普通、窄窗、最大化与还原；核对焦点和横竖画幅，使用本地进度样例检查阶段与百分比"
+    },
+    {
+      "claim": "基准中声明的 XAML 关系与运行时映射仍存在",
+      "kind": "static",
+      "procedure": "运行 tests/verify-winui-ui-baseline.ps1 和核心合约测试"
+    },
+    {
+      "claim": "本次参数覆盖当前请求且不改写全局默认；视频档案参数可验证、保存并重载",
+      "kind": "functional",
+      "procedure": "运行 QwenLocalChat.Tests 中本次参数与视频档案编辑回归，再运行完整套件"
+    },
+    {
+      "claim": "输入、设置、模型档案、输出定位和退出逻辑可用",
+      "kind": "functional",
+      "procedure": "运行 QwenLocalChat.Tests 完整套件"
+    },
+    {
+      "reference": "local-ai-v3#shared-landing/four-navigation-directions",
+      "expected": "same-landing-shell-and-adjustable-rail",
+      "claim": "聊天、视频和汉化的新建首页在相同窗口条件下遵循 v3 共同层级，四个导航方向均可调整且不改变首页对齐",
+      "kind": "real-window",
+      "procedure": "在候选程序的私有根运行 python -B tests/WorkspaceWindowProbe/run.py --exe <candidate-exe> --out <new-output> --landing-only；逐一切换顶部、底部、左侧、右侧，记录三页题图、标题、说明、真实输入卡、主按钮和最近记录的边缘与中轴。安装后用安装版 exe 以新输出目录重跑。"
+    },
+    {
+      "reference": "local-ai-v3#landing-to-work/trigger-boundaries",
+      "expected": "send-or-enter-create-or-import-or-folder-select-only",
+      "claim": "三页首页只在批准触发后丝滑展开为各自工作态；输入、换行和取消不误展开，旧任务不误回首页",
+      "kind": "temporal",
+      "procedure": "运行 python -B tests/WorkspaceWindowProbe/prototype_acceptance.py --exe <candidate-exe> --out <new-output>；聊天分别输入/换行/取消/发送，视频分别输入/点击进入创作/导入素材，汉化分别取消目录/成功选择目录，并恢复旧任务。逐帧保存触发前、中、后和最终状态。安装后以安装版 exe 重跑，并由未参与实现者对照原稿独立复核。"
+    },
+    {
+      "reference": "local-ai-v3#chat-reading/role-typography",
+      "expected": "prompt-17-1.8-answer-19-ming-1.95-default-17-114",
+      "claim": "MarkdownPresenter 以 v3 CSS 的最终级联值显示角色正文，且不覆盖用户显式阅读设置",
+      "kind": "real-window",
+      "procedure": "在普通宽窗逐段测量用户提问 17 DIP/1.8、Qwen 答复 19 DIP 明体/1.95，并记录 ReadingLayoutPreferences 默认 17 DIP/114%（约 33 DIP）。再设定用户字号和行距、重开、切到紧凑工作区，验证独立保存和 v3 紧凑缩小。不能只读取 v3.css 的共同 17px 声明，必须测答复最终覆盖值。"
+    },
+    {
+      "reference": "local-ai-v3#compact-workbench/direct-controls",
+      "expected": "stacked-preview-timeline-ratio-duration-and-glossary",
+      "claim": "窄窗工作态保留上下排列的预览和可直接操作的设置",
+      "kind": "real-window",
+      "procedure": "以 v3-aftervideo.jpg 和 v3-afterhanhua.jpg 为准，选择竖幅，切换 5 与 15 秒并读回时间轴，在窄窗打开已有术语表。只缩窗截屏不能放行。"
+    },
+    {
+      "reference": "local-ai-v3#video-idle/selected-frame",
+      "expected": "frame-follows-selected-aspect",
+      "claim": "视频工作态的空预览框随选择画幅变化，不由窗口比例控制",
+      "kind": "real-window",
+      "procedure": "进入创作后依次选择横竖画幅，在相同窗口测可见取景框；保留 1.0.14.46 的 window-proportion-controlled-frame 错例作为 RED，并以同一原稿和安装版复验。"
+    },
+    {
+      "claim": "聊天、视频和汉化的默认输入卡、主按钮和空态在相同窗口尺寸下对齐且无裁切；跨页会话反馈不串用",
+      "kind": "real-window",
+      "procedure": "在候选程序的私有根运行 tests/WorkspaceWindowProbe/run.py --landing-only，核对错误提示、短确认退出、选中编号和跨页坐标。安装验收 window-layout 复用同一入口。另验实际任务、参数展开和自定义状态"
+    },
+    {
+      "claim": "最大化与还原后，三页首页的题图和输入卡共用中轴，工具栏与底栏对齐，进入实际任务后保留专用布局和阅读偏好",
+      "kind": "real-window",
+      "procedure": "在已注册 AppX 的工作区运行 tests/verify-workspace-layout.ps1，逐页测量普通、系统最大化和还原状态下的外框，记录 DPI、实测宽度及是否跨过 1040 DIP。每页另检查空态与一项长内容、展开态或错误详情态，观察首帧和稳定帧的裁切或跳动。"
+    },
+    {
+      "claim": "关闭首帧、长回复锚点、悬浮控件、缩放、最大化还原与选择器按时序工作",
+      "kind": "temporal",
+      "procedure": "真实窗口交互或 UIA 记录时间过程；最大化和还原各需记录首帧及稳定帧"
+    },
+    {
+      "claim": "目标本地模型服务接收完整契约并报告真实生命周期",
+      "kind": "runtime",
+      "procedure": "在授权后执行受控服务启动与最小请求；视频布局测试只使用现有媒体"
+    },
+    {
+      "claim": "用户启动的 AppX 与本次构建一致",
+      "kind": "artifact-identity",
+      "procedure": "部署脚本核对构建 DLL、AppX DLL SHA-256 与 AUMID"
+    },
+    {
+      "claim": "设置页两侧空白、卡片内下拉宽度、保存行是否压住下一张卡，都在当前窗口上核对",
+      "kind": "real-window",
+      "procedure": "当前构建已打开后运行 tests/verify-settings-layout.ps1。tests/verify-winui-ui-baseline.ps1 只跑其中的 -SelfTest，不代替打开窗口"
+    },
+    {
+      "kind": "real-window",
+      "claim": "关闭按钮在设置页内切换密度后仍避开系统标题栏",
+      "procedure": "普通窗从标准切到紧凑，关闭设置再进入，恢复标准。分别核对是否处于客户端区域及关闭动作的实际结果。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "三页同名历史记录可以明确恢复各自的内容",
+      "procedure": "每页准备两条同名而内容不同的记录，在宽窗左栏和窄窗顶部逐条选择。核对持久化标识和正文、提示词或目录，空记录不得混入。"
+    },
+    {
+      "kind": "real-window",
+      "claim": "主题标识实际显示正确，切换与恢复能被画面验证",
+      "procedure": "从设置中逐一选取主题，检验侧栏图像与对应资源相符、与其他标识有区别。上传非方形透明图片，在保存、重新套用和移走原文件重启后对照图像。"
+    },
+    {
+      "kind": "temporal",
+      "claim": "切换明暗主题时，右上角三个系统按钮下方没有单独抢先换色的方块。",
+      "procedure": "运行 WorkspaceWindowProbe/theme_caption.py，触发每次切换时连续采集原生窗口，确认画布真的变色，逐帧比较三个按钮和相邻标题栏。用 close_prompt.py 复核失焦、重新激活和退出遮罩。"
+    },
+    {
+      "kind": "artifact-identity",
+      "claim": "错误候选发布被拒绝并回退至上一版安装",
+      "procedure": "关闭客户端，在有已验版本时执行 tests/verify-rejected-release.ps1。确认拒绝来自实窗错图检查，并核对恢复后包身份、路径及全部文件哈希。最后再通过普通发布复验正确版本。"
+    }
   ],
   "baseline_update": {
     "changed": true,
-    "approval_reference": "2026-08-12 用户明确要求按后续设计优化，并允许档案参数设置可编辑。2026-09-26 用户要求统一聊天、视频、汉化三页的元素布局和功能样式：主按钮都在输入卡正文行最右，三页底栏共用同一命令面。2026-11-17 用户要求按推荐方案统一三页排版与元素展示，前提是不影响既有页面功能，并授权继续实施；在指出首次统一只改善局部对齐、三页仍缺少明显一致性后，授权继续统一默认输入卡行节奏、主按钮基线、空态和提示归属；其后指出同尺寸实窗中状态提示文字基线不齐，授权统一状态文字、进度动作排列和视频底栏间距，并部署验证。2026-11-18 用户指出最大化适配遗漏，并确认本轮只验 Windows 最大化与还原，不扩展为沉浸全屏。2026-11-21 用户批准实施界面设计建议。2026-11-24 用户授权按推荐方案重新设计 Local AI 的交互、页面和布局。2026-12-05 用户指出上一版缺少设计感且显得单调，要求参考成熟桌面应用与 GitHub 设计分析，打磨布局、字体和留白。色彩、字体、图形和具体版式为本轮实现设计选择；参考及取舍见归档键 `local-ai-edition-20261205/设计参考/参考与取舍.md`。用户随后要求自定义色系、预置搭配、多种背景、本地选图及起笔入口实测。本轮保留原色系为松山，新添海风、杏庭、星夜，恢复备份见归档键 `local-ai-appearance-20261205/before.zip`。用户随后要求调整三项提示词防止添加无依据的事实，并在设置中支持增删改快捷模块和提示词。原样例复测和恢复备份见归档键 `local-ai-prompts-20261205`。2026-12-05 用户要求查明反复遮挡、布局分散、历史串页和图标遗漏的原因，并优化设计及验收流程。复盘见 docs/ui-regression-review.md。"
+    "approval_reference": "2026-12-21 用户要求保留动效修复三页交互，独立弹窗居中并记住最后移动位置，保留原有设置和数据。2026-12-21 用户确认设置页五项优化、模型相对路径修复和其余页细节，保留数据与设置。2026-12-21 用户要求保留当前布局，继续打磨材质、字体层级、控件质感和留白，贴近七页设计稿。2026-12-21 用户确认七页界面提案并要求更新对应 SOP。2026-08-12 用户明确要求按后续设计优化，并允许档案参数设置可编辑。2026-09-26 用户要求统一聊天、视频、汉化三页的元素布局和功能样式：主按钮都在输入卡正文行最右，三页底栏共用同一命令面。2026-11-17 用户要求按推荐方案统一三页排版与元素展示，前提是不影响既有页面功能，并授权继续实施；在指出首次统一只改善局部对齐、三页仍缺少明显一致性后，授权继续统一默认输入卡行节奏、主按钮基线、空态和提示归属；其后指出同尺寸实窗中状态提示文字基线不齐，授权统一状态文字、进度动作排列和视频底栏间距，并部署验证。2026-11-18 用户指出最大化适配遗漏，并确认本轮只验 Windows 最大化与还原，不扩展为沉浸全屏。2026-11-21 用户批准实施界面设计建议。2026-11-24 用户授权按推荐方案重新设计 Local AI 的交互、页面和布局。2026-12-05 用户指出上一版缺少设计感且显得单调，要求参考成熟桌面应用与 GitHub 设计分析，打磨布局、字体和留白。色彩、字体、图形和具体版式为本轮实现设计选择；参考及取舍见归档键 `local-ai-edition-20261205/设计参考/参考与取舍.md`。用户随后要求自定义色系、预置搭配、多种背景、本地选图及起笔入口实测。本轮保留原色系为松山，新添海风、杏庭、星夜，恢复备份见归档键 `local-ai-appearance-20261205/before.zip`。用户随后要求调整三项提示词防止添加无依据的事实，并在设置中支持增删改快捷模块和提示词。原样例复测和恢复备份见归档键 `local-ai-prompts-20261205`。2026-12-05 用户要求查明反复遮挡、布局分散、历史串页和图标遗漏的原因，并优化设计及验收流程。复盘见 docs/ui-regression-review.md。2026-12-21 用户确认以 v3 新布局和交互动效落实整个 Local AI，保留原有功能与主题、四方向导航可调；三页新建统一首页，聊天发送后、视频进入创作或导入素材后、汉化选好目录后再展开，输入与取消不展开、旧任务直接进工作态；正文默认 17 DIP/114%，并以 v3 CSS 最终答复 19px 明体/1.95 行高为准，保留用户显式排版设置。 2026-12-21 用户要求依照工作台新排版实施并处理汇总问题，包括播放、模型管理、多开与浮层。保留未涉及的 v3 首页、字体和主题选择。"
   }
 }

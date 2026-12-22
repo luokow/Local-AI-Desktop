@@ -71,6 +71,18 @@ def check(exe, out):
                 run.drive_native_folder_picker(client, moved.parent)
                 run.wait_value(client, "MessageInput", "搬迁前写好的提问", seconds=12)
                 assert Path(pointer.read_text(encoding="utf-8-sig").strip()) == moved
+                # The connection changed after launch. The old recovery instance must
+                # own the new path before a second launch can write to those stores.
+                from task_windows import WindowsClient
+                import os
+                client.launch_environment = dict(os.environ, LOCAL_AI_USER_ROOT=str(user), LOCAL_AI_RELEASE_TEST="1")
+                client.launch_environment.pop("QWEN_LOCAL_CHAT_ROOT", None)
+                WindowsClient.relaunch(client)
+                deadline = time.monotonic()+8
+                while len(client.req("windows")["windows"]) != 2:
+                    assert time.monotonic() < deadline, "recovered instance did not take ownership"
+                    time.sleep(.1)
+                report["checks"].append("the moved workspace accepts a second window in its original owning process")
                 client.stop()
                 client.start()
                 run.wait_value(client, "MessageInput", "搬迁前写好的提问", seconds=10)

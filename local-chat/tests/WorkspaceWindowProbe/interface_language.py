@@ -37,25 +37,41 @@ def verify(client, root, out):
     assert client.req("selected", picker)["id"] == "en-US"
     assert client.req("value", "SettingsPageTitle")["value"] == "Settings"
     captions = client.req("displayed-captions")
-    assert "Interface language" in captions and "Close" in captions, captions
+    assert "Interface language" in captions and "Back to workspace" in captions, captions
+    assert "Same action as Save above." not in " ".join(captions)
+    assert client.info("CloseSettingsButton")["accessibleName"] == "Back to workspace"
     labels = client.req("settings-layout")["tabLabels"]
     assert len(labels) == 7 and all(value and not re.search(r"[\u3400-\u9fff]", value) for value in labels.values()), labels
     client.shot(out / "english-general.png")
     client.click("CloseSettingsButton")
-    for nav, session_picker, default_name in (
-        ("ChatModeItem", "SessionPicker", "New chat"),
-        ("VideoModeItem", "VideoSessionPicker", "New video"),
-        ("HanhuaModeItem", "HanhuaSessionPicker", "New translation task"),
+    for nav, content, expected_workspace in (
+        ("ChatModeItem", "ChatComposerSurface", "Chat"),
+        ("VideoModeItem", "StudioHomePrompt", "Video creation"),
+        ("HanhuaModeItem", "SourceHint", "Game translation"),
     ):
         client.click(nav)
-        selected = client.req("selected", session_picker)
-        assert selected["id"] and selected["selected"] == default_name, selected
-        assert client.req("header-baselines")["selection"] > 0
-        title = client.req("value", "ChapterTitle")["value"]
+        # Welcome pages no longer expose a session picker as a selectable
+        # control. Cross-check the visible rail selection with each workspace's
+        # real input surface instead of observing that hidden selector.
+        selected = client.req("selected", "ModeSelector")
+        assert selected["selectedElementId"] == nav, selected
+        assert content in client.req("rects")["bounds"], (nav, content)
+        client.resize(960, 740)
+        compact = client.req("rects")["bounds"]
+        assert content in compact and compact[content]["w"] > 0, (nav, content, compact)
+        client.resize(1290, 820, allow_offscreen=True)
+        label = nav.removesuffix("ModeItem") + "RailLabel"
+        assert label in client.req("rects")["bounds"], label
+        assert client.req("value", label)["value"] == expected_workspace, nav
         if nav == "ChatModeItem":
-            assert title == heading, (nav, title)
+            assert client.req("value", "ChapterTitle")["value"] == heading
+            assert "MoreActionsButton" in compact and "SessionPicker" not in compact
         else:
-            assert re.search(r"[A-Za-z]", title) and not re.search(r"[\u3400-\u9fff]", title), (nav, title)
+            selector = nav.removesuffix("ModeItem") + "SessionPicker"
+            action = "BeginVideoStudio" if nav == "VideoModeItem" else "BeginHanhuaStudio"
+            assert action in compact and selector not in compact
+            visible_title = client.req("value", "ChapterTitle")["value"]
+            assert re.search(r"[A-Za-z]", visible_title) and not re.search(r"[\u3400-\u9fff]", visible_title), (nav, visible_title)
     assert general() == "Interface language"
     client.resize(500, 720)
     client.popup_select("CompactSettingsPagePicker", "StarterSettingsSectionItem")

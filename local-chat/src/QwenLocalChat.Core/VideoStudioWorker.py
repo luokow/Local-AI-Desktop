@@ -6,6 +6,7 @@ import math
 import json
 import os
 import sys
+import time
 from fractions import Fraction
 
 import av
@@ -578,7 +579,62 @@ class DetailReview:
             mark("unstable-detail", at, spread)
 
 
-def review(path, request):
+class MotionBreakReview:
+    """Find a single locally inconsistent frame, not gait, anatomy, or ordinary motion.
+
+    The centre image is compared with linear continuity between its neighbours.
+    A camera pan, a stop, and a cut either remain coherent locally or affect too
+    much of the frame. This intentionally leaves sustained deformation and
+    ambiguous action to human review.
+    """
+    def __init__(self, start=0.):
+        self.before = self.centre = None
+        self.points = []
+        self.next = start
+
+    def observe(self, image, stamp):
+        """Use review's already-decoded every-frame thumbnail; never phase-subsample motion."""
+        # Caption strips and narrow encoded borders are weak evidence of a motion defect.
+        height = image.shape[0]
+        image = image[:height*7//8, 4:-4]
+        if self.before is not None:
+            before, _ = self.before
+            centre, centre_stamp = self.centre
+            residual = np.abs(centre-(before+image)*.5)
+            bridge = np.abs(image-before)
+
+            def blocks(a):
+                h, w = a.shape
+                return a[:h//4*4,:w//4*4].reshape(h//4,4,w//4,4).mean((1,3))
+
+            residual, bridge = blocks(residual), blocks(bridge)
+            local = np.maximum(0, residual-.35*bridge)
+            active = (local>14) & (residual>18)
+            count = int(np.count_nonzero(active))
+            # A single warped region normally touches several compact blocks, but a
+            # cut, white flash or whole-frame stylisation has a much wider footprint.
+            if 4 <= count <= 32 and count <= active.size*.16:
+                value = float(local[active].mean())
+                if value >= 16 and float(np.median(local)) < value*.27:
+                    self.points.append((centre_stamp, value))
+        self.before, self.centre = self.centre, (image, stamp)
+
+    def finish(self, mark):
+        # A one-frame break can make its two neighbours suspect as well. Group that
+        # compact burst, but reject longer active/stylised sequences.
+        groups = []
+        for point in self.points:
+            if not groups or point[0]-groups[-1][-1][0] > .13:
+                groups.append([point])
+            else:
+                groups[-1].append(point)
+        short = [group for group in groups if group[-1][0]-group[0][0] <= .17]
+        if len(short) == 1:
+            at, value = max(short[0], key=lambda point: point[1])
+            mark("motion-break", at, value)
+
+
+def review(path, request, reuse=None):
     """Decode each frame. Flag places to inspect, not claims about aesthetics, identity or intent."""
     clip = describe(dict(path=path))
     duration, fps = float(clip["length"]), float(clip["rate"])
@@ -586,7 +642,11 @@ def review(path, request):
     # Hold only two thumbnails and a compact set of optional face samples.
     cuts = sorted(set(float(x) for x in request.get("cuts", []) if 0 < x < duration))
     targets = []
-    detector = SubjectProbe.optional(request)
+    detector = reuse if reuse is not None else SubjectProbe.optional(request)
+    gait = None
+    if (detector and request.get("subject") in ("person","cat","dog") and request.get("expected",1)==1
+            and not request.get("skipMotionBreak") and "VideoGait" in globals()):
+        gait = VideoGait["GaitReview"](request,clip,VideoPose["PoseEstimator"])
     objects = []
     if request.get("faceSamples") or detector:
         targets = sorted(set(np.linspace(0, max(0, duration-1.25/fps),
@@ -610,6 +670,10 @@ def review(path, request):
     edge_time = -1.
     motion_centres = []
     detail = DetailReview()
+    skip_motion_shots = {int(index) for index in request.get("skipMotionShots", [])
+                         if isinstance(index, (int, float)) and int(index) >= 0}
+    shot = 0
+    motion_break = None if request.get("skipMotionBreak") or shot in skip_motion_shots else MotionBreakReview()
     previous = before = None
     prev_time = -1.
     count = cut_at = sample_at = 0
@@ -619,6 +683,7 @@ def review(path, request):
             if stamp <= prev_time or prev_time >= 0 and stamp-prev_time > max(.15, 3/fps):
                 mark("timing", max(0, prev_time), stamp-prev_time)
             tiny = frame.reformat(width=96, height=54, format="gray").to_ndarray().astype(np.float32)
+            pose_boxes = None
             if sample_at < len(targets) and stamp+.5/fps >= targets[sample_at]:
                 thumb = frame.to_image()
                 thumb.thumbnail((512, 512))
@@ -628,6 +693,9 @@ def review(path, request):
                     if not boxes and tiny.mean() < 72 and tiny.std()>7:
                         boxes = detector.boxes(ImageOps.autocontrast(thumb,cutoff=1))
                     objects.append((stamp,len(boxes)))
+                    if gait:
+                        factors = (frame.width/thumb.width,frame.height/thumb.height)*2
+                        pose_boxes = [(score,tuple(round(n*k) for n,k in zip(box,factors))) for score,box in boxes]
                 if request.get("faceSamples"):
                     with io.BytesIO() as data:
                         thumb.save(data, "JPEG", quality=89)
@@ -637,11 +705,19 @@ def review(path, request):
             if cut_at < len(cuts) and stamp+.5/fps >= cuts[cut_at]:
                 detail.finish(mark)
                 detail = DetailReview(stamp)
+                if motion_break is not None:
+                    motion_break.finish(mark)
+                shot += 1
+                motion_break = None if request.get("skipMotionBreak") or shot in skip_motion_shots else MotionBreakReview(stamp)
                 mark("cut", cuts[cut_at], unlike(tiny, previous) if previous is not None else 0)
                 cut_at += 1
                 before, previous, fixed, black = None, None, None, None
                 edge_frame = None
             detail.observe(frame,stamp)
+            if gait:
+                gait.observe(frame,count,stamp,shot,pose_boxes,motion_break is None)
+            if motion_break is not None:
+                motion_break.observe(tiny,stamp)
             if request.get("stillCamera") and (edge_frame is None or stamp-edge_time >= .33):
                 if edge_frame is not None:
                     shift = background_shift(edge_frame, tiny)
@@ -682,6 +758,8 @@ def review(path, request):
     if count == 0:
         raise ValueError("invalid-video")
     detail.finish(mark)
+    if motion_break is not None:
+        motion_break.finish(mark)
     if abs(prev_time+1/fps-duration) > max(.1,2/fps):
         mark("timing", prev_time, duration-prev_time)
     if black is not None and duration-black >= .12:
@@ -717,10 +795,56 @@ def review(path, request):
         if peak < .0003 and expect is True:
             mark("quiet", 0, peak)
     subject = subject_review(objects,max(1,request.get("expected",1)),mark)
-    return dict(width=clip["width"], height=clip["height"], durationSeconds=duration, fps=fps, frames=count, **subject,
+    pose = gait.finish(mark) if gait else {}
+    if request.get("verifyFrames") and (not gait or gait.confirmed!=request["verifyFrames"]):
+        raise ValueError("unverified-contact")
+    localized = [i["seconds"] for i in issues if i["code"]=="limb-break"]
+    issues = [i for i in issues if i["code"]!="motion-break" or
+              not any(abs(i["seconds"]-t)<.13 for t in localized)]
+    report = dict(width=clip["width"], height=clip["height"], durationSeconds=duration, fps=fps, frames=count, **subject, **pose,
                 hasAudio=clip["audio"], peak=peak, audioStart=amin, audioEnd=amax, samples=samples,
                 motionAt=motion_at, motionPeak=strongest,
                 issues=sorted(issues, key=lambda it:it["seconds"]))
+    destination = request.get("repairDestination")
+    if gait and destination and not os.path.exists(destination) and (fixes := gait.fixes()):
+        _try_repair(path,destination,request,fixes,report,detector)
+    return report
+
+
+def _try_repair(path, destination, request, fixes, original, detector):
+    """At most one local attempt. Keep only a rechecked copy, never call the generator."""
+    if any(i["code"] in ("timing","audio-timing","flash","black") for i in original["issues"]):
+        return
+    start = time.perf_counter()
+    created = False
+    try:
+        result = VideoLightRepair["light_repair"](path,destination,fixes)
+        created = result["changed"]>0
+        if not created or result["changed"]!=len(fixes):
+            return
+        checked = review(destination,dict(request,repairDestination=None,
+                         verifyFrames={f["frame"] for f in fixes},verifyJoints=fixes[0]["joints"]),detector)
+        if (any(checked[k]!=original[k] for k in ("width","height","frames","fps","hasAudio")) or
+            abs(checked["durationSeconds"]-original["durationSeconds"])>.002 or
+            checked.get("poseStatus")!="sampled" or
+            checked.get("poseSamples",0)<original["poseSamples"]*.95 or
+            checked.get("footSamples",0)<original["footSamples"]*.95):
+            return
+        for item in checked["issues"]:
+            if item["code"] in ("limb-break","foot-slide") or not any(
+                    x["code"]==item["code"] and abs(x["seconds"]-item["seconds"])<.16
+                    for x in original["issues"]):
+                return
+        original.update(verifiedRepair=checked,repairedFrames=result["changed"])
+    except Exception:
+        pass  # Optional export failure leaves the original report and file usable.
+    finally:
+        if created and "verifiedRepair" not in original:
+            try:
+                os.remove(destination)
+            except OSError:
+                pass
+        original["repairSeconds"] = round(time.perf_counter()-start,4)
 
 
 def background_shift(a,b):

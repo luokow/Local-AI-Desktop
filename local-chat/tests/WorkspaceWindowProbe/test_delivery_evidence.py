@@ -168,7 +168,7 @@ class Interaction(unittest.TestCase):
                     else:
                         ui.require_caption(state, button, rec["neighbor"])
 
-    def test_layout_uses_top_not_card_height_or_visible_width_alone(self):
+    def test_layout_allows_task_columns_but_rejects_footer_and_title_overlap(self):
         import geometry
 
         data = samples("layout")
@@ -184,16 +184,21 @@ class Interaction(unittest.TestCase):
             tops = [v["composer"]["y"] for v in state["pages"].values()]
             self.assertAlmostEqual(max(tops) - min(tops), spread, places=2)
             errors = geometry.state_errors(state)
-            self.assertTrue(any(e.startswith("composer.y inconsistent") for e in errors), errors)
+            # The old captures were rejected because their shared workspace
+            # chrome and interactive footer disagreed.  A chat reading column
+            # and the two workbench panels are allowed to have different card
+            # geometry, so a composer-top comparison would reject the intended
+            # layout as well.
+            self.assertTrue(any(e.startswith("footer.y inconsistent") for e in errors), errors)
+            self.assertTrue(any(e.startswith("action.h inconsistent") for e in errors), errors)
             self.assertIn("settings close intersects native non-client area", errors)
             self.assertIn("settings close overlaps title bar or lacks clearance", errors)
-            self.assertEqual(any(e.startswith("composer.w inconsistent") for e in errors),
-                             state["label"] == "dense-ordinary")
+            self.assertFalse(any(e.startswith("composer.") for e in errors), errors)
         for state in data["candidate"]:
             self.assertEqual(geometry.state_errors(state), [])
         shifted = data["candidate"][0]
-        shifted["pages"]["chat"]["composer"]["y"] += 9
-        self.assertTrue(any(e.startswith("composer.y inconsistent") for e in geometry.state_errors(shifted)))
+        shifted["pages"]["chat"]["footer"]["y"] -= 170
+        self.assertIn("chat composer overlaps footer", geometry.state_errors(shifted))
 
 
 class OtherEvidence(unittest.TestCase):

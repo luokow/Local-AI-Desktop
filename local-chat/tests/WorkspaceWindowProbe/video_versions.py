@@ -59,6 +59,8 @@ def verify(exe, out):
             assert "VideoVersionPicker" in client.req("rects")["bounds"], "Two saved clips but no version picker"
             client.select("VideoVersionPicker", "a")
             wait_until(client, lambda: selected(client).get("selectedVersionId") == "a")
+            assert "VideoEditDraft" in client.req("rects")["bounds"]
+            client.click("VideoEditDraft")
             assert client.req("value", "VideoPromptInput")["value"] == "未发送的新想法"
             assert Path(selected(client)["lastOutputPath"]).parent.name == "a"
             client.click("ReuseVideoVersionButton")
@@ -81,7 +83,10 @@ def verify(exe, out):
             client.click("VideoModeItem")
             client.select("VideoSessionPicker", "video-history")
             wait_until(client, lambda: "VideoVersionPicker" in client.req("rects")["bounds"])
+            client.click("VideoEditDraft")
             assert client.req("value", "VideoPromptInput")["value"] == "小船靠左岸"
+            if "RestoreVideoDraftButton" not in client.req("rects")["bounds"]:
+                client.click("ClipMenuButton")
             client.click("RestoreVideoDraftButton")
             wait_until(client, lambda: client.req("value", "VideoPromptInput")["value"] == "未发送的新想法")
             client.select("VideoVersionPicker", "b")

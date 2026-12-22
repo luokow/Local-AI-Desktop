@@ -83,7 +83,7 @@ class ComicDialog:
 
         canvas.bind("<Configure>", draw)
         choice = result.get("choice")
-        self.concealed = bool(not result["supported"] and result["comic"])
+        self.concealed = bool((not result["supported"] and result["comic"]) or result.get("hayai_reading"))
         standard_label = "普通识字  ·  竖排从右到左" if result.get("vertical") else "普通识字"
         for col, (label, key) in enumerate(((standard_label, "standard"), ("漫画复读", "comic"))):
             ttk.Label(body, text=label, foreground=colors["muted"]).grid(row=2, column=col, sticky="w")
@@ -91,7 +91,7 @@ class ComicDialog:
             box.grid(row=3, column=col, sticky="nsew", padx=(0, 6) if not col else (6, 0), pady=(4, 8))
             if key == "comic":
                 self.comic_box = box
-            box.insert("1.0", "缺少印证，已收起推测。" if key=="comic" and self.concealed
+            box.insert("1.0", "缺少印证，已收起推测。" if key=="comic" and self.concealed and not result["supported"]
                        else result[key] or "未读到文字")
             if choice:
                 index = choice[key][0]
@@ -132,8 +132,14 @@ class ComicDialog:
     def toggle_guess(self):
         self.concealed = not self.concealed
         self.comic_box.configure(state="normal")
-        self.comic_box.delete("1.0","end")
-        self.comic_box.insert("1.0","缺少印证，已收起推测。" if self.concealed else self.result["comic"])
+        if self.result["supported"]:
+            # Preserve highlighted character offsets and the original adoption target.
+            self.comic_box.delete("1.0+%dc" % len(self.result["comic"]), "end")
+        else:
+            self.comic_box.delete("1.0","end")
+            self.comic_box.insert("1.0","缺少印证，已收起推测。" if self.concealed else self.result["comic"])
+        if not self.concealed and self.result.get("hayai_reading"):
+            self.comic_box.insert("end", "\n另读（待核）　" + self.result["hayai_reading"])
         self.comic_box.configure(state="disabled")
         self.reveal.configure(text="查看推测" if self.concealed else "收起推测")
 

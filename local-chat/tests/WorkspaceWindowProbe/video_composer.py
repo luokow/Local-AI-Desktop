@@ -14,6 +14,9 @@ import run
 
 EXTRAS = ("InsertVideoPromptTemplateButton", "VideoWorkflowsButton")
 PRIMARY = "StartVideoButton"
+WORKBENCH_STAGES = {"video": "VideoPreviewSurface", "hanhua": "HanhuaPrimarySurface"}
+HANHUA_SETTINGS = ("HanhuaGameSegment", "HanhuaImageSegment", "HanhuaLocalSegment",
+                   "HanhuaCloudSegment", "HanhuaGlossaryQuickButton", "HanhuaComposerMoreButton")
 
 def snapshot(client, out, name, errors, *, capture=False, english=False):
     result = {}
@@ -25,19 +28,21 @@ def snapshot(client, out, name, errors, *, capture=False, english=False):
         tool_id = run.COMPOSER_TOOLS[mode]
         panel = result[mode] = {
             "composer": rects[card],
-            "footer": rects[footer],
+            "footer": rects.get(footer),
+            "workspace": rects.get("WorkspaceLayoutHost"),
+            "stage": rects.get(WORKBENCH_STAGES.get(mode, "ChatEmptyState")),
             "inner": {"content": rects[content], "action": rects[action],
                       "tools": rects.get(tool_id)}
         }
-        if run.geometry.bottom(rects[card]) > rects[footer]["y"] + 1:
+        if panel["footer"] and run.geometry.bottom(rects[card]) > panel["footer"]["y"] + 1:
             errors.append(f"{mode} footer overlaps composer")
         if name == 'narrow':
             client.shot(out / f'compact-{mode}.png')
         if mode in ("chat","hanhua"):
-            extra = ("ChatInstructionButton","ChatComposerMoreButton") if mode == "chat" else ("HanhuaComposerMoreButton",)
-            keys = (*run.COMPOSER_TOOL_ITEMS[mode], *extra, action)
+            extra = ("ChatInstructionButton","MoreActionsButton") if mode == "chat" else HANHUA_SETTINGS
+            keys = (*run.COMPOSER_TOOL_ITEMS[mode], *extra, action) if mode == "chat" else (*extra, action)
             visible = panel["visible"] = {k: rects[k] for k in keys if k in rects}
-            if len(visible) < 4:
+            if len(visible) < (4 if mode == "chat" else 6):
                 errors.append(f"{mode} tool row lost a command")
             for key, rect in visible.items():
                 if not run.geometry.contains(rects[card],rect):
@@ -67,14 +72,19 @@ def snapshot(client, out, name, errors, *, capture=False, english=False):
             if not client.info(action).get("label"):
                 errors.append("primary action missing its accessible name")
     errors.extend(run.geometry.composer_errors(result, common_vertical=True))
-    for target in ("composer", "footer"):
-        tops = [v[target]["y"] for v in result.values()]
-        if max(tops) - min(tops) > 3:
-            errors.append(f"{target} top edges differ {tops}")
+    for mode in ("video", "hanhua"):
+        panel = result[mode]
+        workspace, stage, composer = panel["workspace"], panel["stage"], panel["composer"]
+        if workspace and workspace["w"] >= 840:
+            if not stage:
+                errors.append(f"{mode} is missing its left work canvas")
+                continue
+            overlap = min(run.geometry.bottom(stage), run.geometry.bottom(composer)) - max(stage["y"], composer["y"])
+            if stage["x"] + stage["w"] > composer["x"] + 2 or overlap < 48:
+                errors.append(f"{mode} wide workbench lost its left canvas / right settings split")
     prompt = result["video"]["inner"]["content"]
-    chat = result["chat"]["inner"]["content"]
-    if abs(prompt["w"]-chat["w"]) > 3 or prompt["h"] + 2 < chat["h"]:
-        errors.append("the default video editor lost space")
+    if prompt["w"] < 160 or prompt["h"] < 40:
+        errors.append("the default video editor lost usable space")
     return {"pages": result, "dpi": client.dpi, "errors": errors}
 
 def actions(c, report, out):

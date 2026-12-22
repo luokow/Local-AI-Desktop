@@ -7,7 +7,7 @@ from pathlib import Path
 
 import run
 import theme_pairs
-from footer_actions import wait_until
+from footer_actions import reveal_preset, wait_until
 from operations import wait_for_workspace
 
 
@@ -123,6 +123,7 @@ def verify(client, root):
     # The reported failure begins from paper layout. Applying that preset also
     # makes the expected independent palette and icon explicit.
     _open_appearance(client)
+    reveal_preset(client, "AppearancePresetFolio")
     client.click("AppearancePresetFolio")
     wait_until(client, lambda: run.get(preferences_path).get("PaletteId") == "folio")
     folio = run.get(preferences_path)
@@ -161,6 +162,7 @@ def verify(client, root):
     # A workspace picker is editable before its Apply action. A global refresh
     # must not overwrite that pending choice just because the workspace still
     # follows the global artwork.
+    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     client.req("scroll-into-view", WORKSPACE_PICKER, "center")
     client.select(WORKSPACE_PICKER, "cinema")

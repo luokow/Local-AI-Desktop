@@ -35,6 +35,45 @@ def replies(path):
 
 
 class GameContextTests(unittest.TestCase):
+    def test_signed_question_only_guides_its_immediate_repeated_answer(self):
+        answer = "あめだよ。"
+        ask = ("空から降るのは何？", "この甘いお菓子は何？")
+        def pair(q, name="子ども", gap=()):
+            return message(q, name) + list(gap) + message(answer, "灯守")
+        events = [pair(ask[0]), pair(ask[1]), pair(ask[0]), pair("関係ない。"),
+                  pair("匿名？", ""), pair("別の分岐？", gap=[{"code": 402}]),
+                  pair("別の場面？", gap=[{"code": 201}]), message(answer, "灯守")]
+        data = {"events": [None] + [{"id": i, "pages": [{"list": lines + [{"code": 0}]}]}
+                                  for i, lines in enumerate(events, 1)]}
+        self.map.write_text(json.dumps(data, ensure_ascii=False), "utf8")
+        self.original = self.map.read_bytes()
+        seen = []
+        def model(url, key, name, texts, system, **opts):
+            values = []
+            for source, ctx in zip(texts, opts.get("contexts") or [None]*len(texts)):
+                if source != answer:
+                    values.append("什么？")
+                elif ctx and '对话线索' in ctx:
+                    seen.append(ctx)
+                    values.append("雨。" if ask[0] in ctx["对话线索"] else "糖。")
+                else:
+                    values.append("通用。")
+            return values
+        review = self.translate(model)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual({ctx["对话线索"] for ctx in seen},
+                         {f"子ども「{q}」\n灯守「{answer}」" for q in ask})
+        self.assertTrue(all(ctx["speaker"]=="灯守" and not ctx["previous"] for ctx in seen))
+        self.assertEqual(review.translations[answer], "通用。")
+        def actual():
+            return [r["translation"] for r in review.rows() if r["source"] == answer]
+        self.assertEqual(actual(), ["雨。","糖。","雨。"]+["通用。"]*5)
+        review.set_translation(answer,"甜的。",scope="location",location=1)
+        review.keep_here(answer,location=2)
+        review.apply()
+        review = self.translate(lambda *a, **kw: self.fail("retranslated saved work"))
+        self.assertEqual(actual(), ["雨。","甜的。",answer]+["通用。"]*5)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

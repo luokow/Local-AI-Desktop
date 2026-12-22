@@ -48,9 +48,25 @@ def wait_for_scrollable(client):
 def start_chat_fixture(client):
     operations.wait_for_workspace(client)
     client.click("ChatModeItem")
-    operations.wait_button(client, "StartTextModelPageButton", "启动模型")
-    client.click("StartTextModelPageButton")
-    operations.wait_button(client, "StartTextModelPageButton", "关闭模型")
+    if "StartTextModelPageButton" in client.req("rects")["bounds"]:
+        operations.wait_button(client, "StartTextModelPageButton", "启动模型")
+        client.click("StartTextModelPageButton")
+        operations.wait_button(client, "StartTextModelPageButton", "关闭模型")
+        return
+    # The blank composer hosts model commands in its visible overflow menu.
+    # Its labels are populated when the flyout opens.
+    client.click("MoreActionsButton")
+    operations.wait_button(client, "ModelStartFromComposer", "启动模型")
+    client.click("ModelStartFromComposer")
+    deadline = time.monotonic() + 18
+    while time.monotonic() < deadline:
+        client.click("MoreActionsButton")
+        info = client.info("ModelStartFromComposer")
+        client.req("close-flyout", "MoreActionsButton")
+        time.sleep(.2)
+        if info["enabled"] and info["label"] == "关闭模型":
+            return
+    raise AssertionError(f"Chat model did not become ready in the composer: {info}")
 
 
 def reset_stream_gate(root):

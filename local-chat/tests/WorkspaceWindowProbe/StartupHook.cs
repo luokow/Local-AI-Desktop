@@ -1,5 +1,6 @@
 // Only loaded by the isolated acceptance runner. No reference from the shipped app.
 using System.Reflection;
+using System.Collections;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.UI.Dispatching;
@@ -19,12 +20,20 @@ using Windows.Graphics.Imaging;
 
 public static class StartupHook
 {
+    private static int SelectedWindowIndex;
     private static string? CapturedCopyText;
     private static int CapturedCopyCount;
     private static bool CopyCaptureInstalled;
     private static UIElement? PointerTraceRoot;
     private static readonly List<PointerTraceEntry> PointerTrace = [];
     private const int PointerTraceLimit = 12;
+    private static int InnerWheels;
+    private static bool LastShift;
+    private static byte[]? SavedKeys;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetKeyboardState([System.Runtime.InteropServices.Out] byte[] state);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetKeyboardState(byte[] state);
 
     private sealed record ElementTrace(string Type, string? Id, string? Role);
     private sealed record PointerTraceEntry(string Event, double X, double Y,
@@ -50,6 +59,7 @@ public static class StartupHook
     private static async Task Watch(string dir)
     {
         var req = Path.Combine(dir, "request.json");
+        var observing = false;
         while (true)
         {
             await Task.Delay(35);
@@ -78,7 +88,32 @@ public static class StartupHook
             if (!dispatcher.TryEnqueue(async () => {
                 IReadOnlyList<FrameworkElement> visible = [];
                 try {
+                    if (!observing)
+                    {
+                        observing = true;
+                        Application.Current.UnhandledException += (_, error) =>
+                        {
+                            try { File.AppendAllText(Path.Combine(dir, "unhandled.txt"), $"{error.Message}\n{error.Exception}\n"); }
+                            catch (IOException) { }
+                        };
+                    }
                     var window = app.GetProperty("Window")?.GetValue(null) as Window;
+                    if (action == "windows" || SelectedWindowIndex != 0)
+                    {
+                        var all = (app.GetProperty("WorkspaceWindows", BindingFlags.NonPublic | BindingFlags.Static)
+                            ?.GetValue(null) as IEnumerable)?.Cast<Window>().ToArray() ?? [window!];
+                        if (action == "windows")
+                        {
+                            if (int.TryParse(target, out var index)) SelectedWindowIndex = index;
+                            reply.SetResult(new { windows = all.Select(w => new
+                            {
+                                hwnd = WinRT.Interop.WindowNative.GetWindowHandle(w).ToInt64(),
+                                visible = w.AppWindow.IsVisible,
+                            }).ToArray(), selected = SelectedWindowIndex });
+                            return;
+                        }
+                        window = all[SelectedWindowIndex];
+                    }
                     if (action == "foreground-test-window")
                     {
                         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window!);
@@ -91,6 +126,16 @@ public static class StartupHook
                         var loaded = window?.Content is FrameworkElement { XamlRoot: not null } content
                             && Enumerate(content).Any(e => Id(e) == "SettingsButton" && e.IsLoaded);
                         reply.SetResult(new { loaded });
+                        return;
+                    }
+                    // Native review windows are separate WinUI Windows.  The normal
+                    // probe root is the main app window, so expose a deliberately
+                    // narrow test-only route for the private-desktop acceptance
+                    // runner.  Use reflection so this hook still builds before the
+                    // production review host has been added to a candidate branch.
+                    if (action.StartsWith("review-", StringComparison.Ordinal))
+                    {
+                        await ReviewWindowRequestAsync(action, target, value, dir, reply);
                         return;
                     }
                     var root = (FrameworkElement)window!.Content;
@@ -184,6 +229,51 @@ public static class StartupHook
                             surface = PointerDiagnosticState(root)
                         });
                     }
+                    else if (action == "workspace-press") {
+                        // Invoke the timed gesture at the pointer adapter boundary on the inactive desktop.
+                        // Actual capture, hardware movement and system dispatch are intentionally not simulated.
+                        var page = visible.First(e => e.GetType().Name == "MainPage");
+                        var selector = visible.OfType<ListView>().First(e => Id(e) == "ModeSelector");
+                        var modes = selector.Items.OfType<ListViewItem>().Where(m => m.Visibility == Visibility.Visible).ToArray();
+                        var item = modes.FirstOrDefault(m => Id(m) == target);
+                        var point = item is null ? new Point(-40, -40) : item.TransformToVisual(selector)
+                            .TransformPoint(new Point(item.ActualWidth / 2, item.ActualHeight / 2));
+                        void Call(string name, params object[] args) {
+                            var method = page.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                                ?? throw new InvalidOperationException("No workspace gesture: " + name);
+                            method.Invoke(page, args);
+                        }
+                        switch (value) {
+                            case "begin":
+                                if (item == null) throw new InvalidOperationException("No visible workspace");
+                                Call("BeginModePress", item, point); break;
+                            case "move": Call("MoveModePress", point); break;
+                            case "slip": Call("MoveModePress", new Point(point.X + 10, point.Y)); break;
+                            case "release": Call("FinishModePress", point); break;
+                            case "cancel": Call("CancelModePress"); break;
+                            case "read": break;
+                            default: throw new InvalidOperationException("Unknown workspace press phase");
+                        }
+                        var cue = EnumerateAll(selector.XamlRoot.Content).OfType<Border>().FirstOrDefault(b => b.Name == "ModeDropCue");
+                        reply.SetResult(new {
+                            selected = (selector.SelectedItem as FrameworkElement)?.Name,
+                            order = selector.Items.OfType<ListViewItem>().Where(m => m.Visibility == Visibility.Visible).Select(i => Id(i)).ToArray(),
+                            cue = cue?.Visibility == Visibility.Visible,
+                            transitions = selector.ItemContainerTransitions?.Select(x => x.GetType().Name).ToArray(),
+                            bounds = selector.Items.OfType<ListViewItem>().Where(i => i.Visibility == Visibility.Visible).Select(i => new {
+                                id = Id(i), x = i.TransformToVisual(selector).TransformPoint(new Point()).X,
+                                y = i.TransformToVisual(selector).TransformPoint(new Point()).Y,
+                                template = VisualTreeHelper.GetChild(i, 0).GetType().Name,
+                                wired = VisualTreeHelper.GetChild(i, 0) is FrameworkElement face &&
+                                    !face.IsHoldingEnabled && face.ManipulationMode == Microsoft.UI.Xaml.Input.ManipulationModes.None,
+                                name = AutomationProperties.GetName(i),
+                                selected = i.IsSelected,
+                                shortcut = AutomationProperties.GetAcceleratorKey(i),
+                                tooltip = ToolTipService.GetToolTip(i)?.ToString()
+                            }).ToArray(),
+                            mode = "test-hook-timed-gesture"
+                        });
+                    }
                     else if (action == "workspace-shortcut-owners") {
                         var targets = new[] { "ChatModeTooltipTarget", "VideoModeTooltipTarget", "HanhuaModeTooltipTarget" };
                         var shortcuts = visible
@@ -202,7 +292,34 @@ public static class StartupHook
                             return new { id, targetHit, x = center.X, y = center.Y, w = item.ActualWidth, h = item.ActualHeight,
                                 hits = hits.Select(x => $"{x.GetType().Name}/{Id(x)}").ToArray(), tooltip = ToolTipService.GetToolTip(item)?.ToString() };
                         }).ToArray();
-                        reply.SetResult(new { shortcuts, tips });
+                        var search = visible.SelectMany(e => e.KeyboardAccelerators
+                            .Where(k => k.Key == Windows.System.VirtualKey.K && k.Modifiers == Windows.System.VirtualKeyModifiers.Control)
+                            .Select(k => new { owner = e.GetType().Name, placement = e.KeyboardAcceleratorPlacementMode.ToString() }))
+                            .ToArray();
+                        reply.SetResult(new { shortcuts, tips, search });
+                    }
+                    else if (action == "sample-dialog") {
+                        // Intentionally no Style or application factory. Exercise a future WinUI entry.
+                        var sample = new ContentDialog {
+                            XamlRoot = root.XamlRoot, Title = "再核对一下这次修改",
+                            DefaultButton = target == "safe" ? ContentDialogButton.Close : ContentDialogButton.None,
+                            PrimaryButtonText = "保存新的副本", SecondaryButtonText = "Review changes",
+                            CloseButtonText = "取消", Content = new TextBox { Text = "独立草稿" }
+                        };
+                        AutomationProperties.SetAutomationId((TextBox)sample.Content, "IndependentDraft");
+                        // Opened may precede template loading. The caller also waits for
+                        // the visible editor before measuring the dialog's real buttons.
+                        sample.Opened += (_, _) => sample.DispatcherQueue.TryEnqueue(() => reply.TrySetResult(true));
+                        _ = sample.ShowAsync();
+                    }
+                    else if (action == "flyout-surface") {
+                        var host = InteractiveElements(visible, root).OfType<FlyoutPresenter>()
+                            .FirstOrDefault(e => e.IsLoaded && e.ActualHeight > 0);
+                        var border = host is null ? null : Enumerate(host).OfType<Border>().FirstOrDefault();
+                        var fill = border?.Background as SolidColorBrush;
+                        reply.SetResult(new { width = border?.ActualWidth, height = border?.ActualHeight,
+                            theme = host?.ActualTheme.ToString(), type = border?.Background?.GetType().Name,
+                            color = fill is null ? null : $"#{fill.Color.R:X2}{fill.Color.G:X2}{fill.Color.B:X2}" });
                     }
                     else if (action == "open-tooltips") {
                         var popups = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
@@ -214,9 +331,11 @@ public static class StartupHook
                     else if (action == "hit-test-point") {
                         if (!TryReadPoint(value, out var point))
                             throw new ArgumentException("hit-test-point requires value 'x,y' in root DIP coordinates");
-                        var hits = VisualTreeHelper.FindElementsInHostCoordinates(point, root)
-                            .Take(12).Select(DescribeElement).ToArray();
-                        reply.SetResult(new { x = point.X, y = point.Y, hits });
+                        var first = VisualTreeHelper.FindElementsInHostCoordinates(point, root).Take(12).ToArray();
+                        var hits = first.Select(DescribeElement).ToArray();
+                        bool ownsFirst = !string.IsNullOrEmpty(target) && first.Length > 0
+                            && IsDescendantOf(first[0], FindInteractive(visible, root, target));
+                        reply.SetResult(new { x = point.X, y = point.Y, hits, ownsFirst });
                     }
                     else if (action == "click-point") {
                         if (!TryReadPoint(value, out var point))
@@ -230,6 +349,46 @@ public static class StartupHook
                         var item = FindInteractive(visible, root, target!);
                         ActivateInteractive(item, root, target!);
                         reply.SetResult(true);
+                    }
+                    else if (action is "panel-state" or "panel-drag") {
+                        var item = FindInteractive(visible, root, target!);
+                        var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                            .FirstOrDefault(p => p.Child is not null && IsDescendantOf(item, p.Child));
+                        var panel = popup?.Child switch {
+                            FlyoutPresenter presenter => (FrameworkElement)presenter,
+                            ContentDialog dialog => Enumerate(dialog).First(e => e.Name == "BackgroundElement"),
+                            _ => visible.First(e => e.Name is "ExpandedEditorContent" or "ExitPromptCard" or "WorkflowCard" or "HanhuaGlossaryEditor"
+                                && IsDescendantOf(item, e))
+                        };
+                        var grip = Enumerate(panel).OfType<Thumb>().FirstOrDefault(e => Id(e) == "FloatingPanelGrip");
+                        object Box(FrameworkElement e) {
+                            var p = e.TransformToVisual(root).TransformPoint(new Point());
+                            return new { x=p.X, y=p.Y, w=e.ActualWidth, h=e.ActualHeight };
+                        }
+                        bool Hit(FrameworkElement? e) {
+                            if (e is null || e.ActualWidth <= 0 || e.ActualHeight <= 0) return false;
+                            var p = e.TransformToVisual(root).TransformPoint(new Point(e.ActualWidth / 2, e.ActualHeight / 2));
+                            var first = VisualTreeHelper.FindElementsInHostCoordinates(p, popup?.Child ?? root).FirstOrDefault();
+                            return first is not null && IsDescendantOf(first, e);
+                        }
+                        if (action == "panel-drag") {
+                            if (grip is null || !Hit(grip) || !TryReadPoint(value, out var delta))
+                                throw new InvalidOperationException("No reachable panel grip or missing drag distance");
+                            // Like the resize probe, exercise the real Thumb handlers on a
+                            // private desktop. This is not a physical pointer injection.
+                            var owner = VisualTreeHelper.GetParent(grip);
+                            void Drag(string name, object args) {
+                                var method = owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                                    ?? throw new MissingMethodException(name);
+                                method.Invoke(owner, new[] { grip, args });
+                            }
+                            Drag("Grip_DragDelta", new DragDeltaEventArgs(delta.X, delta.Y));
+                            Drag("Grip_DragCompleted", new DragCompletedEventArgs(delta.X, delta.Y, false));
+                            reply.SetResult(true);
+                        } else {
+                            reply.SetResult(new { root=Box(root), panel=Box(panel), field=Box(item), fieldHit=Hit(item),
+                                grip=grip is null ? null : Box(grip), gripHit=Hit(grip) });
+                        }
                     }
                     else if (action == "resize") {
                         var item = visible.First(e => Id(e) == target);
@@ -473,6 +632,21 @@ public static class StartupHook
                         });
                         invoke.Invoke();
                     }
+                    else if (action == "close-flyout") {
+                        var owner = FindInteractive(visible, root, target!) as Button;
+                        var flyout = owner?.Flyout ?? throw new InvalidOperationException($"No flyout for {target}.");
+                        flyout.Hide();
+                        reply.SetResult(true);
+                    }
+                    else if (action == "context-menu-open") {
+                        var owner = FindInteractive(visible, root, target!);
+                        var menu = owner.ContextFlyout as MenuFlyout
+                            ?? throw new InvalidOperationException($"{target} has no MenuFlyout ContextFlyout.");
+                        menu.ShowAt(owner);
+                        // 'info' and 'click' already search the actual popup tree. Callers
+                        // wait for the menu item rather than relying on IsOpen during layout.
+                        reply.SetResult(new { route = "native-context-flyout-show-at" });
+                    }
                     else if (action == "scroll-into-view") {
                         var item = visible.First(e => Id(e) == target);
                         item.StartBringIntoView(new BringIntoViewOptions {
@@ -482,30 +656,22 @@ public static class StartupHook
                     else if (action == "artwork-state") {
                         var images = visible.OfType<Microsoft.UI.Xaml.Controls.Image>();
                         var backdrop = images.FirstOrDefault(image => Id(image) == "WorkspaceBackdrop");
-                        var header = images.FirstOrDefault(image => Id(image) == "ChapterImage");
+                        var header = images.FirstOrDefault(image => Id(image) == "StudioArtwork")
+                            ?? images.FirstOrDefault(image => Id(image) == "ChapterImage");
                         static string? Asset(Microsoft.UI.Xaml.Controls.Image? image)
                             => (image?.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapImage)?.UriSource?.ToString();
                         reply.SetResult(new { backdrop = Asset(backdrop), opacity = backdrop?.Opacity ?? 0, header = Asset(header) });
                     }
+                    else if (action == "transcript-type") {
+                        var result = visible.Where(e => e.GetType().Name == "MarkdownPresenter").Select(p =>
+                        {
+                            var para = Enumerate(p).OfType<RichTextBlock>().SelectMany(t => t.Blocks.OfType<Paragraph>()).FirstOrDefault();
+                            return new { role = p.GetType().GetProperty("Role")?.GetValue(p),
+                                size = para?.FontSize, line = para?.LineHeight, family = para?.FontFamily.Source };
+                        }).ToArray();
+                        reply.SetResult(new { paragraphs = result });
+                    }
                     else if (action == "header-baselines") {
-                        var title = visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
-                            .FirstOrDefault(text => Id(text) == "WorkspaceTitle")
-                            ?? throw new InvalidOperationException("WorkspaceTitle is not visible.");
-                        var separator = visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
-                            .FirstOrDefault(text => Id(text) == "WorkspaceSeparator")
-                            ?? (VisualTreeHelper.GetParent(title) is DependencyObject crumb
-                                ? Enumerate(crumb).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
-                                    .FirstOrDefault(text => text.Text == "/")
-                                : null)
-                            ?? throw new InvalidOperationException("WorkspaceSeparator is not visible.");
-                        var picker = visible.OfType<Microsoft.UI.Xaml.Controls.ComboBox>()
-                            .FirstOrDefault(combo => Id(combo) is "SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker")
-                            ?? throw new InvalidOperationException("No visible workspace session picker.");
-                        var selectedTitle = picker.SelectedItem?.GetType().GetProperty("Title")?.GetValue(picker.SelectedItem)?.ToString();
-                        var selection = Enumerate(picker).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
-                            .Where(text => text.ActualHeight > 0 && !string.IsNullOrEmpty(text.Text))
-                            .FirstOrDefault(text => string.Equals(text.Text, selectedTitle, StringComparison.Ordinal))
-                            ?? throw new InvalidOperationException("The visible picker selection text was not found.");
                         double Baseline(Microsoft.UI.Xaml.Controls.TextBlock text) {
                             var origin = text.TransformToVisual(root).TransformPoint(new Point(0, 0));
                             return origin.Y + text.BaselineOffset;
@@ -520,21 +686,51 @@ public static class StartupHook
                             weight = text.FontWeight.Weight,
                             foreground = Foreground(text)
                         };
+                        object Metrics(Microsoft.UI.Xaml.Controls.TextBlock text) {
+                            var origin = text.TransformToVisual(root).TransformPoint(new Point(0, 0));
+                            return new {
+                                baseline = Baseline(text), x = origin.X, y = origin.Y,
+                                w = text.ActualWidth, h = text.ActualHeight,
+                                typography = Typography(text)
+                            };
+                        }
+                        Microsoft.UI.Xaml.Controls.TextBlock Require(string id) => visible
+                            .OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(text => Id(text) == id)
+                            ?? throw new InvalidOperationException($"{id} is not visible.");
+                        // A named label can also be measured on a docked or settings page
+                        // where the three sidebar labels are deliberately absent.
+                        if (target.Length > 0) {
+                            reply.SetResult(Metrics(Require(target)));
+                            return;
+                        }
+                        // The new workspaces intentionally do not share the retired
+                        // breadcrumb.  The common comparison role is the three rail
+                        // labels; media pages additionally expose the same new-task
+                        // action and their own session selector.
+                        var picker = visible.OfType<Microsoft.UI.Xaml.Controls.ComboBox>()
+                            .FirstOrDefault(combo => Id(combo) is "SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker");
+                        var selectedTitle = picker?.SelectedItem?.GetType().GetProperty("Title")?.GetValue(picker.SelectedItem)?.ToString();
+                        var selection = picker is null ? null : Enumerate(picker).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .Where(text => text.ActualHeight > 0 && !string.IsNullOrEmpty(text.Text))
+                            .FirstOrDefault(text => string.Equals(text.Text, selectedTitle, StringComparison.Ordinal));
+                        var action = visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(text => Id(text) == "NewChatRailLabel");
                         reply.SetResult(new {
-                            title = Baseline(title),
-                            separator = Baseline(separator),
-                            selection = Baseline(selection),
-                            typography = new {
-                                title = Typography(title),
-                                separator = Typography(separator),
-                                selection = Typography(selection)
-                            }
+                            rail = new {
+                                chat = Metrics(Require("ChatRailLabel")),
+                                video = Metrics(Require("VideoRailLabel")),
+                                hanhua = Metrics(Require("HanhuaRailLabel"))
+                            },
+                            action = action is null ? null : Metrics(action),
+                            selector = selection is null ? null : Metrics(selection)
                         });
                     }
-                    else if (action == "rects") {
+                    else if (action is "rects" or "interactive-rects") {
                         var bounds = new Dictionary<string, object>();
                         var candidates = new Dictionary<string, (FrameworkElement element, double visibleArea)>();
-                        foreach (var e in visible) {
+                        var elements = action == "interactive-rects" ? InteractiveElements(visible, root) : visible;
+                        foreach (var e in elements) {
                             string name = Id(e);
                             if (name.Length == 0 || e.ActualWidth <= 0 || e.ActualHeight <= 0) continue;
                             var p = e.TransformToVisual(root).TransformPoint(new Point(0,0));
@@ -571,6 +767,36 @@ public static class StartupHook
                             },
                             bounds });
                     }
+                    else if (action == "text-layout") {
+                        var editor = (TextBox)FindInteractive(visible, root, target!);
+                        reply.SetResult(new { font=editor.FontSize, width=editor.ActualWidth, height=editor.ActualHeight });
+                    }
+                    else if (action == "number-layout") {
+                        var box = (NumberBox)FindInteractive(visible, root, target!);
+                        var input = Enumerate(box).OfType<TextBox>().First();
+                        var viewport = Enumerate(input).OfType<ScrollViewer>().First();
+                        var origin = viewport.TransformToVisual(root).TransformPoint(new Point());
+                        reply.SetResult(new {
+                            focused = ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), input),
+                            text = input.Text, font = input.FontSize, width = box.ActualWidth,
+                            x = origin.X, y = origin.Y, height = viewport.ActualHeight,
+                            view = viewport.ViewportWidth, extent = viewport.ExtentWidth,
+                            offset = viewport.HorizontalOffset,
+                            buttons = Enumerate(box).OfType<ButtonBase>().Where(b => b.ActualWidth > 0)
+                                .Select(b => new { id = b.Name, x = b.TransformToVisual(root).TransformPoint(new Point()).X,
+                                    w = b.ActualWidth, tip = ToolTipService.GetToolTip(b) is not null }).ToArray()
+                        });
+                    }
+                    else if (action == "theme-previews") {
+                        reply.SetResult(visible.OfType<Button>()
+                            .Where(button => Id(button).StartsWith("AppearancePreset", StringComparison.Ordinal))
+                            .ToDictionary(Id, button => {
+                                var artwork = Enumerate(button).OfType<Border>().First(b => b.Background is ImageBrush);
+                                var point = button.TransformToVisual(root).TransformPoint(new Point());
+                                return new { x = point.X, y = point.Y, w = button.ActualWidth, h = button.ActualHeight,
+                                    fit = ((ImageBrush)artwork.Background).Stretch.ToString() };
+                            }));
+                    }
                     else if (action == "settings-layout") {
                         // The production surface deliberately has no test-only IDs for
                         // its decorative page heading.  Keep this lookup in the hook so
@@ -598,6 +824,9 @@ public static class StartupHook
                             tabs = Rect(selector),
                             contentViewport = Rect(Named("SettingsContentScrollViewer")),
                             content = Rect(Named("SettingsCardStack")),
+                            verticalBar = Rect(Named("SettingsContentScrollViewer") is { } scroll
+                                ? Enumerate(scroll).OfType<ScrollBar>().FirstOrDefault(bar =>
+                                    bar.Orientation == Orientation.Vertical && bar.Name == "VerticalScrollBar") : null),
                             selectedTab = selector is null ? null : Id(selector.SelectedItem as FrameworkElement),
                             tabLabels
                         });
@@ -757,6 +986,83 @@ public static class StartupHook
                             returnToLatestAvailable = latest is { Visibility: Visibility.Visible, IsEnabled: true },
                         });
                     }
+                    else if (action == "reading-wheel-state") {
+                        var transcript = visible.OfType<ListView>().First(e => Id(e) == "TranscriptList");
+                        var outer = Enumerate(transcript).OfType<ScrollViewer>().First();
+                        var inner = Enumerate(outer).OfType<ScrollViewer>().First(s => s.Content is RichTextBlock ||
+                            s.Content is Grid g && g.Children.OfType<Border>().Any(b => b.Child is RichTextBlock));
+                        var position = inner.TransformToVisual(root).TransformPoint(new Point());
+                        var origin = outer.TransformToVisual(root).TransformPoint(new Point());
+                        var host = (FrameworkElement)VisualTreeHelper.GetParent(inner);
+                        var bars = EnumerateAll(host).OfType<ScrollBar>().Where(b => b.Orientation == Orientation.Horizontal).ToArray();
+                        if (target is "top-tip" or "bottom-tip") {
+                            var top = target == "top-tip";
+                            var bar = bars.Single(b => ReferenceEquals(VisualTreeHelper.GetParent(b), host) == top);
+                            var tip = ToolTipService.GetToolTip(bar) as ToolTip ?? throw new InvalidOperationException("Missing wheel hint");
+                            // Only the native bottom bar relies on pointer entry to expose its thumb.
+                            // Model its mouse state without moving the workstation's physical pointer.
+                            var original = bar.IndicatorMode;
+                            try {
+                                if (!top) bar.IndicatorMode = ScrollingIndicatorMode.MouseIndicator;
+                                bar.UpdateLayout();
+                                var center = bar.TransformToVisual(root).TransformPoint(new Point(bar.ActualWidth / 2, bar.ActualHeight / 2));
+                                var hit = VisualTreeHelper.FindElementsInHostCoordinates(center, root).Contains(bar);
+                                tip.IsOpen = true;
+                                await Task.Delay(220);
+                                var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                                    .FirstOrDefault(p => p.Child != null && EnumerateAll(p.Child).Contains(tip));
+                                reply.SetResult(new { hit, original = original.ToString(), open = tip.IsOpen,
+                                    width = tip.ActualWidth, height = tip.ActualHeight, popup = popup == null ? null : DescribeOpenPopup(popup) });
+                            } finally {
+                                tip.IsOpen = false;
+                                if (!top) bar.IndicatorMode = original;
+                            }
+                            return;
+                        }
+                        if (target == "top-bar")
+                            bars.Single(b => ReferenceEquals(VisualTreeHelper.GetParent(b), host)).Value =
+                                double.Parse(value!, System.Globalization.CultureInfo.InvariantCulture);
+                        if (target == "observe")
+                        {
+                            inner.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
+                            {
+                                InnerWheels++;
+                                LastShift = e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift);
+                            }), true);
+                        }
+                        reply.SetResult(new {
+                            top = outer.VerticalOffset, left = inner.HorizontalOffset, maxLeft = inner.ScrollableWidth,
+                            maxTop = outer.ScrollableHeight, x = position.X, y = position.Y, w = inner.ActualWidth,
+                            h = inner.ActualHeight, oy = origin.Y, oh = outer.ActualHeight, innerWheels = InnerWheels,
+                            shift = LastShift, help = AutomationProperties.GetHelpText(inner),
+                            bodyTip = ToolTipService.GetToolTip(inner)?.ToString(),
+                            selectable = Enumerate(inner).OfType<RichTextBlock>().All(b => b.IsTextSelectionEnabled),
+                            bars = bars.Select(b => {
+                                var pt = b.TransformToVisual(root).TransformPoint(new Point());
+                                return new { x = pt.X, y = pt.Y, w = b.ActualWidth, h = b.ActualHeight,
+                                    visible = b.Visibility == Visibility.Visible, value = b.Value,
+                                    top = ReferenceEquals(VisualTreeHelper.GetParent(b), host),
+                                    tip = ToolTipService.GetToolTip(b) is ToolTip tt ? tt.Content?.ToString() :
+                                        ToolTipService.GetToolTip(b)?.ToString() };
+                            }).ToArray()
+                        });
+                    }
+                    else if (action == "reading-shift") {
+                        // Limit synthetic modifier state to this isolated test UI thread's input queue.
+                        if (Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT") != Path.Combine(dir, "local-chat"))
+                            throw new InvalidOperationException("Reading shortcuts require a private workspace.");
+                        if (target == "down") {
+                            var keys = new byte[256];
+                            if (SavedKeys != null || !GetKeyboardState(keys)) throw new InvalidOperationException();
+                            SavedKeys = (byte[])keys.Clone();
+                            keys[0x10] = keys[0xa0] = 128;
+                            if (!SetKeyboardState(keys)) throw new InvalidOperationException();
+                        } else if (SavedKeys != null) {
+                            if (!SetKeyboardState(SavedKeys)) throw new InvalidOperationException();
+                            SavedKeys = null;
+                        }
+                        reply.SetResult(new { shifted = SavedKeys != null });
+                    }
                     else if (action == "text-bounds") {
                         FrameworkElement? text = Enumerate(root).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
                             .FirstOrDefault(item => item.Text == value) as FrameworkElement;
@@ -825,6 +1131,7 @@ public static class StartupHook
                             },
                             Microsoft.UI.Xaml.Controls.Button button => new {
                                 control = "Button", enabled = button.IsEnabled, accessibleName,
+                                canDrag = button.CanDrag, allowDrop = button.AllowDrop,
                                 itemStatus = AutomationProperties.GetItemStatus(button),
                                 // MessageCopyButton is icon-only, so its native tooltip
                                 // is its feedback. Preserve Content for ordinary buttons.
@@ -834,6 +1141,11 @@ public static class StartupHook
                                 isTabStop = button.IsTabStop, tooltip = Tooltip(button),
                                 textArgument = button.GetType().GetProperty("CopyText", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                                     ?.GetValue(button) as string ?? button.Tag as string
+                            },
+                            ListView list => new {
+                                control = "ListView", enabled = list.IsEnabled, accessibleName,
+                                canDrag = list.CanDragItems, canReorder = list.CanReorderItems,
+                                allowDrop = list.AllowDrop, count = list.Items.Count
                             },
                             Microsoft.UI.Xaml.Controls.ComboBox combo => new {
                                 control = "ComboBox", enabled = combo.IsEnabled, expanded = combo.IsDropDownOpen, accessibleName
@@ -993,6 +1305,10 @@ public static class StartupHook
                                 number.Value = double.Parse(value!, System.Globalization.CultureInfo.InvariantCulture); break;
                             case Microsoft.UI.Xaml.Controls.Slider slider:
                                 slider.Value = double.Parse(value!, System.Globalization.CultureInfo.InvariantCulture); break;
+                            case ColorPicker color when value is { Length: 7 } && value[0] == '#':
+                                var rgb = Convert.ToUInt32(value[1..], 16);
+                                color.Color = Windows.UI.Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+                                break;
                             default: throw new InvalidOperationException($"{target} does not accept a value.");
                         }
                         reply.SetResult(true);
@@ -1061,7 +1377,7 @@ public static class StartupHook
                         });
                     }
                     else if (action is "expand" or "collapse") {
-                        var item = visible.First(e => Id(e) == target);
+                        var item = FindInteractive(visible, root, target!);
                         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
                         if (peer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider provider)
                         {
@@ -1100,6 +1416,64 @@ public static class StartupHook
                             .Where(text => text.ActualWidth > 0 && text.ActualHeight > 0)
                             .Select(text => text.Text).Where(text => !string.IsNullOrWhiteSpace(text))
                             .Distinct().ToArray());
+                    }
+                    else if (action == "interaction-state") {
+                        // Exercise the shipped template on an isolated desktop. This is a
+                        // state transition, not a claim of hardware pointer delivery.
+                        var control = visible.OfType<Control>().Single(c => Id(c) == target);
+                        if (!string.IsNullOrEmpty(value) && !VisualStateManager.GoToState(control, value, true))
+                            throw new InvalidOperationException($"No {value} on {target}");
+                        var parts = EnumerateAll(control).Where(e => e.Name is "InteractionTint" or "Grip" or "ContentPresenter")
+                            .GroupBy(e => e.Name).ToDictionary(g => g.Key, g => Math.Round(g.First().Opacity, 3));
+                        reply.SetResult(new { parts, focus = control.FocusState.ToString(), systemFocus = control.UseSystemFocusVisuals });
+                    }
+                    else if (action == "visual-peers") {
+                        // Discover members from the live tree, including dynamically added or unnamed rows.
+                        var controls = visible.OfType<ContentControl>()
+                            .Where(c => c is Button or ListViewItem && c.ActualHeight > 0 && c.ActualWidth > 0);
+                        if (!string.IsNullOrEmpty(value)) {
+                            var selected = controls.Single(c => Id(c) == target);
+                            if (!VisualStateManager.GoToState(selected, value, true))
+                                throw new InvalidOperationException($"No {value} on {target}");
+                        }
+                        string Region(FrameworkElement element) {
+                            for (var p = VisualTreeHelper.GetParent(element); p != null; p = VisualTreeHelper.GetParent(p)) {
+                                if (p is not FrameworkElement parent) continue;
+                                var name = Id(parent);
+                                if (name == "WorkspaceRail") return "rail";
+                                if (name == "LandingTools") return "landing";
+                                if (name == "ExpandedEditorOverlay") return "expanded";
+                                if (name.EndsWith("ComposerSurface", StringComparison.Ordinal)) return "composer";
+                                if (name.EndsWith("CommandSurface", StringComparison.Ordinal)) return "footer";
+                            }
+                            return "";
+                        }
+                        double Left(FrameworkElement e) => e.TransformToVisual(root).TransformPoint(new Point(0, 0)).X;
+                        double Inset(FrameworkElement element) {
+                            for (var p = VisualTreeHelper.GetParent(element); p != null; p = VisualTreeHelper.GetParent(p))
+                                if (p is Grid { Name: "ModePill" } pill) return pill.Padding.Left;
+                            return 0;
+                        }
+                        reply.SetResult(controls.Select(c => {
+                            var parts = Enumerate(c).Where(e => e.ActualHeight > 0 && e.ActualWidth > 0).ToList();
+                            var icons = parts.OfType<FontIcon>().ToList();
+                            var text = parts.OfType<TextBlock>().FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.Text)
+                                && !t.FontFamily.Source.Contains("Icons") && !t.FontFamily.Source.Contains("MDL2"));
+                            var icon = icons.FirstOrDefault();
+                            var layers = EnumerateAll(c).Where(e => e.Name is "Sheen" or "Inset" or "InteractionTint")
+                                .GroupBy(e => e.Name).ToDictionary(g => g.Key, g => Math.Round(g.First().Opacity, 3));
+                            return new {
+                                id = Id(c), region = Region(c), x = Left(c), w = c.ActualWidth,
+                                y = c.TransformToVisual(root).TransformPoint(new Point(0, 0)).Y, h = c.ActualHeight,
+                                label = text?.Text ?? "", textX = text == null ? (double?)null : Left(text),
+                                icons = icons.Select(i => i.Glyph).ToArray(),
+                                iconX = icon == null ? (double?)null : Left(icon) + icon.ActualWidth / 2,
+                                centered = c.Content is FrameworkElement { HorizontalAlignment: HorizontalAlignment.Center }
+                                    || (c.Content is StackPanel && c.HorizontalContentAlignment == HorizontalAlignment.Center),
+                                groupInset = Inset(c),
+                                layers, status = AutomationProperties.GetItemStatus(c)
+                            };
+                        }).ToArray());
                     }
                     else if (action == "rail-guidance") {
                         string? Tip(FrameworkElement element) => Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(element) switch
@@ -1175,8 +1549,17 @@ public static class StartupHook
                         });
                     }
                     else if (action == "selected") {
-                        var item = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
-                            .First(e => Id(e) == target);
+                        // The welcome page has no persistent session bar. Observe its
+                        // real selection without treating that hidden control as clickable.
+                        var candidates = target is "SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker" or "HanhuaKind" or "HanhuaEngine" ? EnumerateAll(root) : InteractiveElements(visible, root);
+                        var item = candidates.OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
+                            .FirstOrDefault(e => Id(e) == target);
+                        // The initially collapsed welcome toolbar may have no visual
+                        // children until the first conversation has been opened.
+                        if (item is null && target is ("SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker"))
+                            item = EnumerateAll(root).First(e => e.GetType().Name == "MainPage")
+                                .FindName(target) as Microsoft.UI.Xaml.Controls.Primitives.Selector;
+                        if (item is null) throw new InvalidOperationException($"Selection unavailable for {target}");
                         var selected = item.SelectedItem;
                         var title = selected?.GetType().GetProperty("Title")?.GetValue(selected)?.ToString()
                             ?? selected?.ToString();
@@ -1187,12 +1570,6 @@ public static class StartupHook
                             selectedElementId = selected is FrameworkElement selectedElement ? Id(selectedElement) : null
                         });
                     }
-                    else if (action == "video-position") {
-                        var preview = visible.OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>().First(e => Id(e) == target);
-                        var session = preview.MediaPlayer!.PlaybackSession;
-                        reply.SetResult(new { seconds = session.Position.TotalSeconds,
-                            state = session.PlaybackState.ToString(), duration = session.NaturalDuration.TotalSeconds });
-                    }
                     else if (action == "video-review") {
                         var dialog = InteractiveElements(visible,root).OfType<ContentDialog>()
                             .FirstOrDefault(e=>Id(e)=="VideoReviewDialog");
@@ -1201,8 +1578,16 @@ public static class StartupHook
                             .Select(e=>new { id=Id(e), name=Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(e) }).ToArray();
                         reply.SetResult(new { open=dialog!=null, title=dialog?.Title?.ToString(), points });
                     }
+                    else if (action == "video-position") {
+                        var element = (MediaPlayerElement)FindInteractive(visible,root,target!);
+                        var player = element.MediaPlayer ?? throw new InvalidOperationException("No media player.");
+                        var session = player.PlaybackSession;
+                        reply.SetResult(new { seconds = session.Position.TotalSeconds,
+                            state = session.PlaybackState.ToString(), duration = session.NaturalDuration.TotalSeconds, nativeBar = element.AreTransportControlsEnabled,
+                            width = session.NaturalVideoWidth, height = session.NaturalVideoHeight, muted = player.IsMuted });
+                    }
                     else if (action == "video-pause-at") {
-                        var preview = visible.OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>()
+                        var preview = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>()
                             .First(e => Id(e) == target);
                         var player = preview.MediaPlayer ?? throw new InvalidOperationException("No player");
                         var position = TimeSpan.FromSeconds(double.Parse(value!, System.Globalization.CultureInfo.InvariantCulture));
@@ -1214,7 +1599,7 @@ public static class StartupHook
                             state = session.PlaybackState.ToString(), duration = session.NaturalDuration.TotalSeconds });
                     }
                     else if (action == "playback") {
-                        var preview = visible.OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>()
+                        var preview = InteractiveElements(visible, root).OfType<Microsoft.UI.Xaml.Controls.MediaPlayerElement>()
                             .First(e => Id(e) == target);
                         var player = preview.MediaPlayer
                             ?? throw new InvalidOperationException($"{target} has no media player");
@@ -1242,11 +1627,13 @@ public static class StartupHook
                             advanced = after > before
                         });
                     }
-                    else if (action is "capture" or "capture-element" or "capture-dialog") {
+                    else if (action is "capture" or "capture-element" or "capture-dialog" or "capture-overlay") {
                         // On a private desktop PrintWindow can return only the border or a
                         // previous dialog. Render the actual XAML element read by this probe.
                         FrameworkElement surface = action switch {
                             "capture-element" => FindInteractive(visible, root, target!),
+                            "capture-overlay" => InteractiveElements(visible, root).First(e =>
+                                e.IsLoaded && e.ActualHeight > 0 && (e.GetType().Name == target || (target == "ContentDialog" && e is ContentDialog))),
                             "capture-dialog" => InteractiveElements(visible, root).OfType<ContentDialog>()
                                 .First(d => d.IsLoaded && d.ActualHeight > 0 &&
                                     (!string.IsNullOrEmpty(d.PrimaryButtonText) || !string.IsNullOrEmpty(d.CloseButtonText))),
@@ -1264,7 +1651,26 @@ public static class StartupHook
                         encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
                             (uint)frame.PixelWidth,(uint)frame.PixelHeight,96,96,data);
                         await encoder.FlushAsync();
-                        if (action == "capture" || (action == "capture-dialog" && target != "details")) reply.SetResult(true);
+                        if (action == "capture-overlay") {
+                            var host = (Control)surface;
+                            var actions = Enumerate(surface).OfType<Button>()
+                                .Where(b => b.Name is "PrimaryButton" or "SecondaryButton" or "CloseButton")
+                                .Where(b => b.ActualWidth > 0 && b.ActualHeight > 0 && b.Visibility == Visibility.Visible)
+                                .Select(b => {
+                                    var rect = b.TransformToVisual(surface).TransformBounds(new Rect(0, 0, b.ActualWidth, b.ActualHeight));
+                                    return new { id=b.Name, text=b.Content?.ToString(), x=rect.X, y=rect.Y, w=rect.Width, h=rect.Height,
+                                        size=b.FontSize, enabled=b.IsEnabled, focus=b.UseSystemFocusVisuals,
+                                        clipped=EnumerateAll(b).OfType<TextBlock>().Any(label => label.IsTextTrimmed
+                                            || label.ActualWidth > b.ActualWidth + 1 || label.ActualHeight > b.ActualHeight + 1) };
+                                }).ToArray();
+                            reply.SetResult(new { width=host.ActualWidth, height=host.ActualHeight, actions,
+                                defaultButton=(host as ContentDialog)?.DefaultButton.ToString(),
+                                itemSize=Enumerate(host).OfType<MenuFlyoutItem>().FirstOrDefault()?.FontSize,
+                                fieldSize=Enumerate(host).OfType<TextBox>().FirstOrDefault(b =>
+                                    Id(b) is "VideoStoryboardAction_1" or "IndependentDraft" or "VideoGenerationPresetName")?.FontSize,
+                                theme=host.ActualTheme.ToString(), title=(host as ContentDialog)?.Title?.ToString() });
+                        }
+                        else if (action == "capture" || (action == "capture-dialog" && target != "details")) reply.SetResult(true);
                         else reply.SetResult(new { width = surface.ActualWidth, height = surface.ActualHeight,
                             title = (surface as ContentDialog)?.Title?.ToString() });
                     } else throw new ArgumentException(action);
@@ -1283,6 +1689,159 @@ public static class StartupHook
             File.WriteAllText(Path.Combine(dir,"reply.tmp"),JsonSerializer.Serialize(result));
             File.Move(Path.Combine(dir,"reply.tmp"),Path.Combine(dir,"reply.json"),true);
         }
+    }
+
+    private static IReadOnlyList<(string Id, Window Window)> OpenReviewWindows()
+    {
+        var type = Assembly.GetEntryAssembly()?.GetType("QwenLocalChat_WinUI.ReviewWindow");
+        var open = type?.GetField("Open", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null)
+            as IEnumerable;
+        if (open is null) return [];
+        var result = new List<(string Id, Window Window)>();
+        foreach (var pair in open)
+        {
+            var pairType = pair?.GetType();
+            var id = pairType?.GetProperty("Key")?.GetValue(pair)?.ToString();
+            var window = pairType?.GetProperty("Value")?.GetValue(pair) as Window;
+            if (!string.IsNullOrWhiteSpace(id) && window is not null) result.Add((id, window));
+        }
+        return result;
+    }
+
+    private static (Window Window, FrameworkElement Root) ReviewRoot(string id)
+    {
+        var found = OpenReviewWindows().FirstOrDefault(item => item.Id == id);
+        if (found.Window?.Content is not FrameworkElement root)
+            throw new InvalidOperationException($"No open native review window named {id}.");
+        return (found.Window, root);
+    }
+
+    private static (string WindowId, string ElementId) SplitReviewTarget(string target)
+    {
+        var parts = target.Split('|', 2);
+        if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
+            throw new ArgumentException("Review element target must be windowId|automationId.");
+        return (parts[0], parts[1]);
+    }
+
+    private static FrameworkElement ReviewElement(FrameworkElement root, string target)
+    {
+        var matches = Enumerate(root).Where(element => Id(element) == target && element.IsLoaded
+            && element.Visibility == Visibility.Visible && element.ActualWidth > 0 && element.ActualHeight > 0).ToArray();
+        if (matches.Length != 1) throw new InvalidOperationException($"Expected one visible review control {target}, found {matches.Length}.");
+        return matches[0];
+    }
+
+    private static object ReviewInfo(FrameworkElement item)
+    {
+        object? selected = item switch {
+            ListView table => table.SelectedItem is null ? null : SelectionKey(table.SelectedItem),
+            ComboBox combo => combo.SelectedItem?.ToString(),
+            _ => null
+        };
+        var text = item switch {
+            TextBox box => box.Text,
+            TextBlock block => block.Text,
+            ComboBox combo => combo.SelectedItem?.ToString(),
+            Button button => button.Content?.ToString(),
+            _ => null
+        };
+        var rows = item is ListView list
+            ? list.Items.Cast<object>().Select(row => new { id = SelectionKey(row), values = row.GetType().GetProperty("Values")?.GetValue(row) }).ToArray()
+            : null;
+        return new { id = Id(item), control = item.GetType().Name, enabled = item is not Control control || control.IsEnabled,
+            readOnly = item is TextBox editable && editable.IsReadOnly, fontSize = (item as Control)?.FontSize, text, selected, rows };
+    }
+
+    private static async Task CaptureReviewAsync(FrameworkElement surface, string output)
+    {
+        var frame = new RenderTargetBitmap();
+        await frame.RenderAsync(surface);
+        var buffer = await frame.GetPixelsAsync();
+        var data = new byte[buffer.Length];
+        using var reader = DataReader.FromBuffer(buffer);
+        reader.ReadBytes(data);
+        using var file = File.Create(output);
+        using var stream = file.AsRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)frame.PixelWidth, (uint)frame.PixelHeight, 96, 96, data);
+        await encoder.FlushAsync();
+    }
+
+    private static async Task ReviewWindowRequestAsync(string action, string target, string? value, string dir,
+        TaskCompletionSource<object> reply)
+    {
+        if (action == "review-windows")
+        {
+            reply.SetResult(OpenReviewWindows().Select(item => new {
+                id = item.Id, title = item.Window.Title, visible = item.Window.AppWindow.IsVisible,
+                hwnd = WinRT.Interop.WindowNative.GetWindowHandle(item.Window).ToInt64(),
+                width = (item.Window.Content as FrameworkElement)?.ActualWidth,
+                height = (item.Window.Content as FrameworkElement)?.ActualHeight
+            }).ToArray());
+            return;
+        }
+        if (action is "review-rects" or "review-capture" or "review-close" or "review-resize" or "review-dialog")
+        {
+            var (window, root) = ReviewRoot(target);
+            if (action == "review-close") { window.Close(); reply.SetResult(true); return; }
+            if (action == "review-resize")
+            {
+                var scale = root.XamlRoot.RasterizationScale;
+                window.AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(int.Parse(value!) * scale), (int)(685 * scale)));
+                reply.SetResult(true);
+                return;
+            }
+            if (action == "review-dialog")
+            {
+                var dialog = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                    .SelectMany(popup => Enumerate(popup.Child)).OfType<ContentDialog>().FirstOrDefault();
+                if (dialog != null && value is "accept" or "cancel")
+                {
+                    var name = value == "accept" ? "PrimaryButton" : "CloseButton";
+                    var button = Enumerate(dialog).OfType<Button>().Single(b => b.Name == name);
+                    ActivateInteractive(button, dialog, name);
+                }
+                reply.SetResult(new { open = dialog != null, title = dialog?.Title?.ToString() });
+                return;
+            }
+            if (action == "review-capture") {
+                var name = $"review-{target}.png";
+                await CaptureReviewAsync(root, Path.Combine(dir, name));
+                reply.SetResult(new { file = name, width = root.ActualWidth, height = root.ActualHeight });
+                return;
+            }
+            object Bounds(FrameworkElement element)
+            {
+                var point = element.TransformToVisual(root).TransformPoint(new Point());
+                return new { x = point.X, y = point.Y, w = element.ActualWidth, h = element.ActualHeight, control = element.GetType().Name, text = (element as Button)?.Content as string };
+            }
+            var bounds = Enumerate(root).Where(element => element.IsLoaded && element.ActualWidth > 0 && element.ActualHeight > 0)
+                .Select(element => new { id = Id(element), bounds = Bounds(element) }).Where(item => item.id.StartsWith("Review", StringComparison.Ordinal) && !item.id.StartsWith("ReviewRow_", StringComparison.Ordinal))
+                .ToDictionary(item => item.id, item => item.bounds);
+            reply.SetResult(new { title = window.Title, scale = root.XamlRoot.RasterizationScale, width = root.ActualWidth, height = root.ActualHeight, bounds });
+            return;
+        }
+        var (windowId, elementId) = SplitReviewTarget(target);
+        var (_, reviewRoot) = ReviewRoot(windowId);
+        var item = ReviewElement(reviewRoot, elementId);
+        if (action == "review-info") { reply.SetResult(ReviewInfo(item)); return; }
+        if (action == "review-click") { ActivateInteractive(item, reviewRoot, elementId); reply.SetResult(ReviewInfo(item)); return; }
+        if (action == "review-set")
+        {
+            if (item is TextBox textBox) textBox.Text = value ?? "";
+            else if (item is ComboBox combo) combo.SelectedItem = combo.Items.Cast<object>().FirstOrDefault(choice => string.Equals(choice?.ToString(), value, StringComparison.Ordinal));
+            else throw new InvalidOperationException($"{elementId} does not accept text.");
+            reply.SetResult(ReviewInfo(item)); return;
+        }
+        if (action == "review-select")
+        {
+            if (item is not ListView list) throw new InvalidOperationException($"{elementId} is not a ListView.");
+            list.SelectedItem = list.Items.Cast<object>().FirstOrDefault(row => SelectionKey(row) == value)
+                ?? throw new InvalidOperationException($"No review row {value}.");
+            reply.SetResult(ReviewInfo(item)); return;
+        }
+        throw new ArgumentException(action);
     }
 
     private static string ReadInlines(InlineCollection elements) =>
@@ -1593,6 +2152,7 @@ public static class StartupHook
             ?? tag.ToString(),
         string key => key,
         _ => item.GetType().GetProperty("Id")?.GetValue(item)?.ToString()
+            ?? item.GetType().GetProperty("Display")?.GetValue(item)?.ToString()
     };
 
     private static string Id(FrameworkElement e)

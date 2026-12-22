@@ -32,7 +32,8 @@ public static class HanhuaProgress
                 ReadString(root, "outcome"),
                 ReadInt(root, "image_pages"),
                 raw,
-                true);
+                true,
+                ReadString(root, "review_state"));
         }
         catch (JsonException)
         {

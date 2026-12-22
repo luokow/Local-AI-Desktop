@@ -199,6 +199,63 @@ public sealed partial class ConversationSessionWorkspace
     private readonly List<ConversationSession> _sessions = [];
     private string _activeId = string.Empty;
     private SessionSortMode _sortMode = SessionSortMode.CreatedDesc;
+    private readonly List<ConversationSessionWorkspace> _windows;
+    private ConversationSession? _initialPlaceholder;
+
+    public ConversationSessionWorkspace() => _windows = [this];
+
+    // All views are owned by one UI dispatcher. Keep one ordered set of sessions
+    // and rules, but never make two editors responsible for the same draft.
+    private ConversationSessionWorkspace(ConversationSessionWorkspace owner)
+    {
+        _windows = owner._windows;
+        _sessions = owner._sessions;
+        _chatRules = owner._chatRules;
+        _sortMode = owner._sortMode;
+        var fresh = _initialPlaceholder = ConversationSession.Create();
+        _sessions.Insert(0, fresh);
+        _activeId = fresh.Id;
+        _windows.Add(this);
+        ApplySort();
+    }
+
+    public ConversationSessionWorkspace CreateWindowView() => new(this);
+
+    // Opening and closing a window without touching its initial empty input
+    // must not displace a saved draft or add a blank entry to the user's history.
+    private ConversationSession? UntouchedPlaceholder()
+    {
+        if (_initialPlaceholder is not { } item) return null;
+        if (item.IsDefaultTitle && item.History.Count == 0 && item.Transcript.Count == 0
+            && item.DraftInput.Length == 0 && item.DraftAttachmentPaths.Count == 0 && item.DraftReference is null
+            && item.Manuscript == null && item.TaskProgress == null && item.RetryEdit == null && item.LongFormPlan == null
+            && item.PendingRecoveries.Count == 0 && item.SkippedRuleIds.Count == 0 && item.Revisions.Count == 0
+            && item.SystemInstruction.Length == 0 && item.Project.Length == 0 && item.ReviewedCorrection == null)
+            return item;
+        _initialPlaceholder = null;
+        return null;
+    }
+
+    internal (string ActiveId, IReadOnlyList<ConversationSession> Sessions) ForPersistence()
+    {
+        if (_windows.Count < 2) return (Active.Id, Sessions);
+        var unused = _windows.Select(view => view.UntouchedPlaceholder()).OfType<ConversationSession>().ToHashSet();
+        var saved = _sessions.Where(session => !unused.Contains(session)).ToArray();
+        if (saved.Length == 0) return (Active.Id, Sessions);
+        var active = !unused.Contains(Active) ? Active : _windows.Select(view => view.Active)
+            .FirstOrDefault(session => !unused.Contains(session)) ?? saved[0];
+        return (active.Id, saved);
+    }
+
+    public void ReleaseWindowView()
+    {
+        if (UntouchedPlaceholder() is { } unused && !OpenInAnotherWindow(unused.Id) && _sessions.Count > 1)
+            _sessions.Remove(unused);
+        _windows.Remove(this);
+    }
+
+    private bool OpenInAnotherWindow(string id)
+        => _windows.Any(editor => editor != this && editor._activeId == id);
 
     public IReadOnlyList<ConversationSession> Sessions => _sessions;
 
@@ -208,7 +265,7 @@ public sealed partial class ConversationSessionWorkspace
         set
         {
             if (_sortMode == value) return;
-            _sortMode = value;
+            foreach (var window in _windows) window._sortMode = value;
             ApplySort();
         }
     }
@@ -286,6 +343,7 @@ public sealed partial class ConversationSessionWorkspace
         session = _sessions.FirstOrDefault(s => s.Id == id)!;
         if (session is null) return false;
         if (session.Id == _activeId) return true;
+        if (OpenInAnotherWindow(session.Id)) return false;
         captureActive(Active);
         _activeId = session.Id;
         return true;
@@ -300,8 +358,16 @@ public sealed partial class ConversationSessionWorkspace
         if (index < 0) return false;
         _sessions.RemoveAt(index);
         var nextIndex = Math.Min(index, _sessions.Count - 1);
-        _activeId = _sessions[nextIndex].Id;
-        nextActive = Active;
+        var candidate = _sessions.Skip(nextIndex).Concat(_sessions.Take(nextIndex))
+            .FirstOrDefault(item => !OpenInAnotherWindow(item.Id));
+        if (candidate is null)
+        {
+            candidate = ConversationSession.Create();
+            _sessions.Insert(0, candidate);
+            ApplySort();
+        }
+        _activeId = candidate.Id;
+        nextActive = candidate;
         return true;
     }
 

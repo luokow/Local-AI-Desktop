@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.Storage.Pickers;
 using QwenLocalChat.Core;
@@ -13,6 +14,7 @@ internal static class AppearanceController
 {
     private static AppearanceStore? _store;
     private static string? _loadedRoot;
+    internal static string? CurrentRoot => _loadedRoot;
     private static AppearanceStore Store => _store ?? throw new InvalidOperationException(UiLanguage.Pick("外观设置尚未加载。", "Appearance settings have not loaded."));
 
     public static AppearancePreferences Current { get; private set; } = new();
@@ -43,13 +45,40 @@ internal static class AppearanceController
         Changed?.Invoke();
     }
 
+    internal static IReadOnlyList<AppearanceOption> GalleryStyles(AppearancePreferences preferences)
+    {
+        var styles = preferences.ManageableAppearances;
+        // The initial gallery follows the study. Custom ordering always wins.
+        return preferences.StyleOrder.Length != 0 ? styles : styles.OrderBy(style => style.Id switch
+        {
+            "folio" => 0, "cinema" => 1, "pine" => 2, "orbit" => 3, _ => 4
+        }).ToList();
+    }
+
+    public static void MoveStyle(string source, string target)
+    {
+        var preferences = Current;
+        if (preferences.StyleOrder.Length == 0)
+            preferences = preferences with { StyleOrder = GalleryStyles(preferences).Select(item => item.Id).ToArray() };
+        Commit(preferences.MoveStyle(source, target));
+    }
+    public static void ResetStyleOrder() => Commit(Current with { StyleOrder = [] });
     public static void SelectPreset(string id) => Commit(Current.SelectPreset(id));
     public static void SelectArtwork(string id) => Commit(Current.WithImage(id, Current.Placement));
+    public static void SetArtworkVisible(bool visible) => Commit(Current.SetArtworkVisible(visible));
     public static void SetPlacement(string placement) => Commit(Current.WithImage(Current.ArtworkId, placement));
     public static void SetWorkspaceArtwork(string workspace, string artworkId, string placement, double opacity)
         => Commit(Current.SetWorkspaceArtwork(workspace, artworkId, placement, opacity));
     public static void SetPageText(string workspace, WorkspacePageText? text)
         => Commit(Current.WithPageText(workspace, text));
+    // Save both parts together, so a failed write cannot leave half a home edit applied.
+    public static void SaveWorkspaceHome(AppearancePreferences original, AppearancePreferences edited)
+    {
+        if (!ReferenceEquals(original, Current))
+            throw new InvalidOperationException(UiLanguage.Pick("外观已变化，请重新打开编辑。", "Appearance changed. Reopen the editor."));
+        Commit(edited);
+    }
+
     public static void ClearWorkspaceArtwork(string workspace) => Commit(Current.ClearWorkspaceArtwork(workspace));
     public static void SetCustomColors(AppearanceColors colors) => Commit(Current.WithColors(colors));
     public static void SaveCombination(string name) => Commit(Current.SaveCombination(name));
@@ -99,50 +128,52 @@ internal static class AppearanceController
         return null;
     }
 
-    // Decode local files from a stream so a packaged app can show its own copy outside ms-appx.
+    // The four hand-painted 2:1 banners use transparent margins as part of their
+    // composition. Preserve their complete silhouette in the welcome-stage frame;
+    // legacy themes and user images keep their established crop behavior.
+    public static Stretch ArtworkStretch(string id) =>
+        AppearanceCatalog.Presets.Any(preset => preset.ArtworkId == id)
+            ? Stretch.Uniform
+            : Stretch.UniformToFill;
+
     public static BitmapImage? ArtworkBitmap(string id, int decodeWidth)
-    {
-        if (ArtworkUri(id) is not { } uri) return null;
-        var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth };
-        if (!uri.IsFile)
-        {
-            bitmap.UriSource = uri;
-            return bitmap;
-        }
-        try
-        {
-            using var file = File.OpenRead(uri.LocalPath);
-            using var source = file.AsRandomAccessStream();
-            bitmap.SetSource(source);
-            return bitmap;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
-        {
-            Warning = UiLanguage.Pick("图片无法读取，请重新上传。", "Could not read the image. Import it again.");
-            return null;
-        }
-    }
+        => CreateBitmap(ArtworkUri(id), decodeWidth, isIcon: false);
 
     public static BitmapImage? IconBitmap(string id, int decodeWidth)
+        => CreateBitmap(IconUri(id), decodeWidth, isIcon: true);
+
+    internal static event Action? ImageReadFailed;
+
+    private static BitmapImage? CreateBitmap(Uri? uri, int decodeWidth, bool isIcon)
     {
-        if (IconUri(id) is not { } uri) return null;
+        if (uri is null) return null;
         var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth };
-        if (!uri.IsFile)
-        {
+        if (uri.IsFile)
+            _ = DecodeLocalAsync(bitmap, uri.LocalPath, isIcon, Current);
+        else
             bitmap.UriSource = uri;
-            return bitmap;
-        }
+        return bitmap;
+    }
+
+    private static async Task DecodeLocalAsync(BitmapImage bitmap, string path, bool isIcon, AppearancePreferences selection)
+    {
+        // SetSource can pump a nested XAML layout while the gallery is loading.
+        // Each request owns its bitmap, so a late completion can't replace a newer selection.
         try
         {
-            using var file = File.OpenRead(uri.LocalPath);
+            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             using var source = file.AsRandomAccessStream();
-            bitmap.SetSource(source);
-            return bitmap;
+            await bitmap.SetSourceAsync(source);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or System.Runtime.InteropServices.COMException or InvalidOperationException or NotSupportedException)
         {
-            Warning = UiLanguage.Pick("标识无法读取，请重新上传。", "Could not read the icon. Import it again.");
-            return null;
+            if (!ReferenceEquals(Current, selection)) return;
+            Warning = isIcon
+                ? UiLanguage.Pick("标识无法读取，请重新上传。", "Could not read the icon. Import it again.")
+                : UiLanguage.Pick("图片无法读取，请重新上传。", "Could not read the image. Import it again.");
+            ImageReadFailed?.Invoke();
         }
     }
 

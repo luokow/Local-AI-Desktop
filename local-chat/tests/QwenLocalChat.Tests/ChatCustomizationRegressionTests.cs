@@ -9,7 +9,11 @@ internal static class ChatCustomizationRegressionTests
         try
         {
             var starters = new StarterModuleStore(root);
+            Require(StarterCatalog.Defaults.Select(item => item.Name).SequenceEqual(["续写小说", "润色文稿", "写视频提示词"]),
+                "a new shortcut library must start with the writing, polish and video-prompt defaults");
             var custom = starters.Save(null, "拜访复盘", "只按原文整理。");
+            Require(starters.Load(out _).First().Id == custom.Id,
+                "a custom shortcut without a manual order must lead the unpinned default display");
             starters.SetPinned(custom.Id, true);
             var reloaded = new StarterModuleStore(root).Load(out _);
             Require(reloaded[0].Id == custom.Id && reloaded[0].Pinned, "pinned starter must remain first after reload");
@@ -37,6 +41,48 @@ internal static class ChatCustomizationRegressionTests
             var legacyItems = new StarterModuleStore(legacyRoot).Load(out _).Select(item => item.Id).ToArray();
             Require(legacyItems.SequenceEqual(StarterCatalog.Defaults.Select(item => item.Id)),
                 "older starter data without an explicit order must retain the built-in default order");
+
+            var upgradedRoot = Path.Combine(root, "upgraded");
+            Directory.CreateDirectory(upgradedRoot);
+            const string upgradedCustomId = "custom-0123456789abcdef0123456789abcdef";
+            File.WriteAllText(Path.Combine(upgradedRoot, "starter-modules.json"),
+                "{\"Version\":1,\"BuiltIns\":{\"organize\":{\"Name\":\"旧小说模板\",\"Prompt\":\"保留的旧提示词\",\"Removed\":false,\"Pinned\":false}},\"Custom\":[{\"Id\":\""
+                + upgradedCustomId + "\",\"Name\":\"我的常用项\",\"Prompt\":\"保留的自定义提示词\",\"Pinned\":false}],\"Order\":[\"organize\",\"polish\",\"compare\",\""
+                + upgradedCustomId + "\"]}");
+            var upgradedItems = new StarterModuleStore(upgradedRoot).Load(out _).ToArray();
+            Require(upgradedItems.Select(item => item.Id).SequenceEqual(["organize", "polish", "compare", upgradedCustomId]),
+                "an explicit legacy order must not be reprioritized during the default upgrade");
+            Require(upgradedItems[0].Name == "旧小说模板" && upgradedItems[0].Prompt == "保留的旧提示词"
+                && upgradedItems[^1].Name == "我的常用项" && upgradedItems[^1].Prompt == "保留的自定义提示词",
+                "saved built-in and custom values must remain unchanged during the default upgrade");
+
+            var existingRoot = Path.Combine(root, "same-name");
+            Directory.CreateDirectory(existingRoot);
+            string config = Path.Combine(existingRoot, "starter-modules.json");
+            const string oldState = """
+                {"Version":1,"BuiltIns":{"organize":{"Name":"我的整理","Pinned":true},"compare":{"Prompt":"按旧表对比。"}},"Custom":[{"Id":"custom-0123456789abcdef0123456789abcdef","Name":"续写小说","Prompt":"按我的风格续写。"}]}
+                """;
+            File.WriteAllText(config, oldState);
+            var existing = new StarterModuleStore(existingRoot);
+            var prior = existing.Load(out var priorWarning);
+            Require(priorWarning == null && File.ReadAllText(config) == oldState
+                && prior[0].Id == "organize" && prior[0].Name == "我的整理" && prior[0].Prompt.Contains("只按原文整理")
+                && prior.Single(s => s.Id == "compare").Name == "比较方案"
+                && prior.Single(s => s.Id == upgradedCustomId).Prompt == "按我的风格续写。",
+                "older shortcut edits must keep their original meaning and survive new names without rewriting the library");
+            existing.SetPinned(upgradedCustomId, true);
+            var oldAgain = new StarterModuleStore(existingRoot).Load(out var reloadWarning);
+            Require(reloadWarning == null && oldAgain.Single(s => s.Id == upgradedCustomId).Pinned
+                && oldAgain.Single(s => s.Id == "compare").Prompt == "按旧表对比。",
+                "older library must remain writable across restart");
+            var conflict = Path.Combine(root, "conflict");
+            Directory.CreateDirectory(conflict);
+            File.WriteAllText(Path.Combine(conflict, "starter-modules.json"), oldState.Replace("我的整理", "整理笔记").Replace("续写小说", "写视频提示词"));
+            var collision = new StarterModuleStore(conflict).Load(out var conflictWarning);
+            Require(conflictWarning == null && collision.Any(s => s.Id == upgradedCustomId && s.Name == "写视频提示词"),
+                "a pre-existing user video shortcut must not make the whole library unreadable");
+            Require(new StarterModuleStore(root).Load(out _).Any(s => s.Id == "organize" && s.Name == "续写小说"),
+                "new libraries must retain their creative defaults after saving and reloading");
 
             var presets = new ChatInstructionPresetStore(root);
             var saved = presets.Save("按原文", "只按原文列出待办。");

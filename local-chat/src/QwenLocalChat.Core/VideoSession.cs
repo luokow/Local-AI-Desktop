@@ -20,7 +20,8 @@ public sealed record VideoSessionSnapshot(
     string? ExtraSound = null,
     string? ExtraMusic = null,
     string? ExtraIdentity = null,
-    string? AssembledOverride = null);
+    string? AssembledOverride = null,
+    VideoStoryboardDraft? StoryboardDraft = null);
 
 /// <summary>
 /// One video window: prompt/media draft, last clip, and job overrides.
@@ -53,6 +54,11 @@ public sealed partial class VideoSession
     public string ExtraMusic { get; set; } = "";
     public string ExtraIdentity { get; set; } = "";
     public string? AssembledOverride { get; set; }
+    public VideoStoryboardDraft? StoryboardDraft { get; set; }
+    // This is deliberately separate from DraftSourceId: the latter identifies a
+    // video take used for continuation, while this keeps an exact chat snapshot
+    // that was explicitly handed off into a new video draft.
+    public ChatReference? DraftChatSource { get; set; }
     // Only explicit tags in a draft are pinned. Automatically inserted alignment headers follow the selected frames.
     public Dictionary<string, string>? PromptTagSources { get; set; }
 
@@ -103,6 +109,7 @@ public sealed partial class VideoSession
         ExtraMusic = snapshot.ExtraMusic ?? "";
         ExtraIdentity = snapshot.ExtraIdentity ?? "";
         AssembledOverride = EmptyToNull(snapshot.AssembledOverride);
+        StoryboardDraft = snapshot.StoryboardDraft;
         UpdatedAt = DateTimeOffset.Now;
         if (Title is EmptyTitle or "")
             Title = SuggestTitle(LastPrompt ?? DraftPrompt);
@@ -111,6 +118,8 @@ public sealed partial class VideoSession
     public void ClearWindow()
     {
         DraftPrompt = string.Empty;
+        StoryboardDraft = null;
+        DraftChatSource = null;
         ConditioningMode = VideoMediaCapabilities.ToId(VideoConditioningMode.Text);
         FirstFramePath = null;
         LastFramePath = null;

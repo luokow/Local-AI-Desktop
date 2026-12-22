@@ -10,8 +10,19 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <x:Double x:Key="MaterialDetailOpacity">1</x:Double>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <x:Double x:Key="MaterialDetailOpacity">0</x:Double>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
             <FontFamily x:Key="ProductInterfaceFontFamily">Microsoft YaHei UI</FontFamily>
             <local:ReadingTypography x:Key="ReadingTypeScale" />
+            <DataTemplate x:Key="ReviewRowTemplate">
+                <local:ReviewRowPresenter HorizontalAlignment="Stretch" />
+            </DataTemplate>
             <DataTemplate x:Key="TranscriptPreviewTextTemplate">
                 <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxLines="5" TextTrimming="CharacterEllipsis"
                            FontSize="14" LineHeight="20" />
@@ -29,11 +40,18 @@
             <SolidColorBrush x:Key="RailBrush" Color="#183C35" />
             <SolidColorBrush x:Key="RailTextBrush" Color="#FCF7E8" />
             <SolidColorBrush x:Key="RailSecondaryTextBrush" Color="#BCD2C3" />
-            <SolidColorBrush x:Key="RailSelectedBrush" Color="#345D52" />
+            <SolidColorBrush x:Key="RailSelectedBrush" Color="#406457" />
+            <SolidColorBrush x:Key="RailCommandBrush" Color="#12FCF7E8" />
+            <SolidColorBrush x:Key="RailCommandEdgeBrush" Color="#24FCF7E8" />
             <SolidColorBrush x:Key="RailDividerBrush" Color="#3A584D" />
             <SolidColorBrush x:Key="RailActionBrush" Color="#DBE9CF" />
-            <SolidColorBrush x:Key="RailActionTextBrush" Color="#203F34" />
             <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFEFA" />
+            <SolidColorBrush x:Key="StarterFillBrush" Color="#FFFEFA" />
+            <SolidColorBrush x:Key="StudioMatBrush" Color="#FDFBF5" />
+            <SolidColorBrush x:Key="WorkspacePanelBrush" Color="#FFFEFA" />
+            <SolidColorBrush x:Key="WorkspaceRuleBrush" Color="#D9DED2" />
+            <SolidColorBrush x:Key="ChoiceTrackBrush" Color="#E5E5E5" />
+            <SolidColorBrush x:Key="ChoiceSelectedBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="RaisedBrush" Color="#FDFBF5" />
             <SolidColorBrush x:Key="BorderBrush" Color="#D9DED2" />
             <SolidColorBrush x:Key="StrongBorderBrush" Color="#B8C5B8" />
@@ -47,7 +65,28 @@
             <SolidColorBrush x:Key="PrimaryActionBorderBrush" Color="#24624F" />
             <SolidColorBrush x:Key="ReadingEdgeBrush" Color="#D9DED2" />
             <SolidColorBrush x:Key="ComposerSurfaceBrush" Color="#FFFEFA" />
+            <!-- The native brush replaces its backdrop with the palette's opaque
+                 color when transparency is unavailable. Highlights never cover text. -->
+            <AcrylicBrush x:Key="InputMaterial" TintColor="#FFFEFA" TintOpacity=".88"
+                          TintLuminosityOpacity=".86" TintTransitionDuration="0:0:0" FallbackColor="#FFFEFA" />
+            <AcrylicBrush x:Key="RailMaterial" TintColor="#183C35" TintOpacity=".74"
+                          TintLuminosityOpacity=".68" TintTransitionDuration="0:0:0" FallbackColor="#183C35" />
+            <ImageBrush x:Key="MaterialGrain" ImageSource="ms-appx:///Assets/GlassGrain.png" Stretch="UniformToFill" Opacity=".015"/>
+            <LinearGradientBrush x:Key="InputReflection" StartPoint="0,0" EndPoint=".97,.72">
+                <GradientStop Offset="0" Color="#42FFFFFF"/>
+                <GradientStop Offset=".36" Color="#0C24624F"/>
+                <GradientStop Offset=".66" Color="#00FFFFFF"/>
+                <GradientStop Offset="1" Color="#1524624F"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="RailReflection" StartPoint="0,0" EndPoint=".84,1">
+                <GradientStop Offset="0" Color="#29FFFFFF" />
+                <GradientStop Offset=".22" Color="#00FFFFFF" />
+                <GradientStop Offset=".52" Color="#0D000000" />
+                <GradientStop Offset=".84" Color="#2224624F" />
+                <GradientStop Offset="1" Color="#0BFFFFFF" />
+            </LinearGradientBrush>
             <SolidColorBrush x:Key="ComposerEdgeBrush" Color="#D9DED2" />
+            <SolidColorBrush x:Key="PreviewMatBrush" Color="#E5EAE6" />
             <SolidColorBrush x:Key="VideoCanvasBrush" Color="#173D32" />
             <SolidColorBrush x:Key="VideoGuideBrush" Color="#C8D5C4" />
             <SolidColorBrush x:Key="VideoCanvasTextBrush" Color="#F8F6EF" />
@@ -68,7 +107,9 @@
                  enough room to grow it.  The larger cap prevents a maximized canvas
                  from leaving the introduction and real input stranded in the middle. -->
             <x:Double x:Key="WorkspaceLandingColumnPreferredWidth">720</x:Double>
-            <x:Double x:Key="WorkspaceLandingColumnMaximumWidth">1040</x:Double>
+            <x:Double x:Key="WorkspaceLandingColumnMaximumWidth">840</x:Double>
+            <x:Double x:Key="WorkspaceWideInspectorWidth">386</x:Double>
+            <x:Double x:Key="WorkspaceInspectorWidth">344</x:Double>
             <x:Double x:Key="WorkspaceLandingWideInset">96</x:Double>
             <GridLength x:Key="WorkspaceCommandAreaHeight">64</GridLength>
             <x:Double x:Key="WorkspaceComposerBodyMinHeight">40</x:Double>
@@ -97,11 +138,98 @@
               brush rebinding was a primary suspect for the settings “思考模式” crash A/B.
             -->
 
+            <!-- Workspace actions keep their theme fill and native hit/focus bounds.
+                 Only the material behind the label changes during a press. -->
+            <LinearGradientBrush x:Key="WorkspaceActionLight" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#32FFFFFF" />
+                <GradientStop Offset=".018" Color="#20FFFFFF" />
+                <GradientStop Offset=".06" Color="#19FFFFFF" />
+                <GradientStop Offset=".56" Color="#08FFFFFF" />
+                <GradientStop Offset="1" Color="#00FFFFFF" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="WorkspaceActionInset" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#30000000" />
+                <GradientStop Offset=".03" Color="#22000000" />
+                <GradientStop Offset=".16" Color="#12000000" />
+                <GradientStop Offset=".90" Color="#12000000" />
+                <GradientStop Offset="1" Color="#0DFFFFFF" />
+            </LinearGradientBrush>
+            <ControlTemplate x:Key="WorkspaceActionButtonTemplate" TargetType="Button">
+                <Grid>
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal">
+                                <VisualState.Setters>
+                                    <Setter Target="Face.Opacity" Value="1" />
+                                    <Setter Target="Sheen.Opacity" Value="1" />
+                                    <Setter Target="Wash.Opacity" Value="0" />
+                                    <Setter Target="Inset.Opacity" Value="0" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="Face.Opacity" Value="1" />
+                                    <Setter Target="Sheen.Opacity" Value="1" />
+                                    <Setter Target="Wash.Opacity" Value=".065" />
+                                    <Setter Target="Inset.Opacity" Value="0" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="Face.Opacity" Value="1" />
+                                    <Setter Target="Sheen.Opacity" Value="0" />
+                                    <Setter Target="Wash.Opacity" Value="0" />
+                                    <Setter Target="Inset.Opacity" Value="1" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="Face.Opacity" Value=".48" />
+                                    <Setter Target="Sheen.Opacity" Value="0" />
+                                    <Setter Target="Wash.Opacity" Value="0" />
+                                    <Setter Target="Inset.Opacity" Value="0" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Grid x:Name="Face">
+                        <Border Background="{TemplateBinding Background}" BackgroundSizing="{TemplateBinding BackgroundSizing}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}" />
+                        <Grid IsHitTestVisible="False" Opacity="{ThemeResource MaterialDetailOpacity}">
+                            <Border x:Name="Sheen" CornerRadius="{TemplateBinding CornerRadius}" Background="{StaticResource WorkspaceActionLight}">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.105" /></Border.OpacityTransition>
+                            </Border>
+                            <Border x:Name="Wash" CornerRadius="{TemplateBinding CornerRadius}" Background="{TemplateBinding Foreground}" Opacity="0">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.09" /></Border.OpacityTransition>
+                            </Border>
+                            <Border x:Name="Inset" CornerRadius="{TemplateBinding CornerRadius}" Background="{StaticResource WorkspaceActionInset}" Opacity="0">
+                                <Border.OpacityTransition><ScalarTransition Duration="0:0:0.105" /></Border.OpacityTransition>
+                            </Border>
+                        </Grid>
+                        <!-- Use the template for the workspace label weight. Dialog actions
+                             apply the base setters to native parts through SetValue. -->
+                        <ContentPresenter x:Name="ContentPresenter" FontWeight="SemiBold"
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          ContentTransitions="{TemplateBinding ContentTransitions}" Padding="{TemplateBinding Padding}"
+                                          BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                    </Grid>
+                </Grid>
+            </ControlTemplate>
+
             <ControlTemplate x:Key="StableButtonTemplate" TargetType="Button">
                 <Grid>
                     <VisualStateManager.VisualStateGroups>
                         <VisualStateGroup x:Name="CommonStates">
-                            <VisualState x:Name="Normal" />
+                            <!-- An implicit reset can retain the last animated tint on pointer exit. -->
+                            <VisualState x:Name="Normal">
+                                <VisualState.Setters>
+                                    <Setter Target="InteractionTint.Opacity" Value="0" />
+                                </VisualState.Setters>
+                            </VisualState>
                             <VisualState x:Name="PointerOver">
                                 <VisualState.Setters>
                                     <Setter Target="InteractionTint.Opacity" Value="0.08" />
@@ -114,6 +242,7 @@
                             </VisualState>
                             <VisualState x:Name="Disabled">
                                 <VisualState.Setters>
+                                    <Setter Target="InteractionTint.Opacity" Value="0" />
                                     <Setter Target="ContentPresenter.Opacity" Value="0.48" />
                                 </VisualState.Setters>
                             </VisualState>
@@ -134,7 +263,9 @@
                         VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                         AutomationProperties.AccessibilityView="Raw" />
                     <Border x:Name="InteractionTint" IsHitTestVisible="False" Opacity="0"
-                            Background="White" CornerRadius="{TemplateBinding CornerRadius}" />
+                            Background="{TemplateBinding Foreground}" CornerRadius="{TemplateBinding CornerRadius}">
+                        <Border.OpacityTransition><ScalarTransition Duration="0:0:0.09"/></Border.OpacityTransition>
+                    </Border>
                 </Grid>
             </ControlTemplate>
 
@@ -309,7 +440,7 @@
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="ModelNameTextStyle" TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}">
-                <Setter Property="FontWeight" Value="Normal" />
+                <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
@@ -321,15 +452,15 @@
             </Style>
             <Style x:Key="BodyTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="14" />
-                <Setter Property="LineHeight" Value="22" />
+                <Setter Property="FontSize" Value="17" />
+                <Setter Property="LineHeight" Value="33" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
             <Style x:Key="MarkdownBodyTextStyle" TargetType="RichTextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="14" />
-                <Setter Property="LineHeight" Value="22" />
+                <Setter Property="FontSize" Value="17" />
+                <Setter Property="LineHeight" Value="33" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
@@ -377,22 +508,43 @@
                  controls. Purpose-built editor styles repeat this setter because
                  an explicit Style does not inherit the implicit one in WinUI. -->
             <Style TargetType="TextBox">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
                 <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
+            <!-- Standalone editors need their own outline and keyboard feedback. -->
+            <Style x:Key="GlossaryInputStyle" TargetType="TextBox">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="Background" Value="{StaticResource RaisedBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource StrongBorderBrush}" />
+            </Style>
             <Style x:Key="CompactSettingsNumberBoxStyle" TargetType="NumberBox">
-                <Setter Property="Width" Value="136" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+                <Setter Property="local:NumberBoxEditDisplay.Enabled" Value="True" />
+                <Setter Property="Width" Value="176" />
                 <Setter Property="HorizontalAlignment" Value="Left" />
                 <Setter Property="VerticalAlignment" Value="Top" />
             </Style>
             <Style x:Key="CompactSettingsTextBoxStyle" TargetType="TextBox">
-                <Setter Property="Width" Value="360" />
-                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+                <Setter Property="MaxWidth" Value="360" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
             <Style x:Key="ComposerParameterNumberBoxStyle" TargetType="NumberBox">
+                <Setter Property="local:NumberBoxEditDisplay.Enabled" Value="True" />
                 <Setter Property="MinWidth" Value="120" />
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="VerticalAlignment" Value="Top" />
+            </Style>
+            <Style x:Key="StudioSectionTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="18" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="SettingsSectionTitleStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
@@ -403,11 +555,11 @@
             </Style>
             <Style x:Key="SettingsSectionHintStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="local:ReadingTypography.InterfaceSize" Value="11" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="12" />
                 <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Setter Property="Margin" Value="0" />
-                <Setter Property="LineHeight" Value="16" />
+                <Setter Property="LineHeight" Value="18" />
             </Style>
             <Style x:Key="SettingsPageTitleStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
@@ -443,6 +595,7 @@
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
             </Style>
             <Style x:Key="ComposerSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                <Setter Property="CornerRadius" Value="10" />
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="Padding" Value="14,0" />
             </Style>
@@ -452,7 +605,7 @@
                 <Setter Property="MinHeight" Value="40" />
                 <Setter Property="MinWidth" Value="88" />
                 <Setter Property="Padding" Value="16,0" />
-                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="CornerRadius" Value="10" />
                 <Setter Property="Background" Value="{StaticResource PrimaryActionFillBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource PrimaryActionBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
@@ -460,12 +613,136 @@
                 <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
             </Style>
-            <Style x:Key="VideoPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+            <!-- Popup templates live outside the page. Reuse the live palette brushes and
+                 keep WinUI's keyboard, focus, placement and dismissal behavior. -->
+            <StaticResource x:Key="ContentDialogTopOverlay" ResourceKey="SurfaceBrush" />
+            <StaticResource x:Key="ContentDialogSeparatorBorderBrush" ResourceKey="BorderBrush" />
+            <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="SurfaceBrush" />
+            <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="StrongBorderBrush" />
+            <StaticResource x:Key="MenuFlyoutItemForeground" ResourceKey="TextPrimaryBrush" />
+            <StaticResource x:Key="FlyoutPresenterBackground" ResourceKey="SurfaceBrush" />
+            <StaticResource x:Key="FlyoutBorderThemeBrush" ResourceKey="StrongBorderBrush" />
+            <StaticResource x:Key="ToolTipBackgroundBrush" ResourceKey="RaisedBrush" />
+            <StaticResource x:Key="ToolTipForegroundBrush" ResourceKey="TextPrimaryBrush" />
+            <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="SurfaceBrush" />
+            <StaticResource x:Key="ComboBoxDropDownBorderBrush" ResourceKey="StrongBorderBrush" />
+            <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="RaisedBrush" />
+            <StaticResource x:Key="ExpanderContentBackground" ResourceKey="SurfaceBrush" />
+
+            <DataTemplate x:Key="TextModeLabelTemplate">
+                <Grid ColumnSpacing="6" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="T" FontFamily="Georgia" FontSize="16" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="ImageModeLabelTemplate">
+                <Grid ColumnSpacing="6" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEB9F;" FontSize="14" />
+                    <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="TranslationModeLabelTemplate">
+                <Grid ColumnSpacing="6" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE7FC;" FontSize="14" />
+                    <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                </Grid>
+            </DataTemplate>
+            <DataTemplate x:Key="VideoActionLabelTemplate">
+                <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xE714;" FontSize="15" />
+                    <TextBlock Text="{Binding}" FontWeight="SemiBold" />
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="DialogButtonTextTemplate">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center" />
+            </DataTemplate>
+            <Style x:Key="DialogBodyTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <ControlTemplate x:Key="FloatingGripTemplate" TargetType="Thumb">
+                <Grid Background="Transparent">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="MoveMark.Opacity" Value="1" /></VisualState.Setters></VisualState>
+                            <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="MoveMark.Opacity" Value="1" /></VisualState.Setters></VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <FontIcon x:Name="MoveMark" Glyph="&#xE7C2;" FontSize="14" Margin="4,0,6,0" HorizontalAlignment="Right"
+                              Foreground="{StaticResource TextSecondaryBrush}" Opacity=".65" />
+                </Grid>
+            </ControlTemplate>
+            <DataTemplate x:Key="DialogTitleTemplate">
+                <Grid>
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,60,0" VerticalAlignment="Center"
+                               FontFamily="{StaticResource ProductInterfaceFontFamily}" local:ReadingTypography.InterfaceSize="20"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                    <local:FloatingPanel />
+                </Grid>
+            </DataTemplate>
+            <Style x:Key="DialogActionStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="ContentTemplate" Value="{StaticResource DialogButtonTextTemplate}" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Padding" Value="8,4" />
+            </Style>
+            <Style x:Key="DialogOptionStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="ContentTemplate" Value="{StaticResource DialogButtonTextTemplate}" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Padding" Value="8,4" />
+            </Style>
+            <!-- Windows overlays a vertical thumb on the content's trailing edge. -->
+            <Style x:Key="FormScrollViewerStyle" TargetType="ScrollViewer">
+                <Setter Property="Padding" Value="0,0,18,0"/>
+                <Setter Property="HorizontalScrollMode" Value="Disabled"/>
+                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            </Style>
+            <Style x:Key="ProductDialogStyle" TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="Background" Value="{StaticResource WindowBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource StrongBorderBrush}" />
+                <Setter Property="local:DialogAppearance.FollowOwner" Value="True" />
+                <Setter Property="TitleTemplate" Value="{StaticResource DialogTitleTemplate}" />
+                <Setter Property="PrimaryButtonStyle" Value="{StaticResource DialogActionStyle}" />
+                <Setter Property="SecondaryButtonStyle" Value="{StaticResource DialogOptionStyle}" />
+                <Setter Property="CloseButtonStyle" Value="{StaticResource DialogOptionStyle}" />
+            </Style>
+            <Style TargetType="ContentDialog" BasedOn="{StaticResource ProductDialogStyle}" />
+            <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            </Style>
+            <Style TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+            </Style>
+            <Style TargetType="MenuFlyoutItem" BasedOn="{StaticResource DefaultMenuFlyoutItemStyle}">
+                <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
+                <Setter Property="local:ReadingTypography.InterfaceSize" Value="14" />
+            </Style>
+            <Style x:Key="CompactPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
                 <Setter Property="MinHeight" Value="32" />
                 <Setter Property="MinWidth" Value="0" />
                 <Setter Property="Padding" Value="12,0" />
                 <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
+            </Style>
+            <Style x:Key="VideoPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource CompactPrimaryButtonStyle}" />
+            <Style x:Key="WorkspacePrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                <Setter Property="Template" Value="{StaticResource WorkspaceActionButtonTemplate}" />
+            </Style>
+            <Style x:Key="WorkspacePlayButtonStyle" TargetType="Button" BasedOn="{StaticResource VideoPrimaryButtonStyle}">
+                <Setter Property="Template" Value="{StaticResource WorkspaceActionButtonTemplate}" />
             </Style>
             <Style x:Key="WorkspaceSurfaceBaseStyle" TargetType="local:WorkspaceSurface">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -550,14 +827,20 @@
                 <Setter Property="Background" Value="{StaticResource ComposerSurfaceBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource ComposerEdgeBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="CornerRadius" Value="21" />
                 <Setter Property="Padding" Value="{StaticResource WorkspaceComposerPadding}" />
                 <Setter Property="Margin" Value="0,10,0,10" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="local:WorkspaceSurface">
                             <Grid>
-                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                                <Border Background="{StaticResource InputMaterial}" CornerRadius="{TemplateBinding CornerRadius}" IsHitTestVisible="False"/>
+                                <Grid IsHitTestVisible="False" Opacity="{ThemeResource MaterialDetailOpacity}">
+                                    <Border Background="{StaticResource InputReflection}" CornerRadius="{TemplateBinding CornerRadius}"/>
+                                    <Border Background="{StaticResource MaterialGrain}" Opacity=".28" CornerRadius="{TemplateBinding CornerRadius}"/>
+                                    <Border Margin="1" BorderThickness="1,1,0,0" BorderBrush="#09FFFFFF" CornerRadius="{TemplateBinding CornerRadius}"/>
+                                </Grid>
+                                <Border Background="Transparent" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
                                     <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
                                 </Border>
                                 <Border x:Name="ComposerFocusEdge" Opacity="0" IsHitTestVisible="False"
@@ -599,6 +882,8 @@
                 <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             </Style>
             <Style x:Key="CommandProgressBarStyle" TargetType="ProgressBar">
+                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Background" Value="{StaticResource BorderBrush}" />
                 <Setter Property="Width" Value="120" />
                 <Setter Property="Height" Value="6" />
                 <Setter Property="MinHeight" Value="6" />
@@ -627,11 +912,11 @@
                 <Setter Property="Width" Value="32" />
                 <Setter Property="Height" Value="32" />
                 <Setter Property="Padding" Value="0" />
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                 <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
             </Style>
@@ -639,7 +924,7 @@
                  icon-button width. Keep the edit/read affordances on that style. -->
             <Style x:Key="CopyMessageTextButtonStyle" TargetType="Button" BasedOn="{StaticResource CopyMessageButtonStyle}">
                 <Setter Property="Width" Value="Auto" />
-                <Setter Property="Height" Value="28" />
+                <Setter Property="Height" Value="32" />
                 <Setter Property="MinWidth" Value="48" />
                 <Setter Property="Padding" Value="8,0" />
             </Style>

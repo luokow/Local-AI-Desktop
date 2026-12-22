@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 import geometry
+import related_controls
 
 
 def finite_geometry_errors(phases: object) -> list[str]:
@@ -44,7 +45,7 @@ def receipt_errors(receipt: object) -> list[str]:
     pages = ordinary.get('pages') if isinstance(ordinary, dict) else None
     hanhua = pages.get('hanhua') if isinstance(pages, dict) else None
     directory = hanhua.get('directoryPicker') if isinstance(hanhua, dict) else None
-    errors = []
+    errors = related_controls.evidence_errors(receipt.get('related'))
     if not isinstance(directory, dict):
         errors.append('ordinary directory picker evidence is missing')
     else:

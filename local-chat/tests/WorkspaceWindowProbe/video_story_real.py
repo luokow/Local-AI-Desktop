@@ -169,7 +169,7 @@ def test(args):
                 c.set_value('VideoJobSeedSetting',str(args.seed))
                 c.click('VideoJobParametersExpander')
             time.sleep(.9)
-            c.click('VideoShotPreviewButton');c.click('ExpandedShotDetailButton')
+            c.click('ExpandVideoInputButton');c.click('ExpandedShotDetailButton')
             plan=receipt['plan']=c.req('video-plan')
             print(plan['preview'],plan['primary'],flush=True)
             save()

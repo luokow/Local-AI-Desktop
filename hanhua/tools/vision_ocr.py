@@ -356,5 +356,12 @@ def _run_detector():
         print(json.dumps(rows,ensure_ascii=True))
 
 
-if __name__ == "__main__" and sys.argv[1:] in (["--detect"], ["--regions"], ["--batch"], ["--page"], ["--comic"]):
+if __name__ == "__main__" and sys.argv[1:] == ["--hayai"]:
+    from manga_assist import HAYAI, load_hayai
+    read_crop = load_hayai(Path(__file__).resolve().parents[1] / "models" / HAYAI)
+    while len(header := sys.stdin.buffer.read(8)) == 8:
+        data = sys.stdin.buffer.read(int.from_bytes(header, "big"))
+        with Image.open(io.BytesIO(data), formats=("PNG",)) as crop:
+            print("LOCAL_OCR " + json.dumps([read_crop(crop)], ensure_ascii=True), flush=True)
+elif __name__ == "__main__" and sys.argv[1:] in (["--detect"], ["--regions"], ["--batch"], ["--page"], ["--comic"]):
     _run_detector()

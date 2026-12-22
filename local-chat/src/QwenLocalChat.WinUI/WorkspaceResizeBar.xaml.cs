@@ -30,6 +30,9 @@ public sealed partial class WorkspaceResizeBar : UserControl
         };
     }
 
+    internal void ShowReset(bool show)
+        => ResetButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
     private void Handle_DragDelta(object sender, DragDeltaEventArgs args) => ResizeBy?.Invoke(-args.VerticalChange);
 
     private void Handle_KeyDown(object sender, KeyRoutedEventArgs args)

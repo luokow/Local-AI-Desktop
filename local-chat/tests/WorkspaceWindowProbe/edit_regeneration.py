@@ -42,6 +42,11 @@ def _seed_success_session(root):
 def _wait_for_failed_request(client, data):
     deadline = time.monotonic() + 22
     while time.monotonic() < deadline:
+        # The notice is absent between clearing the previous message and
+        # asynchronous model failure. Only a visible failure completes the wait.
+        if "ChatWorkspaceStatus" not in client.req("rects")["bounds"]:
+            time.sleep(.12)
+            continue
         status = client.req("value", "ChatWorkspaceStatus")["value"]
         session = run.get(data)["sessions"][0]
         if "失败" in status or "Could not" in status:

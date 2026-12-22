@@ -25,18 +25,25 @@ public sealed partial class MainPage
     private static TextBlock ChatNote(string text) => new()
     {
         Text = text,
-        TextWrapping = TextWrapping.Wrap,
+        Style = (Style)Application.Current.Resources["DialogBodyTextStyle"],
         IsTextSelectionEnabled = true,
     };
 
-    private ContentDialog ChatDialog(string title, StackPanel body, string primary, string? secondary = null)
+    private ContentDialog ChatDialog(string title, StackPanel body, string primary, string? secondary = null,
+        [System.Runtime.CompilerServices.CallerMemberName] string owner = "")
         => new()
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
             Title = title,
-            Content = new ScrollViewer { Content = body, MaxHeight = Math.Clamp(ActualHeight - 200, 160, 550),
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
+            Tag = new FloatingPanel.Purpose("chat-" + owner),
+            Content = new ScrollViewer
+            {
+                Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
+                Content = body,
+                MaxHeight = Math.Clamp(ActualHeight - 200, 160, 550),
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            },
             PrimaryButtonText = primary,
             SecondaryButtonText = secondary ?? "",
             CloseButtonText = UiLanguage.Pick("取消", "Cancel"),
@@ -251,10 +258,31 @@ public sealed partial class MainPage
         preview.Click += async (_, _) => await EditReferenceAsync(quote, newChat: false);
         if (quote.Count>1)
         {
-            var all=quote.Parts().Select(r=>$"《{r.Title}》  {ReferencePurposeLabel(r.Purpose)}");
-            ToolTipService.SetToolTip(preview,UiLanguage.Pick("逐条查看或移除引用","Review or remove individual quotes")
-                +"\n"+string.Join("\n",all));
-            ChatAttachmentsHost.Items.Add(preview);
+            var list = new StackPanel { Spacing = 4 };
+            var parts = quote.Parts().ToArray();
+            for (int index = 0; index < parts.Length; index++)
+            {
+                int slot = index;
+                var part = parts[slot];
+                var key = parts.Count(other => other.Row == part.Row) == 1 ? part.Row.ToString() : $"{part.Row}_{slot}";
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                var partLabel = ReferencePurposeLabel(part.Purpose) + "  " + ConversationSession.ShortTitle(part.Excerpt, 48);
+                var partButton = MaterialAction(partLabel, "ReviewChatReferencePart_" + key);
+                partButton.Content = new TextBlock { Text = partLabel, MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis };
+                ToolTipService.SetToolTip(partButton, part.Title + "\n" + partLabel);
+                partButton.Click += async (_, _) => await EditReferencePartAsync(quote, part, slot);
+                var removePart = MaterialAction(UiLanguage.Pick("移除", "Remove"), "RemoveChatReferencePart_" + key);
+                removePart.Click += (_, _) =>
+                {
+                    if (!ReferenceEquals(quote, _sessions.Active.DraftReference)) return;
+                    var rest = parts.Where((_, at) => at != slot).ToArray();
+                    SetReferenceDraft(ChatReference.Combine(rest));
+                };
+                row.Children.Add(partButton);
+                row.Children.Add(removePart);
+                list.Children.Add(row);
+            }
+            ChatAttachmentsHost.Items.Add(list);
             return;
         }
         var remove = MaterialAction(UiLanguage.Pick("移除", "Remove"), "RemoveChatReference");
@@ -532,7 +560,7 @@ public sealed partial class MainPage
                     CloseExpandedEditor(commitText:false);
                 var owner=_sessions.Active;
                 SaveManuscript(owner,(owner.Manuscript ?? ChatManuscript.Empty).Append(choice));
-                SetNotice(UiLanguage.Pick("已加入当前稿，原话和输入框保持不变。","Added to the draft. Messages and input are unchanged."),MutedText);
+                ShowBriefNotice(UiLanguage.Pick("已加入当前稿，原话和输入框保持不变。","Added to the draft. Messages and input are unchanged."));
                 return result;
             }
             if (newChat)
@@ -547,5 +575,13 @@ public sealed partial class MainPage
             else SetReferenceDraft(choice);
         }
         return result;
+    }
+
+    private async Task EditReferencePartAsync(ChatReference whole, ChatReference part, int slot)
+    {
+        var (_, edited) = await PickReferenceAsync(part, newChat: false);
+        if (edited is null || _disposed || !ReferenceEquals(whole, _sessions.Active.DraftReference)) return;
+        var replaced = whole.Parts().Select((item, at) => at == slot ? edited : item).ToArray();
+        SetReferenceDraft(ChatReference.Combine(replaced));
     }
 }

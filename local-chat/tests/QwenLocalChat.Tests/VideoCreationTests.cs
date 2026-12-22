@@ -96,7 +96,39 @@ internal static class VideoCreationTests
             "simple coastal walking request needs concrete continuity and scene sound");
         Check(enhanced.Submission.Contains("让她在海边散步") && enhanced.Submission.Contains("风吹动头发"),
             "enhancement lost the user's action or detail");
+        var doorway = VideoCreationPrompt.EnhanceDetails("水彩风格，固定机位。女孩推开门，跨过门槛走到屋外。", coastal);
+        Check(doorway.AddedNotes.Any(item => item.Contains("门槛") && item.Contains("脚"))
+            && doorway.AddedNotes.Any(item => item.Contains("遮挡")),
+            "a direct doorway action needs contact, silhouette, and occlusion continuity without replacing the chosen style or camera");
+        Check(doorway.Submission.Contains("水彩风格") && doorway.Submission.Contains("固定机位"),
+            "motion guidance must preserve an authored style and fixed camera");
+        var objectAction = VideoCreationPrompt.EnhanceDetails("男孩拿起桌上的玻璃杯，再轻轻放下。", coastal);
+        Check(objectAction.AddedNotes.Any(item => item.Contains("手") && item.Contains("玻璃杯"))
+            && !objectAction.AddedNotes.Any(item => item.Contains("遮挡")),
+            "object interaction needs its stated hand contact but must not invent an occluder");
+        var noExit = VideoCreationPrompt.EnhanceDetails("女孩在室内散步，不要走出门。", coastal);
+        Check(!noExit.AddedNotes.Any(item => item.Contains("门槛")),
+            "a negated exit must not receive a threshold-crossing instruction");
+        var running = VideoCreationPrompt.EnhanceDetails("一只金色小狗从草坪左侧快速跑向右侧，中间短暂经过一根细树干后面，镜头固定。", coastal);
+        Check(running.AddedNotes.Any(item => item.Contains("脚掌") && item.Contains("重心"))
+            && running.AddedNotes.Any(item => item.Contains("树干在前景") && item.Contains("行进方向")),
+            "a real run with a named occluder needs foot contact, weight shift, and directional reappearance");
+        var stopMotion = VideoCreationPrompt.EnhanceDetails("定格动画风格，小狗跑过草坪。", coastal);
+        Check(!stopMotion.AddedNotes.Any(item => item.Contains("脚掌") || item.Contains("步态")),
+            "an explicitly discontinuous style must not receive realistic motion continuity");
+        var frameReview = VideoCreationPrompt.EnhanceDetails("逐帧检查小狗跑过草坪。", coastal);
+        Check(frameReview.AddedNotes.Any(item => item.Contains("脚掌")),
+            "a frame-by-frame review is not an intentional stop-motion style");
+        var quotedRun = VideoCreationPrompt.EnhanceDetails("女孩说“我要跑出去”，镜头固定。", coastal);
+        Check(!quotedRun.AddedNotes.Any(item => item.Contains("脚掌") || item.Contains("重心")),
+            "quoted dialogue is not a requested physical action");
         var explicitSound = VideoCreationPrompt.EnhanceDetails("让她在海边散步，静音，水彩风格", coastal);
+        foreach (var text in new[] { "纸船向右漂浮", "猫向上跳", "女孩转身" })
+            Check(VideoCreationPrompt.EnhanceDetails(text, coastal).AddedNotes.Any(n => n.Contains("连续") || n.Contains("连贯")),
+                "Keep existing non-walking motion guidance: " + text);
+        foreach (var text in new[] { "小猫不跑", "无人机从树干前飞过", "小狗在草坪上走，脚掌接地，重心平稳转移", "画面里没有遮挡，猫静止不动" })
+            Check(!VideoCreationPrompt.EnhanceDetails(text, coastal).AddedNotes.Any(n => n.Contains("脚掌") || n.Contains("遮挡物在前")),
+                "Do not repeat or invent motion: " + text);
         Check(!explicitSound.AddedNotes.Any(item => item.StartsWith("声音", StringComparison.Ordinal)),
             "explicit silence must not receive an ambient sound default");
         Check(VideoPromptComposer.Inspect(explicitSound.Submission).RequiresSilentOutput,
@@ -112,5 +144,91 @@ internal static class VideoCreationTests
         Check(!landscape.Contains("Quiet room tone", StringComparison.OrdinalIgnoreCase)
             && !landscape.Contains("fabric movement", StringComparison.OrdinalIgnoreCase),
             "landscape must not receive indoor room/fabric default sound");
+
+        var authoredFields = "画面：雨夜巷口的邮差停在路灯下。\n声音：远处汽笛声和细雨，无配乐。\n运镜：从左向右平移，结尾停在车铃特写。\n限制：不出现文字，不要切镜。";
+        var plainFields = VideoPromptComposer.Compose(authoredFields, durationSeconds: 7,
+            conditioningMode: VideoConditioningMode.Text);
+        var automaticFields = VideoCreationPrompt.Enhance(authoredFields,
+            VideoCreationPlan.Build(authoredFields, [], baseSettings, capabilities, VideoQuality.Auto, false));
+        foreach (var submitted in new[]
+        {
+            VideoPromptComposer.ForSubmission(plainFields, 7, VideoConditioningMode.Text),
+            VideoPromptComposer.ForSubmission(automaticFields, 7, VideoConditioningMode.Text),
+        })
+        {
+            var fields = VideoPromptComposer.Inspect(submitted);
+            Check(fields.Picture.Contains("从左向右平移") && fields.Picture.Contains("不要切镜"),
+                "camera and visible limits after sound must remain in the picture field");
+            Check(fields.Sound.Contains("汽笛声") && !fields.Sound.Contains("不要切镜")
+                && !fields.Sound.Contains("从左向右平移") && !fields.Picture.Contains("汽笛声"),
+                "sound must keep authored audio without absorbing later picture fields");
+            Check(fields.Music.Contains("N/A") || fields.Music.Contains("无配乐"),
+                "explicit music constraint must survive field separation");
+        }
+        const string lastSound = "画面：邮差沿石桥行走。\n镜头：平视侧跟拍。\n声音：仅靴底踏石。\n随后只剩两声回响。";
+        var guided = VideoCreationPrompt.EnhanceDetails(lastSound,
+            VideoCreationPlan.Build(lastSound, [], baseSettings, capabilities, VideoQuality.Auto, false));
+        var guidedFields = VideoPromptComposer.Inspect(VideoPromptComposer.ForSubmission(
+            guided.Submission, 5, VideoConditioningMode.Text));
+        Check(guided.Original == lastSound && guidedFields.Sound == "仅靴底踏石。\n随后只剩两声回响。"
+            && guidedFields.Picture.Contains("脚掌接地") && guidedFields.Picture.Contains("镜头运动与主体动作")
+            && !guidedFields.Picture.Contains("两声回响"),
+            "generated movement belongs in the picture even after a multiline sound field: " + guidedFields.Sound);
+
+        foreach (var input in new[]
+        {
+            "画面｜邮差沿石桥行走。镜头｜平视侧跟拍。声音｜只有脚步声。",
+            "声音|只有脚步声。 画面|邮差沿石桥行走。 运镜|平视侧跟拍。",
+            "画面｜邮差沿石桥行走。\r镜头｜平视侧跟拍。\r声音｜只有脚步声。",
+        })
+        {
+            var notes = "5秒，横屏 16:9。\n" + input;
+            var shot = VideoCreationPrompt.EnhanceDetails(notes,
+                VideoCreationPlan.Build(notes, [], baseSettings, capabilities, VideoQuality.Auto, false));
+            var sent = VideoPromptComposer.Inspect(VideoPromptComposer.ForSubmission(
+                shot.Submission, 5, VideoConditioningMode.Text));
+            Check(shot.Original == notes && sent.Sound == "只有脚步声。"
+                && sent.Picture.Contains("邮差沿石桥行走") && sent.Picture.Contains("平视侧跟拍")
+                && sent.Picture.Contains("脚掌接地") && !sent.Picture.Contains("脚步声")
+                && sent.Picture.IndexOfAny(['｜', '|']) < 0,
+                "pasted fields should work in either order without editing the draft: " + sent.Sound);
+        }
+        foreach (var literal in new[]
+        {
+            "墙上写着“画面｜雨巷。声音｜滴答。”",
+            "画面｜镜头｜声音\n车站｜远景｜雨声",
+            "画面｜门牌写着“门铃。声音｜仅供展示”。",
+            "声音｜只是牌子上的一行字",
+            "画面｜海报标题写着声音｜月台尽头",
+        })
+            Check(VideoPromptComposer.ReadExtras(literal).Action == literal,
+                "a quotation, table or standalone label must survive intact: " + literal);
+
+        var poster = VideoPromptComposer.ReadExtras(
+            "画面｜灯牌上写着“下一站。声音｜月台尽头”。镜头｜轻推。声音｜汽笛响起。");
+        Check(poster.Action == "灯牌上写着“下一站。声音｜月台尽头”。\n轻推。" && poster.Sound == "汽笛响起。",
+            "keep a quoted label inside a real field without losing the genuine sound header");
+
+        var camera = VideoPromptComposer.Inspect(VideoPromptComposer.ForSubmission(VideoPromptComposer.Compose(
+            "画面：透明水杯滑落。\n声音：碎裂声。\n运镜：俯拍跟随杯子。\n配乐：低缓的钢琴。",
+            durationSeconds: 5, conditioningMode: VideoConditioningMode.Text), 5, VideoConditioningMode.Text));
+        Check(camera.Picture.Contains("俯拍跟随杯子") && !camera.Sound.Contains("俯拍跟随杯子")
+            && camera.Sound.Contains("碎裂声") && camera.Music.Contains("低缓的钢琴"),
+            "a camera section between sound and music must return to the picture field");
+        var continuedSound = VideoPromptComposer.Inspect(VideoPromptComposer.ForSubmission(VideoPromptComposer.Compose(
+            "画面：松林落雪。\n声音：远处风声。\n脚下还有轻微的沙沙声。", durationSeconds: 5,
+            conditioningMode: VideoConditioningMode.Text), 5, VideoConditioningMode.Text));
+        Check(continuedSound.Sound.Contains("沙沙声") && !continuedSound.Picture.Contains("沙沙声"),
+            "an unheaded line after sound must remain part of the authored soundscape");
+        var audioRestriction = VideoPromptComposer.Inspect(VideoPromptComposer.ForSubmission(VideoPromptComposer.Compose(
+            "画面：雨天石桥。\n声音：雨点声。\n限制：不要配乐，不要人声。", durationSeconds: 5,
+            conditioningMode: VideoConditioningMode.Text), 5, VideoConditioningMode.Text));
+        Check(audioRestriction.Sound.Contains("雨点声") && audioRestriction.Sound.Contains("不要配乐")
+            && !audioRestriction.Picture.Contains("不要配乐"),
+            "an audio-only restriction after sound must remain in the sound field");
+        var dialogue = VideoPromptComposer.Inspect(VideoPromptComposer.Compose(
+            "画面：雨天石桥。\n声音：雨点声。\n限制：只保留脚步声，不要人物对白。"));
+        Check(dialogue.Sound.Contains("不要人物对白") && !dialogue.Picture.Contains("不要人物对白"),
+            "a restriction on voices must not be read as a restriction on visible subjects");
     }
 }

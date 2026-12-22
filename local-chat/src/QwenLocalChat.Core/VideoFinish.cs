@@ -79,12 +79,16 @@ public static class VideoFinishParser
         return new(VideoEditIntentKind.Finish) { Finish = parsed.Finish, JoinVersions = parsed.Versions };
     }
 
-    public sealed record Parsed(string Scene, VideoFinish Finish, int[]? Versions, bool Recognized, VideoEditReason Error);
+    public sealed record Parsed(string Scene, VideoFinish Finish, int[]? Versions, bool Recognized, VideoEditReason Error)
+    {
+        public string? Instructions { get; init; }
+    }
 
     public static Parsed Parse(string request, string? audioPath, bool editing)
     {
         var result = new VideoFinish();
         var remaining = new List<string>();
+        var instructions = new List<string>();
         int[]? versions = null;
         var error = VideoEditReason.None;
         bool seen = false, keep = false, mute = false, silent = false, addMusic = false;
@@ -160,15 +164,16 @@ public static class VideoFinishParser
                     _ => result with { MusicGain = amount }
                 };
             }
-            else if (AudioKept.IsMatch(part)) { keep = true; continue; }
+            else if (AudioKept.IsMatch(part)) { keep = true; instructions.Add(original); continue; }
             else if (part is "全片静音" or "静音" or "全部静音" or "无声" or "mute" or "silent")
             {
                 silent = true;
                 if (!editing) remaining.Add(original);
                 continue;
             }
-            else if (part is "去掉原声" or "去除原声" or "不要原声" or "关闭原声" or "原声静音") { mute = true; continue; }
+            else if (part is "去掉原声" or "去除原声" or "不要原声" or "关闭原声" or "原声静音") { mute = true; instructions.Add(original); continue; }
             else { remaining.Add(original); continue; }
+            instructions.Add(original);
             seen = true;
         }
         if (editing && remaining.Count > 0 && remaining[0] == tokens.FirstOrDefault() && !inputTargetsEdit(request))
@@ -177,7 +182,10 @@ public static class VideoFinishParser
             error = VideoEditReason.MixedAudio;
         if (result.MusicGain != .22 && !addMusic || result.VoiceGain != 1 && !result.HasVoice) error = VideoEditReason.MixedAudio;
         if (mute) result = result with { SourceGain = 0 };
-        return new(seen ? string.Join("，", remaining) : request, result with { Silent = silent }, versions, seen, error);
+        return new(seen ? string.Join("，", remaining) : request, result with { Silent = silent }, versions, seen, error)
+        {
+            Instructions = seen && instructions.Count > 0 ? string.Join("，", instructions) : null
+        };
 
         static bool inputTargetsEdit(string input) => Regex.IsMatch(input, @"^(?:把|给)?(?:这版|当前成片|this clip|加字幕|加旁白|补帧|超分)", Options);
     }

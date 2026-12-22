@@ -14,13 +14,18 @@ public sealed class ChatOutputContract
     private static readonly Regex CharacterRange = new(
         @"(?:写(?:一)?[段篇封条]|正文(?:字数)?|(?:总)?字数|限(?:制)?)\s*(?<minimum>\d{1,5})\s*(?:到|至|[-—~～])\s*(?<maximum>\d{1,5})" + CountUnit + @"(?!\s*左右)");
     private static readonly Regex Paragraphs = new(@"(?:^|[，。！？\s]|(?:请|用|写成|说明)[^。！？\r\n]{0,24}?)分(?:成)?(?<count>[一二两三四五六七八九十\d])段", RegexOptions.CultureInvariant);
-    private static readonly Regex Sentences = new(@"(?:只(?:输出|写)|仅(?:输出|写))\s*(?<count>[一二两三四五六七八九十\d])句(?:对白)?", RegexOptions.CultureInvariant);
+    private static readonly Regex Sentences = new(@"(?:(?:只|仅)(?:输出|写|给|用|答|回|回答)|(?:请|帮我|替我)(?:替我|帮我)?写)\s*(?<count>[一二两三四五六七八九十\d])句(?:话|对白)?", RegexOptions.CultureInvariant);
+    private static readonly Regex Explanation = new(
+        @"(?:^|[，,。！？\r\n])\s*(?:请)?用\s*(?<count>[一二两三四五六七八九十\d])句(?:话|大白话)?(?:向[^。！？\r\n]{1,12})?(?:解释|说明|概括|总结|说清)", RegexOptions.CultureInvariant);
     // An instruction starts a clause. Descriptions such as “这些编号只用数字” must stay ordinary prose.
     private const string NumericInstruction = @"(?:^|[，,。；;！？!?：:
-])\s*(?:请|答案|结果)?\s*(?:只答|仅答|只用|仅用|只输出|仅输出)\s*";
-    private static readonly Regex DigitsOnly = new(NumericInstruction + @"(?:总(?:件数|数目|数量))?\s*数字(?:作答|回答|输出)?(?=[，,。！？!\s]|$)", RegexOptions.CultureInvariant);
-    private static readonly Regex UnsignedIntegerOnly = new(NumericInstruction + @"(?:正整数|无符号整数|阿拉伯数字)(?:作答|回答|输出)?(?=[，,。！？!\s]|$)", RegexOptions.CultureInvariant);
-    private static readonly Regex NumericWithTerminalPunctuation = new(@"^(?<number>[+-]?[0-9]+(?:\.[0-9]+)?)[。．.!！？]+$", RegexOptions.CultureInvariant);
+])\s*(?:请|答案|结果)?\s*(?:只答|仅答|只用|仅用|只输出|仅输出|只回答|仅回答|只返回|仅返回|只给|仅给|只写|仅写)\s*";
+    private static readonly Regex DigitsOnly = new(NumericInstruction + @"(?:总(?:件数|数目|数量)|(?:应(?:退|付|找回|找零|收)|剩余|最终)?的?金额)?(?:(?<width>[一二两三四五六七八九十]|\d{1,4})位|一个)?\s*数字(?:作答|回答|输出)?(?=[，,。！？!\s]|$)", RegexOptions.CultureInvariant);
+    private static readonly Regex UnsignedIntegerOnly = new(NumericInstruction + @"(?:一个\s*)?(?:正整数|无符号整数|阿拉伯数字)(?:作答|回答|输出)?(?=[，,。！？!\s]|$)", RegexOptions.CultureInvariant);
+    private static readonly Regex PresentedNumber = new(@"^(?<number>[+−-]?[0-9]+(?:\.[0-9]+)?)[。．.!！？]*$", RegexOptions.CultureInvariant);
+    private const string Counter = @"(?<unit>[个件本张台辆位人盒箱袋支条份只册页枚把套瓶包块朵])";
+    private static readonly Regex CountQuestion = new(@"(?:几|多少)" + Counter + @"[呢了？?。！!，,\s]*$");
+    private static readonly Regex CountAnswer = new(@"^(?<number>[0-9]+)[ \t]*" + Counter + @"[。．.!！？]*$");
     private static readonly Regex Numeric = new(@"^[+-]?[0-9]+(?:\.[0-9]+)?$", RegexOptions.CultureInvariant);
     private static readonly Regex Digits = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
     private static readonly Regex ExactFirstLine = new("第一句必须逐字为\\s*[：:]\\s*[“\\\"](?<value>[^”\\\"\\r\\n]+)[”\\\"]", RegexOptions.CultureInvariant);
@@ -42,7 +47,24 @@ public sealed class ChatOutputContract
     private readonly bool _requiresChineseFullStop;
     private readonly bool _requiresNumericOnly;
     private readonly bool _requiresUnsignedInteger;
+    private readonly int? _requiredDigitCount;
     private readonly string? _outputOnlyFormat;
+    private readonly SingleValue? _single;
+    private readonly bool _preservePrecision;
+    private enum BriefDraft { None, Notice, Pending, StatusOnly }
+    private readonly BriefDraft _draft;
+    // A request for one short code or place must not spend the entire long-form
+    // budget repeating a list. Keep any model thinking allowance separate.
+    public int AnswerBudget(int requested) => _single is null ? requested : Math.Min(requested, 128);
+    public bool IsSingleValue => _single is not null;
+
+    internal bool RepeatedSingleValue(string answer)
+    {
+        if (_single is null) return false;
+        var lines = answer.Split(['\n', '\r'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // At a token boundary the last repeated line may be incomplete.
+        return lines.Length >= 3 && lines[0] == lines[1] && lines[1] == lines[2];
+    }
     private readonly string? _japaneseSource;
     private readonly Match[] _dialogue = [];
     private static readonly Regex DialogueSpans = new(@"\\(?:[a-zA-Z]+\[[^\]\r\n]*\]|.)|(?<text>[\p{L}\d][^\\\r\n]*)");
@@ -69,7 +91,9 @@ public sealed class ChatOutputContract
         bool requiresChineseFullStop,
         bool requiresNumericOnly,
         bool requiresUnsignedInteger,
-        string? outputOnlyFormat)
+        int? requiredDigitCount,
+        string? outputOnlyFormat,
+        BriefDraft draft, bool plainExplanation, SingleValue? single, bool preservePrecision)
     {
         _minimumCharacters = minimumCharacters;
         _maximumCharacters = maximumCharacters;
@@ -82,12 +106,25 @@ public sealed class ChatOutputContract
         _requiresChineseFullStop = requiresChineseFullStop;
         _requiresNumericOnly = requiresNumericOnly;
         _requiresUnsignedInteger = requiresUnsignedInteger;
+        _requiredDigitCount = requiredDigitCount;
         _outputOnlyFormat = outputOnlyFormat;
-        Guidance = BuildGuidance();
-        _requestGuidance = BuildGuidance(includeNumericOnly: false);
+        _single = single;
+        _preservePrecision = preservePrecision;
+        _draft = draft;
+        var detail = draft == BriefDraft.StatusOnly ? "；直接告诉提问人目前的状态，不添加其他动作、判断或承诺"
+            : draft == BriefDraft.Pending ? "；保留我做过的事和还没发生的事，尽量用原文，不增加判断、数量或承诺"
+            : preservePrecision && sentenceCount == 1 ? "能直接发送的话，照原文保留时间、金额和已确认或待定的说法，不补充其他内容。"
+            : preservePrecision ? " 只写可直接发送的正文，照原文保留时间、金额和已确认或待定的说法，不补充其他内容。"
+            : draft == BriefDraft.Notice ? "能直接发送的话，只转达已给的信息，不补充原因、时间或承诺。"
+            : plainExplanation ? "完整的话，不加标题、列表或总结" : "";
+        Guidance = BuildGuidance() + detail;
+        // Numeric instructions can be follow-ups that depend on a revised value in history.
+        // Keep that user turn unchanged; the completed reply is still normalized or repaired once.
+        _requestGuidance = BuildGuidance(firstRequest: true) + detail;
     }
 
     private string? FactSource { get; init; }
+    private string? CountUnitRequested { get; init; }
     public string? FactWarning(string answer)
         => ChatFactReview.Compare(FactSource,answer).FirstOrDefault()?.Notice;
 
@@ -100,6 +137,14 @@ public sealed class ChatOutputContract
     public string PrepareRequest(string prompt) => _japaneseSource is not null
         ? $"{_requestGuidance}\n{prompt}"
         : string.IsNullOrEmpty(_requestGuidance) ? prompt : $"{prompt}\n\n{_requestGuidance}";
+
+    // The new literal and precision checks do not require a particular chat template.
+    // Keep older translation and free-form rewrites on their previously tested profiles.
+    public static ChatOutputContract? ForRequest(string prompt, bool allowLegacy)
+    {
+        var rule = Parse(prompt);
+        return allowLegacy || rule is { _single: not null } or { _preservePrecision: true } or { _draft: not BriefDraft.None } ? rule : null;
+    }
 
     public static ChatOutputContract? Parse(string prompt)
     {
@@ -117,7 +162,7 @@ public sealed class ChatOutputContract
         if (IsCodeOrTranslationRequest(prompt)) return null;
 
         // A quoted example, a per-item limit or a negated request must not trigger a rewrite.
-        var instructions = Regex.Replace(prompt, """“[^”\r\n]*”|"[^"\r\n]*"|「[^」\r\n]*」""", " ");
+        var instructions = Regex.Replace(prompt, """“[^”\r\n]*”|"[^"\r\n]*"|「[^」\r\n]*」|『[^』\r\n]*』|‘[^’\r\n]*’|\x60[^\x60\r\n]*\x60""", " ");
         Match WholeAnswer(Regex pattern) => pattern.Matches(instructions).FirstOrDefault(m =>
             !Regex.IsMatch(instructions[Math.Max(0, m.Index - 24)..m.Index],
                 @"(?:每(?:个|一)?[段句行条篇项章页封]|分别|能否|是否|大约|约为|大概)[^，。；！？\r\n]{0,14}$|(?:不要|不用|不必|并非|无需|别|不)\s*$")) ?? Match.Empty;
@@ -125,6 +170,10 @@ public sealed class ChatOutputContract
         var maximum = WholeAnswer(MaximumChars);
         var paragraphs = Paragraphs.Match(prompt);
         var sentences = WholeAnswer(Sentences);
+        if (!sentences.Success)
+            sentences = Regex.Match(instructions, @"^\s*写\s*(?<count>一|1)句(?:话)?(?:通知|短信|微信|回复|简讯|提醒)(?=[，,：:。！!\s]|$)");
+        var explanation = !sentences.Success ? WholeAnswer(Explanation) : Match.Empty;
+        if (explanation.Success) sentences = explanation;
         var digitsOnly = WholeAnswer(DigitsOnly);
         var unsignedIntegerOnly = WholeAnswer(UnsignedIntegerOnly);
         var first = ExactFirstLine.Match(prompt);
@@ -146,23 +195,65 @@ public sealed class ChatOutputContract
         var firstLine = ValueOrNull(first, "value");
         var secondPrefix = ValueOrNull(prefix, "value");
         var requiredPhrase = ValueOrNull(phrase, "value");
+        var requiredDigitCount = ParseCount(digitsOnly, "width");
         var format = (ValueOrNull(outputOnly, "format") ?? ValueOrNull(oneLineFormat, "format"))?.TrimEnd('，', ',');
+        var single = sentenceCount is null && paragraphCount is null && format is null && !digitsOnly.Success && !unsignedIntegerOnly.Success
+            ? SingleValue.Read(instructions) : null;
+        var preservePrecision = single is null && !digitsOnly.Success && !unsignedIntegerOnly.Success && format is null
+            && ChatFactReview.NeedsPrecision(instructions);
 
-        if (minimumCharacters is null && maximumCharacters is null && paragraphCount is null && sentenceCount is null && firstLine is null &&
+        if (single is null && !preservePrecision && minimumCharacters is null && maximumCharacters is null && paragraphCount is null && sentenceCount is null && firstLine is null &&
             secondPrefix is null && requiredPhrase is null && !endsWithFullStop && !digitsOnly.Success && !unsignedIntegerOnly.Success && format is null)
             return null;
 
         var hanOnly = (range.Success ? range : maximum).Groups["han"].Success;
-        return new ChatOutputContract(minimumCharacters, maximumCharacters, hanOnly, paragraphCount, sentenceCount, firstLine, secondPrefix,
-            requiredPhrase, endsWithFullStop, digitsOnly.Success || unsignedIntegerOnly.Success, unsignedIntegerOnly.Success, format)
+        var draft = BriefDraft.None;
+        if (sentenceCount == 1 && !explanation.Success && instructions.Length <= 16000 &&
+            !Regex.IsMatch(instructions, "怎么写|如何写|举例|假设|虚构|由你来拟|什么意思|编造|自拟|随便写"))
         {
-            FactSource = ChatFactReview.IsWriting(prompt) ? prompt : null
+            if (Regex.IsMatch(instructions, "回复|回信|回一句|回个|微信") && Regex.IsMatch(instructions, "还没|暂时没|尚未|暂未|仍未|还未"))
+                draft = Regex.IsMatch(instructions, "已经|已[将把请发交送联系]|提交了|发给了|我[^。！？\\r\\n]{1,16}了")
+                    ? BriefDraft.Pending : BriefDraft.StatusOnly;
+            else if (Regex.IsMatch(instructions, "通知|简讯|提醒") && ChatFactReview.IsWriting(instructions))
+                draft = BriefDraft.Notice;
+        }
+        return new ChatOutputContract(minimumCharacters, maximumCharacters, hanOnly, paragraphCount, sentenceCount, firstLine, secondPrefix,
+            requiredPhrase, endsWithFullStop, digitsOnly.Success || unsignedIntegerOnly.Success, unsignedIntegerOnly.Success, requiredDigitCount, format,
+            draft,
+            plainExplanation: explanation.Success && instructions.Contains("大白话")
+                && !Regex.IsMatch(instructions, "标题|列表|总结|格式|分段|分行|结尾|开头|以内|不超过|每句|原样|逐字"),
+            single, preservePrecision)
+        {
+            FactSource = draft != BriefDraft.None || preservePrecision || single is null && ChatFactReview.IsWriting(prompt) ? prompt : null,
+            CountUnitRequested = digitsOnly.Success && requiredDigitCount is null
+                ? ValueOrNull(CountQuestion.Match(instructions[..digitsOnly.Index]), "unit") : null
         };
+    }
+
+    // Safe for any model. No prompting, guessing, truncating or extra generation.
+    public static string NormalizeLiteral(string prompt, string answer)
+    {
+        var raw = answer.Trim();
+        if (raw.Length is 0 or > 128) return answer;
+        if (Regex.Match(raw, @"^\*\*(?<value>[\p{L}0-9_-]{1,48})\*\*$") is { Success: true } bold)
+        {
+            var value = bold.Groups["value"].Value;
+            if (!IsCodeOrTranslationRequest(prompt) && prompt.Contains($"“{value}”", StringComparison.Ordinal)
+                && Regex.IsMatch(prompt, @"(?:^|[。！？，,\r\n])\s*(?:请)?(?:只|仅)(?:写|返回|输出)(?:该|此|这个)?(?:状态|标签|选项|编号)[。！!\s]*$"))
+                return value;
+            if (!Digits.IsMatch(value)) return answer;
+        }
+        else if (!CountAnswer.IsMatch(raw) && (!PresentedNumber.IsMatch(raw) || Numeric.IsMatch(raw))) return answer;
+        var format = Parse(prompt);
+        if (format is not { _requiresNumericOnly: true }) return answer;
+        var clean = format.Normalize(answer);
+        return format.Violation(clean) is null ? clean : answer;
     }
 
     public string Normalize(string answer)
     {
         var normalized = answer.Replace("\r\n", "\n").Trim();
+        if (_single is not null) return _single.Normalize(normalized);
         if (_japaneseSource is not null)
         {
             if (normalized.Contains('\\') || Kana.IsMatch(normalized)) return normalized;
@@ -185,8 +276,16 @@ public sealed class ChatOutputContract
 
         // The server often treats a bare number as a sentence and appends a full stop.
         // Preserve its sign and decimal part: this removes presentation punctuation only.
-        if (_requiresNumericOnly && NumericWithTerminalPunctuation.Match(normalized) is { Success: true } numeric)
-            normalized = numeric.Groups["number"].Value;
+        if (_requiresNumericOnly && normalized.Length > 4 && normalized.StartsWith("**", StringComparison.Ordinal)
+            && normalized.EndsWith("**", StringComparison.Ordinal) && Numeric.IsMatch(normalized[2..^2].Trim()))
+            normalized = normalized[2..^2].Trim();
+        if (_requiresNumericOnly && PresentedNumber.Match(normalized) is { Success: true } numeric)
+            normalized = numeric.Groups["number"].Value.Replace('−', '-');
+        // Only remove the exact counter named by the question, never a scale,
+        // conversion, different unit, partial match or number embedded in prose.
+        else if (CountUnitRequested is not null && CountAnswer.Match(normalized) is { Success: true } count
+            && count.Groups["unit"].Value == CountUnitRequested)
+            normalized = count.Groups["number"].Value;
 
         if (IsOrderWithTime(_outputOnlyFormat))
             normalized = ExtractExplicitOrderAndTime(normalized) ?? FinalTimeForRoute(normalized) ?? normalized;
@@ -196,6 +295,7 @@ public sealed class ChatOutputContract
     public string? Violation(string answer)
     {
         var normalized = Normalize(answer);
+        if (_single is not null && !_single.Accepts(normalized)) return _single.Guidance.TrimEnd('。');
         if (_japaneseSource is not null)
         {
             if (Kana.IsMatch(normalized) || !Regex.IsMatch(normalized, @"[\u4e00-\u9fff]"))
@@ -233,9 +333,19 @@ public sealed class ChatOutputContract
             return "只能输出一个数值，不要标点、单位或说明";
         if (_requiresUnsignedInteger && !Digits.IsMatch(normalized))
             return "只能输出无符号整数，不要负号或小数点";
+        if (_requiredDigitCount is int digits && (normalized.Length != digits || !Digits.IsMatch(normalized)))
+            return $"只能输出{digits}位数字";
         if (_outputOnlyFormat is not null && !MatchesOutputOnlyFormat(normalized, _outputOnlyFormat))
             return $"只能按“{_outputOnlyFormat}”格式作答";
-        return FactWarning(normalized);
+        const string nextDay = "明[天日早晚晨]|次日|翌日|第二天";
+        if (_draft == BriefDraft.Notice && Regex.IsMatch(FactSource!, "今[天日]") &&
+            !Regex.IsMatch(FactSource!, nextDay) && Regex.IsMatch(normalized, nextDay))
+            return "原文未提及次日安排，请只转达原文已有的信息";
+        if (_draft is BriefDraft.StatusOnly or BriefDraft.Pending &&
+            Regex.IsMatch(FactSource!, @"(?:还没(?:有)?|暂时没(?:有)?|暂未|尚未|仍未|还未)(?:收到)?(?:对方的?)?(?:回复|答复|回信|回应)") &&
+            !Regex.IsMatch(normalized, @"(?:没|未|暂无)[^，。！？\r\n]{0,10}(?:回|答复)"))
+            return "请保留尚未收到回复这一状态";
+        return FactWarning(normalized) ?? (_preservePrecision ? ChatFactReview.PrecisionIssue(FactSource!, normalized) : null);
     }
 
     public string RepairInstruction(string violation)
@@ -243,9 +353,17 @@ public sealed class ChatOutputContract
 
     private string Unit => HanOnly ? "个汉字" : "字";
 
-    private string BuildGuidance(bool includeNumericOnly = true)
+    private string BuildGuidance(bool firstRequest = false)
     {
         var rules = new List<string>();
+        if (_single is not null)
+        {
+            // For a fixed-width answer, state the positive stopping condition on
+            // the first pass. Keep the detailed checks and retry unchanged.
+            rules.Add(firstRequest && _single.HanCount is { } count
+                ? $"答案只能有{count}个汉字，直接写出这{count}个字后结束。"
+                : _single.Guidance);
+        }
         if (_maximumCharacters is int maximum)
         {
             rules.Add(_minimumCharacters is int minimum
@@ -261,12 +379,58 @@ public sealed class ChatOutputContract
         if (_secondPrefix is not null) rules.Add("第二句按指定文字开头");
         if (_requiredPhrase is not null) rules.Add("保留指定原样短语");
         if (_requiresChineseFullStop) rules.Add("使用陈述句并以中文句号收尾");
-        if (includeNumericOnly && _requiresNumericOnly) rules.Add("只输出一个数值，可保留必要的负号或小数点，不要句末标点、单位或说明");
-        if (includeNumericOnly && _requiresUnsignedInteger) rules.Add("只输出无符号整数，不要负号或小数点");
+        if (!firstRequest && _requiresNumericOnly) rules.Add("只输出一个数值，可保留必要的负号或小数点，不要句末标点、单位或说明");
+        if (!firstRequest && _requiresUnsignedInteger) rules.Add("只输出无符号整数，不要负号或小数点");
+        if (!firstRequest && _requiredDigitCount is int digits) rules.Add($"数字必须恰好{digits}位");
         if (IsOrderWithTime(_outputOnlyFormat))
             rules.Add("只输出一行，顺序中的各项用顿号隔开，随后是一个中文逗号和全部完成时的唯一时间。用半角冒号，不要列中途时间、字段名、标题或理由");
         else if (_outputOnlyFormat is not null) rules.Add($"仅按“{_outputOnlyFormat}”格式作答");
         return string.Join("；", rules);
+    }
+
+    // Opt in only at the end of a direct instruction, never via words in a quoted example.
+    private sealed record SingleValue(string? HanCount, bool Place)
+    {
+        private static readonly Regex Request = new(
+            @"(?:^|[，,。；;！？!?\r\n])\s*(?:请)?(?:只|仅)(?:给出|给|答|回答|返回|输出|写|要)\s*(?:一个)?" +
+            @"(?:(?<n>[一二两三四五六七八九十]|[1-9]\d?)个?汉字|(?<place>地名|地点名|站名|城市名)|(?:正式|临时|最终|新的?|当前的?)?(?:编号|号码|单号|序列号|[提取发]货[号码]|订单号|预约号|转运号|运单号|快递单号|票号|货号|工单号|批次号|档案号|房间号|座位号|验证码|提取码|取件码))" +
+            @"(?:[，,。；;\s]*(?:不加标点(?:符号)?|不带标点|不要标点|不加解释|不要解释|无需解释|不要说明|不要其他内容))*[。！!\s]*$",
+            RegexOptions.NonBacktracking);
+        private static readonly Regex Identifier = new(@"^[a-zA-Z0-9]+(?:[-_./][a-zA-Z0-9]+)*$", RegexOptions.NonBacktracking);
+        public static SingleValue? Read(string text)
+        {
+            var m = Request.Match(text);
+            if (!m.Success || Regex.IsMatch(text, @"分别|逐[一条个项]|每(?:一)?[行项条个]|(?:所有的?|全部|多个|各自|哪些|(?:列出|返回|写出|给出|输出)[两二三四五六七八九十\d]个)\w{0,4}(?:编号|号码|单号|地名)|原文\s*[:：]|(?:请|并|要|还需)解释|(?:不用|不要|别)只(?:给|写|答|输出)"))
+                return null;
+            var n = m.Groups["n"].Success ? m.Groups["n"].Value : null;
+            return new(n, m.Groups["place"].Success);
+        }
+
+        public string Guidance => "只返回所问的单个值，" + (HanCount is not null ? $"恰好{HanCount}个汉字"
+            : Place ? "只写地名原文" : "原样保留编号中的字母、数字和连接符") + "。不要加粗、标题、依据或换行。";
+
+        public bool Accepts(string value)
+        {
+            if (HanCount is null && !Place) return Identifier.IsMatch(value);
+            var count = 0;
+            foreach (var rune in value.EnumerateRunes())
+            {
+                if (rune.Value is not (>= 0x3400 and <= 0x4dbf or >= 0x4e00 and <= 0x9fff or >= 0xf900 and <= 0xfaff or >= 0x20000 and <= 0x323af))
+                    return false;
+                count++;
+            }
+            return count > 0 && (HanCount is null || count == (int.TryParse(HanCount, out var n) ? n :
+                HanCount == "两" ? 2 : "一二三四五六七八九十".IndexOf(HanCount, StringComparison.Ordinal) + 1));
+        }
+
+        public string Normalize(string raw)
+        {
+            // Unwrap a complete value. Never extract one match from prose or a list.
+            var bare = raw.TrimEnd('。', '！', '!', '.').TrimEnd();
+            if (bare.Length > 4 && bare.StartsWith("**", StringComparison.Ordinal) && bare.EndsWith("**", StringComparison.Ordinal))
+                bare = bare[2..^2].Trim();
+            return Accepts(bare) ? bare : raw;
+        }
     }
 
     private static bool SameTokens(string source, string translation)
@@ -285,8 +449,10 @@ public sealed class ChatOutputContract
     {
         if (!match.Success) return null;
         var value = match.Groups[group].Value;
+        if (string.IsNullOrEmpty(value)) return null;
         if (int.TryParse(value, out var digits) && digits > 0) return digits;
         if (value == "两") return 2;
+        if (value.Length != 1) return null;
         var index = "一二三四五六七八九十".IndexOf(value, StringComparison.Ordinal);
         return index >= 0 ? index + 1 : null;
     }

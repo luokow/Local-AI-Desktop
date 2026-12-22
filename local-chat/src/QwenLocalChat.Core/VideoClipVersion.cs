@@ -3,7 +3,8 @@ namespace QwenLocalChat.Core;
 public sealed record VideoDraftText(
     string Text, string? Template = null, string? TemplateTitle = null,
     VideoPromptExtras? Extras = null, string? AssembledOverride = null,
-    IReadOnlyDictionary<string, string>? TagSources = null);
+    IReadOnlyDictionary<string, string>? TagSources = null,
+    VideoStoryboardDraft? Storyboard = null);
 
 public sealed record VideoTakeOrigin(
     VideoDraftText Editor,
@@ -32,6 +33,8 @@ public sealed record VideoClipChanges(bool Mute = false, double StartSeconds = 0
     int Left = 0, int Top = 0, int Right = 0, int Bottom = 0, double Speed = 1,
     bool Stabilize = false, string? ReplacementAudioPath = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MotionRepair { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Cropped => Left != 0 || Top != 0 || Right != 0 || Bottom != 0;
     [System.Text.Json.Serialization.JsonIgnore]
@@ -103,6 +106,8 @@ public sealed partial class VideoSession
     {
         int index = _versions.IndexOf(version);
         if (index <= 0) return null;
+        if (version.Edit is { Changes.MotionRepair: true } repair)
+            return _versions.Take(index).LastOrDefault(v=>v.Id==repair.ParentId);
         if (version.Edit?.Film is { } film)
         {
             if (film.ParentId is { } parent)
@@ -150,7 +155,7 @@ public sealed partial class VideoSession
 
     public VideoDraftText EditorText() => new(DraftPrompt, DraftTemplate, DraftTemplateTitle,
         new(ExtraAction, ExtraSound, ExtraMusic, ExtraIdentity), AssembledOverride,
-        PromptTagSources is null ? null : new Dictionary<string, string>(PromptTagSources));
+        PromptTagSources is null ? null : new Dictionary<string, string>(PromptTagSources), StoryboardDraft);
 
     private VideoDraftState CurrentDraft() => new(EditorText(),
         new VideoMediaInputs(VideoMediaCapabilities.ParseMode(ConditioningMode) ?? VideoConditioningMode.Text,
@@ -171,6 +176,7 @@ public sealed partial class VideoSession
         ExtraIdentity = text.Extras?.Identity ?? "";
         AssembledOverride = text.AssembledOverride;
         PromptTagSources = text.TagSources is null ? null : new(text.TagSources, StringComparer.Ordinal);
+        StoryboardDraft = text.Storyboard;
         ConditioningMode = VideoMediaCapabilities.ToId(media.Mode);
         FirstFramePath = media.FirstFramePath;
         LastFramePath = media.LastFramePath;
@@ -186,15 +192,15 @@ public sealed partial class VideoSession
         UpdatedAt = DateTimeOffset.Now;
     }
 
-    public VideoClipVersion? RecordEdit(VideoClipVersion parent, string output, string digest, VideoClipEdit edit)
+    public VideoClipVersion? RecordEdit(VideoClipVersion parent, string output, string digest, VideoClipEdit edit, bool select = true)
     {
-        if (SelectedVersion != parent || edit.ParentId != parent.Id || string.IsNullOrWhiteSpace(output)
+        if ((select ? SelectedVersion != parent : !_versions.Contains(parent)) || edit.ParentId != parent.Id || string.IsNullOrWhiteSpace(output)
             || string.IsNullOrWhiteSpace(digest) || edit.Width <= 0 || edit.Height <= 0 || !(edit.DurationSeconds > 0)
             || _versions.Any(v => string.Equals(v.OutputPath, output, StringComparison.OrdinalIgnoreCase)))
             return null;
         var next = new VideoClipVersion(Guid.NewGuid().ToString("N"), output, DateTimeOffset.Now, digest, Edit: edit);
         _versions.Add(next);
-        SelectVersion(next.Id);
+        if (select) SelectVersion(next.Id);
         return next;
     }
 
@@ -223,7 +229,7 @@ public sealed partial class VideoSession
     {
         Width = settings.Width, Height = settings.Height, DurationSeconds = settings.DurationSeconds,
         Steps = settings.Steps, Seed = settings.Seed, RandomSeed = settings.RandomSeed,
-        LoraEnabled = settings.LoraEnabled, LoraStrength = settings.LoraStrength, Workflow = settings.Workflow,
+        LoraEnabled = settings.LoraEnabled, LoraStrength = settings.LoraStrength, LoraFileName = settings.LoraFileName, Workflow = settings.Workflow,
     };
 
     public bool ReuseVersion(string id)

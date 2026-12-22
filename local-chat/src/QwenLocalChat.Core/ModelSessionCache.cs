@@ -2,6 +2,26 @@ using System.Text.Json;
 
 namespace QwenLocalChat.Core;
 
+/// <summary>The last plain single-value exchange, valid only until the next send or switch.</summary>
+public sealed class SingleValuePrefix(string sessionId, IReadOnlyList<ChatMessage> committed, IReadOnlyList<ChatMessage> sent)
+{
+    public async Task<FittedPrompt> FitAsync(string session, IReadOnlyList<ChatMessage> history,
+        string question, IPromptTokenCounter counter, ContextWindowPolicy policy, CancellationToken token)
+    {
+        // Try the exact wire prefix only if the entire exchange still fits. Never
+        // evict even one real turn to make room for optional formatting hints.
+        if (session == sessionId && history.Count >= 2 && history.Count / 2 <= policy.MaxHistoryRounds
+            && sent.Count == history.Count - 1 && history.SequenceEqual(committed))
+        {
+            ChatMessage[] full = [.. sent, history[^1], new("user", question)];
+            var count = await counter.CountAsync(full, token);
+            token.ThrowIfCancellationRequested();
+            if (count <= ContextBudget.InputTokenBudget(policy)) return new(full, count);
+        }
+        return await ConversationContext.BuildAsync(history, question, counter, policy: policy, cancellationToken: token);
+    }
+}
+
 /// <summary>
 /// llama-server keeps the previous prompt in the assigned slot (and may pick a
 /// slot by prompt similarity). A new Local AI thread must not inherit that KV.

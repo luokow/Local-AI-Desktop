@@ -66,6 +66,8 @@ public sealed partial class VideoGenerationPanel
             : UiLanguage.Pick("恢复原片的生成要求，剪辑不会重复应用", "Use the original recipe without reapplying the edits."));
         ReuseVideoVersionButton.IsEnabled = !busy && version is not null && (version.Request?.Origin is not null
             || File.Exists(version.OutputPath));
+        CompareVideoVersionsButton.IsEnabled = !busy && version is not null
+            && session.PreviousVersion(version) is { } prior && File.Exists(version.OutputPath) && File.Exists(prior.OutputPath);
         RestoreVideoDraftButton.Visibility = session.PreviousDraft is null ? Visibility.Collapsed : Visibility.Visible;
         RestoreVideoDraftButton.IsEnabled = !busy;
         ToolTipService.SetToolTip(VideoPreviewOpenOutputButton,
@@ -74,7 +76,7 @@ public sealed partial class VideoGenerationPanel
 
     private static string? TakeTitle(VideoClipVersion clip)
     {
-        if (clip.Edit is { } edit) return edit.Film is { } film ? FilmTitle(film) : EditName(edit.Changes);
+        if (clip.Edit is { } edit) return edit.Film is { } film && !edit.Changes.MotionRepair ? FilmTitle(film) : EditName(edit.Changes);
         var editor = clip.Request?.Origin?.Editor;
         return !string.IsNullOrWhiteSpace(editor?.Template) && !string.IsNullOrWhiteSpace(editor.Extras?.Action)
             ? editor.Extras.Action : editor?.Text;
@@ -97,7 +99,7 @@ public sealed partial class VideoGenerationPanel
         VideoResultNameText.Text = file;
         if (selected.Edit is { } edit)
         {
-            VideoResultNameText.Text = (edit.Film is { } film ? FilmTitle(film) : EditName(edit.Changes)) + (parent < 0 || edit.Film is { Scenes.Length: > 1 } ? "" :
+            VideoResultNameText.Text = TakeTitle(selected) + (parent < 0 || (edit.Film is { Scenes.Length: > 1 } && !edit.Changes.MotionRepair) ? "" :
                 (UiLanguage.IsEnglish ? "  ·  From " : "  ·  来自") + TakeLabel(parent + 1));
             var note = $"{edit.Width} × {edit.Height}  ·  {edit.DurationSeconds:0.###} " + UiLanguage.Pick("秒", "s")
                 + (edit.HasAudio ? "" : UiLanguage.Pick("  ·  无声", "  ·  Silent"));
@@ -127,7 +129,7 @@ public sealed partial class VideoGenerationPanel
         if (_previewOutputPath is null)
             VideoResultDetailText.Text = File.Exists(selected.OutputPath)
                 ? UiLanguage.Pick("正在打开成片…", "Opening video…")
-                : UiLanguage.Pick("成片已移动，可重新定位", "File missing. Locate the video to play it.");
+                : UiLanguage.Pick("选择原视频文件即可恢复预览", "Choose the original file to restore the preview.");
     }
 
     private async void VideoVersionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)

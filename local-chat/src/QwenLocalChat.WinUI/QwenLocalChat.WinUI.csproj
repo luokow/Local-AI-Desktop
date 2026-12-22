@@ -29,6 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="ReviewHost\*.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\SplashScreen.scale-200.png" />
     <Content Include="Assets\LockScreenLogo.scale-200.png" />
     <Content Include="Assets\Square150x150Logo.scale-200.png" />
@@ -39,6 +40,8 @@
     <Content Include="Assets\AppIcon.ico" />
     <Content Include="Assets\Conversation*.png" />
     <Content Include="Assets\AppIconMark.png" />
+    <Content Include="Assets\LocalAiSignature.png" />
+    <Content Include="Assets\GlassGrain.png" />
     <Content Include="Assets\Brand*.png" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
   </ItemGroup>

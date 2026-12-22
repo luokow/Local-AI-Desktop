@@ -15,7 +15,7 @@ from rm_ui_appearance import read_theme
 
 
 class ImageWindow:
-    def __init__(self, root, state):
+    def __init__(self, root, state, *, focus_page=None, focus_id=None):
         self.root, self.state = root, state
         self.comic_reader = self.comic_expiry = None
         root.bind("<Destroy>", self._close_reader, add="+")
@@ -30,6 +30,7 @@ class ImageWindow:
         self.results = Queue()
         self.drafts, self.displayed = {}, {}
         self.page, self.mode, self.view = tk.StringVar(), tk.StringVar(value="全部"), tk.StringVar(value="成品")
+        self._focus_page, self._focus_id = focus_page, focus_id
         self.status, self.note, self.context, self.count = (tk.StringVar() for _ in range(4))
         self.view_boxes = tk.BooleanVar(value=True)
         self.title, self.detail = tk.StringVar(), tk.StringVar()
@@ -157,6 +158,15 @@ class ImageWindow:
         show={"有疑点":problems, "未写入":pending, "已改译":changed}.get(self.mode.get(),self.groups)
         self.visible=[p for p in self.groups if p in show]
         self.pages.configure(values=self.visible)
+        if self._focus_page:
+            target = next((p for p in self.visible if p.casefold() == self._focus_page.casefold()), None)
+            if target is None:
+                stem = os.path.splitext(self._focus_page)[0].casefold()
+                target = next((p for p in self.visible if os.path.splitext(p)[0].casefold() == stem), None)
+            if target is not None:
+                self.page.set(target)
+                key = self._focus_id or key
+            self._focus_page = None
         if self.page.get() not in self.visible:self.page.set(next(iter(self.visible),""))
         self.count.set(f"{len(self.visible)}/{len(self.groups)} 页    疑点 {len(problems)}    未写入 {len(pending)}")
         self.switch(key)

@@ -23,6 +23,7 @@ public sealed partial class MainPage
         }
         WorkspaceLayoutHost.Visibility = Visibility.Collapsed;
         WorkspaceRail.Visibility = Visibility.Collapsed;
+        DockHistoryHost.Visibility = Visibility.Collapsed;
         _workspaceRecovery = new WorkspaceRecoveryView(missing);
         _workspaceRecovery.RetryRequested += RetryWorkspace;
         Grid.SetRowSpan(_workspaceRecovery, grid.RowDefinitions.Count);
@@ -33,6 +34,11 @@ public sealed partial class MainPage
     private async void RetryWorkspace(object? sender, EventArgs args)
     {
         if (_disposed || !ReferenceEquals(sender, _workspaceRecovery)) return;
+        if (!Program.ClaimRecoveredWorkspace())
+        {
+            _workspaceRecovery?.NotifyAlreadyOpen();
+            return;
+        }
         _initialized = false;
         await InitializeWorkspaceAsync();
     }
@@ -44,6 +50,7 @@ public sealed partial class MainPage
         _workspaceRecovery = null;
         WorkspaceLayoutHost.Visibility = Visibility.Visible;
         WorkspaceRail.Visibility = Visibility.Visible;
+        UpdateRailLayout();
         if (App.Window is MainWindow window) window.AttachRecoveredPlacementStore(paths);
     }
 }

@@ -192,6 +192,7 @@ public sealed partial class VideoGenerationPanel
     private async Task AssembleFilmAsync(VideoSession owner, VideoFilmPlan film, CancellationToken token)
     {
         var version = owner.Versions.FirstOrDefault(v => v.Edit?.Film?.Id == film.Id);
+        var fresh = version==null;
         var studio = new VideoStudio(CurrentProfile.Service.ComfyUiRoot);
         var stage = new List<string>();
         try
@@ -215,7 +216,10 @@ public sealed partial class VideoGenerationPanel
                 stage.Remove(output);
             }
             owner.ForgetFilm(film.Id);
-            BeginReview(owner,version);
+            PersistSessions();
+            if (fresh) await ReleaseOwnedVideoModelBeforeReviewAsync(token);
+            if (_detaching || _sessions.Find(owner.Id)!=owner) return;
+            BeginReview(owner,version,fresh);
             var title = FilmTitle(film);
             var status = Pick($"生成完成  {title}  {film.Duration:0.###} 秒，已保留各镜。",
                 $"Generation complete  {title}  {film.Duration:0.###} s. Original shots kept.");

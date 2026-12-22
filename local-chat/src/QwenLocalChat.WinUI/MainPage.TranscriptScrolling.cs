@@ -212,6 +212,7 @@ public sealed partial class MainPage
 
     private void TranscriptViewport_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
+        ClearReadingHint();
         PositionPassageAction();
         if (_transcriptViewport is null) return;
         // Wheel scrolling can move different rows under a stationary pointer.
@@ -231,6 +232,7 @@ public sealed partial class MainPage
 
     private void TranscriptViewport_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
+        ClearReadingHint();
         // ScrollViewer keeps its "follow latest" request until it sees an older
         // offset. A scrollbar thumb can be pressed before that offset changes,
         // letting a streaming reply queue an end jump in the meantime. Stop
@@ -504,8 +506,9 @@ public sealed partial class MainPage
         if (TranscriptNavigationRail is null || TranscriptQuestionNavigator is null || GoToConversationStartButton is null)
             return;
 
-        var hasScrollableContent = _transcriptViewport is not null
-            && _transcriptViewport.ScrollableHeight > TranscriptLatestTolerance;
+        // A collapsed ListView can retain the previous chat's scroll extent.
+        var hasScrollableContent = TranscriptItems.Count > 0 && TranscriptList.Visibility == Visibility.Visible
+            && _transcriptViewport is not null && _transcriptViewport.ScrollableHeight > TranscriptLatestTolerance;
         var canGoToStart = hasScrollableContent
             && _transcriptViewport!.VerticalOffset > TranscriptLatestTolerance;
         GoToConversationStartButton.IsEnabled = canGoToStart;
@@ -773,9 +776,15 @@ public sealed partial class MainPage
 
     private void TranscriptHost_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        RefreshTranscriptHoveredMessageAction(
-            e.OriginalSource as DependencyObject,
-            e.GetCurrentPoint(ChatTranscriptHost).Position);
+        var point = e.GetCurrentPoint(ChatTranscriptHost);
+        var source = e.OriginalSource as DependencyObject;
+        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !point.IsInContact)
+            RefreshTranscriptHoveredMessageAction(source, point.Position);
+        else
+        {
+            ClearReadingHint();
+            ResolveTranscriptMessageAction(source, point.Position);
+        }
     }
 
     private void TranscriptHost_PointerExited(object sender, PointerRoutedEventArgs e)
@@ -807,7 +816,7 @@ public sealed partial class MainPage
                 if (IsTranscriptActionSource(hit)
                     || TryFindTranscriptEntry(hit, out _, out _))
                 {
-                    RefreshTranscriptHoveredMessageAction(hit, pointer);
+                    ResolveTranscriptMessageAction(hit, pointer);
                     return;
                 }
                 if (reachabilityGap is null && IsTranscriptReachabilityGap(hit))
@@ -815,10 +824,118 @@ public sealed partial class MainPage
             }
 
             if (reachabilityGap is not null)
-                RefreshTranscriptHoveredMessageAction(reachabilityGap, pointer);
+                ResolveTranscriptMessageAction(reachabilityGap, pointer);
             else
                 ClearHoveredTranscriptMessageAction();
         });
+    }
+
+    private ScrollViewer? _readingHintArea;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _readingHintTimer;
+    private Popup? _readingHint;
+    private Windows.Foundation.Point _readingHintAnchor;
+
+    // Only an actual mouse move starts a dwell. Re-hit-testing after scrolling
+    // must still update the copy target, without scheduling a shortcut hint.
+    private void RefreshTranscriptHoveredMessageAction(DependencyObject? source, Windows.Foundation.Point hostPoint)
+    {
+        if (source is null || _lastTranscriptPointerPosition != hostPoint)
+            TrackReadingHint(MarkdownPresenter.FindHorizontalReadingArea(source), hostPoint);
+        ResolveTranscriptMessageAction(source, hostPoint);
+    }
+
+    private void TrackReadingHint(ScrollViewer? area, Windows.Foundation.Point point)
+    {
+        if (area is null || _passage is not null)
+        {
+            ClearReadingHint();
+            return;
+        }
+
+        if (!ReferenceEquals(area, _readingHintArea))
+        {
+            ClearReadingHint();
+            _readingHintArea = area;
+            area.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(ReadingArea_Wheel), true);
+            area.SizeChanged += ReadingArea_SizeChanged;
+            area.Unloaded += ReadingArea_Unloaded;
+        }
+        else if (_readingHint is not null || Math.Abs(point.X - _readingHintAnchor.X) <= 3
+            && Math.Abs(point.Y - _readingHintAnchor.Y) <= 3) return;
+
+        _readingHintAnchor = point;
+        if (_readingHintTimer is null)
+        {
+            _readingHintTimer = DispatcherQueue.CreateTimer();
+            _readingHintTimer.IsRepeating = false;
+            _readingHintTimer.Tick += ReadingHintTimer_Tick;
+        }
+        _readingHintTimer.Stop();
+        _readingHintTimer.Interval = TimeSpan.FromMilliseconds(1200);
+        _readingHintTimer.Start();
+    }
+
+    private void ReadingHintTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object args)
+    {
+        if (_readingHint is not null)
+        {
+            // Keep the dismissed hint until the mouse leaves this block.
+            _readingHint.IsOpen = false;
+            return;
+        }
+        if (_readingHintArea is not { IsLoaded: true, ScrollableWidth: > 0.5 } area
+            || _passage is not null || _disposed || AutomationProperties.GetHelpText(area) is not { Length: > 0 } text)
+        {
+            ClearReadingHint();
+            return;
+        }
+        // A tall block can extend beyond both edges of the viewport. Anchor to
+        // the visible pointer instead of either end of the block.
+        var label = new Border
+        {
+            Background = (Brush)Application.Current.Resources["RaisedBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["BorderBrush"],
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 6, 10, 6), IsHitTestVisible = false,
+            Child = new TextBlock
+            {
+                Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)Application.Current.Resources["TextPrimaryBrush"],
+            },
+        };
+        var width = Math.Max(1, ChatTranscriptHost.ActualWidth - 16);
+        label.MaxWidth = width;
+        label.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+        var size = label.DesiredSize;
+        var x = Math.Clamp(_readingHintAnchor.X + 12, 8, 8 + Math.Max(0, width - size.Width));
+        var y = _readingHintAnchor.Y + 22;
+        if (y + size.Height > ChatTranscriptHost.ActualHeight)
+            y = Math.Max(0, _readingHintAnchor.Y - 12 - size.Height);
+        var offset = ChatTranscriptHost.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(x, y));
+        _readingHint = new Popup
+        {
+            XamlRoot = area.XamlRoot, Child = label, IsHitTestVisible = false,
+            HorizontalOffset = offset.X, VerticalOffset = offset.Y,
+        };
+        _readingHint.IsOpen = true;
+        timer.Interval = TimeSpan.FromSeconds(3);
+        timer.Start();
+    }
+
+    private void ReadingArea_Wheel(object sender, PointerRoutedEventArgs e) => ClearReadingHint();
+    private void ReadingArea_SizeChanged(object sender, SizeChangedEventArgs e) => ClearReadingHint();
+    private void ReadingArea_Unloaded(object sender, RoutedEventArgs e) => ClearReadingHint();
+
+    private void ClearReadingHint()
+    {
+        _readingHintTimer?.Stop();
+        if (_readingHint is not null) _readingHint.IsOpen = false;
+        _readingHint = null;
+        if (_readingHintArea is not { } area) return;
+        area.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(ReadingArea_Wheel));
+        area.SizeChanged -= ReadingArea_SizeChanged;
+        area.Unloaded -= ReadingArea_Unloaded;
+        _readingHintArea = null;
     }
 
     /// <summary>
@@ -826,7 +943,7 @@ public sealed partial class MainPage
     /// Resolves the routed source and real host coordinate into its owner. Scroll
     /// re-evaluation calls this same entry point after hit-testing that coordinate.
     /// </summary>
-    private void RefreshTranscriptHoveredMessageAction(
+    private void ResolveTranscriptMessageAction(
         DependencyObject? source,
         Windows.Foundation.Point hostPoint)
     {
@@ -884,6 +1001,7 @@ public sealed partial class MainPage
 
     private void ClearHoveredTranscriptMessageAction()
     {
+        ClearReadingHint();
         ClearPendingTranscriptHover();
         _hoveredTranscriptEntry = null;
         _hoveredTranscriptContainer = null;

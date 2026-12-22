@@ -8,6 +8,7 @@ namespace QwenLocalChat_WinUI;
 public sealed partial class MainPage
 {
     private string _composerRuleState = "";
+    private readonly HashSet<string> _skipInstructionOnce = new(StringComparer.Ordinal);
 
     private static string RuleScopeName(ChatRule rule)
         => rule.Scope == "project" ? rule.Project : UiLanguage.Pick("通用", "All chats");
@@ -41,6 +42,41 @@ public sealed partial class MainPage
             ToolTipService.SetToolTip(button,string.Join("\n",rules.Select(r => RuleScopeName(r) + "  " + r.Instruction)));
             button.Click += async (_,_) => await ReviewMatchedRulesAsync(session,rules);
         }
+        ChatAttachmentsHost.Items.Add(button);
+    }
+
+    private void AddSessionInstructionChip()
+    {
+        var session = _sessions.Active;
+        var instruction = session.SystemInstruction?.Trim() ?? "";
+        if (instruction.Length == 0) return;
+        var skipped = _skipInstructionOnce.Contains(session.Id);
+        var label = (skipped
+                ? UiLanguage.Pick("本会话指令（下一条已跳过）  ", "Chat instruction (next skipped)  ")
+                : UiLanguage.Pick("本会话指令  ", "Chat instruction  "))
+            + ConversationSession.ShortTitle(instruction, 42);
+        var button = MaterialAction(label, "ReviewChatInstruction");
+        button.Content = new TextBlock { Text = label, MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetName(button, label);
+        ToolTipService.SetToolTip(button, instruction);
+        button.Click += (_, _) => ChatInstructionFlyout.ShowAt(button);
+        var menu = new MenuFlyout();
+        var skip = new MenuFlyoutItem { Text = skipped
+            ? UiLanguage.Pick("恢复下一条使用", "Use for next message")
+            : UiLanguage.Pick("下一条不使用", "Skip for next message") };
+        AutomationProperties.SetAutomationId(skip, "SkipChatInstructionOnce");
+        skip.Click += (_, _) =>
+        {
+            if (_sessions.Active.Id != session.Id) return;
+            if (skipped) _skipInstructionOnce.Remove(session.Id);
+            else _skipInstructionOnce.Add(session.Id);
+            RebuildChatAttachmentChips();
+            SetNotice(skipped
+                ? UiLanguage.Pick("下一条消息会继续使用本会话指令。", "The next message will use this chat instruction.")
+                : UiLanguage.Pick("下一条消息不会使用本会话指令。", "The next message will not use this chat instruction."), MutedText);
+        };
+        menu.Items.Add(skip);
+        button.ContextFlyout = menu;
         ChatAttachmentsHost.Items.Add(button);
     }
 
@@ -134,8 +170,8 @@ public sealed partial class MainPage
                 var r = available[i];
                 var caption = RuleScopeName(r) + "    " + (r.Enabled ? UiLanguage.Pick("使用中", "On") : UiLanguage.Pick("已停用", "Off"))
                     + "    " + r.Trigger + "\n" + ConversationSession.ShortTitle(r.Instruction,90);
-                var open = Identify(new Button { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                    Content = new TextBlock { Text = caption, TextWrapping = TextWrapping.Wrap } }, "ManageChatRule_" + i);
+                var open = Identify(new Button { Style = (Style)Application.Current.Resources["ToolbarButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Content = new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = caption, TextWrapping = TextWrapping.Wrap } }, "ManageChatRule_" + i);
                 AutomationProperties.SetName(open,caption);
                 open.Click += (_,_) => { selected = r; dialog.Hide(); };
                 list.Children.Add(open);
@@ -175,7 +211,7 @@ public sealed partial class MainPage
         if (action == ContentDialogResult.Primary)
         {
             _sessions.UpdateRule(rule.Id,trigger.Text,instruction.Text,enabled.IsChecked == true);
-            SetNotice(UiLanguage.Pick("已保存，之后的匹配按新设置处理。", "Saved for future matches."),MutedText);
+            ShowBriefNotice(UiLanguage.Pick("已保存，之后的匹配按新设置处理。", "Saved for future matches."));
         }
         else if (action == ContentDialogResult.Secondary)
         {
@@ -188,7 +224,7 @@ public sealed partial class MainPage
                 != ContentDialogResult.Primary) return;
             _sessions.RemoveRule(rule.Id);
             foreach (var session in _sessions.Sessions) session.SkippedRuleIds.Remove(rule.Id);
-            SetNotice(UiLanguage.Pick("已撤回约定。", "Rule removed."),MutedText);
+            ShowBriefNotice(UiLanguage.Pick("已撤回约定。", "Rule removed."));
         }
         else return;
         SaveRuleSettings();

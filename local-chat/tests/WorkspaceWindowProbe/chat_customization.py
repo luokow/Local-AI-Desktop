@@ -30,11 +30,7 @@ def _starter_prompt(client):
 
 
 def _open_instruction(client):
-    if "ChatInstructionButton" in client.req("rects")["bounds"]:
-        client.click("ChatInstructionButton")
-    else:
-        client.click("ChatComposerMoreButton")
-        client.click("ChatComposerInstructionMenuItem")
+    client.click("ChatInstructionButton")
 
 
 def verify(client, root):
@@ -82,7 +78,17 @@ def verify(client, root):
     preset_id = next(item["Id"] for item in run.get(presets_path) if item["Name"] == "原文待办")
     client.select("ChatInstructionPresetPicker", preset_id)
     client.click("DeleteChatInstructionPresetButton")
+    assert client.req("dialog-choice", "cancel")["result"] == "None"
+    time.sleep(.32)
+    assert any(item["Id"] == preset_id for item in run.get(presets_path))
+    if "ChatInstructionPresetPicker" not in client.req("interactive-rects")["bounds"]:
+        _open_instruction(client)
+    client.select("ChatInstructionPresetPicker", preset_id)
+    client.click("DeleteChatInstructionPresetButton")
+    assert client.req("dialog-choice", "primary")["result"] == "Primary"
     _wait(lambda: all(item["Name"] != "原文待办" for item in run.get(presets_path)))
+    if "ChatInstructionSetting" not in client.req("interactive-rects")["bounds"]:
+        _open_instruction(client)
     assert client.req("value", "ChatInstructionSetting")["value"] == first_instruction, \
         "deleting a reusable preset changed the selected session snapshot"
 
@@ -138,18 +144,42 @@ def verify(client, root):
     client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
     client.set_value("ChatAttachMaxCharsSetting", "15001")
     assert client.req("value", "ChatAttachMaxCharsSetting")["value"] in ("15001", 15001), "attachment text limit must be editable"
-    client.click("SaveSettingsButton")
+    client.click("HeaderSaveSettingsButton")
     _wait(lambda: run.get(root / "local-chat" / "data" / "settings.json")["chat_attachments"]["max_chars_per_file"] == 15001)
 
     client.resize(570, 740)
     client.click("ChatModeItem")
     # The history fixture restores a draft; starter buttons appear on an empty composer.
     client.set_value("MessageInput", "")
-    bounds = client.req("rects")["bounds"]
     custom_button = "StarterModule_" + custom_id
-    assert custom_button in bounds, "the pinned custom starter was not retained inline on a narrow chat page"
-    starter_x = [rect["x"] for key, rect in bounds.items() if key.startswith("StarterModule_")]
-    assert bounds[custom_button]["x"] == min(starter_x), "the pinned custom starter is not first on the narrow chat page"
+
+    def check_pinned_starter():
+        # If the recent chat and actions share one row, the pinned entry must
+        # lead the overflow menu. Test the actual prompt before growing the window.
+        bounds = client.req("rects")["bounds"]
+        assert "ResumeRecentChat" in bounds and "NewHomeShortcut" in bounds
+        if custom_button not in bounds:
+            assert "MoreStarterModules" in bounds and not any(key.startswith("StarterModule_") for key in bounds)
+            client.click("MoreStarterModules")
+            _wait(lambda: custom_button in client.req("interactive-rects")["bounds"])
+            menu = client.req("interactive-rects")["bounds"]
+            assert menu[custom_button]["y"] == min(r["y"] for key, r in menu.items() if key.startswith("StarterModule_"))
+            client.click(custom_button)
+            _wait(lambda: client.req("value", "MessageInput")["value"].strip() == saved_prompt)
+            client.set_value("MessageInput", "")
+            layout = "overflow"
+        else:
+            assert bounds[custom_button]["x"] == min(r["x"] for key, r in bounds.items() if key.startswith("StarterModule_"))
+            layout = "inline"
+        # On the same narrow column with sufficient height the pinned card must
+        # be inline, not just present somewhere in an overflow flyout.
+        client.resize(570, 960, allow_offscreen=True)
+        bounds = client.req("rects")["bounds"]
+        assert custom_button in bounds and "StarterModule_organize" in bounds
+        assert bounds[custom_button]["x"] == min(r["x"] for key, r in bounds.items() if key.startswith("StarterModule_"))
+        return layout
+
+    narrow = check_pinned_starter()
 
     client.stop()
     client.history = False
@@ -160,10 +190,7 @@ def verify(client, root):
     client.click("ChatModeItem")
     # The history fixture restores a draft; starter buttons appear on an empty composer.
     client.set_value("MessageInput", "")
-    bounds = client.req("rects")["bounds"]
-    assert custom_button in bounds and bounds[custom_button]["x"] == min(
-        rect["x"] for key, rect in bounds.items() if key.startswith("StarterModule_")), \
-        "pinned starter order did not survive restart"
+    assert check_pinned_starter() == narrow, "pinned shortcut layout changed after restart"
     _open_instruction(client)
     _wait(lambda: client.req("value", "ChatInstructionSetting")["value"] == first_instruction)
     assert run.get(root / "local-chat" / "data" / "settings.json")["chat_attachments"]["max_chars_per_file"] == 15001
@@ -179,6 +206,7 @@ def verify(client, root):
         "starterOrdering": {
             "customId": custom_id,
             "pinnedFirstNarrow": True,
+            "shortWindow": narrow, "tallWindow": "inline",
             "draftKeepsPromptOnBlockedNewAndSwitch": True,
             "discardKeepsImmediatePinState": True,
             "restart": True,

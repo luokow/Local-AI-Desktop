@@ -48,7 +48,12 @@ public static class ChatAttachmentContextFitter
         {
             var item = readable[index];
             var withFull = fitted.Append(item).ToArray();
-            if (await CountAsync(withFull) <= inputTokenBudget)
+            // The initial full probe is exactly this candidate for the final
+            // item. Reuse it rather than asking the local tokenizer twice.
+            var withFullTokens = index == readable.Length - 1
+                ? fullTokens
+                : await CountAsync(withFull);
+            if (withFullTokens <= inputTokenBudget)
             {
                 fitted.Add(item);
                 continue;

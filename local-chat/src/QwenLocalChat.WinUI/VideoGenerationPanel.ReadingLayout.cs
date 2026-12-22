@@ -22,12 +22,20 @@ public sealed partial class VideoGenerationPanel
     public void ApplyReadingLayout(ReadingLayoutPreferences preferences)
     {
         _readingLayout = preferences.Normalize();
+        VideoJobParametersDetails.Transitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection();
+        if (_readingLayout.InterfaceMotion && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+            VideoJobParametersDetails.Transitions.Add(new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromHorizontalOffset = 18 });
         _previewActualSize = _readingLayout.VideoPreviewActualSize;
-        VideoSendKeyHint.Text = VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(
+        VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(
             _readingLayout.Workspaces.VideoCtrlEnter,
             UiLanguage.Pick("生成", "generate"),
             UiLanguage.Pick("换行", "new line"));
         VideoComposerSurface.Padding = WorkspaceLayoutMetrics.ComposerPadding(_readingLayout.CompactDensity);
+        // A reading-scale change does not resize the composer. Reapply the
+        // width-based action layout and its primary-action label explicitly.
+        ArrangeVideoComposerActions();
+        FitPromptPlaceholder();
+        ShowShotPreview();
         UpdatePreviewSizeAction();
         UpdatePromptLayout();
         ApplyVideoInputRatio();
@@ -54,7 +62,7 @@ public sealed partial class VideoGenerationPanel
 
     private void ApplyVideoInputRatio()
     {
-        if (_sharedComposerHeight is not { } composerHeight)
+        if (StudioControls || _sharedComposerHeight is not { } composerHeight)
         {
             VideoComposerSurface.ClearValue(FrameworkElement.HeightProperty);
             VideoPromptInput.ClearValue(FrameworkElement.HeightProperty);
@@ -75,7 +83,8 @@ public sealed partial class VideoGenerationPanel
         // its persistent header. Preserve an 88-DIP preview below the task state
         // before allowing either automatic or persisted input sizing to consume
         // extra vertical space. This never changes the persisted ratio itself.
-        => ActualHeight > 0 && ActualHeight < MinimumVideoPreviewHeight + VideoCommandSurface.ActualHeight + 268;
+        => !IsVideoStudioSplitLayout
+            && ActualHeight > 0 && ActualHeight < MinimumVideoPreviewHeight + VideoCommandSurface.ActualHeight + 268;
 
     private double MaximumPromptHeightForPreview()
     {

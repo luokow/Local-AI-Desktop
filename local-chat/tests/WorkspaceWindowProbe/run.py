@@ -26,7 +26,7 @@ COMPOSER_TOOLS={
 COMPOSER_TOOL_ITEMS={
  'chat':('AttachChatFileButton','ExpandChatInputButton','ChatInputInfoButton'),
  'video':('VideoConditioningMode','VideoJobParametersExpander','ExpandVideoInputButton',
-          'VideoComposerInfoButton','VideoComposerMoreButton'),
+          'InsertVideoPromptTemplateButton','VideoComposerMoreButton'),
  'hanhua':('HanhuaKind','HanhuaEngine','HanhuaComposerInfoButton')}
 def put(f,obj):
     f.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf-8')
@@ -59,7 +59,8 @@ def await_reply(reply, ensure_running, *, context, timeout_seconds=14, interval_
 
 
 def sha(exe):
-    names=['QwenLocalChat.WinUI.dll','QwenLocalChat.Core.dll','resources.pri','Assets/AppIcon.ico']
+    names=['QwenLocalChat.WinUI.dll','QwenLocalChat.Core.dll','resources.pri','Assets/AppIcon.ico',
+           'Assets/LocalAiSignature.png','Assets/AppIconMark.png']
     names.extend(path.relative_to(exe.parent).as_posix()
                  for pattern in ('Brand*.png','Conversation*.png') for path in sorted((exe.parent/'Assets').glob(pattern)))
     return {name:hashlib.sha256((exe.parent/name).read_bytes()).hexdigest() for name in names}
@@ -85,6 +86,33 @@ def _type_save_path(dialog, edit, path):
     units = memoryview(str(path).encode("utf-16-le")).cast("H")
     for unit in units:
         gui.SendMessage(edit, con.WM_CHAR, unit, 1)
+
+
+def drive_native_file_picker(client, file_path=None):
+    """Select or cancel the current native FileOpenPicker on the private desktop."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        for window in client.desk.EnumDesktopWindows():
+            try:
+                if gui.GetClassName(window) != "#32770" or not gui.IsWindowVisible(window):
+                    continue
+            except pywintypes.error as error:
+                if error.winerror != 1400:
+                    raise
+                continue
+            if file_path is None:
+                gui.PostMessage(window, con.WM_CLOSE, 0, 0)
+                return "cancelled"
+            edits = []
+            gui.EnumChildWindows(window, lambda hwnd, _: edits.append(hwnd)
+                                 if gui.GetClassName(hwnd) == "Edit" and gui.IsWindowVisible(hwnd) else None, None)
+            if not edits:
+                continue
+            gui.SendMessage(edits[-1], con.WM_SETTEXT, 0, str(file_path))
+            gui.PostMessage(gui.GetDlgItem(window, 1), con.BM_CLICK, 0, 0)
+            return "selected"
+        time.sleep(.05)
+    raise RuntimeError("Native output relocation picker was unavailable")
 
 
 def drive_native_folder_picker(client, path=None):
@@ -310,7 +338,48 @@ class Client:
             suffix='\n'+'\n'.join(details) if details else self.diagnostic_tail()
             raise RuntimeError(f'{action} {id}: {result["error"]}{suffix}')
         return result
+    def _input_site(self):
+        # Address only this fixture's WinUI input window. Never send system-wide keys.
+        sites = []
+        pid = proc.GetProcessId(self.process)
+        def collect(hwnd, _):
+            if gui.GetClassName(hwnd) == "InputSiteWindowClass" and proc.GetWindowThreadProcessId(hwnd)[1] == pid:
+                sites.append(hwnd)
+            return True
+        gui.EnumChildWindows(self.hwnd, collect, None)
+        if len(sites) != 1:
+            raise AssertionError(f"Expected one WinUI input site in fixture {pid}, got {len(sites)}")
+        return sites[0]
+    def window_key(self, key):
+        import win32api
+        site = self._input_site()
+        flags = 1 | (win32api.MapVirtualKey(key, 0) << 16) | (0x1000000 if 0x21 <= key <= 0x2e else 0)
+        gui.PostMessage(site, con.WM_KEYDOWN, key, flags)
+        gui.PostMessage(site, con.WM_KEYUP, key, flags | 0xC0000000)
+    def window_text(self, text):
+        site = self._input_site()
+        for char in text:
+            gui.PostMessage(site, con.WM_CHAR, ord(char), 1)
     def click(self,id):
+        home_actions={'NewSessionButton':'NewChatFromComposer','DeleteSessionButton':'DeleteChatFromComposer',
+                      'StartTextModelPageButton':'ModelStartFromComposer','OpenClipsButton':'ClipsFromComposer'}
+        if id in ('NewSessionButton','DeleteVideoSessionButton','DeleteHanhuaSessionButton','HanhuaPickFolderSurface'):
+            bounds=self.req('rects')['bounds']
+            if id not in bounds and 'StudioHomeCard' in bounds:
+                if id=='HanhuaPickFolderSurface' and 'BeginHanhuaStudio' in bounds:
+                    id='BeginHanhuaStudio'
+                elif id!='HanhuaPickFolderSurface':
+                    self.click('StudioHomeMore')
+                    id='StudioHomeNew' if id=='NewSessionButton' else 'StudioHomeDelete'
+        if id=='ExpandVideoInputButton':
+            bounds=self.req('rects')['bounds']
+            if id not in bounds and 'StudioExpandPrompt' in bounds:
+                id='StudioExpandPrompt'
+        if id in home_actions:
+            bounds=self.req('rects')['bounds']
+            if id not in bounds and 'ChatEmptyState' in bounds and 'MoreActionsButton' in bounds:
+                self.click('MoreActionsButton')
+                id=home_actions[id]
         result=self.req('click',id);time.sleep(.28);return result
     def toggle(self,id):
         result=self.req('toggle',id);time.sleep(.28);return result
@@ -347,6 +416,39 @@ class Client:
     def expand(self,id):
         self.req('expand',id);time.sleep(.15)
     def select(self,id,value):
+        if id in ('VideoSessionPicker','HanhuaSessionPicker'):
+            bounds=self.req('rects')['bounds']
+            if 'StudioHomeCard' in bounds and id not in bounds:
+                self.click('StudioHomeMore')
+                self.click('StudioHomeHistory')
+                self.click(('BrowseVideo_' if id=='VideoSessionPicker' else 'BrowseHanhua_')+value)
+                selected=self.req('selected',id)
+                if selected['id']!=value:
+                    raise AssertionError(f'History requested {value}, got {selected}')
+                return
+        if id in ('HanhuaKind','HanhuaEngine'):
+            choices={('HanhuaKind','game'):'HanhuaGameSegment',('HanhuaKind','image'):'HanhuaImageSegment',
+                     ('HanhuaEngine','local'):'HanhuaLocalSegment',('HanhuaEngine','aliyun'):'HanhuaCloudSegment'}
+            target=choices.get((id,value))
+            if target and target in self.req('rects')['bounds']:
+                self.click(target)
+                selected=self.req('selected',id)
+                if selected['id']!=value:
+                    raise AssertionError(f'Segment {target} did not select {value}: {selected}')
+                return
+        if id=='SessionPicker':
+            bounds=self.req('rects')['bounds']
+            if 'ChatEmptyState' in bounds and id not in bounds:
+                if 'BrowseRecentChats' in bounds:
+                    self.click('BrowseRecentChats')
+                else:
+                    self.click('MoreActionsButton')
+                    self.click('ChatHistoryMenu')
+                self.click('BrowseChat_'+value)
+                selected=self.req('selected',id)
+                if selected['id']!=value:
+                    raise AssertionError(f'Browse chat requested {value}, got {selected}')
+                return
         self.req('select',id,value);time.sleep(.28)
     def popup_select(self,id,value):
         """Choose through the opened ComboBox popup's UIA item, not SelectedItem."""
@@ -458,28 +560,50 @@ def inspect(client,out,record,label,dense,baseline=False):
         for k,id in [('workspace','WorkspaceLayoutHost'),('toolbar','WorkspaceModeToolbar'),('rail','WorkspaceRail'),('title','ChapterTitle'),('art','ChapterArtwork'),('label','SectionLabel')]:
             panel[k]=b.get(id)
         state['pages'][mode]=panel
-        for key in ['workspace','toolbar','composer','footer','action','title','status','label','primary']:
+        home=mode=='chat' and 'ChatEmptyState' in b
+        split=mode!='chat' and ('VideoStudioHeader' in b or 'HanhuaInspectorHeader' in b or
+            (panel['primary'] and panel['composer'] and right(panel['primary']) <= panel['composer']['x']+1))
+        panel.update(welcome=home,split=bool(split))
+        required=['workspace','composer','action','primary','rail']
+        if not home: required+=['toolbar']
+        if not home and not split and mode!='video': required+=['footer']
+        for key in required:
             check(panel[key] is not None,mode+' missing '+key)
+        if home:
+            check('TranscriptQuestionNavigator' not in b, 'empty chat still has transcript navigation')
+            check(not panel['toolbar'] and not panel['footer'],'redundant chat controls above or below the welcome page')
+            check('MoreActionsButton' in b,'welcome page lost session actions')
+        check(panel.get('status') is None,mode+' idle workspace still has task status')
         client.shot(out/f'{label}-{mode}.png')
-        if any(not panel[k] for k in ('workspace','toolbar','composer','footer','action')):continue
+        if any(not panel[k] for k in required):continue
         workspace,card,foot,action=[panel[k] for k in ('workspace','composer','footer','action')]
+        if split:
+            check(right(panel['primary'])<=card['x']+1 and bottom(panel['primary'])>card['y']+48,mode+' should have its own left work area and right settings')
+            if mode=='video':
+                check('VideoPreviewTimelineSurface' in b and contains(panel['primary'],b['VideoPreviewTimelineSurface']),'missing preview timeline')
         if panel.get('title'):
-            check(contains(workspace,panel['title']) and bottom(panel['title'])<=card['y'],mode+' heading clipped')
+            check(contains(workspace,panel['title']) and (split or bottom(panel['title'])<=card['y']+1),mode+' heading clipped')
             if panel.get('art'):
-                check(right(panel['title'])<=panel['art']['x']+1,mode+' heading overlaps artwork')
-        ids={'hanhua':['HanhuaKind','HanhuaEngine','HanhuaPickFolderSurface'],
+                check(bottom(panel['art'])<=panel['title']['y']+1,mode+' heading overlaps artwork')
+            if 'SecondRecentChat' in b and 'ResumeRecentChat' in b:
+                a,z=b['ResumeRecentChat'],b['SecondRecentChat']
+                check(4<=z['x']-right(a)<=26 and abs(a['w']-z['w'])<=1,'recent chats are not adjacent equal-width actions')
+        hanhua_choices=['HanhuaGameSegment','HanhuaImageSegment','HanhuaLocalSegment','HanhuaCloudSegment'] if 'HanhuaGameSegment' in b else ['HanhuaKind','HanhuaEngine']
+        ids={'hanhua':hanhua_choices+['HanhuaPickFolderSurface'],
              'chat':['AttachChatFileButton','ExpandChatInputButton'], 'video':['VideoPromptInput']}[mode]
         for id in ids: check(id in b and contains(card,b[id]),mode+' '+id+' clipped')
         if label.endswith('narrow') and panel['inner']['tools']:
             for id in COMPOSER_TOOL_ITEMS[mode]:
                 if id in b:
-                    check(contains(panel['inner']['tools'],b[id]),
-                          mode+' narrow tool '+id+' leaves its tools row')
+                    row=b.get('ChatSubmitActions') if id=='ExpandChatInputButton' else panel['inner']['tools']
+                    if mode=='video' and 'VideoStudioHeader' in b and id in ('VideoConditioningMode','VideoComposerMoreButton'):
+                        row=b['VideoStudioHeader']
+                    check(row and contains(row,b[id]),mode+' narrow tool '+id+' leaves its tools row')
         check(contains(card,action),mode+' primary action clipped')
         for key in ('toolbar','composer','footer'):
-            check(contains(workspace,panel[key]),mode+' '+key+' clipped by workspace')
-        check(bottom(card)<=foot['y']+1,mode+' composer overlaps footer')
-        check(bottom(panel['toolbar'])<=card['y']+1,mode+' composer overlaps toolbar')
+            if panel[key]:check(contains(workspace,panel[key]),mode+' '+key+' clipped by workspace')
+        if foot:check(bottom(card)<=foot['y']+1,mode+' composer overlaps footer')
+        if panel['toolbar']:check(bottom(panel['toolbar'])<=card['y']+1,mode+' composer overlaps toolbar')
         if mode=='hanhua':
             check('HanhuaComposerScrollViewer' not in b,
                   'hanhua composer retains an outer transparent scroll rail')
@@ -685,7 +809,15 @@ def inspect_history(client,out,record):
         entries=[key for key in client.req('rects')['bounds'] if key.startswith(prefix)]
         if empty_entry in entries:
             record['errors'].append(f'history: new empty {name} session appeared: {entries}')
-        client.shot(out/f'history-{name}.png')
+        from theme_sweep import rail_pair, rail_selection
+        shot=out/f'history-{name}.png'
+        frame=client.req('rects')
+        client.shot(shot)
+        page['railSelection']=rail_selection(shot,frame,name)
+        page['railPair']=rail_pair(shot,frame,name,prefix+records[0][0])
+        from related_controls import compare
+        page['peerGroups'], issues = compare({name:client.req('visual-peers')})
+        record['errors'].extend(issues)
         selected=client.req('selected',picker)
         client.resize(460,675)
         if picker not in client.req('rects')['bounds'] or client.req('selected',picker)!=selected:
@@ -786,7 +918,15 @@ def composer_heights(client, out=None, phase=None):
 def require_shared_height(record, phase, values, tolerance=2):
     spread=max(values.values())-min(values.values())
     record['heightSync']['phases'][phase]=dict(heights=values,spreadDip=spread)
-    if spread>tolerance:
+    # Automatic composition follows the actual contents of each surface.
+    # A manual ratio remains a shared user choice in the stacked layout.
+    if any(h < 40 for h in values.values()):
+        record['errors'].append(f'height: {phase} missing usable editor: {values}')
+    if phase=='restart-automatic':
+        initial=record['heightSync']['phases']['initial']['heights']
+        if any(abs(initial[k]-v)>tolerance for k,v in values.items()):
+            record['errors'].append(f'height: automatic layout did not recover after restart: {initial} -> {values}')
+    if ('manual' in phase or 'grown' in phase) and spread>tolerance:
         record['errors'].append(f'height: {phase} cards are not synchronized: {values}')
 
 
@@ -806,14 +946,11 @@ def require_shared_card_geometry(client, record, phase, tolerance=2):
             record['errors'].append(f'height: {phase} {mode} primary action is clipped')
     record['heightSync']['phases'][phase]['geometry']=cards
     if len(cards)!=len(HEIGHT_BARS): return
-    for label,extract in (
-        ('card top',lambda item:item['card']['y']),
-        ('card bottom',lambda item:bottom(item['card'])),
-        ('action y',lambda item:item['action']['y']),
-    ):
-        values={mode:extract(item) for mode,item in cards.items()}
-        if max(values.values())-min(values.values())>tolerance:
-            record['errors'].append(f'height: {phase} {label} differs: {values}')
+    for mode,measurements in cards.items():
+        item=measurements['card']
+        action=measurements['action']
+        if bottom(item)-bottom(action)>46:
+            record['errors'].append(f'height: {phase} {mode} primary action does not follow the editor bottom')
 
 
 def wait_reading_layout(client, expected_manual, seconds=3):
@@ -842,7 +979,7 @@ def inspect_shared_height(client,out,record):
     """
     record['heightSync']=dict(mechanism='test-hook-resize-event',
                               physicalPointer='not reliable on private desktop',phases={})
-    client.resize(960,740)
+    client.resize(880,740)
     initial=composer_heights(client,out,'initial')
     require_shared_height(record,'initial',initial)
     require_shared_card_geometry(client,record,'initial')
@@ -915,7 +1052,7 @@ def inspect_shared_height(client,out,record):
     try:
         restarted=Client(client.exe,client.dir,client.dense,desktop=(client.dname,client.desk))
         restarted.preserve_reading=True
-        restarted.start();restarted.resize(960,740)
+        restarted.start();restarted.resize(880,740)
         after_restart=composer_heights(restarted,out,'restart-manual')
         require_shared_height(record,'restart-manual',after_restart)
         require_shared_card_geometry(restarted,record,'restart-manual')
@@ -940,7 +1077,7 @@ def inspect_shared_height(client,out,record):
     try:
         after_auto_restart=Client(client.exe,client.dir,client.dense,desktop=(client.dname,client.desk))
         after_auto_restart.preserve_reading=True
-        after_auto_restart.start();after_auto_restart.resize(960,740)
+        after_auto_restart.start();after_auto_restart.resize(880,740)
         auto_restart=composer_heights(after_auto_restart,out,'restart-automatic')
         require_shared_height(record,'restart-automatic',auto_restart)
         require_shared_card_geometry(after_auto_restart,record,'restart-automatic')
@@ -962,7 +1099,14 @@ def main():
                     help='Exercise cross-workspace manual height, restart, and automatic restore.')
     ap.add_argument('--guidance-only',action='store_true',
                     help='Check responsive navigation and history guidance on the private desktop.')
+    ap.add_argument('--landing-only',action='store_true',
+                    help='Exercise fresh landing pages through wide, medium and narrow four-dock navigation.')
+    ap.add_argument('--related-only',action='store_true',
+                    help='Discover related controls and check transitions on the private desktop.')
+    ap.add_argument('--change-ledger',type=Path,help='Validate the supplied UI change scope before probing peers.')
     args=ap.parse_args()
+    if (args.related_only or args.change_ledger) and (args.guidance_only or args.landing_only or args.height_only or args.composer_only or args.baseline or args.no_history):
+        ap.error('related checks require their own run or the full workspace probe')
     out=args.out;out.mkdir(parents=True,exist_ok=True)
     record=dict(status='RUNNING',exe=str(args.exe),states=[],errors=[])
     put(out/'receipt.json',record)
@@ -972,14 +1116,38 @@ def main():
         name='LayoutQA'+uuid.uuid4().hex[:8]
         desktop=(name,svc.CreateDesktop(name,0,con.MAXIMUM_ALLOWED,None))
         record['sha256']=sha(args.exe)
-        if not args.no_history and not args.composer_only and not args.height_only:
+        if args.landing_only:
+            import landing_continuity, operations, sys
+            record['landing']=landing_continuity.check(sys.modules[__name__], operations, args.exe, out/'landing', desktop)
+            record['errors'].extend(record['landing']['errors'])
+            record['status']='FAIL' if record['errors'] else 'PASS'
+            if record['status'] != 'PASS':
+                raise SystemExit(1)
+            return
+        if not any((args.related_only,args.no_history,args.composer_only,args.height_only,args.guidance_only,args.baseline)):
+            import landing_continuity, operations, sys
+            record['landing']=landing_continuity.check(sys.modules[__name__], operations, args.exe, out/'landing', desktop)
+            record['errors'].extend(record['landing']['errors'])
+            put(out/'receipt.json',record)
+        if args.related_only or not any((args.no_history,args.composer_only,args.height_only,args.guidance_only,args.baseline)):
+            import related_controls, sys
+            if args.change_ledger:
+                related_controls.require_scope(get(args.change_ledger))
+            peers = related_controls.check(sys.modules[__name__],args.exe,out/'related',desktop)
+            record['related'] = peers
+            record['errors'].extend(related_controls.evidence_errors(peers))
+            put(out/'receipt.json',record)
+        if not args.related_only and not args.no_history and not args.composer_only and not args.height_only:
             with tempfile.TemporaryDirectory(prefix='localai-history-',ignore_cleanup_errors=True) as tmp:
                 app=Client(args.exe,Path(tmp),False,history=True,desktop=desktop)
+                # This fixture compares a persistent vertical rail with its compact
+                # form. Horizontal docks use the separately tested history drawer.
+                app.ratios=dict(NavigationDock='left')
                 try:
                     app.start();app.resize(960,740);inspect_history(app,out,record)
                     inspect_rail_guidance(app,record);put(out/'receipt.json',record)
                 finally:app.stop()
-        run_height = args.height_only or (not args.baseline and not args.composer_only and not args.guidance_only)
+        run_height = args.height_only or (not args.related_only and not args.baseline and not args.composer_only and not args.guidance_only)
         if run_height:
             with tempfile.TemporaryDirectory(prefix='localai-height-',ignore_cleanup_errors=True) as tmp:
                 app=Client(args.exe,Path(tmp),False,desktop=desktop)
@@ -989,7 +1157,7 @@ def main():
                     # inspect_shared_height terminates each staged process while
                     # retaining the private desktop for the next launch.
                     app.stop()
-        if args.height_only or args.guidance_only or record['errors']:
+        if args.related_only or args.height_only or args.guidance_only or record['errors']:
             profiles=()
         else:
             profiles=('ordinary',) if args.composer_only else (('ordinary','dense') if args.baseline else ('ordinary','dense','manual'))
@@ -1025,5 +1193,7 @@ def main():
         try:
             if desktop:close_desktop(desktop[1])
         finally:put(out/'receipt.json',record)
+    if record['status'] != 'PASS':
+        raise SystemExit(1)
 
 if __name__=='__main__':main()

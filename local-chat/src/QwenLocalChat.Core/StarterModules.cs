@@ -8,6 +8,15 @@ public static class StarterCatalog
 {
     public static IReadOnlyList<StarterModule> Defaults { get; } = Array.AsReadOnly<StarterModule>(
     [
+        new("organize", "续写小说", "请根据下面的前文续写小说。延续已有的人称、时态、叙述视角、人物关系和语气；只写紧接着的下一段，不改写前文，不提前总结或跳到结局。"),
+        new("polish", "润色文稿", "请在保留原意和语气的前提下润色下面的文稿，只做必要的措辞和语序调整。保留人称和动作对象，尤其是谁向谁提出请求、谁给谁回复。时间、数字、条件和确定程度都按原文保留。不要补写负责人、期限、原因或承诺，不把计划或请求写成已定或已完成的事。只输出润色后的正文。"),
+        new("compare", "写视频提示词", "请把下面的内容写成可直接用于生成视频的提示词。先写一个连贯镜头描述，明确主体、动作、场景、光线、镜头运动和时长；没有给出的信息标为可选，不虚构具体人物或品牌。"),
+    ]);
+
+    // Pre-existing libraries persisted only fields that differed from their defaults.
+    // The same IDs meant note organization and comparison in those libraries.
+    internal static IReadOnlyList<StarterModule> PreviousDefaults { get; } = Array.AsReadOnly<StarterModule>(
+    [
         new("organize", "整理笔记", "请只按原文整理下面的笔记。先分清两类，每条只放一处。“要点”记录讨论内容、提议和进展。即使写了人名或团队，讨论了什么、提到什么、正在做什么也归要点。“待办事项”只列原文明确的分工、要求或后续安排，拿不准就放在要点。每条沿用原文的动作和对象。时间和负责人只跟随原文明说的那件事，没写的直接省略，不从相邻条目借用，不推算、不补全。"),
         new("polish", "润色文稿", "请在保留原意和语气的前提下润色下面的文稿，只做必要的措辞和语序调整。保留人称和动作对象，尤其是谁向谁提出请求、谁给谁回复。时间、数字、条件和确定程度都按原文保留。不要补写负责人、期限、原因或承诺，不把计划或请求写成已定或已完成的事。只输出润色后的正文。"),
         new("compare", "比较方案", "请简明比较下面的方案。先列事实表，用原文的方案名称作表头，保留已给的时间和形式。每格只写该方案明确给出的信息，缺失就写“未提及”。不要用常识或另一方案的信息填空，也不要把局部成本当成总成本。表后单列适用条件，每个方案用一句“如果重视……，可考虑……”说明，依据限于该方案已知的特点。资料不足的维度不判断优劣。"),
@@ -23,18 +32,28 @@ public static class StarterCatalog
 public sealed class StarterModuleStore(string dataDirectory)
 {
     private sealed record Edit(string? Name, string? Prompt, bool Removed, bool Pinned = false);
-    private sealed record State(int Version, Dictionary<string, Edit> BuiltIns, List<StarterModule> Custom, List<string>? Order = null);
+    private sealed record State(int Version, Dictionary<string, Edit> BuiltIns, List<StarterModule> Custom, List<string>? Order = null, bool CreativeDefaults = false);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private string Config => Path.Combine(dataDirectory, "starter-modules.json");
+
+    public IReadOnlyList<StarterModule> Defaults { get; private set; } = StarterCatalog.Defaults;
+
+    private static IReadOnlyList<StarterModule> Catalog(State state)
+        => state.CreativeDefaults ? StarterCatalog.Defaults : StarterCatalog.PreviousDefaults;
 
     public IReadOnlyList<StarterModule> Load(out string? warning)
     {
         warning = null;
-        try { return Items(Read()); }
+        try
+        {
+            var state = Read();
+            Defaults = Catalog(state);
+            return Items(state);
+        }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             warning = $"快捷模块读取失败，暂时显示内置项。原文件已保留。{ex.Message}";
-            return StarterCatalog.Defaults;
+            return Defaults = StarterCatalog.Defaults;
         }
     }
 
@@ -44,7 +63,7 @@ public sealed class StarterModuleStore(string dataDirectory)
         try { source = File.ReadAllText(Config); }
         catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException)
         {
-            return new(1, [], [], []);
+            return new(1, [], [], null, CreativeDefaults: true);
         }
         var state = JsonSerializer.Deserialize<State>(source, Json);
         if (state is not { Version: 1, BuiltIns: not null, Custom: not null } ||
@@ -59,7 +78,7 @@ public sealed class StarterModuleStore(string dataDirectory)
     private static IReadOnlyList<StarterModule> Items(State state)
     {
         var result = new List<StarterModule>();
-        foreach (var item in StarterCatalog.Defaults)
+        foreach (var item in Catalog(state))
         {
             state.BuiltIns.TryGetValue(item.Id, out var edit);
             if (edit?.Removed != true)
@@ -67,8 +86,20 @@ public sealed class StarterModuleStore(string dataDirectory)
         }
         result.AddRange(state.Custom);
         var order = state.Order ?? [];
+        // A populated order is an explicit manual arrangement.  Without one,
+        // user-created shortcuts are the useful starting point, while their
+        // creation order and the shipped built-in order remain intact.
+        bool hasManualOrder = order.Count > 0;
         return result.OrderByDescending(item => item.Pinned)
-            .ThenBy(item => { var index = order.IndexOf(item.Id); return index < 0 ? int.MaxValue : index; })
+            .ThenBy(item =>
+            {
+                if (hasManualOrder || !state.CreativeDefaults)
+                {
+                    int index = order.IndexOf(item.Id);
+                    return index < 0 ? int.MaxValue : index;
+                }
+                return item.Id.StartsWith("custom-", StringComparison.Ordinal) ? 0 : 1;
+            })
             .ToArray();
     }
 
@@ -95,7 +126,7 @@ public sealed class StarterModuleStore(string dataDirectory)
         var saved = new StarterModule(id ?? "custom-" + Guid.NewGuid().ToString("N"),
             name?.Trim() ?? "", NormalizeLines(prompt ?? ""), existing?.Pinned ?? false);
         if (id is null) state.Custom.Add(saved);
-        else if (StarterCatalog.Find(id) is { } original)
+        else if (Catalog(state).FirstOrDefault(i => i.Id == id) is { } original)
         {
             if (original == saved) state.BuiltIns.Remove(id);
             else state.BuiltIns[id] = new(saved.Name == original.Name ? null : saved.Name,
@@ -143,7 +174,7 @@ public sealed class StarterModuleStore(string dataDirectory)
 
     private static void SaveInState(State state, StarterModule saved)
     {
-        if (StarterCatalog.Find(saved.Id) is { } original)
+        if (Catalog(state).FirstOrDefault(i => i.Id == saved.Id) is { } original)
             state.BuiltIns[saved.Id] = new(saved.Name == original.Name ? null : saved.Name,
                 saved.Prompt == original.Prompt ? null : saved.Prompt, false, saved.Pinned);
         else state.Custom[state.Custom.FindIndex(item => item.Id == saved.Id)] = saved;

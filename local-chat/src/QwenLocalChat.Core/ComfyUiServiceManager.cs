@@ -175,6 +175,34 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
         }
     }
 
+    /// <summary>
+    /// Releases model allocations while retaining an idle ComfyUI process that
+    /// this manager started. A reused listener is deliberately never changed.
+    /// </summary>
+    public async Task<bool> TryUnloadOwnedIdleModelsAsync(CancellationToken cancellationToken = default)
+    {
+        await _startGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!OwnsModel) return false;
+            var hasWork = await HasRunningOrQueuedWorkAsync(cancellationToken);
+            if (!ComfyUiIdleReleasePolicy.CanUnload(OwnsModel, hasWork)
+                || !await IsHealthyAsync(cancellationToken))
+                return false;
+
+            using var response = await _http.PostAsJsonAsync(
+                new Uri(configuration.BaseUri, "free"),
+                new { unload_models = true, free_memory = true },
+                cancellationToken);
+            response.EnsureSuccessStatusCode();
+            return true;
+        }
+        finally
+        {
+            _startGate.Release();
+        }
+    }
+
     public async Task StopIdleServiceAsync(CancellationToken cancellationToken = default)
     {
         if (!LocalServicePort.HasNoListener(configuration.Port) && await HasRunningOrQueuedWorkAsync(cancellationToken))

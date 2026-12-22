@@ -26,9 +26,7 @@ $name = $manifest.Package.Identity.Name
 $pkg = Get-AppxPackage -Name $name
 if (-not $pkg) { throw "Register the Local AI package before running the frame test." }
 $exe = Join-Path $pkg.InstallLocation 'QwenLocalChat.WinUI.exe'
-if (Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue) {
-    throw 'Local AI is open. The isolated test requires the single instance to be free.'
-}
+# Each run.py fixture has its own workspace and AppInstance key.
 if (-not $Python) {
     $py = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($py) { $Python = & $py.Source -3 -c "import sys; print(sys.executable)" }
@@ -51,11 +49,21 @@ if ($ComposerOnly) { $command += ' --composer-only' }
 if ($HeightOnly) { $command += ' --height-only' }
 Invoke-CommandInDesktopPackage -AppId App -PackageFamilyName $pkg.PackageFamilyName -Command $pythonw -Args $command -PreventBreakaway
 $json = Join-Path $dir 'receipt.json'
+$completedSections = 0
 $limit = [DateTime]::UtcNow.AddMinutes(4)
 do {
     Start-Sleep -Milliseconds 350
     if (Test-Path -LiteralPath $json) {
         try { $result = Get-Content -LiteralPath $json -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+        # The customization runner publishes one result per independent workspace fixture.
+        # A new completed section advances the deadline. Re-reading the same receipt never does.
+        if ($CustomizationOnly -and $result.status -eq 'RUNNING') {
+            $count = @($result.checks.PSObject.Properties).Count
+            if ($count -gt $completedSections) {
+                $completedSections = $count
+                $limit = [DateTime]::UtcNow.AddMinutes(4)
+            }
+        }
         if ($result.status -eq 'FAIL') { throw "Layout test failed ($json): $($result.errors) $($result.exception)" }
         if ($result.status -eq 'PASS') {
             foreach ($item in $result.sha256.PSObject.Properties) {

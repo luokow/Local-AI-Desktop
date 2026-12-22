@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 KANA_RE = re.compile(r"[\u3040-\u30ff]")
 JP_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 MAX_DIALOG_LINE = 4
+DISPLAY_TEXT = {"message", "choice", "scroll", "plugin_text"}
 _require_kana = False
 DB_FIELDS = {
     "Actors.json": ("name", "nickname", "profile"),
@@ -31,6 +33,12 @@ DB_FIELDS = {
     "Troops.json": ("name",),
     "MapInfos.json": ("name",),
 }
+
+
+def visible_kana(text: str) -> bool:
+    # Style names, lookup arguments and plugin codes are not visible dialogue.
+    visible = re.sub(r"\\[a-zA-Z]+\[[^\]\r\n]*\]", "", text)
+    return bool(re.search(r"[ぁ-ゖァ-ヺ]", unicodedata.normalize("NFKC", visible)))
 
 
 def is_jp(text: Any) -> bool:
@@ -53,7 +61,12 @@ def dump_json(path: Path, data: Any) -> None:
 
 
 def add_item(items: dict[str, str], locations: dict[str, list[dict[str, Any]]], src: str, loc: dict[str, Any]) -> None:
-    if not is_jp(src):
+    probe = src
+    if loc.get("kind") == "plugin_text":
+        # Detect half-width kana without changing the dictionary key, style
+        # names or variable arguments. A style alone has no visible text.
+        probe = unicodedata.normalize("NFKC", re.sub(r"\\[a-zA-Z]+\[[^\]\r\n]*\]", "", src))
+    if not is_jp(probe) and not (loc.get("kind") in DISPLAY_TEXT and visible_kana(probe)):
         return
     items.setdefault(src, "")
     locations.setdefault(src, []).append(loc)
@@ -83,6 +96,30 @@ def _different_voice(left, right):
     if left[0] and right[0]:
         return left[0] != right[0]
     return bool(left[1] and right[1] and left[1] != right[1])
+
+
+# 357 stores [plugin, command, editor label, arguments]. These commands
+# render args.text directly. A "text" key alone can also be a lookup key.
+_PICTURE_COMMANDS = {("TextPicture", "set"), ("TextPictureEX", "set"), ("DTextPicture", "dText")}
+
+
+def picture_text(params):
+    if (isinstance(params, list) and len(params) >= 4
+            and isinstance(params[0], str) and isinstance(params[1], str)
+            and (params[0], params[1]) in _PICTURE_COMMANDS and isinstance(params[3], dict)):
+        text = params[3].get("text")
+        if isinstance(text, str):
+            return text
+    return None
+
+
+def _extract_picture(params, items, locations, file_name, owner, index):
+    text = picture_text(params)
+    if text:
+        add_item(items, locations, text, {
+            "file": file_name, "kind": "plugin_text", "owner": owner, "index": index,
+            "field": f"{params[0]}.{params[1]}.text",
+        })
 
 
 def extract_event_list(
@@ -179,7 +216,7 @@ def extract_event_list(
             continue
         if code == 102 and params and isinstance(params[0], list):
             for ci, choice in enumerate(params[0]):
-                if is_jp(choice):
+                if isinstance(choice, str) and (is_jp(choice) or visible_kana(choice)):
                     add_item(items, locations, choice, {
                         "file": file_name, "kind": "choice", "owner": owner,
                         "index": i, "choice": ci, **history(), "after": list(params[0]),
@@ -188,6 +225,8 @@ def extract_event_list(
             active_speaker = None
             i += 1
             continue
+        if code == 357:
+            _extract_picture(params, items, locations, file_name, owner, i)
         if code in (320, 324, 325) and len(params) >= 2 and is_jp(params[1]):
             add_item(items, locations, params[1], {
                 "file": file_name, "kind": "actor_field", "owner": owner, "index": i,
@@ -230,6 +269,12 @@ def extract_db_array(path: Path, fields: tuple[str, ...], items: dict[str, str],
         if not obj:
             continue
         oid = obj.get("id")
+        if path.name == "Troops.json":
+            for page, event in enumerate(obj.get("pages") or []):
+                for index, cmd in enumerate(event.get("list") or []):
+                    if cmd and cmd.get("code") == 357:
+                        _extract_picture(cmd.get("parameters"), items, locations, path.name,
+                                         f"troop:{oid}:page:{page}", index)
         for field in fields:
             val = obj.get(field)
             if is_jp(val):
@@ -394,6 +439,11 @@ def _extract_game(
     sys_path = data_dir / "System.json"
     if sys_path.exists():
         extract_system(sys_path, items, locations)
+    # Existing per-source ordinals also identify review drafts and locked
+    # edits. Append newly supported positions after all legacy occurrences.
+    for rows in locations.values():
+        if len(rows) > 1:
+            rows.sort(key=lambda row: row["kind"] == "plugin_text")
     return items, locations
 
 
@@ -429,6 +479,7 @@ class InjectionReceipt:
 
 class _CheckedMapping(dict):
     """Filter raw tables once per game, not once per event."""
+    picture_keys: set[str] | None = None
 
 
 def _checked(trans):
@@ -437,6 +488,16 @@ def _checked(trans):
     from rm_text_review import writable
     return _CheckedMapping((k, v) for k, v in trans.items()
                            if isinstance(k, str) and k != v and writable(k, v))
+
+
+def _inject_picture(params, trans, receipt):
+    text = picture_text(params)
+    if trans.picture_keys is not None and text not in trans.picture_keys:
+        return
+    if text is not None and (replacement := trans.get(text)) and replacement != text:
+        params[3]["text"] = replacement
+        if receipt is not None:
+            receipt.record(text)
 
 
 def inject_event_list(
@@ -520,6 +581,8 @@ def inject_event_list(
             i += 1
             continue
         out.append(copy.deepcopy(cmd))
+        if code == 357:
+            _inject_picture(out[-1].get("parameters"), trans, receipt)
         i += 1
     return out
 
@@ -562,10 +625,16 @@ def inject_common(path: Path, trans: dict[str, str], receipt: InjectionReceipt |
 def inject_db_array(
     path: Path, fields: tuple[str, ...], trans: dict[str, str], receipt: InjectionReceipt | None = None
 ) -> None:
+    trans = _checked(trans)
     data = load_json(path)
     for obj in data or []:
         if not obj:
             continue
+        if path.name == "Troops.json":
+            for event in obj.get("pages") or []:
+                for cmd in event.get("list") or []:
+                    if cmd and cmd.get("code") == 357:
+                        _inject_picture(cmd.get("parameters"), trans, receipt)
         for field in fields:
             val = obj.get(field)
             if val in trans and trans[val] and trans[val] != val:

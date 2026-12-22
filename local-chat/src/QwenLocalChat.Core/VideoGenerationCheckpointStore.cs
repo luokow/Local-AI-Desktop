@@ -33,7 +33,8 @@ public sealed record VideoGenerationCheckpoint(
     [property: JsonPropertyName("media_sha256")] string? MediaSha256 = null,
     [property: JsonPropertyName("lora_enabled")] bool LoraEnabled = false,
     [property: JsonPropertyName("lora_strength")] double LoraStrength = 0.8,
-    [property: JsonPropertyName("workflow"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoWorkflowTuning? Workflow = null)
+    [property: JsonPropertyName("workflow"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoWorkflowTuning? Workflow = null,
+    [property: JsonPropertyName("lora_file_name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LoraFileName = null)
 {
     public const int CurrentSchemaVersion = 2;
     public const string H3NestedTensorFormat = "h3_nested_tensor_v1";
@@ -80,7 +81,8 @@ public sealed record VideoGenerationCheckpoint(
         && Steps == binding.Steps
         && Seed == binding.Seed
         && LoraEnabled == binding.LoraEnabled
-        && LoraStrength.Equals(binding.LoraStrength);
+        && LoraStrength.Equals(binding.LoraStrength)
+        && string.Equals(LoraFileName, binding.LoraFileName, StringComparison.Ordinal);
 
     public static VideoGenerationCheckpoint CreateH3(
         H3CheckpointBinding binding,
@@ -118,7 +120,8 @@ public sealed record VideoGenerationCheckpoint(
             binding.MediaSha256,
             binding.LoraEnabled,
             binding.LoraStrength,
-            binding.Workflow);
+            binding.Workflow,
+            binding.LoraFileName);
     }
 }
 
@@ -142,7 +145,8 @@ public sealed record H3CheckpointBinding(
     string Prompt = "",
     bool LoraEnabled = false,
     double LoraStrength = 0.8,
-    VideoWorkflowTuning? Workflow = null)
+    VideoWorkflowTuning? Workflow = null,
+    string? LoraFileName = null)
 {
     public bool IsValid =>
         IsHex(RunId, 32)
@@ -152,7 +156,8 @@ public sealed record H3CheckpointBinding(
         && !string.IsNullOrWhiteSpace(SessionId)
         && !string.IsNullOrWhiteSpace(ProfileId)
         && Width > 0 && Height > 0 && DurationSeconds > 0 && Steps > 1 && Seed >= 0
-        && double.IsFinite(LoraStrength) && LoraStrength is >= 0 and <= 1;
+        && double.IsFinite(LoraStrength) && LoraStrength is >= 0 and <= 1
+        && (LoraFileName is null || H3LoraCatalog.IsSafeFileName(LoraFileName));
 
     public static H3CheckpointBinding Create(
         string runId,
@@ -177,7 +182,8 @@ public sealed record H3CheckpointBinding(
             prompt,
             settings.LoraEnabled,
             settings.LoraStrength,
-            settings.Workflow);
+            settings.Workflow,
+            settings.LoraFileName);
 
     public static string NewRunId() => Guid.NewGuid().ToString("N");
 

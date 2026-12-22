@@ -1,5 +1,5 @@
 <#
-Runs the installed, unpackaged Local AI executable on a private desktop.
+Checks the unpackaged Local AI installation. Selected app probes run on a private desktop.
 The test creates only temporary user roots. It never uses the current user's
 Local AI data or the installed application directory for mutable state.
 #>
@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)] [string]$ReleaseDirectory,
     [string]$OutputDirectory,
     [string]$Python,
-    # With a local GGUF, exercise model import and a real first reply using the bundled backend.
+    # Pin the GGUF for candidate comparison. With -LocalUpdate, running it also requires -Recheck first_question.
     [string]$FirstChatModel,
     # Formal installed-release validation checks Shell registration by default.
     # Use this only for a staged directory before an installer has been run.
@@ -21,13 +21,35 @@ param(
     [switch]$ShellOnly,
     # Check the dependencies and build the probe without opening an app window.
     [switch]$PreflightOnly,
+    # One group, specialist or group.section, e.g. window-layout.landing.
     # A focused check never produces the full release receipt.
+    [ValidateNotNullOrEmpty()]
     [string]$Group,
+    # Frozen local candidate only. Read groups, sections and their impact
+    # from candidate.json. This produces scoped.json, never a release PASS.
+    [switch]$Scoped,
     # Force a fresh ordered run, including when a candidate has resumable results.
-    [switch]$Continuous
+    [switch]$Continuous,
+    # Local installation only. Validate the completed staged suite in the same
+    # output root. No app launch unless -Recheck explicitly selects probes.
+    [switch]$LocalUpdate,
+    # Comma-separated risk-based groups, e.g. first-start for initialization
+    # or workspace_reconnect for relocation. Neither is added automatically.
+    [string]$Recheck
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Scoped -and (!$SkipShellRegistration -or !$OutputDirectory -or $LocalUpdate -or
+        $ShellOnly -or $PreflightOnly -or $Continuous -or $Group)) {
+    throw '-Scoped requires a staged -OutputDirectory and -SkipShellRegistration. Use it without other modes.'
+}
+if ($LocalUpdate -and ($SkipShellRegistration -or !$OutputDirectory -or $ShellOnly -or
+        $PreflightOnly -or $Continuous -or $Group)) {
+    throw '-LocalUpdate requires installed Shell checks and the candidate -OutputDirectory. Use it on its own with optional -Recheck.'
+}
+if ($PSBoundParameters.ContainsKey('Recheck') -and (!$LocalUpdate -or [string]::IsNullOrWhiteSpace($Recheck))) {
+    throw 'Use -Recheck with -LocalUpdate and nonempty comma-separated group names.'
+}
 if (($ShellOnly -and ($Group -or $PreflightOnly -or $Continuous)) -or
     ($PreflightOnly -and ($Group -or $Continuous)) -or ($Group -and $Continuous)) {
     throw 'Choose only one of -ShellOnly, -PreflightOnly, -Group or -Continuous.'
@@ -41,6 +63,13 @@ if ($SkipShellRegistration -and !$OutputDirectory -and !$Group -and !$PreflightO
 $releaseRoot = [IO.Path]::GetFullPath($ReleaseDirectory)
 $exe = Join-Path $releaseRoot 'QwenLocalChat.WinUI.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Release executable is missing: $exe" }
+if ($LocalUpdate) {
+    . (Join-Path $PSScriptRoot '..\tools\get-installed-release.ps1')
+    $registered = Get-LocalAiInstalledRelease
+    if (!$registered -or $registered.Source -ne 'InnoUninstallKey' -or $registered.Executable -ine $exe) {
+        throw 'Local update target differs from the registered installation.'
+    }
+}
 if (!$OutputDirectory) { $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) 'LocalAI-installed-release' }
 $evidenceRoot = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) ('installed-' + [guid]::NewGuid().ToString('N'))
 if ($evidenceRoot.StartsWith($releaseRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -68,6 +97,7 @@ function Get-InstalledShortcut([string]$Path) {
     [pscustomobject]@{
         Path = [string]$link.Path
         Arguments = [string]$link.Arguments
+        WorkingDirectory = [string]$link.WorkingDirectory
     }
 }
 
@@ -107,7 +137,9 @@ if (!$SkipShellRegistration) {
     $shellRegistration = [ordered]@{
         StartMenuEntry = $entries[0].AppID
         StartMenuShortcut = $startShortcutPath
+        StartMenuWorkingDirectory = $startShortcut.WorkingDirectory
         DesktopShortcut = if ($desktopShortcut) { $desktopShortcutPath } else { $null }
+        DesktopWorkingDirectory = if ($desktopShortcut) { $desktopShortcut.WorkingDirectory } else { $null }
     }
 }
 
@@ -143,6 +175,10 @@ $invocation = [ordered]@{
     Staged = [bool]$SkipShellRegistration
     PreflightOnly = [bool]$PreflightOnly
     Continuous = [bool]$Continuous
+    Scoped = [bool]$Scoped
+    LocalUpdate = [bool]$LocalUpdate
+    InstalledVersion = if ($LocalUpdate) { $registered.Version } else { $null }
+    Recheck = $Recheck
     Group = $Group
     FirstChatModel = if ($FirstChatModel) { [IO.Path]::GetFullPath($FirstChatModel) } else { $null }
 }

@@ -19,7 +19,10 @@ def place(row):
                 label += f" · 记录 {row['ocr_record']}"
             return f"{row['file']} · {label}"
         return f"{row['file']} · 第 {row['ordinal']+1} 框"
-    return " · ".join(str(x) for x in (row["file"], loc.get("owner"), loc.get("index", loc.get("field"))) if x is not None)
+    label = " · ".join(str(x) for x in (row["file"], loc.get("owner"), loc.get("index", loc.get("field"))) if x is not None)
+    if loc.get("kind") == "plugin_text":
+        label += " · 插件文字 " + loc["field"]
+    return label
 
 
 def describe(row):

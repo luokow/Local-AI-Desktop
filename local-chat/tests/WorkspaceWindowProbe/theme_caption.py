@@ -8,6 +8,7 @@ import time
 import traceback
 
 import run
+from footer_actions import reveal_preset
 from close_prompt import caption_metrics, patch_mean, wait_for_workspace
 
 sys.path.insert(0, str(run.HERE.parent / "StartupWindowProbe"))
@@ -15,6 +16,9 @@ from shortcut_frames import frame as native_frame
 
 
 def observe(client, out, preset):
+    identifier = "AppearancePreset" + preset.capitalize()
+    reveal_preset(client, identifier)
+    client.req("scroll-into-view", identifier, "center")
     frame = client.req("rects")
     before = native_frame(client.hwnd)
     buttons, adjacent, y = caption_metrics(client.hwnd, before, frame)
@@ -25,7 +29,7 @@ def observe(client, out, preset):
 
     def invoke():
         try:
-            client.req("click", "AppearancePreset" + preset.capitalize())
+            client.req("click", identifier)
         except Exception:
             click_errors.append(traceback.format_exc())
 
@@ -75,7 +79,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, required=True)
-    parser.add_argument("--presets", nargs="+", default=["lemon", "gilt", "cinema", "coast", "folio", "orbit", "monotype"])
+    parser.add_argument("--presets", nargs="+", default=["lemon", "gilt", "cinema", "coast", "folio", "orbit", "monotype",
+                                                        "localai", "ripple"])
     args = parser.parse_args()
     args.out.mkdir(exist_ok=True, parents=True)
     receipt = dict(status="FAIL", sha256=run.sha(args.exe), method="private desktop, PrintWindow")

@@ -1,5 +1,7 @@
 ﻿[CmdletBinding()]
-param()
+param(
+    [string]$Python
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -62,6 +64,9 @@ $navigationSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $navigationSour
 $mainWindowSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $mainWindowSourcePath
 $videoPanelSource = (Get-Content -Raw -Encoding UTF8 -LiteralPath $videoPanelSourcePath) + [Environment]::NewLine +
     (Get-Content -Raw -Encoding UTF8 -LiteralPath $videoReadingLayoutSourcePath)
+foreach ($part in @('EditorLayout','PlaybackLayout','StudioLayout')) {
+    $videoPanelSource += [Environment]::NewLine + (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root "src\QwenLocalChat.WinUI\VideoGenerationPanel.$part.cs"))
+}
 $hanhuaPanelSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $hanhuaPanelSourcePath
 $settingsPanelSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $settingsPanelSourcePath
 $appearanceSettingsViewSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $appearanceSettingsViewSourcePath
@@ -132,7 +137,13 @@ if ($null -eq $captionMetric -or $null -eq $landingPreferredMetric -or $null -eq
 }
 Require-Equal '32' $captionMetric.InnerText 'Shared caption metric drifted.'
 Require-Equal '720' $landingPreferredMetric.InnerText 'Preferred landing-column metric drifted.'
-Require-Equal '1040' $landingMaximumMetric.InnerText 'Maximum landing-column metric drifted.'
+$titleRole = $baseline.workspaceVisuals.studioTitle
+$studioTitle = $appXaml.SelectSingleNode("//xaml:Style[@x:Key='$($titleRole.style)']", $appNs)
+Require-Equal $titleRole.sizeDip $studioTitle.SelectSingleNode("xaml:Setter[@Property='local:ReadingTypography.InterfaceSize']", $appNs).Value 'Studio titles must follow the interface scale.'
+Require-Equal $titleRole.weight $studioTitle.SelectSingleNode("xaml:Setter[@Property='FontWeight']", $appNs).Value 'Studio title weight drifted.'
+Require-Equal '840' $baseline.workspaceVisuals.landingMaximumDip 'Approved landing maximum changed.'
+Require-Equal $baseline.workspaceVisuals.wideInspectorDip $appXaml.SelectSingleNode("//x:Double[@x:Key='WorkspaceWideInspectorWidth']", $appNs).InnerText 'Wide workbench inspector width drifted.'
+Require-Equal $baseline.workspaceVisuals.landingMaximumDip $landingMaximumMetric.InnerText 'Maximum landing-column metric drifted.'
 Require-Equal '96' $landingInsetMetric.InnerText 'Wide landing side inset metric drifted.'
 Require-Equal '64' $commandMetric.InnerText 'Shared command-area metric drifted.'
 Require-Equal '2' $appTitleBar.Attributes['Grid.RowSpan'].Value 'The transparent title bar must overlay both shell rows.'
@@ -142,6 +153,18 @@ Require-Equal 'Transparent' $appTitleBar.Background 'The title bar must leave th
 if ($null -ne $appTitleBar.SelectSingleNode('xaml:TitleBar.IconSource', $windowNs)) { throw 'The custom title bar must not repeat the application icon.' }
 Require-Equal '2' $rootFrame.Attributes['Grid.RowSpan'].Value 'RootFrame must span beneath the title bar so the rail reaches the window top.'
 
+$settingsRoles = $baseline.workspaceVisuals.settings
+foreach ($role in @('currentTheme', 'compactPreview', 'profilePicker', 'videoProfile', 'saveFeedback')) {
+    $id = $settingsRoles.$role
+    if ([string]::IsNullOrWhiteSpace($id)) { throw "Missing settings baseline role: $role" }
+    $query = "//*[@x:Name='$id' or @AutomationProperties.AutomationId='$id']"
+    $nodes = if ($role -in @('currentTheme', 'compactPreview')) {
+        $appearanceSettingsView.SelectNodes($query, $appearanceSettingsNs)
+    } else {
+        $settingsPanel.SelectNodes($query, $settingsNs)
+    }
+    Require-Equal 1 @($nodes).Count "Settings role must resolve to one control: $role"
+}
 $settingsShell = $settingsPanel.SelectSingleNode('/xaml:UserControl/xaml:Grid/xaml:Border', $settingsNs)
 if ($null -eq $settingsShell) { throw 'Runtime settings panel shell is missing.' }
 if ($settingsShell.HasAttribute('Width')) {
@@ -166,7 +189,12 @@ if ($settingsColumn.HasAttribute('Grid.Column')) {
 }
 $fixedSlot = $settingsPanel.SelectSingleNode("//xaml:ColumnDefinition[@Width='720']", $settingsNs)
 if ($null -ne $fixedSlot) { throw 'Settings page must not reserve a 720 center slot.' }
-foreach ($actionId in @('SaveSettingsButton', 'ResetSettingsButton', 'SettingsDiscardConfirmBar')) {
+$saveActions = $settingsPanel.SelectNodes("//xaml:Button[@Click='SaveButton_Click']", $settingsNs)
+if ($saveActions.Count -ne 1 -or $saveActions[0].GetAttribute('AutomationProperties.AutomationId') -ne 'HeaderSaveSettingsButton' -or
+    $saveActions[0].SelectSingleNode("ancestor::xaml:ScrollViewer", $settingsNs)) {
+    throw 'Settings needs a single fixed Save action that remains reachable on long pages.'
+}
+foreach ($actionId in @('ResetSettingsButton', 'SettingsDiscardConfirmBar')) {
     $insideScroll = $settingsPanel.SelectSingleNode("//xaml:ScrollViewer[@x:Name='SettingsContentScrollViewer']//*[@AutomationProperties.AutomationId='$actionId']", $settingsNs)
     if ($null -eq $insideScroll) {
         throw "Settings action '$actionId' must be inside SettingsContentScrollViewer. Coverage is checked on the open window by verify-settings-layout.ps1."
@@ -182,7 +210,9 @@ if ($null -eq $headerStack) { throw 'Settings header stack is missing.' }
 Require-Equal 'Stretch' $headerStack.HorizontalAlignment 'Settings header must match the card column width.'
 $settingsPageColumn = $headerStack.ParentNode
 Require-Equal '1440' $settingsPageColumn.MaxWidth 'The outer settings host must use the 1440-DIP workspace cap, including its padding.'
-Require-Equal '40,24,40,24' $settingsPageColumn.Padding 'Settings content begins below the structural 32-DIP title-bar safety row.'
+Require-Equal '20,24,20,24' $settingsPageColumn.Padding 'Settings keeps 24 DIP below the caption and shares the original inset with the scrollbar.'
+Require-Equal '20,0' $headerStack.Margin 'Header must align with the card edges.'
+Require-Equal $headerStack.Margin $settingsCardStack.Margin 'Settings cards must leave the same gutter as the header.'
 Require-Equal '12' $settingsPageColumn.RowSpacing 'Settings header and content must retain the compact section gap.'
 Require-Equal 'Disabled' $settingsScroll.HorizontalScrollMode 'Settings scroll must measure the column with the viewport width.'
 $settingsCards = $settingsPanel.SelectNodes('//toolkit:SettingsCard', $settingsNs)
@@ -205,8 +235,13 @@ $settingsTextBoxes = $settingsPanel.SelectNodes('//xaml:TextBox', $settingsNs)
 foreach ($textBox in $settingsTextBoxes) {
     Require-Equal '{StaticResource CompactSettingsTextBoxStyle}' $textBox.Style "Settings TextBox '$($textBox.Name)' must use the compact width contract."
 }
-if ($settingsPanelSource -match '\w+Box\.Focus\s*\(') {
-    throw 'Opening settings must not programmatically focus a NumberBox and create transient spin-button UI.'
+# Identify by XAML type. Explicit validation focus on an invalid text field
+# is safe, while focusing any NumberBox (even without a Box suffix) is not.
+foreach ($numberBox in $settingsNumbers) {
+    $field = $numberBox.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
+    if ($field -and $settingsPanelSource -match ('\b' + [regex]::Escape($field) + '\s*\.\s*Focus\s*\(')) {
+        throw "Opening settings must not programmatically focus a NumberBox ($field) and create transient spin-button UI."
+    }
 }
 
 $settingsHost = $mainPage.SelectSingleNode("//local:RuntimeSettingsPanel[@x:Name='SettingsPanel']", $pageNs)
@@ -320,13 +355,13 @@ if ($null -eq $streamingText -or $streamingText.IsTextSelectionEnabled -ne 'True
     throw 'Streaming replies must use one selectable plain-text owner before final Markdown presentation.'
 }
 
-$copyButton = $markdownPresenter.SelectSingleNode("following-sibling::xaml:StackPanel[@Visibility='{x:Bind CopyVisibility, Mode=OneWay}']/local:MessageCopyButton[@AutomationProperties.AutomationId='{x:Bind CopyAutomationId}']", $pageNs)
+$copyButton = $markdownPresenter.SelectSingleNode("parent::xaml:Grid/parent::xaml:Border/following-sibling::local:ChipWrapPanel[@Visibility='{x:Bind CopyVisibility, Mode=OneWay}']/local:MessageCopyButton[@AutomationProperties.AutomationId='{x:Bind CopyAutomationId}']", $pageNs)
 if ($null -eq $copyButton) { throw 'Message copy must be available in the action row after the body of the turn.' }
 Require-Equal '{x:Bind Text, Mode=OneWay}' $copyButton.CopyText 'Copy must receive the current message, including newly generated text.'
 Require-Equal '{x:Bind CopyLabel}' $copyButton.AutomationLabel 'Message copy must expose whether it copies a reply or a question.'
-Require-Equal '{StaticResource CopyMessageButtonStyle}' $copyButton.Style 'The footer copy action must remain a compact icon action.'
+Require-Equal '{StaticResource CopyMessageTextButtonStyle}' $copyButton.Style 'The reply copy label needs an auto-width button.'
 Require-Equal ([string][char]0xE8C8) $copyButton.IconGlyph 'The footer copy action must expose the compact copy glyph.'
-Require-Equal 'True' $copyButton.IconOnly 'The footer copy action must not reserve a visible text label.'
+Require-Equal '{x:Bind CompactCopy}' $copyButton.IconOnly 'Only the question uses an icon-only copy action.'
 foreach ($border in $transcript.SelectNodes('.//xaml:Border[@Padding]', $pageNs)) {
     if ($border.Padding -match '(^|,)(36|40|96)(,|$)') {
         throw 'Transcript prose must not retain a persistent copy gutter beside prose or code.'
@@ -401,7 +436,7 @@ foreach ($railShortcut in @(
     Require-Equal $railShortcut.Key $accelerator.Key "Left-rail item $($railShortcut.Id) shortcut key drifted."
 }
 
-$readAction = $markdownPresenter.SelectSingleNode("following-sibling::xaml:StackPanel[@Visibility='{x:Bind CopyVisibility, Mode=OneWay}']/xaml:Button[@AutomationProperties.AutomationId='AssistantMessageReadAction']", $pageNs)
+$readAction = $markdownPresenter.SelectSingleNode("parent::xaml:Grid/parent::xaml:Border/following-sibling::local:ChipWrapPanel[@Visibility='{x:Bind CopyVisibility, Mode=OneWay}']/xaml:Button[@AutomationProperties.AutomationId='AssistantMessageReadAction']", $pageNs)
 if ($null -eq $readAction) { throw 'Assistant replies must retain the adjacent full-response reading action.' }
 Require-Equal '{x:Bind ReadVisibility, Mode=OneWay}' $readAction.Visibility 'The full-response reading action must belong only to assistant replies.'
 Require-Equal '{x:Bind}' $readAction.Tag 'The reading action must stay bound to the response it opens.'
@@ -512,10 +547,10 @@ if ($null -eq $chatTools -or $chatTools.Attributes['Grid.Row'].Value -ne '1' -or
     throw 'Chat tools and submit actions must occupy the second row, with submit actions at its right edge.'
 }
 $chatAttach = $chatTools.SelectSingleNode(".//xaml:Button[@x:Name='AttachChatFileButton']", $pageNs)
-$chatExpand = $chatTools.SelectSingleNode(".//xaml:Button[@x:Name='ExpandChatInputButton']", $pageNs)
+$chatExpand = $chatSubmitActions.SelectSingleNode(".//xaml:Button[@x:Name='ExpandChatInputButton']", $pageNs)
 $chatInfo = $chatTools.SelectSingleNode(".//xaml:Button[@x:Name='$($chatComposerLayout.infoButtonName)']", $pageNs)
 if ($null -eq $chatAttach -or $null -eq $chatExpand -or $null -eq $chatInfo) {
-    throw 'Chat compact tool row must expose attachment, expand, and information actions.'
+    throw 'Chat composer must retain attachment and information tools plus the right-edge expand action.'
 }
 if ($null -eq $chatInfo.SelectSingleNode('xaml:Button.Flyout', $pageNs)) { throw 'Chat input information must be available on demand in a Flyout.' }
 $chatMeta = $chatInfo.SelectSingleNode(".//xaml:TextBlock[@x:Name='ChatComposerMetaText']", $pageNs)
@@ -530,17 +565,18 @@ $expandedEditor = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='ExpandedEdito
 if ($null -eq $expandedEditor) { throw 'Chat and video must share an application-owned expanded editor overlay.' }
 $expandedEditorBorder = $expandedEditor.SelectSingleNode('xaml:Border', $pageNs)
 if ($expandedEditorBorder.HasAttribute('Width')) { throw 'Expanded editor must not keep a fixed width that clips at narrow window sizes.' }
-Require-Equal '720' $expandedEditorBorder.MaxWidth 'Expanded editor must retain its confirmed maximum reading width.'
+Require-Equal '780' $expandedEditorBorder.MaxWidth 'Expanded editor must retain its confirmed maximum reading width.'
 Require-Equal 'Stretch' $expandedEditorBorder.HorizontalAlignment 'Expanded editor must contract with a narrow window while preserving its maximum width.'
-Require-Equal '28' $expandedEditorBorder.Margin 'Expanded editor must preserve a narrow-window safety margin.'
-Require-Equal 'Center' $expandedEditorBorder.VerticalAlignment 'Expanded editor must stay vertically centered.'
+Require-Equal '22' $expandedEditorBorder.Margin 'Expanded editor must preserve a narrow-window safety margin.'
+Require-Equal 'Stretch' $expandedEditorBorder.VerticalAlignment 'Expanded editor must make use of available height.'
+Require-Equal '650' $expandedEditorBorder.MaxHeight 'Keep a readable, bounded prompt and details area.'
 $expandedText = $expandedEditor.SelectSingleNode(".//xaml:TextBox[@x:Name='ExpandedEditorText']", $pageNs)
 Require-Equal 'Disabled' $expandedText.Attributes['ScrollViewer.HorizontalScrollBarVisibility'].Value 'Expanded editor must never require a bottom horizontal scrollbar.'
-$videoHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='VideoModeHost']/local:VideoGenerationPanel[@x:Name='VideoPanel']", $pageNs)
+$videoHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='VideoModeHost']/local:VideoGenerationPanel[@x:Name='HostedVideo']", $pageNs)
 if ($null -eq $videoHost) { throw 'Video mode must remain inside the shared page shell so the mode selector stays reachable.' }
 $videoModeHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='VideoModeHost']", $pageNs)
 if ($videoModeHost.HasAttribute('Padding')) { throw 'Video mode host must not introduce bottom padding that misaligns the shared footer.' }
-$hanhuaHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='HanhuaModeHost']/local:HanhuaPanel[@x:Name='HanhuaPanel']", $pageNs)
+$hanhuaHost = $mainPage.SelectSingleNode("//xaml:Grid[@x:Name='HanhuaModeHost']/local:HanhuaPanel[@x:Name='HostedTranslation']", $pageNs)
 if ($null -eq $hanhuaHost) { throw 'Hanhua mode must remain inside the shared page shell so the mode selector stays reachable.' }
 foreach ($panel in @($videoHost, $hanhuaHost)) {
     Require-Equal 'False' $panel.GetAttribute('Load', 'http://schemas.microsoft.com/winfx/2006/xaml') 'Inactive workspaces must stay deferred until requested.'
@@ -640,17 +676,18 @@ $videoPreviewFrame = $videoPanel.SelectSingleNode("//xaml:Border[@x:Name='VideoP
 if ($null -eq $videoPreviewFrame) { throw 'Video preview must expose a named dynamic aspect-fit frame.' }
 $videoPreview = $videoPanel.SelectSingleNode("//xaml:MediaPlayerElement[@x:Name='VideoPreview']", $videoNs)
 if ($null -eq $videoPreview) { throw 'VideoPreview media player is missing.' }
-Require-Equal 'False' $videoPreview.AreTransportControlsEnabled 'VideoPreview transport controls must be disabled until pointer hover or keyboard focus.'
-if ($null -eq $videoPreview.SelectSingleNode('xaml:MediaPlayerElement.TransportControls/xaml:MediaTransportControls[@IsCompact="True"]', $videoNs)) {
-    throw 'VideoPreview must use compact native media transport controls.'
+Require-Equal 'False' $videoPreview.AreTransportControlsEnabled 'Only the visible playback strip may control the clip.'
+if ($null -ne $videoPreview.SelectSingleNode('xaml:MediaPlayerElement.TransportControls', $videoNs) -or
+    $videoPanelSource -match 'AreTransportControlsEnabled\s*=\s*(?!false)\w') {
+    throw 'Never superimpose another transport over the real controls, including on hover.'
 }
-foreach ($eventName in @('PointerEntered', 'PointerExited', 'GotFocus', 'LostFocus')) {
-    if (-not $videoPreview.HasAttribute($eventName)) { throw "VideoPreview must handle $eventName to control native transport visibility." }
+$play = $videoPanel.SelectNodes("//xaml:Button[@x:Name='VideoPlayPauseButton' and @Click='VideoPlayPauseButton_Click']", $videoNs)
+$seek = $videoPanel.SelectNodes("//xaml:Slider[@x:Name='VideoPreviewTimeline' and @ValueChanged='VideoPreviewTimeline_ValueChanged']", $videoNs)
+if ($play.Count -ne 1 -or $seek.Count -ne 1 -or $videoPanelSource -notmatch 'player\.Play\(' -or
+    $videoPanelSource -notmatch 'player\.Pause\(' -or $videoPanelSource -notmatch 'session\.Position\s*=\s*TimeSpan.FromSeconds') {
+    throw 'A single playback strip with a bound play/pause button and live seek control is required.'
 }
-if ($videoPanelSource -notmatch 'VideoPreviewInteraction\.ShouldShowControls') {
-    throw 'VideoPreview hover and keyboard focus must share one combined visibility rule.'
-}
-$videoComposer = $videoPanel.SelectSingleNode('/xaml:UserControl/xaml:Grid/local:WorkspaceSurface[@Grid.Row="2"]', $videoNs)
+$videoComposer = $videoPanel.SelectSingleNode("//local:WorkspaceSurface[@x:Name='VideoComposerSurface']", $videoNs)
 if ($null -eq $videoPanel.SelectSingleNode("//local:WorkspaceResizeBar[@x:Name='VideoInputResizeBar']", $videoNs)) {
     throw 'Video must use the shared accessible resize bar between preview and composer.'
 }
@@ -674,6 +711,11 @@ Require-SolidBrushColor $appXaml $appNs $primaryActionAppearance.border $primary
 Require-SolidBrushColor $appXaml $appNs $primaryActionAppearance.foreground $primaryActionAppearance.foregroundColor
 $primaryButtonStyle = $appXaml.SelectSingleNode("//xaml:Style[@x:Key='PrimaryButtonStyle']", $appNs)
 if ($null -eq $primaryButtonStyle) { throw 'PrimaryButtonStyle is missing.' }
+$workspacePrimary = $appXaml.SelectSingleNode("//xaml:Style[@x:Key='WorkspacePrimaryButtonStyle']", $appNs)
+Require-Equal '{StaticResource PrimaryButtonStyle}' $workspacePrimary.BasedOn 'Composer actions must inherit the approved primary colors and metrics.'
+Require-Equal '1' $workspacePrimary.SelectNodes('xaml:Setter', $appNs).Count 'Only the workspace action template may vary.'
+Require-Equal '{StaticResource WorkspaceActionButtonTemplate}' $workspacePrimary.SelectSingleNode("xaml:Setter[@Property='Template']", $appNs).Value 'Composer actions must share the workspace button states.'
+Require-Equal '{StaticResource WorkspaceActionButtonTemplate}' $mainPage.SelectSingleNode("//xaml:Button[@x:Name='NewSessionButton']", $pageNs).Template 'New session must share the workspace press feedback.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.fill + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='Background']", $appNs).Value 'Primary action fill must remain bound to the approved neutral brush.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.border + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='BorderBrush']", $appNs).Value 'Primary action border must remain bound to the approved neutral brush.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.foreground + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='Foreground']", $appNs).Value 'Primary action foreground must use the approved dark neutral brush.'
@@ -711,12 +753,17 @@ if ($null -eq $workspaceEmptyStateStyle -or $null -eq $workspaceEmptyTitleStyle 
     throw 'Workspaces must retain shared empty-state container, title, and description styles.'
 }
 $hanhuaComposer = $hanhuaPanel.SelectSingleNode("//local:WorkspaceSurface[@x:Name='HanhuaComposerHost']", $hanhuaNs)
-foreach ($composer in @($chatComposer, $videoComposer, $hanhuaComposer)) {
+foreach ($composer in @($chatComposer, $hanhuaComposer)) {
     Require-Equal '{StaticResource ComposerSurfaceStyle}' $composer.Style 'All modes must use the shared composer surface.'
     if ($composer.HasAttribute('Background') -or $composer.HasAttribute('BorderBrush')) {
         throw 'A page-local brush overrides the shared composer depth or focus treatment.'
     }
 }
+Require-Equal '{StaticResource ComposerSurfaceStyle}' $videoComposer.Style 'Video must retain the shared composer behavior and focus treatment.'
+Require-Equal '{StaticResource SurfaceBrush}' $videoComposer.Background 'Video studio controls must use the approved solid settings-card surface.'
+Require-Equal '{StaticResource ReadingEdgeBrush}' $videoComposer.BorderBrush 'Video studio controls use the light shared reading edge.'
+Require-Equal '1' $videoComposer.BorderThickness 'Video studio controls must retain a single-pixel card boundary.'
+Require-Equal '16' $videoComposer.CornerRadius 'Video studio controls must retain the selected rounded-card geometry.'
 foreach ($outerFrame in @(
     $mainPage.SelectSingleNode("//local:WorkspaceSurface[@x:Name='ChatTaskStatusSurface']", $pageNs),
     $mainPage.SelectSingleNode("//local:WorkspaceSurface[@x:Name='ChatTranscriptHost']", $pageNs),
@@ -769,8 +816,8 @@ foreach ($fragment in @(
 )) {
     if ($videoPanelSource -notmatch $fragment) { throw "Video reading/layout contract drifted: $fragment" }
 }
-if ($null -ne $videoComposer.SelectSingleNode(".//*[@x:Name='VideoComposerHintRow' or @x:Name='VideoComposerHeader']", $videoNs)) {
-    throw 'Video must keep its editor above its tools with no separate header or hint row.'
+if ($null -eq $videoComposer.SelectSingleNode(".//*[@x:Name='VideoStudioHeader']", $videoNs)) {
+    throw 'Wide video studio must expose its dedicated settings header above the real editor.'
 }
 $chatIntroduction = $mainPage.SelectSingleNode("//local:WorkspaceIntroduction[@x:Name='ChatIntroduction']", $pageNs)
 $videoIntroduction = $videoPanel.SelectSingleNode("//local:WorkspaceIntroduction[@x:Name='VideoIntroduction']", $videoNs)
@@ -815,7 +862,8 @@ if ($null -ne $chatIntroduction.SelectSingleNode(".//xaml:Button[@Click='StudioF
 if ($null -eq $mainPage.SelectSingleNode("//*[@x:Name='ResumeRecentChat']", $pageNs)) {
     throw 'Chat must expose a named recent-chat continuation entry.'
 }
-if ($mainPageSource -notmatch 'RecentChatStrip\.Visibility = landing && CompactRail && ResumeRecentChat\.Tag is not null' -or
+if ($mainPageSource -notmatch 'bool showRecent = landing && !PinnedDock && ResumeRecentChat\.Tag is not null' -or
+    $mainPageSource -notmatch 'RecentChatStrip\.Visibility = showRecent' -or
     $mainPageSource -notmatch '\.Where\(session => session != active && WorkspaceHistoryPolicy\.HasConversationContent\(session\)\)' -or
     $navigationSource -notmatch 'WorkspaceHistoryPolicy\.MostRecent\(_sessions\.Sessions' -or
     $navigationSource -notmatch 'WorkspaceHistoryPolicy\.HasVideoWork' -or
@@ -826,8 +874,19 @@ if ($mainPageSource -match '新会话已开始。可在顶栏切换或新建会�
     throw 'A new chat session must use the visual empty state rather than inserting a synthetic SYSTEM transcript entry.'
 }
 $videoComposerRows = $videoComposer.SelectNodes('xaml:Grid/xaml:Grid.RowDefinitions/xaml:RowDefinition', $videoNs)
-if ($videoComposerRows.Count -ne 2) {
-    throw 'Video must share the editor and action rows. Keep conditional media inside the editor region.'
+if ($videoComposerRows.Count -ne 4 -or $videoComposerRows[0].Height -ne 'Auto' -or $videoComposerRows[1].Height -ne '*' -or $videoComposerRows[2].Height -ne 'Auto' -or $videoComposerRows[3].Height -ne 'Auto') {
+    throw 'Video studio must keep settings, editable body, aspect/duration controls, and execution rows in that order.'
+}
+$videoStudioHeader = $videoComposer.SelectSingleNode(".//*[@x:Name='VideoStudioHeader']", $videoNs)
+$videoQuickSettings = $videoComposer.SelectSingleNode(".//*[@x:Name='VideoStudioQuickSettings']", $videoNs)
+$videoActionRow = $videoComposer.SelectSingleNode(".//*[@x:Name='VideoActionRow']", $videoNs)
+if ($videoStudioHeader.GetAttribute('Grid.Row') -ne '0' -or $videoQuickSettings.GetAttribute('Grid.Row') -ne '2' -or $videoActionRow.GetAttribute('Grid.Row') -ne '3') {
+    throw 'Wide video studio settings, quick choices, and execution must stay in their selected four-row order.'
+}
+foreach ($automationId in @('VideoStudioTextMode', 'VideoStudioImageMode', 'StudioInsertTemplate', 'VideoStudioLandscape', 'VideoStudioSquare', 'VideoStudioPortrait', 'VideoStudioDuration5', 'VideoStudioDuration10', 'VideoStudioDuration15')) {
+    if ($null -eq $videoComposer.SelectSingleNode(".//*[@AutomationProperties.AutomationId='$automationId']", $videoNs)) {
+        throw "Video studio direct action is missing: $automationId"
+    }
 }
 if ($null -eq $videoComposer.SelectSingleNode(".//xaml:Border[@x:Name='VideoMediaCard']", $videoNs)) {
     throw 'Video composer must expose a media strip for first-frame / reference modes.'
@@ -854,24 +913,25 @@ if ($null -eq $videoJobParametersToggle) { throw 'The tool row must keep its par
 if (-not $videoJobParametersToggle.HasAttribute('Click')) { throw 'Parameter disclosure button must toggle its downward details region.' }
 $videoContentHost = $videoPanel.SelectSingleNode("//xaml:Grid[@x:Name='VideoContentHost']", $videoNs)
 if ($null -eq $videoContentHost) { throw 'Video must keep a named main content host for status, preview, and parameters.' }
-$videoJobParametersDetails = $videoContentHost.SelectSingleNode("xaml:Border[@x:Name='VideoJobParametersDetails']", $videoNs)
+$videoJobParametersDetails = $videoPanel.SelectSingleNode("//xaml:Grid[@x:Name='VideoLayoutRoot']/xaml:Border[@x:Name='VideoJobParametersDetails']", $videoNs)
 if ($null -eq $videoJobParametersDetails) { throw 'The parameter pane must be independent of the prompt card.' }
 Require-Equal 'Collapsed' $videoJobParametersDetails.Visibility 'This-job parameters must remain closed by default.'
-Require-Equal '1' $videoJobParametersDetails.Attributes['Grid.Row'].Value 'The parameter pane must stay within the preview content row.'
-if ($videoPanelSource -match 'drawerExtension') { throw 'Video parameter layout must not extend a narrow drawer beyond the preview content row.' }
-if ($videoPanelSource -notmatch 'VideoJobParametersDetails\.Height\s*=\s*double\.NaN') {
-    throw 'Video parameter pane height must remain constrained by its preview-row parent.'
+Require-Equal '0' $videoJobParametersDetails.Attributes['Grid.Row'].Value 'The inspector must share the studio content row.'
+Require-Equal '1' $videoJobParametersDetails.Attributes['Grid.Column'].Value 'Wide parameters replace the editing column.'
+if ($videoPanelSource -notmatch 'Grid.SetColumn\(VideoJobParametersDetails, split \? 1 : 0\)' -or
+    $videoPanelSource -match 'drawerExtension' -or $videoJobParametersDetails.HasAttribute('Height')) {
+    throw 'The same bounded parameter form must replace the editing column or use the narrow single-column page.'
 }
 $videoJobParameters = $videoJobParametersDetails.SelectSingleNode("xaml:Grid/xaml:ScrollViewer[@x:Name='VideoJobParametersScroller']/xaml:Grid", $videoNs)
 if ($null -eq $videoJobParameters) { throw 'The pane must contain the single scrollable form shared by both widths.' }
 Require-Equal '2' $videoJobParameters.SelectNodes('xaml:Grid.ColumnDefinitions/xaml:ColumnDefinition', $videoNs).Count 'The inspector has two columns.'
-Require-Equal '4' $videoJobParameters.SelectNodes('xaml:Grid.RowDefinitions/xaml:RowDefinition', $videoNs).Count 'Both layouts must accommodate the H3 LoRA controls below the existing parameters.'
+Require-Equal '6' $videoJobParameters.SelectNodes('xaml:Grid.RowDefinitions/xaml:RowDefinition', $videoNs).Count 'The four parameter rows, presets and reset must share a scrollable area on short windows.'
 foreach ($action in @('CloseVideoJobParametersButton', 'ResetVideoJobParametersButton')) {
     if ($null -eq $videoJobParametersDetails.SelectSingleNode(".//xaml:Button[@x:Name='$action']", $videoNs)) {
         throw "Parameter pane action is missing: $action"
     }
 }
-foreach ($parameterBox in $videoJobParameters.SelectNodes('xaml:NumberBox', $videoNs)) {
+foreach ($parameterBox in $videoJobParameters.SelectNodes('.//xaml:NumberBox', $videoNs)) {
     Require-Equal '{StaticResource ComposerParameterNumberBoxStyle}' $parameterBox.Style "This-job NumberBox '$($parameterBox.Name)' must stretch inside the composer grid instead of using the fixed settings-drawer width."
 }
 foreach ($parameterBox in @(
@@ -880,9 +940,9 @@ foreach ($parameterBox in @(
     @{ Name = 'VideoJobDurationBox'; Label = '视频时长' },
     @{ Name = 'VideoJobStepsBox'; Label = '视频步数' },
     @{ Name = 'VideoJobSeedBox'; Label = '视频固定种子' },
-    @{ Name = 'VideoJobExtremeRealismLoraStrengthBox'; Label = 'Extreme Realism V3 LoRA 强度' }
+    @{ Name = 'VideoJobExtremeRealismLoraStrengthBox'; Label = 'LoRA 强度' }
 )) {
-    $control = $videoJobParameters.SelectSingleNode("xaml:NumberBox[@x:Name='$($parameterBox.Name)']", $videoNs)
+    $control = $videoJobParameters.SelectSingleNode(".//xaml:NumberBox[@x:Name='$($parameterBox.Name)']", $videoNs)
     if ($null -eq $control) { throw "Video parameter NumberBox is missing: $($parameterBox.Name)" }
     Require-Equal $parameterBox.Label $control.GetAttribute('AutomationProperties.Name') "Video NumberBox label drifted: $($parameterBox.Name)."
 }
@@ -940,10 +1000,10 @@ foreach ($handler in @(
     if ($match.Value -match '\bSetNotice\s*\(') {
         throw "Workspace session handler '$($handler.Name)' must not write the chat-only NoticeText."
     }
-    $ownerFeedback = $match.Value -match "$($handler.Owner)\.ShowWorkspaceNotice\s*\("
+    $ownerFeedback = $match.Value -match "$($handler.Owner)\.Show(?:Workspace|Background)Notice\s*\("
     if (-not $ownerFeedback -and $handler.Helper) {
         $helper = [regex]::Match($mainPageSource, "(?ms)^    private\s+(?:async\s+)?void\s+$($handler.Helper)\b.*?(?=^    private\s|\z)")
-        $ownerFeedback = $helper.Success -and $helper.Value -match "$($handler.Owner)\.ShowWorkspaceNotice\s*\("
+        $ownerFeedback = $helper.Success -and $helper.Value -match "$($handler.Owner)\.Show(?:Workspace|Background)Notice\s*\("
     }
     if (-not $ownerFeedback) {
         throw "Workspace session handler '$($handler.Name)' must send its feedback to $($handler.Owner)."
@@ -1053,14 +1113,15 @@ $videoFooterGrid = $videoPanel.SelectSingleNode("//local:WorkspaceSurface[@x:Nam
 Require-Equal '12' $videoFooterGrid.ColumnSpacing 'Video footer must use the shared 12-DIP column separation.'
 Require-Equal '6' $videoFooterGrid.SelectSingleNode("xaml:StackPanel[@Grid.Column='0']", $videoNs).Spacing 'Video footer left actions must use the compact 6-DIP spacing.'
 $chatMore = $mainPage.SelectSingleNode("//xaml:Button[@x:Name='MoreButton']", $pageNs)
-if ($null -eq $chatMore -or $chatMore.Style -ne '{StaticResource ToolbarButtonStyle}') {
-    throw 'Chat More must remain a reachable compact toolbar action.'
+if ($null -eq $chatMore -or $chatMore.Style -ne '{StaticResource QuietToolbarButtonStyle}' -or
+    $null -eq $chatMore.SelectSingleNode('xaml:Button.Flyout/xaml:MenuFlyout', $pageNs)) {
+    throw 'Chat More must remain a reachable quiet overflow action with its command flyout.'
 }
 if ($null -ne $hanhuaPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='HanhuaSettingsButton']", $hanhuaNs)) {
     throw 'Hanhua footer must not duplicate the shared rail settings entry.'
 }
 $startVideo = $videoPanel.SelectSingleNode("//xaml:Button[@x:Name='StartVideoButton']", $videoNs)
-Require-Equal '{StaticResource PrimaryButtonStyle}' $startVideo.Style 'Generate action must use the same primary style as chat send and hanhua start.'
+Require-Equal '{StaticResource WorkspacePrimaryButtonStyle}' $startVideo.Style 'Generate action must use the same primary style as chat send and hanhua start.'
 if ($startVideo.SelectSingleNode("ancestor::local:WorkspaceSurface[@x:Name='VideoCommandSurface']", $videoNs) -eq $videoCommandSurface) {
     throw 'Generate action belongs on the composer body row, beside the prompt.'
 }
@@ -1071,7 +1132,7 @@ foreach ($actionName in @('OpenVideoOutputButton', 'CancelVideoButton')) {
     }
 }
 function Assert-ComposerPrimary([System.Xml.XmlElement]$button, [string]$label) {
-    Require-Equal '{StaticResource PrimaryButtonStyle}' $button.Style "$label must use the shared composer primary style."
+    Require-Equal '{StaticResource WorkspacePrimaryButtonStyle}' $button.Style "$label must use the shared composer primary style."
     $actionSlot = $button
     while ($null -ne $actionSlot -and $actionSlot.GetAttribute('Grid.Column') -ne '1') {
         $actionSlot = $actionSlot.ParentNode
@@ -1080,6 +1141,18 @@ function Assert-ComposerPrimary([System.Xml.XmlElement]$button, [string]$label) 
     $expectedAlignment = 'Center'
     Require-Equal $expectedAlignment $actionSlot.VerticalAlignment "$label must keep its approved composer action baseline."
     if ($actionSlot.GetAttribute('Grid.Row') -eq '1') { return }
+
+    # The selected video-studio layout keeps its settings header and editable
+    # body above a dedicated third-row action strip; chat and hanhua retain the
+    # two-row compact composer.
+    $studioActionRow = $actionSlot
+    while ($null -ne $studioActionRow -and ($studioActionRow.LocalName -ne 'Grid' -or
+        $studioActionRow.GetAttribute('x:Name') -ne 'VideoActionRow' -or
+        $studioActionRow.GetAttribute('Grid.Row') -ne '3' -or
+        $studioActionRow.GetAttribute('Grid.ColumnSpan') -ne '2')) {
+        $studioActionRow = $studioActionRow.ParentNode
+    }
+    if ($null -ne $studioActionRow) { return }
 
     $bodyGrid = $actionSlot
     while ($null -ne $bodyGrid -and ($bodyGrid.LocalName -ne 'Grid' -or $bodyGrid.GetAttribute('Grid.Row') -ne '1' -or $bodyGrid.GetAttribute('Grid.ColumnSpan') -ne '2')) {
@@ -1102,7 +1175,9 @@ if ($null -eq $hanhuaSourceButton -or $null -eq $hanhuaAlternateImageButton -or
 foreach ($fragment in @(
     'new FileOpenPicker\(XamlRoot\.ContentIslandEnvironment\.AppWindowId\)',
     'picker\.PickSingleFileAsync\(\)',
-    '_pickFolder\(SelectedKind == HanhuaKind\.Image',
+    '_pickFolder\(kind == HanhuaKind\.Image',
+    'PickStudioSourceAsync\(kind, alternateImageSource: false, forceSingleImage: false\)',
+    'PickStudioSourceAsync\(HanhuaKind\.Image, alternateImageSource: true, forceSingleImage: true\)',
     'ReferenceEquals\(sender, HanhuaAlternateImageSource\)'
 )) {
     if ($hanhuaPanelSource -notmatch $fragment) {
@@ -1309,7 +1384,7 @@ foreach ($automationId in @('VideoWidthSetting', 'VideoHeightSetting', 'VideoDur
     $node = $settingsPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $settingsNs)
     if ($null -eq $node) { throw "Required video settings control is missing: $automationId" }
 }
-foreach ($automationId in @('VideoJobParametersExpander', 'VideoJobWidthSetting', 'VideoJobHeightSetting', 'VideoJobDurationSetting', 'VideoJobStepsSetting', 'VideoJobSeedSetting', 'VideoJobRandomSeedSetting', 'VideoJobExtremeRealismLoraSetting', 'VideoJobExtremeRealismLoraStrengthSetting', 'ResetVideoJobParametersButton')) {
+foreach ($automationId in @('VideoJobParametersExpander', 'VideoJobWidthSetting', 'VideoJobHeightSetting', 'VideoJobDurationSetting', 'VideoJobStepsSetting', 'VideoJobSeedSetting', 'VideoJobRandomSeedSetting', 'VideoJobExtremeRealismLoraSetting', 'VideoJobExtremeRealismLoraStrengthSetting', 'VideoLoraEdit', 'VideoLoraFiles', 'VideoLoraAlias', 'VideoLoraSave', 'VideoLoraCancel', 'VideoLoraAuto', 'ResetVideoJobParametersButton')) {
     if ($null -eq $videoPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $videoNs)) {
         throw "This-job video parameter control is missing: $automationId"
     }
@@ -1337,8 +1412,15 @@ $videoWorkflowIndex = $settingsPanelMarkup.IndexOf('x:Name="VideoProfileParamete
 if ($videoDefaultsIndex -lt 0 -or $videoWorkflowIndex -lt 0 -or $videoDefaultsIndex -gt $videoWorkflowIndex) {
     throw 'Video generation defaults must precede the long workflow/profile expander in the rendered settings order.'
 }
-if ($settingsPanelSource -notmatch 'SettingsContentScrollViewer\.ChangeView' -or $settingsPanelSource -notmatch 'VideoProfileParametersExpander\.IsExpanded\s*=\s*kind == SettingsSectionKind\.Video') {
-    throw 'Opening or switching settings must return to the top and reveal video profile capability editing.'
+if ($settingsPanelSource -notmatch 'SettingsContentScrollViewer\.ChangeView' -or
+    $videoProfileExpander.IsExpanded -ne 'False' -or
+    $settingsPanelSource -match 'VideoProfileParametersExpander\.IsExpanded\s*=\s*kind == SettingsSectionKind\.Video' -or
+    $settingsPanelSource -notmatch 'VideoProfileParametersExpander\.IsExpanded\s*=\s*true') {
+    throw 'Settings must reopen at the top, keep the profile folded until requested and reveal invalid profile edits.'
+}
+if ($null -eq $settingsPanel.SelectSingleNode("//*[@x:Name='TextSettingsSection']//*[@x:Name='TextModelPathPickButton']", $settingsNs) -or
+    $settingsPanelSource -notmatch 'profile\.Service\.ResolveModelPath\(_projectRoot\)') {
+    throw 'The current text model needs its file picker and loader-relative file availability check.'
 }
 foreach ($automationId in @('TextModelProfileSetting', 'VideoModelProfileSetting')) {
     $node = $settingsPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $settingsNs)
@@ -1532,7 +1614,8 @@ if ($settingsPanelSource -notmatch 'public\s+void\s+SetReadingLayout\(ReadingLay
 foreach ($fragment in @(
     'record ReadingLayoutPreferences',
     'class ReadingLayoutStore',
-    'BodyFontSize \{ get; init; \} = 14',
+    ('BodyFontSize \{ get; init; \} = ' + $baseline.typography.readingLayout.bodyFontSize.default + ';'),
+    ('LineSpacingPercent \{ get; init; \} = ' + $baseline.typography.readingLayout.lineSpacingPercent.default + ';'),
     'InputFontSize \{ get; init; \} = 15',
     'UiFontSize \{ get; init; \} = 14',
     'double\.IsFinite\(ratio\)',
@@ -1573,12 +1656,43 @@ foreach ($forbiddenKey in @($toggleHover.forbiddenResourceKeys)) {
 }
 
 $layoutSelfTest = Join-Path $root 'tests\verify-settings-layout.ps1'
-powershell -NoProfile -ExecutionPolicy Bypass -File $layoutSelfTest -SelfTest
-if ($LASTEXITCODE -ne 0) { throw 'Settings layout self-test failed. The window checks no longer reject the recorded bad page.' }
+$layoutOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $layoutSelfTest -SelfTest 2>&1
+if ($LASTEXITCODE -ne 0) { $layoutOutput | Write-Error; throw 'Settings layout self-test failed. The window checks no longer reject the recorded bad page.' }
 
 $workspaceLayoutTest = Join-Path $root 'tests\verify-workspace-layout.ps1'
-powershell -NoProfile -ExecutionPolicy Bypass -File $workspaceLayoutTest -SelfTest
-if ($LASTEXITCODE -ne 0) { throw 'Workspace layout self-test failed.' }
+$workspaceLayoutOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $workspaceLayoutTest -SelfTest 2>&1
+if ($LASTEXITCODE -ne 0) { $workspaceLayoutOutput | Write-Error; throw 'Workspace layout self-test failed.' }
+
+# Every dialog, popup, navigable settings section and named overlay must be in the
+# reviewed allow-list.  The inventory is intentionally separate from the layout
+# checks because a working three-workspace frame cannot discover a newly added
+# dialog that nobody opens during that pass.
+$surfaceInventory = Join-Path $root 'tests\verify_ui_surface_inventory.py'
+$surfaceManifest = Join-Path $root 'tests\ui-surface-inventory.json'
+$surfacePython = $Python
+if ([string]::IsNullOrWhiteSpace($surfacePython)) {
+    $surfacePython = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+    if (-not (Test-Path -LiteralPath $surfacePython)) {
+        $fallbackPython = Get-Command python -ErrorAction SilentlyContinue
+        if ($null -ne $fallbackPython) { $surfacePython = $fallbackPython.Source }
+    }
+}
+if (-not (Test-Path -LiteralPath $surfacePython)) {
+    throw 'No usable Python entry exists for the UI surface inventory.'
+}
+if (-not (Test-Path -LiteralPath $surfaceInventory) -or -not (Test-Path -LiteralPath $surfaceManifest)) {
+    throw 'The UI surface inventory script or manifest is missing.'
+}
+$maintenance = Join-Path $root 'tools\maintenance_snapshot.py'
+$maintenanceResult = & $surfacePython -B $maintenance --tree $root 2>&1
+if ($LASTEXITCODE -ne 0) {
+    throw "The active maintenance instructions or checks are incomplete or stale. $maintenanceResult"
+}
+$surfaceOutput = & $surfacePython -B $surfaceInventory --source-root (Join-Path $root 'src\QwenLocalChat.WinUI') --manifest $surfaceManifest --change-ledger $changeLedgerPath 2>&1
+if ($LASTEXITCODE -ne 0) {
+    $why = ($surfaceOutput -join [Environment]::NewLine | ConvertFrom-Json).errors -join [Environment]::NewLine
+    throw "UI surface inventory rejected the change. See docs/workspace-ui-sop.md.$([Environment]::NewLine)$why"
+}
 
 [pscustomobject]@{
     Result = 'PASS'
@@ -1589,4 +1703,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Workspace layout self-test failed.' }
     TranscriptBodyLineHeight = [double]$lineHeight
     InputFontSize = [double]$composerInputStyle.SelectSingleNode("xaml:Setter[@Property='FontSize']", $appNs).Value
     ToggleHoverContract = 'platform-default-no-pointerover-overrides'
+    SurfaceInventory = $surfaceManifest
 } | ConvertTo-Json

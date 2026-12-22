@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 import run
+from footer_actions import reveal_preset
 
 
 INPUT = "MessageInput"
@@ -119,7 +120,10 @@ def read_realized_selection(client, screenshot: Path | None = None):
 def apply_preset(client, preset: str, screenshot: Path | None = None):
     client.click("SettingsButton")
     client.click("AppearanceSettingsSectionItem")
-    client.click("AppearancePreset" + preset.capitalize())
+    identifier = "AppearancePreset" + preset.capitalize()
+    reveal_preset(client, identifier)
+    client.req("scroll-into-view", identifier, "center")
+    client.click(identifier)
     client.click("CloseSettingsButton")
     return read_realized_selection(client, screenshot)
 

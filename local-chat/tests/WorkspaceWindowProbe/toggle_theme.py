@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 import run
-from footer_actions import open_settings
+from footer_actions import open_settings, reveal_preset
 
 
 TOGGLE = "StreamResponsesSetting"
@@ -67,7 +67,9 @@ def _show_text_settings(client):
 
 def _apply_preset(client, preset: str):
     client.click("AppearanceSettingsSectionItem")
-    client.click("AppearancePreset" + preset[0].upper() + preset[1:])
+    identifier = "AppearancePreset" + preset[0].upper() + preset[1:]
+    reveal_preset(client, identifier)
+    client.click(identifier)
     client.click("TextSettingsSectionItem")
     time.sleep(.22)
     if not client.toggle_state(TOGGLE)["isOn"]:
@@ -98,7 +100,8 @@ def verify(client, root: Path, out: Path | None = None):
     # templates with distinct accents.
     presets = (("pine", "#24624F"), ("coast", "#27648B"), ("lemon", "#694309"),
                ("orbit", "#BDACEB"), ("folio", "#C96B45"), ("cinema", "#E45A4E"),
-               ("gilt", "#F4CB75"), ("monotype", "#202020"))
+               ("gilt", "#F4CB75"), ("monotype", "#202020"),
+               ("localai", "#343565"), ("ripple", "#0B7068"))
     for preset, accent in presets:
         track, selector_indicator = _apply_preset(client, preset)
         contrast = _require_thumb_contrast(client.toggle_track_colors(TOGGLE))

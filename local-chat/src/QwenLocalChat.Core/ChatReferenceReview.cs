@@ -76,6 +76,13 @@ public static class ChatFacts
         RegexOptions.NonBacktracking);
     public static Dictionary<string,HashSet<string>> Read(string text) => Read(text,false);
 
+    private static readonly Regex RecordPrefix = new(
+        @"(?:编号|序号|单号|票号|工单|记录|档案|批次|订单|卡片|卡|单据|条目|版本|第)\s*[#：:]?\s*$",
+        RegexOptions.NonBacktracking);
+    private static readonly Regex OnlyAction = new(
+        @"^\s*(?:改了|改动|修改|更改|调整|换了|替换|变更|更新|补了|增加|删了|删除|保留|涉及|需要|允许|用于|包含|显示|标记|改[为成到]|换[为成到])",
+        RegexOptions.NonBacktracking);
+
     internal static string Comparable(string key,string literal)
     {
         var value=literal.Replace(" ","").Replace("：",":").Replace(",","").Replace("￥","").Replace("¥","")
@@ -89,6 +96,10 @@ public static class ChatFacts
         foreach (Match m in Markers.Matches(text))
         {
             var key=Markers.GetGroupNames().First(k=>k!="0" && m.Groups[k].Success);
+            // A bare record number before 只改了 is not a count. Match both
+            // sides without consuming a following noun, unit or numeric field.
+            if (key=="amount" && m.Value.EndsWith('只') && OnlyAction.IsMatch(text.AsSpan(m.Index + m.Length))
+                && RecordPrefix.IsMatch(text.AsSpan(Math.Max(0,m.Index - 16), Math.Min(16,m.Index)))) continue;
             var value=preserveSpelling ? m.Value : Comparable(key,m.Value);
             if (!result.TryGetValue(key,out var values)) result[key]=values=new(StringComparer.Ordinal);
             values.Add(value);

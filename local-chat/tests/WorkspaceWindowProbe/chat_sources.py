@@ -1,11 +1,7 @@
 """Select actual excerpts in private WinUI windows, inspect the local request and reopened state."""
 from chat_reference import read, choose, select
-from chat_continuity import fixture, session, find, request, run_cases, wait_json, restart, menu_item, normal_close
+from chat_continuity import fixture, session, named, find, request, run_cases, wait_json, restart, menu_item, normal_close
 import run
-
-
-def named(key, title, *messages):
-    return dict(session(key, list(messages)), title=title)
 
 
 def combined(exe):
@@ -77,8 +73,18 @@ def conflict(exe):
         saved=wait_json(doc,lambda d:(find(d).get("draftReference") or {}).get("additional"))
         restart(c)
         assert not req.exists()
-        c.click("ReviewChatReference")
+        # Multiple quotes have individual chips. Combined conflict review
+        # opens before submission, with no model request until confirmed.
+        for index, expected in enumerate((a, b)):
+            c.click("ReviewChatReferencePart_0_" + str(index))
+            read(c, "ChatReferenceText", expected)
+            choose(c, "cancel")
+        assert not req.exists()
+        c.click("SendButton")
         read(c,"QuoteConflict","金额")
+        c.click("QuoteReviewMore")
+        read(c,"QuoteConflict","请核对")
+        assert not req.exists()
         read(c,"ReferencePreview_0",a)
         read(c,"ReferencePreview_1",b)
         c.select("ReferenceDisposition_0","drop")

@@ -7,6 +7,7 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 import image_text_review as review
+from image_text_window import ImageWindow
 
 
 class ImageMemoryTests(unittest.TestCase):
@@ -54,6 +55,60 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertEqual(len(self.state.memory_records()), 2)
         self.assertTrue(self.state.pages["c.png"]["empty"])
         self.assertFalse(any(r["file"] == "c.png" for r in self.state.rows()))
+
+    def test_locations_json_is_read_only_and_carries_bubble_ids(self):
+        import io
+        import sys
+        before = self.state.review_path.read_bytes()
+        with patch.object(sys, "argv", ["image_text_review.py", "--work", str(self.work), "--locations-json"]), \
+                patch("sys.stdout", new_callable=io.StringIO) as stream:
+            review.main()
+        rows = json.loads(stream.getvalue())
+        self.assertTrue(rows)
+        self.assertTrue(all({"id", "file", "box", "source", "translation"} <= set(row) for row in rows))
+        self.assertEqual(rows[0]["file"], "a.png")
+        self.assertEqual(self.state.review_path.read_bytes(), before)
+
+        # A preview must not initialize review data for an untouched album.
+        album = self.work.parent / "unreviewed"
+        shutil.copytree(self.work, album, ignore=shutil.ignore_patterns(self.state.review_path.name))
+        with patch.object(sys, "argv", ["image_text_review.py", "--work", str(album), "--locations-json"]), \
+                patch("sys.stdout", new_callable=io.StringIO) as stream:
+            review.main()
+        self.assertTrue(json.loads(stream.getvalue()))
+        self.assertFalse((album / self.state.review_path.name).exists())
+
+    def test_host_focus_page_and_bubble_id_reaches_review_window_selection(self):
+        class Var:
+            def __init__(self, value=""):
+                self.value = value
+            def get(self): return self.value
+            def set(self, value): self.value = value
+        class Pages:
+            def configure(self, **kwargs): self.values = kwargs["values"]
+        window = object.__new__(ImageWindow)
+        window.remember_draft = lambda: None
+        window.state = self.state
+        window.groups = {}
+        window.mode, window.page = Var("全部"), Var()
+        window.pages, window.count = Pages(), Var()
+        # Make both identifiers necessary: neither the page nor the bubble is first.
+        import sys
+        target = [row for row in self.state.rows() if row["file"] == "b.png"][-1]
+        selected = []
+        window.switch = lambda key=None: selected.append(key)
+
+        def receive(root, model, focus_page, focus_id):
+            window.state = model
+            window._focus_page, window._focus_id = focus_page, focus_id
+            ImageWindow.refresh(window)
+
+        with patch.object(sys, "argv", ["image_text_review.py", "--work", str(self.work),
+                                        "--focus-page", "B.jpg", "--focus-id", target["id"]]), \
+                patch("tkinter.Tk"), patch("image_text_window.ImageWindow", side_effect=receive):
+            review.main()
+        self.assertEqual(window.page.get(), "b.png")
+        self.assertEqual(selected, [target["id"]])
 
     def test_kept_bubble_and_changing_neighbour_block_reuse(self):
         a, b, c = self.lines
@@ -199,6 +254,74 @@ class ImageMemoryTests(unittest.TestCase):
             fill.translate_mapping(data, self.work / "translations.json")
         self.assertIsNone(calls[0])
         self.assertEqual(calls[1][0]["previous"], ["お茶を入れようか？"])
+
+    def test_pending_recall_elsewhere_does_not_suppress_local_context(self):
+        self.page("context", "#cceeff", ["荷物、持とうか？", "返事する", "自分で持てるから。"])
+        self.automatic_output()
+        pending = self.work / "bubble_recall.json"
+        pending.write_text(json.dumps({"context": {"regions": [
+            {"xyxy": [250, 300, 330, 360], "text": "待核", "covered": False}
+        ]}}, ensure_ascii=False), "utf8")
+        _, hints, _ = review.initial_translation(self.work, {"返事する"})
+        self.assertEqual(hints["返事する"]["previous"], ["荷物、持とうか？"])
+        pending.write_text(json.dumps({"context": {"regions": [
+            {"xyxy": [20, 90, 90, 131], "text": "待核", "covered": False}
+        ]}}, ensure_ascii=False), "utf8")
+        _, hints, _ = review.initial_translation(self.work, {"返事する"})
+        self.assertNotIn("返事する", hints)
+        pending.write_text(json.dumps({"context": {"regions": [
+            {"xyxy": [20, 90, 90, 131], "text": "返事する", "covered": False}
+        ]}}, ensure_ascii=False), "utf8")
+        _, hints, _ = review.initial_translation(self.work, {"返事する"})
+        self.assertIn("返事する", hints)
+
+    def test_confirmed_comic_reading_changes_only_the_request_text(self):
+        import fill_ocr_local as fill
+        data = dict(self.state.translations)
+        data["行きますか？"] = ""
+        seen = []
+
+        def translate(batch, **kwargs):
+            seen.extend(batch)
+            return ["去吗？"] * len(batch)
+
+        with patch.object(fill.local_qwen, "probe", return_value=(True, "ok")), \
+                patch("manga_assist.corrected_sources", return_value={"行きますか？": "一緒に行きますか？"}, create=True), \
+                patch.object(fill, "_translate_batch", side_effect=translate):
+            fill.translate_mapping(data, self.work / "translations.json")
+        self.assertIn("一緒に行きますか？", seen)
+        self.assertEqual(data["行きますか？"], "去吗？")
+
+    def test_sentence_context_can_cross_a_skipped_art_label_only(self):
+        head, label, tail = "処理を続行すること", "tool-x", "ができません。"
+        self.page("split", "#cceeff", [head, label, tail])
+        sidecar = self.work / "ocr_sidecars" / "split_translations.txt"
+        sidecar.write_text(
+            "[split.png]\n"
+            f"-- 1 --\ntext:  {head}\ntrans: \ncoords: [20,20,170,20,170,140,20,140]\n\n"
+            f"-- 2 --\ntext:  {label}\ntrans: \ncoords: [70,10,130,10,130,35,70,35]\n\n"
+            f"-- 3 --\ntext:  {tail}\ntrans: \ncoords: [30,120,150,120,150,165,30,165]\n",
+            "utf8",
+        )
+        self.automatic_output()
+        _, hints, _ = review.initial_translation(self.work, {head, tail})
+        self.assertEqual(hints[head]["following"], [tail])
+        sidecar.write_text(sidecar.read_text("utf8").replace(label, "ユーザー確認"), "utf8")
+        self.automatic_output()
+        _, hints, _ = review.initial_translation(self.work, {head, tail})
+        self.assertNotEqual(hints[head].get("following"), [tail])
+
+    def test_confirmed_source_can_use_context_despite_a_conflicting_recall(self):
+        head, tail = "処理を続行すること", "ができません。"
+        self.page("confirmed", "#cceeff", [head, tail])
+        self.automatic_output()
+        (self.work / "bubble_recall.json").write_text(json.dumps({"confirmed": {"regions": [
+            {"xyxy": [20, 10, 90, 51], "text": "別の読取り", "covered": False}
+        ]}}, ensure_ascii=False), "utf8")
+        _, hints, _ = review.initial_translation(self.work, {head, tail})
+        self.assertNotIn(head, hints)
+        _, hints, _ = review.initial_translation(self.work, {head, tail}, confirmed_sources={head})
+        self.assertEqual(hints[head]["following"], [tail])
 
     def test_first_pass_renders_distinct_positions_and_only_receipted_matches_are_shown(self):
         self.automatic_output()

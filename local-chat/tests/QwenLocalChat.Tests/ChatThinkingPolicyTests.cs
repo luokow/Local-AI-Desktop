@@ -48,6 +48,31 @@ internal static class ChatThinkingPolicyTests
             Id = "qwen4-35b-vision",
             Service = profile.Service with { ModelAlias = "atomicchat:qwen4-35b-a3b-uncensored-vision" }
         };
+        const string copy = "按右侧上方、右侧下方的顺序逐字抄录两处文字。";
+        if (!ChatThinkingPolicy.SupportsOutputContract(vision))
+            throw new InvalidOperationException("the original output contract must remain active");
+        foreach (var variant in new[]
+        {
+            unrelated with { Service = profile.Service with { ModelAlias = "community:Qwen4-VL-Q4_K_M" } },
+            unrelated with { Service = unrelated.Service with { ModelPath = @"D:\models\Custom-Qwen4-35B-A3B-Q5.gguf" } },
+            unrelated with { Service = unrelated.Service with { ModelAlias = "local-qwen-4-edition" } }
+        })
+        {
+            Equal("off", ChatThinkingPolicy.Decide(variant, enabled, copy), "a different Qwen4 build can transcribe directly");
+            if (ChatThinkingPolicy.SupportsOutputContract(variant))
+                throw new InvalidOperationException("thinking support must not opt new models into output rewriting");
+            Equal("low", ChatThinkingPolicy.Decide(variant, enabled, copy + "再判断两个选项的排序。"),
+                "a different build can still reason about the text");
+            Equal(null, ChatThinkingPolicy.Decide(variant, enabled with { AutoReasoning = false }, copy),
+                "do not override a manual choice on another build");
+            Equal(null, ChatThinkingPolicy.Decide(variant, enabled with { Support = new() { Reasoning = false } }, copy),
+                "do not send reasoning controls to an unsupported profile");
+        }
+        foreach (var alias in new[] { "qwen40-vision", "qwen4.5-test", "notqwen4-vl", "qwen3-vl" })
+        {
+            var other = unrelated with { Service = unrelated.Service with { ModelAlias = alias, ModelPath = @"D:\qwen4\other.gguf" } };
+            Equal(null, ChatThinkingPolicy.Decide(other, enabled, copy), "folder names and similar model names are insufficient");
+        }
         foreach (var question in new[]
         {
             "四本书红、蓝、绿、白从左到右排成一行。绿在红左边，白紧挨在蓝右边，红在蓝左边。只答从左到右的四个颜色字。",
@@ -91,6 +116,31 @@ internal static class ChatThinkingPolicyTests
             "刚才那份清单最后说备用钥匙放在哪儿？只答具体位置，找不到就说不知道。"
         })
             Equal("off", ChatThinkingPolicy.Decide(vision, enabled, ordinary), ordinary);
+
+        Equal("off", ChatThinkingPolicy.Decide(vision, enabled,
+            "按左下姓名、底部对白、右侧上方选项、右侧下方选项的顺序逐字抄录四处文字。保持原语言，每行一处，不加字段名。"),
+            "reading out text in a specified spatial order should use direct mode");
+        Equal("off", ChatThinkingPolicy.Decide(vision, enabled,
+            "按左上和右下的顺序原样抄录两处文字，每行一处。"),
+            "a variant visual transcription remains a direct response");
+        Equal("low", ChatThinkingPolicy.Decide(vision, enabled,
+            "先逐字抄录左下姓名和右侧两个选项，再判断右侧选项从上到下的排序。"),
+            "transcription followed by an ordering inference still needs reasoning");
+        Equal("low", ChatThinkingPolicy.Decide(vision, enabled,
+            "逐字抄录右侧两个选项，再计算它们的分数相差多少。"),
+            "transcription followed by a calculation still needs reasoning");
+        Equal("off", ChatThinkingPolicy.Decide(vision, enabled,
+            "收件人已经回复，之后再确定时间。"),
+            "an ordinary follow-up phrase must not gain reasoning from the transcription rule");
+        Equal("off", ChatThinkingPolicy.Decide(vision, enabled,
+            "逐字抄录左下姓名后不要判断，只保留原文。"),
+            "a transcription that explicitly forbids a follow-up inference remains direct");
+        Equal("low", ChatThinkingPolicy.Decide(vision, enabled,
+            "逐字抄录图片里的日期。今天周三，45天后是周几？"),
+            "a separate calendar question still needs reasoning");
+        Equal("off", ChatThinkingPolicy.Decide(vision, enabled,
+            "请按右侧上方和右侧下方的顺序逐字抄录两句原文，每行一句。"),
+            "two positions determine how to read the text");
     }
 
     private static void Equal(string? expected, string? actual, string message)

@@ -106,6 +106,8 @@ var tests = new (string Name, Action Body)[]
     ("settings-roundtrip", SettingsRoundTrip),
     ("workspace-visibility-history-and-submit-keys", WorkspacePreferenceTests.Run),
     ("chat-customization-regressions", ChatCustomizationRegressionTests.Run),
+    ("manuscript-editing-preserves-sources-and-undo", VisualManuscriptTests.Run),
+    ("storyboard-editing-roundtrip-and-bounds", VisualStoryTests.Run),
     ("starter-module-store-preserves-edits-and-custom-items", StarterModuleStorePreservesEditsAndCustomItems),
     ("appearance-store-roundtrip-persists-combination-and-gallery", AppearanceStoreRoundTripPersistsCombinationAndGallery),
     ("built-in-appearance-catalog-keeps-stable-ids-and-distinct-palettes", BuiltInAppearanceCatalogKeepsStableIdsAndDistinctPalettes),
@@ -113,15 +115,19 @@ var tests = new (string Name, Action Body)[]
     ("appearance-refreshes-only-the-complete-legacy-default", AppearanceRefreshesOnlyTheCompleteLegacyDefault),
     ("legacy-named-theme-matches-original-palette", LegacyNamedThemeMatchesOriginalPalette),
     ("appearance-maintenance-rejects-invalid-or-in-use-artwork", AppearanceMaintenanceRejectsInvalidOrInUseArtwork),
+    ("workspace-history-order-keeps-groups-and-new-recent-work-first", WorkspaceHistoryOrderTests.Run),
+    ("appearance-display-order-is-independent", AppearanceDisplayOrderIsIndependent),
     ("appearance-styles-edit-delete-restore-and-reload", AppearanceStylesEditDeleteRestoreAndReload),
     ("appearance-style-names-and-independent-assets-keep-selection", AppearanceStyleNamesAndIndependentAssetsKeepSelection),
     ("appearance-store-removes-missing-imported-artwork-on-load", AppearanceStoreRemovesMissingImportedArtworkOnLoad),
     ("appearance-workspace-artwork-overrides-roundtrip-and-fallback", AppearanceWorkspaceArtworkOverridesRoundTripAndFallback),
+    ("appearance-artwork-visibility-roundtrip-and-fallback", AppearanceArtworkVisibilityRoundTripAndFallback),
     ("workspace-history-policy-keeps-meaningful-work-and-stable-order", WorkspaceHistoryPolicyKeepsMeaningfulWorkAndStableOrder),
     ("reading-layout-is-independent-and-normalized", ReadingLayoutIsIndependentAndNormalized),
     ("hanhua-composer-bounds-preserve-task-controls", HanhuaComposerBoundsPreserveTaskControls),
     ("chat-attachments-default-text-only-and-compose", ChatAttachmentsDefaultTextOnlyAndCompose),
     ("chat-attachments-extract-pdf-text", ChatAttachmentsExtractPdfText),
+    ("chat-attachments-pdf-preserves-column-boundaries", QwenLocalChat.Tests.PdfAttachmentTextRegressionTests.PreservesWideVisualColumnBreaks),
     ("video-prompt-mentions-insert-reference-tags", VideoPromptMentionsInsertReferenceTags),
     ("video-prompt-template-appearance-and-pose", VideoPromptTemplateAppearanceAndPose),
     ("video-prompt-phrases-override-template-sentences", VideoPromptPhrasesOverrideTemplateSentences),
@@ -137,6 +143,8 @@ var tests = new (string Name, Action Body)[]
     ("video-film-history", VideoProductionTests.FilmHistory),
     ("video-film-observations", VideoProductionTests.Observations),
     ("video-review-rules", VideoProductionTests.ReviewRules),
+    ("video-review-motion", VideoMotionReviewTests.IntentAndTiming),
+    ("video-review-owned-idle", QwenLocalChat.Tests.ComfyUiIdleReleaseContractTests.UnloadsOnlyOwnedAndConfirmedIdleService),
     ("video-shot-frame-timing", VideoShotRegression.FrameTiming),
     ("video-shot-camera-subject", VideoShotRegression.CameraSubject),
     ("video-shot-preview-conflicts", VideoShotRegression.PreviewConflicts),
@@ -240,12 +248,14 @@ var tests = new (string Name, Action Body)[]
     ("chat-per-turn-effort-uses-template-kwargs", ChatTurnTests.RequestMode),
     ("chat-output-contract-honors-explicit-user-constraints", ChatOutputContractTests.Run),
     ("chat-thinking-policy-respects-profile", QwenLocalChat.Tests.ChatThinkingPolicyTests.Run),
+    ("chat-general-prepare-and-image", ChatPreparationTests.Run),
     ("chat-repair-validates-once-and-preserves-draft", ChatTurnTests.Review),
     ("prompt-tokens-come-from-the-server-template", PromptTokensComeFromTheServerTemplate),
     ("context-keeps-latest-20-rounds", ContextKeepsLatest20Rounds),
     ("context-removes-oldest-complete-round-for-budget", ContextRemovesOldestCompleteRoundForBudget),
     ("context-budget-dynamically-reserves-output", ContextBudgetDynamicallyReservesOutput),
     ("chat-general-follow-up", ChatGeneralTests.FollowUp),
+    ("chat-single-value-follow-up", ChatGeneralTests.SingleValueFollowUp),
     ("chat-general-fit-patterns", ChatGeneralTests.FitPatterns),
     ("chat-general-recall", ChatGeneralTests.Recall),
     ("chat-general-apply-correction", ChatGeneralTests.ApplyCorrection),
@@ -270,6 +280,8 @@ var tests = new (string Name, Action Body)[]
     ("conversation-session-store-corrupt-falls-back", ConversationSessionStoreCorruptFallsBack),
     ("video-session-workspace-new-clear-and-switch", VideoSessionWorkspaceNewClearAndSwitch),
     ("video-session-store-roundtrip", VideoSessionStoreRoundTrip),
+    ("video-chat-transfer-source-persistence-and-legacy", VideoChatTransferRegressionTests.PersistsSourceWithoutChangingExistingVideoAndClearsIt),
+    ("video-chat-transfer-opens-legacy-without-source", VideoChatTransferRegressionTests.OpensLegacySessionsWithoutTheOptionalSource),
     ("video-edit-and-continue", VideoVersionRegression.EditAndContinue),
     ("video-workflow-plan", VideoWorkflowRegression.Plan),
     ("video-workflow-import", VideoWorkflowRegression.Import),
@@ -309,6 +321,7 @@ var tests = new (string Name, Action Body)[]
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
     ("markdown-strong-is-presented-without-markers", MarkdownStrongIsPresentedWithoutMarkers),
+    ("markdown-streaming-reuses-stable-rendered-prefix", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.IncrementalBlocksReuseOnlyStablePrefix),
     ("markdown-code-block-copy-keeps-exact-code-text", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.CodeBlockPreservesExactCopyText),
     ("markdown-nested-lists-keep-hierarchy-and-copy-text", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.NestedListsKeepHierarchyAndCopyText),
     ("video-relocates-only-the-missing-output-in-its-original-session", QwenLocalChat.Tests.VideoSessionOutputRelocationRegressionTests.OnlyMissingBoundOutputCanBeRelocatedInItsOriginalSession),
@@ -330,6 +343,7 @@ var tests = new (string Name, Action Body)[]
     ("comfyui-venv-identity-includes-base-python", ComfyUiVenvIdentityIncludesBasePython),
     ("minimax-h3-submits-configured-graph", MiniMaxH3SubmitsConfiguredGraph),
     ("minimax-h3-lora-is-optional-and-wired-before-shift", MiniMaxH3LoraIsOptionalAndWiredBeforeShift),
+    ("minimax-h3-selected-lora-must-be-local-h3-file", MiniMaxH3SelectedLoraMustBeLocalH3File),
     ("comfyui-socket-progress-and-interrupt", ComfyUiSocketProgressAndInterrupt),
     ("comfyui-completed-socket-retries-unpublished-history", ComfyUiCompletedSocketRetriesUnpublishedHistory),
     ("comfyui-cancel-targets-one-prompt-without-global-fallback", ComfyUiCancelTargetsOnePromptWithoutGlobalFallback),
@@ -610,6 +624,24 @@ static void ConversationSessionWorkspaceTests()
     var workspace = new ConversationSessionWorkspace();
     var first = workspace.EnsureBootstrap();
     Equal("新会话", first.Title, "bootstrap session starts empty-titled");
+    var windowOwner = new ConversationSessionWorkspace();
+    var left = windowOwner.EnsureBootstrap();
+    left.DraftInput = "甲窗口";
+    var spare = windowOwner.CreateWindowView();
+    spare.ReleaseWindowView();
+    Equal(1, windowOwner.Sessions.Count, "an untouched satellite does not create another saved conversation");
+    var sibling = windowOwner.CreateWindowView();
+    var right = sibling.Active;
+    right.DraftInput = "乙窗口";
+    Equal(false, ReferenceEquals(left, right), "a new window gets an independent chat");
+    Equal(true, ReferenceEquals(left, sibling.Find(left.Id)), "both windows read the same history");
+    Equal(true, ReferenceEquals(right, windowOwner.Find(right.Id)), "sibling edits use the same session objects");
+    Equal(false, sibling.TryActivate(left.Id, _ => { }, out _), "do not change to a chat open in another window");
+    Equal(true, sibling.TryDeleteActive(_ => { }, out var replacement), "delete current chat without adopting another window's draft");
+    Equal(false, ReferenceEquals(left, replacement), "a window gets a fresh draft when all remaining sessions are in use");
+    Equal("甲窗口", windowOwner.Active.DraftInput, "preserve the other draft");
+    sibling.ReleaseWindowView();
+    Equal(true, windowOwner.TryActivate(replacement.Id, _ => { }, out _), "a closed window releases its session");
     var sameTitle = ConversationSession.Create();
     sameTitle.Title = ConversationSession.DefaultTitle;
     sameTitle.SuggestTitleWhenDefault();
@@ -827,7 +859,7 @@ static void VideoSessionStoreRoundTrip()
             JobOverrides: new VideoGenerationOverrides
             {
                 Width = 640, Height = 640, Steps = 21, Seed = 7, RandomSeed = false,
-                LoraEnabled = true, LoraStrength = 0.8,
+                LoraEnabled = true, LoraStrength = 0.8, LoraFileName = "HMNSFW_V4_minimax-h3.safetensors",
             },
             LastOutputPath: "D:\\out\\clip.mp4",
             LastStatus: "生成完成  00:12:03  clip.mp4",
@@ -862,6 +894,8 @@ static void VideoSessionStoreRoundTrip()
         Equal(21, restoredFirst.JobOverrides?.Steps, "job steps override must persist");
         Equal(true, restoredFirst.JobOverrides?.LoraEnabled, "job LoRA enablement must persist");
         Equal(0.8, restoredFirst.JobOverrides?.LoraStrength, "job LoRA strength must persist");
+        Equal("HMNSFW_V4_minimax-h3.safetensors", restoredFirst.JobOverrides?.LoraFileName,
+            "job LoRA file selection must persist");
         Equal("长相 + 姿势", restoredFirst.DraftTemplateTitle, "applied template title must persist");
         Equal(true, restoredFirst.DraftTemplate?.Contains("subject_definitions:", StringComparison.Ordinal) == true,
             "applied template body must persist separately from extras");
@@ -1716,6 +1750,24 @@ static void AppPathsPreferNestedInstalledPayloadOverSourceAncestor()
         Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", null);
         Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", userRoot);
 
+        var installedKey = AppPaths.InstanceKey(releaseRoot);
+        Equal(false, Directory.Exists(userRoot), "determining window ownership must not seed data");
+        Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", Path.Combine(root, "debug-user"));
+        Equal(false, installedKey == AppPaths.InstanceKey(releaseRoot), "two installed users must not intercept each other's windows");
+        Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", userRoot + Path.DirectorySeparatorChar);
+        Equal(installedKey, AppPaths.InstanceKey(releaseRoot), "trailing separator cannot create a second writer");
+        Directory.CreateDirectory(userRoot);
+        var pointer = Path.Combine(userRoot, "workspace.txt");
+        File.WriteAllText(pointer, Path.Combine(root, "offline", "local-chat"));
+        Equal(true, AppPaths.InstanceKey(releaseRoot) is null, "recovery must not consume a provisional key before a workspace is known");
+        File.WriteAllText(pointer, sourceWorkspace);
+        var linkedKey = AppPaths.InstanceKey(releaseRoot);
+        Equal(AppPaths.InstanceKey(sourceWorkspace), linkedKey, "a linked workspace already open in development has one owner");
+        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", sourceWorkspace);
+        Equal(linkedKey, AppPaths.InstanceKey(releaseRoot), "explicit and linked roots share one owner");
+        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", null);
+        File.Delete(pointer);
+
         var installed = AppPaths.Discover(releaseRoot);
         Equal(releaseRoot, installed.ProjectRoot, "a nested self-contained release payload must not inherit the source repository workspace");
         Equal(Path.Combine(userRoot, "local-chat"), installed.LocalChatRoot, "installed sessions must use the isolated user workspace");
@@ -2005,6 +2057,51 @@ static void AppearanceWorkspaceArtworkOverridesRoundTripAndFallback()
     finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
 }
 
+static void AppearanceArtworkVisibilityRoundTripAndFallback()
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"local-ai-artwork-visibility-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var store = new AppearanceStore(directory);
+        var hidden = new AppearancePreferences()
+            .WithImage("folio", "header")
+            .SetWorkspaceArtwork("video", "cinema", "background", .32)
+            .SetArtworkVisible(false);
+        store.Save(hidden);
+
+        var reloaded = new AppearanceStore(directory).Load(out _);
+        Equal(false, reloaded.ShowArtwork, "hiding artwork must persist across a restart");
+        Equal("folio", reloaded.ArtworkId, "hiding artwork must retain the selected global image");
+        Equal("cinema", reloaded.WorkspaceArtworkOverrides["video"].ArtworkId, "hiding artwork must retain workspace overrides");
+        Equal("none", reloaded.ArtworkFor("chat").ArtworkId, "hidden artwork must not render in the global workspace");
+        Equal("none", reloaded.ArtworkFor("video").ArtworkId, "hidden artwork must not render a workspace override");
+
+        var restored = reloaded.SetArtworkVisible(true);
+        var independent = restored.WithImage("none", "header");
+        var suspended = independent.SetArtworkVisible(false);
+        Equal("cinema", suspended.ConfiguredArtworkFor("video").ArtworkId, "editing a hidden picture must read the configured selection");
+        Equal("none", suspended.SetArtworkVisible(true).ArtworkId, "resuming a workspace picture must leave the blank global selection alone");
+        Equal("none", independent.ArtworkFor("chat").ArtworkId, "a blank global selection remains blank");
+        Equal("cinema", independent.ArtworkFor("video").ArtworkId, "a blank global selection must preserve the workspace picture");
+        Equal("folio", restored.ArtworkFor("chat").ArtworkId, "showing artwork must restore the selected global image");
+        Equal("cinema", restored.ArtworkFor("video").ArtworkId, "showing artwork must restore the workspace override");
+
+        File.WriteAllText(Path.Combine(directory, "appearance.json"), """
+            {"PaletteId":"folio","ArtworkId":"folio","Placement":"header","IconId":"folio"}
+            """);
+        var legacy = new AppearanceStore(directory).Load(out _);
+        Equal(true, legacy.ShowArtwork, "a pre-visibility preference must keep its existing visible artwork");
+        Equal("folio", legacy.ArtworkFor("chat").ArtworkId, "legacy artwork must keep rendering");
+
+        var noArtwork = new AppearancePreferences { PaletteId = "folio", ArtworkId = "none", IconId = "folio" };
+        var fallback = noArtwork.SetArtworkVisible(true);
+        Equal("folio", fallback.ArtworkId, "showing a blank style must select its available theme artwork");
+        Equal("folio", fallback.ArtworkFor("chat").ArtworkId, "the fallback artwork must be renderable");
+    }
+    finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+}
+
 static void VideoGenerationPresetStoreIsProfileScopedAndKeepsOldDataOnLoadError()
 {
     var directory = Path.Combine(Path.GetTempPath(), $"local-ai-video-presets-{Guid.NewGuid():N}");
@@ -2185,6 +2282,35 @@ static void AppearanceMaintenanceRejectsInvalidOrInUseArtwork()
     Equal("none", removed.ArtworkId, "deleting the active imported artwork must leave the safe no-artwork choice");
 }
 
+static void AppearanceDisplayOrderIsIndependent()
+{
+    var directory = Directory.CreateTempSubdirectory();
+    try
+    {
+        var store = new AppearanceStore(directory.FullName);
+        var original = store.Load(out _).SelectPreset("orbit").WithImage("coast", "background")
+            .SaveCombination("自选图片");
+        var id = original.PaletteId;
+        var sorted = original.MoveStyle(id, "pine");
+        Equal(id, sorted.ManageableAppearances[0].Id, "move a saved style before the first built-in");
+        Equal("pine", sorted.ManageableAppearances[1].Id, "retain the rest of the order");
+        Equal(id, sorted.PaletteId, "moving is not selecting");
+        Equal("coast", sorted.ArtworkId, "independent artwork");
+        Equal(original.IconId, sorted.IconId, "independent mark");
+        Equal(original, original.MoveStyle("stale", id), "stale drop ignored");
+        store.Save(sorted.MoveStyle("pine", "orbit"));
+        var restored = store.Load(out _);
+        Equal("pine", restored.ManageableAppearances[4].Id, "move down across a row and reload");
+        Equal(id, restored.ManageableAppearances[0].Id, "custom survives reload");
+        var hidden = restored.RemoveCombination("coast");
+        Equal(false, hidden.ManageableAppearances.Any(x => x.Id == "coast"), "ordering cannot unhide");
+        Equal("coast", hidden.RestoreBuiltIn("coast").ManageableAppearances[1].Id, "restore prior position");
+        Equal(false, restored.RemoveCombination(id).StyleOrder.Contains(id), "remove stale custom key");
+        Equal("pine", (restored with { StyleOrder = [] }).ManageableAppearances[0].Id, "reset order only");
+    }
+    finally { directory.Delete(true); }
+}
+
 static void AppearanceStylesEditDeleteRestoreAndReload()
 {
     var directory = Path.Combine(Path.GetTempPath(), $"local-ai-appearance-styles-{Guid.NewGuid():N}");
@@ -2323,6 +2449,15 @@ static void ReadingLayoutIsIndependentAndNormalized()
         Equal(ReadingLayoutPreferences.MaximumManualInputRatio, normalized.ManualInputRatio, "manual input ratio must stay within its declared range");
         Equal(null, new ReadingLayoutPreferences { ManualInputRatio = double.NaN }.Normalize().ManualInputRatio, "NaN manual input ratio must restore automatic height");
         Equal(null, new ReadingLayoutPreferences { ManualInputRatio = double.PositiveInfinity }.Normalize().ManualInputRatio, "infinite manual input ratio must restore automatic height");
+        var dockDefaults = ReadingLayoutPreferences.SafeDefaults;
+        Equal("top", dockDefaults.NavigationDock, "a missing navigation dock must preserve the top layout");
+        Equal(false, dockDefaults.PinHistory, "a missing navigation history preference must keep the rail on demand");
+        Equal(true, dockDefaults.InterfaceMotion, "a missing motion preference must keep ordinary feedback enabled");
+        var normalizedDock = new ReadingLayoutPreferences { NavigationDock = "unexpected", PinHistory = true, InterfaceMotion = false }.Normalize();
+        Equal("top", normalizedDock.NavigationDock, "unknown navigation positions must not corrupt the layout");
+        Equal(true, normalizedDock.PinHistory, "valid history preference must round-trip with navigation");
+        Equal(false, normalizedDock.InterfaceMotion, "valid motion preference must round-trip with navigation");
+        Equal("right", (new ReadingLayoutPreferences { NavigationDock = "RIGHT" }).Normalize().NavigationDock, "navigation position is case-insensitive");
 
         File.WriteAllText(path, """{"BodyFontSize":17,"ManualInputRatio":0.32}""");
         var previous = store.Load().Preferences;
@@ -2331,6 +2466,9 @@ static void ReadingLayoutIsIndependentAndNormalized()
         Equal(null, previous.VideoInputRatio, "legacy video ratio must not remain independently active");
         Equal(null, previous.HanhuaInputRatio, "legacy translation ratio must not remain independently active");
         Equal(true, previous.LogFollow && previous.LogWrap && previous.ShowStatusBadges, "new controls default on with old files");
+        Equal("top", previous.NavigationDock, "old profiles must keep the top navigation default");
+        Equal(false, previous.PinHistory, "old profiles must leave history on demand");
+        Equal(true, previous.InterfaceMotion, "old profiles must preserve ordinary interface feedback");
 
         File.WriteAllText(path, """{"VideoInputRatio":0.24,"HanhuaInputRatio":0.55}""");
         var migratedVideo = store.Load().Preferences;
@@ -2349,6 +2487,7 @@ static void ReadingLayoutIsIndependentAndNormalized()
         {
             ManualInputRatio = .24, VideoInputRatio = .55, HanhuaInputRatio = .65, CompactDensity = true, WideSettings = true,
             VideoPreviewActualSize = true, WrapCode = false, LogFollow = false, LineSpacingPercent = 120,
+            NavigationDock = "left", PinHistory = true, InterfaceMotion = false,
         }).Normalize();
         Equal(.24, normalized.ManualInputRatio, "new saves must keep one shared composer height");
         Equal(null, normalized.VideoInputRatio, "new saves must discard legacy video height");
@@ -2563,6 +2702,12 @@ static void VideoPromptMentionsInsertReferenceTags()
         "a word-start @ query must be detected");
     Equal(5, atIndex, "@ index is the mention start");
     Equal("Pic", query, "query is the text after @");
+    foreach (var phrase in new[] { "船驶向@", "风起，@", "岸上：@图", "（@Pic" })
+    {
+        Equal(true, VideoPromptMentions.TryGetActiveQuery(phrase, phrase.Length, out var start, out _), phrase);
+        Equal(phrase.IndexOf('@'), start, "keep the punctuation when inserting an attachment");
+    }
+    Equal(false, VideoPromptMentions.TryGetActiveQuery("user.name@host", 14, out _, out _), "email is not a reference");
     Equal(false, VideoPromptMentions.TryGetActiveQuery("mail@Pic", 8, out _, out _),
         "mid-word @ must not open mentions");
 
@@ -3365,14 +3510,10 @@ static void VideoPreviewLayoutFitsMediaAspect()
     Equal(0d, invalid.Width, "invalid media dimensions must not produce an overflowing preview width");
     Equal(0d, invalid.Height, "invalid media dimensions must not produce an overflowing preview height");
 
-    Equal(false, VideoPreviewInteraction.ShouldShowControls(pointerOver: false, keyboardFocused: false),
-        "transport controls must stay hidden when the preview is neither hovered nor focused");
-    Equal(true, VideoPreviewInteraction.ShouldShowControls(pointerOver: true, keyboardFocused: false),
-        "pointer hover alone must reveal transport controls");
-    Equal(true, VideoPreviewInteraction.ShouldShowControls(pointerOver: false, keyboardFocused: true),
-        "keyboard focus alone must reveal transport controls");
-    Equal(true, VideoPreviewInteraction.ShouldShowControls(pointerOver: true, keyboardFocused: true),
-        "transport controls must remain visible while either interaction state is active");
+    Equal(false, VideoPreviewInteraction.ShouldRestart(false, .18, .20), "the end of a short clip can still be inspected");
+    Equal(true, VideoPreviewInteraction.ShouldRestart(true, 0, 2), "replay must handle a player which rewinds on end");
+    Equal(true, VideoPreviewInteraction.ShouldRestart(false, 8, 8), "play at the end of the seek bar must restart");
+    Equal(false, VideoPreviewInteraction.ShouldRestart(false, 1, 8), "pause and play must preserve a seek");
 }
 
 static void ComposerHeightIsBoundedAndAdaptive()
@@ -4435,6 +4576,63 @@ static void MiniMaxH3LoraIsOptionalAndWiredBeforeShift()
     var originalModel = disabledGraph["6"]!["inputs"]!["model"]!.AsArray();
     Equal("1", originalModel[0]!.GetValue<string>(), "disabled LoRA must retain the original model link");
     Equal(0, originalModel[1]!.GetValue<int>(), "disabled LoRA must retain the original model output");
+}
+
+static void MiniMaxH3SelectedLoraMustBeLocalH3File()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"local-ai-h3-lora-{Guid.NewGuid():N}");
+    var loras = Path.Combine(root, "models", "loras");
+    var selectedName = "HMNSFW_V4_minimax-h3.safetensors";
+    var selectedPath = Path.Combine(loras, selectedName);
+    Directory.CreateDirectory(loras);
+    try
+    {
+        WriteLoraFixture(selectedPath, "MiniMax-H3");
+        WriteLoraFixture(Path.Combine(loras, "other-model.safetensors"), "stable-diffusion-xl");
+        Equal(null, H3LoraCatalog.Find(H3LoraCatalog.Discover(root), "other-model.safetensors"),
+            "a non-H3 safetensors file must never become an H3 LoRA choice");
+
+        using var client = new MiniMaxH3VideoClient(
+            VideoFixtureConfig() with { ComfyUiRoot = root, OutputDirectory = Path.Combine(root, "output") },
+            new HttpClient(new VideoHttpHandler("{}")));
+        var selected = VideoGenerationSettings.SafeDefaults with
+        {
+            LoraEnabled = true,
+            LoraFileName = selectedName,
+            RandomSeed = false,
+            Seed = 42,
+        };
+        var graph = (System.Text.Json.Nodes.JsonObject)client.BuildGraph(new VideoGenerationRequest("海边日落", selected));
+        var loader = graph.Single(pair => pair.Value is System.Text.Json.Nodes.JsonObject node
+            && node["class_type"]?.GetValue<string>() == "LoraLoaderModelOnly").Value!.AsObject();
+        Equal(selectedName, loader["inputs"]!["lora_name"]!.GetValue<string>(),
+            "an explicit local V4 file must be sent to the H3 LoRA loader");
+
+        var disabled = selected with { LoraEnabled = false, LoraFileName = "removed.safetensors" };
+        client.BuildGraph(new VideoGenerationRequest("海边日落", disabled));
+
+        File.Delete(selectedPath);
+        Throws<InvalidOperationException>(
+            () => client.BuildGraph(new VideoGenerationRequest("海边日落", selected)),
+            "a selected LoRA removed from this computer must fail instead of silently switching files");
+        Equal(true, (selected with { LoraFileName = "..\\other.safetensors" }).Validate()
+                .Contains("LoRA 文件名无效", StringComparer.Ordinal),
+            "LoRA file settings must reject paths outside ComfyUI's loras directory");
+    }
+    finally
+    {
+        try { Directory.Delete(root, recursive: true); } catch { /* temp cleanup */ }
+    }
+}
+
+static void WriteLoraFixture(string path, string baseModel)
+{
+    var header = System.Text.Encoding.UTF8.GetBytes(
+        $"{{\"__metadata__\":{{\"ss_base_model_version\":\"{baseModel}\"}}}}");
+    using var stream = File.Create(path);
+    using var writer = new BinaryWriter(stream);
+    writer.Write((ulong)header.Length);
+    writer.Write(header);
 }
 
 static void ComfyUiSocketProgressAndInterrupt()
@@ -6250,6 +6448,13 @@ static void HanhuaImageCommandsOrderAndEngine()
         Equal(settings.HanhuaMitRoot, reviewImage.Environment[HanhuaCommand.MitRootEnv], "image review requires the configured renderer");
         Equal("18136", reviewImage.Environment[HanhuaCommand.LocalPortEnv], "image review honors the actual model port");
         Equal(false, reviewImage.Arguments.Contains("--mt"), "image review stays local");
+        var focusedReview = HanhuaCommand.ReviewImage(settings, work, 18136, focusPage: "page-01.png", focusId: "bubble-1");
+        Equal(true, focusedReview.Arguments.Contains("--focus-page") && focusedReview.Arguments.Contains("page-01.png")
+            && focusedReview.Arguments.Contains("--focus-id") && focusedReview.Arguments.Contains("bubble-1"),
+            "image review carries the selected bubble location");
+        var reviewLocations = HanhuaCommand.ReviewImageLocations(settings, work);
+        Equal(true, reviewLocations.Arguments.Contains("--locations-json") && reviewLocations.Arguments.Contains(work),
+            "preview location lookup stays inside the displayed image review work");
         Equal(true, ocr.Arguments.Any(a => a.EndsWith("ocr_extract_local.py", StringComparison.OrdinalIgnoreCase)), "first image stage is OCR extract");
         Equal(true, fillLocal.Arguments.Any(a => a.EndsWith("fill_ocr_local.py", StringComparison.OrdinalIgnoreCase)), "second image stage is fill");
         Equal(false, fillLocal.Arguments.Contains("--mt"), "local fill must not pass --mt");
@@ -6722,6 +6927,39 @@ static void HanhuaCompletionUsesScriptReceiptWithoutOverclaiming()
         });
     Equal("填了 2/3 条，未译 1 条；嵌字完成 2 页", imageResult,
         "image result combines fill and typeset receipts instead of keeping only the last stage");
+
+    var longFill = HanhuaProgress.ParseLine("""
+        {"type":"done","phase":"fill","message":"已译 110/110 条识别候选。补检有 49 条原文未核实，未自动采用"}
+        """);
+    var review = HanhuaProgress.ParseLine("""
+        {"type":"done","phase":"typeset","outcome":"needs_attention","review_state":"needs_attention","image_pages":20,"message":"已出图，审校未完成，请核对译图。"}
+        """);
+    var imageReceipts = new Dictionary<HanhuaPhase, HanhuaProgressEvent>
+    {
+        [HanhuaPhase.Fill] = longFill, [HanhuaPhase.Typeset] = review,
+    };
+    Equal("已出图，审校未完成，请核对译图。 " + longFill.Message,
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Image, false, imageReceipts),
+        "put the warning before fill details that take up both lines in a narrow window");
+    imageReceipts[HanhuaPhase.Typeset] = HanhuaProgress.ParseLine("""
+        {"type":"done","phase":"typeset","outcome":"completed","review_state":"completed","message":"已出图，审校完成。未改动初稿。"}
+        """);
+    Equal("已出图，审校完成。未改动初稿。 " + longFill.Message,
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Image, false, imageReceipts),
+        "visible confirmation for a completed review with no edits");
+    imageReceipts[HanhuaPhase.Typeset] = HanhuaProgress.ParseLine("""
+        {"type":"done","phase":"typeset","outcome":"no_changed_pages","review_state":"not_retried","message":"上次审校未完成，未自动重试。"}
+        """);
+    Equal("上次审校未完成，未自动重试。 " + longFill.Message,
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Image, true, imageReceipts),
+        "catch-up must surface an earlier incomplete review without claiming a new review");
+    imageReceipts[HanhuaPhase.Fill] = HanhuaProgress.ParseLine("""
+        {"type":"done","phase":"fill","review_state":"needs_attention","message":"审校计划未建立，初稿仍需核对"}
+        """);
+    imageReceipts[HanhuaPhase.Typeset] = typeset;
+    Equal("审校计划未建立，初稿仍需核对；嵌字完成 2 页",
+        HanhuaCompletion.DescribeSuccess(HanhuaKind.Image, false, imageReceipts),
+        "a normal output receipt does not hide a preparation failure");
 
     Equal(
         "填了 2/3 条，未译 1 条；嵌字阶段未报告结果。请打开输出核对。",

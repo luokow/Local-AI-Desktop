@@ -125,6 +125,79 @@ public static class ChatFactReview
         return issues;
     }
 
+    // Qualify only drafting/relaying requests. An ordinary question about a time,
+    // a price, or the wording of a notice is not an instruction to reproduce it.
+    internal static bool NeedsPrecision(string text)
+    {
+        if (text.Length > 16000 ||
+            !Regex.IsMatch(text, @"代写|拟写|起草|改写|润色|草拟|转述|转告|告诉(?!我)|(?:请|帮我|麻烦|替我)(?:通知|回复|回信|发给)|写(?:个|份|条|一|封|通知|微信|短信|邮件)|(?:向|跟|给|对)[^。！？\r\n]{1,12}(?:说明|通知|说一下|说一声)") ||
+            Regex.IsMatch(text, @"计算|提前多少|换算|推算|怎么写|如何写|举例|编造|假设|虚构|比如说|什么意思|不要写|不用写|不要回复|不用回复|改成约数|模糊处理|不写时间|去掉时间"))
+            return false;
+        var facts = ChatFacts.Read(text, true);
+        return facts.ContainsKey("time") || facts.ContainsKey("money") ||
+            (facts.ContainsKey("day") || facts.ContainsKey("date")) && Regex.IsMatch(text, "预计|已确认|确定|暂定|待定|约在|左右");
+    }
+
+    private static readonly Regex EstimateBefore = new(
+        @"(?:大约|大概|约|预计|差不多|估计|暂定|大致|预估)(?:在|为|是|于|将于|到|到达|要|为期|\s)*(?:(?:本|这|下|上)?(?:周|星期|礼拜)[一二三四五六日天]|(?:今天|明天|后天)|(?:\d+月)?\d+[日号])?\s*$",
+        RegexOptions.NonBacktracking);
+    private static readonly Regex EstimateAfter = new(@"^\s*(?:左右|前后|上下|附近|许|多钟)", RegexOptions.NonBacktracking);
+
+    private static bool? Approximate(string text, string value)
+    {
+        var at = text.IndexOf(value, StringComparison.Ordinal);
+        if (at < 0 || at != text.LastIndexOf(value, StringComparison.Ordinal)) return null;
+        return EstimateBefore.IsMatch(text.AsSpan(Math.Max(0, at - 26), Math.Min(26, at)))
+            || EstimateAfter.IsMatch(text.AsSpan(at + value.Length));
+    }
+
+    // Only compare a single unambiguous value of the same kind. A different
+    // value still goes through Compare and is never silently replaced.
+    internal static string? PrecisionIssue(string source, string draft)
+    {
+        var basis = ChatFacts.Read(source, true);
+        var actual = ChatFacts.Read(draft, true);
+        foreach (var key in new[] { "time", "money", "date", "day" })
+        {
+            if (basis.GetValueOrDefault(key) is not { Count: 1 } before ||
+                actual.GetValueOrDefault(key) is not { Count: 1 } after) continue;
+            var from = before.Single();
+            var to = after.Single();
+            if (Normal(key, from) != Normal(key, to) ||
+                Approximate(source, from) is not bool wasEstimate ||
+                Approximate(draft, to) is not bool nowEstimate || wasEstimate == nowEstimate) continue;
+            return wasEstimate ? $"请保留「{from}」原来的估计语气" : $"请按原文准确表述「{from}」，不要改为估计";
+        }
+        return null;
+    }
+
+    // null leaves the ordinary fact check alone. An empty result means the
+    // translation kept every variable, even if Chinese word order differs.
+    private static readonly Regex GameVariable = new(@"\\[A-Za-z]+\[\d+\]", RegexOptions.NonBacktracking);
+
+    public static string[]? MissingGameVariables(string prompt, string answer)
+    {
+        if (!prompt.Contains('\\') || prompt.Contains("```")) return null;
+        var start = Regex.Match(prompt, @"原文[：:]|[\r\n]|[：:]");
+        if (!start.Success) return null;
+        var request = prompt[..start.Index];
+        var instruction = Quotes.Replace(request, "");
+        if (!Regex.IsMatch(instruction, @"译成|译为|日译中|(?:^|请|帮我|[，。；\s])(?:翻译|汉化)(?!工具|软件|问题)") ||
+            Regex.IsMatch(instruction, @"(?:不需要|无需|不要|别|不必|不用|不)(?:翻译|译成|译为|汉化)|如何|怎么|请解释|代码|示例|举例|[？?]") ||
+            Regex.IsMatch(instruction, @"(?:去掉|删掉|删除|移除|忽略|不保留|替换).{0,6}(?:变量|控制符|控制码)"))
+            return null;
+        var source = prompt[(start.Index + start.Length)..];
+        if (!GameVariable.IsMatch(source)) return null;
+        var counts = GameVariable.Matches(answer).CountBy(m => m.Value).ToDictionary();
+        var missing = new List<string>();
+        foreach (Match token in GameVariable.Matches(source))
+        {
+            if (counts.GetValueOrDefault(token.Value) > 0) counts[token.Value]--;
+            else missing.Add(token.Value);
+        }
+        return missing.ToArray();
+    }
+
     public static bool IsWriting(string prompt) => prompt.Length<=16000 && Regex.IsMatch(prompt,
         "通知|文案|拟写|起草|改写|润色|成稿|誊写|草拟|转述|请写|写[个一封份条]|回信|回函|发给|原话|保留原文|会议纪要|写邮件|邀请函|报价单|送货单")
         && !Regex.IsMatch(prompt,"计算|提前多少|换算|推算|编程|代码|翻译|怎么写|举例|编造|假设|虚构|比如说");

@@ -132,6 +132,94 @@ class TextReviewTests(unittest.TestCase):
         state.accept_retry(["いいです。"])
         self.assertEqual(state.translations["いいです。"], "请吧")
 
+    def test_retry_keeps_original_quality_on_failure_and_success(self):
+        state = review.load(self.source, self.dest, self.work)
+        quality = self.work / "translation-quality.json"
+        quality.write_bytes(b'{"items":[{"source":"other","reason":"control"}]}')
+        original = quality.read_bytes()
+        with patch("local_qwen.probe", return_value=(True, "")), patch(
+                "translate_direct.call", side_effect=[[""], ["请进"]]):
+            with self.assertRaisesRegex(RuntimeError, "没有有效译文"):
+                state.run_retry(["いいです。"], engine="local")
+            self.assertEqual(quality.read_bytes(), original)
+            state.run_retry(["いいです。"], engine="local")
+            self.assertEqual(quality.read_bytes(), original)
+
+    def test_control_retry_skips_protected_and_unrelated_rows(self):
+        from rm_text_window import ReviewWindow
+        from types import SimpleNamespace
+        rows = {k:dict(id=k, source=k, translation="", status="needs_review", locked=False,
+                       global_locked=False) for k in "abcdefghijklmn"}
+        rows["b"]["locked"] = rows["c"]["global_locked"] = rows["d"]["pinned"] = True
+        rows["e"]["status"] = "kept"
+        rows["f"]["translation"] = "手改"
+        rows["g"]["translation"] = "正常译文"
+        reasons = dict.fromkeys(rows, "control")
+        reasons.update(h="empty", i="placeholder", j="invalid")
+        w = SimpleNamespace(displayed=rows, quality=reasons, unmatched={"k": []},
+                            drafts={"l": "编辑"}, note_drafts={"m": "备注"}, candidates={"n": "旧候选"})
+        self.assertEqual(ReviewWindow.control_rows(w), [rows["a"]])
+
+    def test_control_retry_positions_are_independent_and_only_stage_candidates(self):
+        source = r"\N[1]の\C[3]鍵\C[0]は\V[2]個。"
+        state = review.load(self.source, self.dest, self.work)
+        state.translations[source] = ""
+        loc = state.locations.pop("いいです。")[0]
+        state.locations[source] = [dict(loc, index=i, speaker=name)
+                                   for i, name in enumerate(("店員", "子供", "母親"))]
+        rows = state.rows()
+        requests = []
+        def translate(url, key, model, texts, **opts):
+            self.assertEqual(texts, ["Aの「鍵」はX個。"])
+            who = opts["contexts"][0]["speaker"]
+            requests.append(who)
+            return [{"店員":"丢了钥匙。", "子供":"Ａ的“钥匙”有Ｘ把。", "母親":"A的「钥匙」还剩X把。"}[who]]
+        with patch.dict(os.environ, {"HANHUA_REVIEW_PREPARE":"1", "HANHUA_GLOSSARY":"灯 = 灯\n村 = 村"}), \
+             patch("sys.stdin", io.StringIO("ready\n")), patch("local_qwen.probe", return_value=(True, "")), \
+             patch("translate_direct.call", side_effect=translate):
+            values = state.run_control_retry(rows)
+        self.assertEqual(requests, ["店員", "子供", "母親"])
+        self.assertEqual(values, {rows[1]["id"]:r"\N[1]的\C[3]钥匙\C[0]有\V[2]把。",
+                                  rows[2]["id"]:r"\N[1]的\C[3]钥匙\C[0]还剩\V[2]把。"})
+        self.assertFalse(state.translations[source])
+        self.assertFalse(state.state["overrides"])
+        self.assertFalse((self.work / "translation-quality.json").exists())
+
+    def test_retry_marker_conflicts_damage_and_service_errors(self):
+        import translate_direct as td
+        source = r"\N[1]の\C[3]鍵\C[0]は\V[2]個。"
+        for bad in (source+"A", source+"「台詞」", source+"\n次", source+r"\N[1]",
+                    source+r"\I[1]", source+r"\C[2]", r"\C[0]鍵", r"\C[1]未完"):
+            self.assertIsNone(td._control_prompt(bad, ""))
+        self.assertIsNone(td._control_prompt(source, "X = 专名"))
+        masked, markers = td._control_prompt(source, "")
+        for value in ("A的钥匙有X把", "X的「钥匙」有A把", "BA的「钥匙」有X把",
+                      "A的「钥匙」有XX把", r"A的「钥匙」\N[1]有X把", "A的「钥匙」有X把A"):
+            self.assertIsInstance(td._restore_controls(masked, value, markers), review.local_qwen.RejectedGameControls)
+        for value in ("", "   ", "<|assistant|>模板错误"):
+            self.assertNotIsInstance(td._restore_controls(masked, value, markers), review.local_qwen.RejectedGameControls)
+        with patch("local_qwen.probe", return_value=(True, "")), patch("translate_direct.call", return_value=[""]):
+            with self.assertRaisesRegex(RuntimeError, "没有有效译文"):
+                td.translate_mapping({source:""}, self.work/"trial.json", engine="local",
+                                     defer_control_errors=True, retry_controls=True)
+
+    def test_control_retry_is_opt_in_and_does_not_erase_manual_candidates(self):
+        import translate_direct as td
+        from queue import Queue
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from rm_text_window import ReviewWindow
+        source = r"\N[1]に渡して。"
+        with patch("local_qwen.probe", return_value=(True, "")), patch(
+                "translate_direct.call", return_value=[source.replace("に渡して。","收下吧。")]) as call:
+            td.translate_mapping({source:""}, self.work/"out.json", engine="local")
+        self.assertEqual(call.call_args.args[3], [source])
+        w = SimpleNamespace(results=Queue(), status=Mock(), refresh=Mock(), retry_button=Mock(),
+                            control_button=Mock(), candidates={"old":"已有候选"})
+        w.results.put({})
+        ReviewWindow.poll(w, 1, False)
+        self.assertEqual(w.candidates, {"old":"已有候选"})
+
     def test_busy_model_handshake_does_not_start_retry(self):
         state = review.load(self.source, self.dest, self.work)
         with patch.dict(os.environ, {"HANHUA_REVIEW_PREPARE": "1"}), patch("sys.stdin", io.StringIO("busy\n")), patch("translate_direct.translate_mapping") as translate:

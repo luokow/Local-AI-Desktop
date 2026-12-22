@@ -58,7 +58,7 @@ class ReviewWindow:
         ttk.Label(top, text="正文复核", font=(font[0], 15, "bold")).pack(side="left")
         ttk.Label(top, textvariable=self.count, foreground=c["muted"]).pack(side="left", padx=12)
         ttk.Button(top, text="对比旧版", command=self.inherit).pack(side="right")
-        modes = ["全部", "待复核", "选项动作", "同句多处", "已锁定", "保留原文", "术语不一致", "已有候选"]
+        modes = ["全部", "待复核", "称呼待确认", "选项动作", "同句多处", "已锁定", "保留原文", "术语不一致", "已有候选"]
         ttk.Combobox(top, width=10, textvariable=self.mode, values=modes, state="readonly").pack(side="right", padx=8)
         self.find = ttk.Entry(top, width=24, textvariable=self.search)
         self.find.pack(side="right")
@@ -73,8 +73,11 @@ class ReviewWindow:
         scroll = ttk.Scrollbar(page, orient="vertical", command=tree.yview)
         scroll.grid(row=1, column=1, sticky="ns")
         tree.configure(yscrollcommand=scroll.set)
-        ttk.Label(page, textvariable=self.info, width=1, foreground=c["muted"], anchor="w").grid(
-            row=2, column=0, sticky="ew", pady=(8, 6))
+        details = ttk.Frame(page)
+        details.grid(row=2, column=0, sticky="ew", pady=(8, 6))
+        self.control_button = ttk.Button(details, text="重译控制符异常", command=self.retry_controls)
+        ttk.Label(details, textvariable=self.info, width=1, foreground=c["muted"], anchor="w").pack(
+            side="left", fill="x", expand=True)
         fields = ttk.Frame(page)
         fields.grid(row=3, column=0, sticky="ew")
         fields.columnconfigure((0, 1), weight=1, uniform="text")
@@ -96,11 +99,13 @@ class ReviewWindow:
         ttk.Button(memory, text="本作记忆", command=self.memory).pack(side="left")
         self.character_button = ttk.Button(memory, text="角色记忆", command=lambda: self.memory("角色记忆"))
         self.character_button.pack(side="left", padx=(5, 0))
+        self.player_button = ttk.Button(memory, text="教它改称呼", command=self.player)
+        self.player_button.pack(side="left", padx=(5, 0))
         ttk.Button(memory, text="建议同类", command=lambda:self.memory("建议同类")).pack(side="left",padx=5)
         self.action_button=ttk.Button(memory, text="填入动作", command=self.suggest_action)
         self.action_button.pack(side="left")
         ttk.Button(memory,text="保留现译",command=lambda:self.change("pin")).pack(side="left",padx=(5,0))
-        ttk.Label(memory, text="此处改译理由（选填）",foreground=c["muted"]).pack(side="left",padx=(16,5))
+        ttk.Label(memory, text="理由（选填）",foreground=c["muted"]).pack(side="left",padx=(8,5))
         ttk.Entry(memory, textvariable=self.note,width=8).pack(side="left",fill="x",expand=True)
         local = ttk.Frame(page)
         local.grid(row=5, column=0, sticky="ew", pady=(8, 5))
@@ -136,6 +141,15 @@ class ReviewWindow:
             root.after_idle(self.vision)
         elif request := os.getenv("HANHUA_GAME_REQUEST", "").strip():
             root.after_idle(lambda:self.follow_request(request))
+
+    def player(self):
+        self.keep_draft()
+        self.select()
+        if self.busy or self.drafts or self.note_drafts:
+            self.status.set("请先完成重译或保存正在编辑的内容。")
+            return
+        from player_window import PlayerWindow
+        self.player_window = PlayerWindow(self)
 
     def advisor(self, request=""):
         from game_advisor_window import open_window
@@ -204,6 +218,10 @@ class ReviewWindow:
         self.tree.delete(*self.tree.get_children())
         self.displayed.clear()
         query, mode = self.search.get().casefold().strip(), self.mode.get()
+        if mode == "待复核" and self.engine == "local":
+            self.control_button.pack(side="right", padx=(6, 0))
+        else:
+            self.control_button.pack_forget()
         rows = self.state.rows()
         locked = set(self.state.state.get("global_locks", []))
         issues = 0
@@ -212,21 +230,26 @@ class ReviewWindow:
             location = row["location"]
             where = row["action_label"] or place(row)
             kept = row["status"] == "kept"
-            mismatch = not kept and bool(row_missing_terms(row, text, self.terms))
+            rejected = not text and not kept and self.quality.get(source) == "control"
+            mismatch = not kept and not rejected and bool(row_missing_terms(row, text, self.terms))
             pending = not kept and (row["status"] == "needs_review" or mismatch
                                     or (source in self.unmatched and not row["locked"]))
             fixed = row["locked"] or source in locked
             issues += int(pending)
-            if not {"全部":True, "待复核":pending, "已锁定":fixed,"保留原文":kept,
+            if not {"全部":True, "待复核":pending, "称呼待确认":bool(row.get("address_hint")), "已锁定":fixed,"保留原文":kept,
                     "选项动作":bool(row["action"]), "同句多处":len(self.state.locations[source])>1,
                     "术语不一致":mismatch, "已有候选":key in self.candidates}.get(mode):
                 continue
             if query and query not in " ".join([source,text,row.get("speaker") or "",where,place(row),row["note"],row["file"] or ""]).casefold():
                 continue
-            reason = {"empty":"没有返回", "echo":"原样返回", "invalid":"格式异常", "placeholder":"变量变化"}.get(self.quality.get(source))
+            reason = {"empty":"没有返回", "echo":"原样返回", "invalid":"译文未通过",
+                      "malformed":"回复格式异常", "actor_name":"角色名待核",
+                      "placeholder":"变量变化"}.get(self.quality.get(source))
             label = ("保留原文" if kept else "术语不一致" if mismatch else reason or "待复核" if pending else
                      "已锁定" if fixed else "语境初译" if row.get("contextual") else "已翻译")
             if pending and source in self.unmatched: label = "旧位置变化"
+            elif rejected: label = "控制符异常"
+            elif pending and not text and reason: label = reason
             elif row["warnings"] and not mismatch: label = row["warnings"][0]
             if key in self.candidates: label = "有候选"
             if row.get("pinned"): label = "保留现译"
@@ -357,49 +380,86 @@ class ReviewWindow:
             return
         try:
             result=self.state.apply()
-            self.status.set(f"已写回中文副本，共 {result['changed_locations']} 处。")
+            self.status.set(f"已写回中文副本。全作译文覆盖 {result['changed_locations']} 处。重新进入场景即可查看。")
             self.refresh()
         except (OSError,ValueError,RuntimeError) as exc:
             messagebox.showerror("未能写回",str(exc),parent=self.root)
 
+    def control_rows(self, rows=None):
+        return [row for row in (self.displayed.values() if rows is None else rows)
+                if self.quality.get(row["source"]) == "control" and not row["translation"]
+                and row["source"] not in self.unmatched and row["status"] == "needs_review"
+                and not (row["locked"] or row["global_locked"] or row.get("pinned"))
+                and row["id"] not in self.drafts and row["id"] not in self.note_drafts
+                and row["id"] not in self.candidates]
+
+    def retry_controls(self):
+        if self.busy or self.engine != "local" or self.mode.get() != "待复核":
+            return
+        if self.filter_after:
+            self.root.after_cancel(self.filter_after)
+            self.refresh()
+        self.keep_draft()
+        selected = self.control_rows()
+        if not selected:
+            self.select()
+            self.status.set("当前列表没有可重译的控制符异常。已有候选、编辑或锁定的内容会跳过。")
+            return
+        self.tree.selection_set([row["id"] for row in selected])
+        self.select()
+        self._start_retry(selected, controls=True)
+
     def retry(self):
-        selected=self.selected()
-        if self.busy or not selected: return
-        locations={row["source"]:row["ordinal"] for row in selected}
-        if len(locations)!=len(selected):
+        selected = self.selected()
+        if self.busy or not selected:
+            return
+        if len({row["source"] for row in selected}) != len(selected):
             self.status.set("同一句有多个位置。请一次选择其中一处，按该处上下文重译。")
             return
         if self.engine=="mt" and not messagebox.askyesno("云端重译",f"将选中的 {len(selected)} 句和任务术语交给已配置的云端翻译服务？",parent=self.root):
             return
-        self.busy=True
+        self._start_retry(selected, controls=False)
+
+    def _start_retry(self, selected, *, controls):
+        self.busy = True
         self.retry_button.state(["disabled"])
-        self.status.set("正在准备模型并重译所选文字…")
-        for row in selected: self.candidates.pop(row["id"],None)
+        self.control_button.state(["disabled"])
+        self.status.set(f"正在准备模型并重译 {len(selected)} 处文字…")
 
         def work():
             try:
-                path=self.state.run_retry(list(locations),engine=self.engine,locations=locations)
-                values=json.loads(path.read_text(encoding="utf-8-sig"))
-                self.results.put({row["id"]:values[row["source"]] for row in selected if values.get(row["source"])})
+                if controls:
+                    result = self.state.run_control_retry(selected)
+                else:
+                    locations = {r["source"]:r["ordinal"] for r in selected}
+                    path = self.state.run_retry(list(locations), engine=self.engine, locations=locations)
+                    values = json.loads(path.read_text(encoding="utf-8-sig"))
+                    result = {r["id"]:values[r["source"]] for r in selected if values.get(r["source"])}
+                self.results.put(result)
             except Exception as exc:
                 self.results.put(str(exc))
         threading.Thread(target=work,daemon=True).start()
-        self.root.after(120,self.poll)
+        self.root.after(120, self.poll, len(selected), controls)
 
-    def poll(self):
+    def poll(self, count, controls):
         try: result=self.results.get_nowait()
         except Empty:
-            self.root.after(120,self.poll)
+            self.root.after(120, self.poll, count, controls)
             return
         self.busy=False
         self.retry_button.state(["!disabled"])
+        self.control_button.state(["!disabled"])
         if isinstance(result, str):
-            self.status.set("重译未完成，原有译文已保留。")
+            self.status.set("重译未完成，原有译文和质检记录已保留。")
             messagebox.showerror("未完成重译",result,parent=self.root)
             return
+        if controls:
+            self.keep_draft()
+            eligible = {r["id"] for r in self.control_rows(self.state.rows())}
+            result = {k:v for k,v in result.items() if k in eligible}
         self.candidates.update(result)
         self.refresh()
-        self.status.set(f"收到 {len(result)} 条候选。在左侧核对后采用，仅影响选中位置。")
+        self.status.set(f"重译 {count} 处，收到 {len(result)} 条候选，{count-len(result)} 处未更新。核对后点“采用候选”，再写回中文副本。")
 
     def accept(self):
         self.keep_draft()

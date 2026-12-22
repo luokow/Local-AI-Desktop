@@ -7,6 +7,8 @@ internal static class ChatOutputContractTests
         EnforcesAnExplicitCharacterLimitAndParagraphCount();
         EnforcesARequestedCharacterRange();
         EnforcesExplicitDigitsOnlyReplies();
+        PreservesSingleValues();
+        GuidesExplicitSingleSentenceRepliesWithoutTruncating();
         EnforcesDialogueLiteralPrefixAndSentenceEnding();
         NormalizesOnlyExplicitlyRequestedOutputFormat();
         SupportsOneLineOrderAndTimeWithoutInferringFacts();
@@ -79,6 +81,16 @@ internal static class ChatOutputContractTests
                 $"digits-only cleanup must not alter the first request or disrupt carry-over: {prompt}");
         }
 
+        var arabicOnly = ChatOutputContract.Parse("一盒有14个积木，另一盒有23个。合起来有多少？只回答阿拉伯数字。")!;
+        Expect(arabicOnly.Violation("计算过程：14 + 23 = 37，所以是37。") is not null,
+            "an explicit Arabic-digit answer must reject an explanation with multiple numbers");
+        Expect(arabicOnly.Violation("37。") is null && arabicOnly.PrepareRequest("一盒有14个积木，另一盒有23个。合起来有多少？只回答阿拉伯数字。") == "一盒有14个积木，另一盒有23个。合起来有多少？只回答阿拉伯数字。",
+            "Arabic-digit wording must preserve the first calculation request and accept the one unadorned integer");
+        var fixedWidth = ChatOutputContract.Parse("按单号查交接码。只返回五位数字，不写其他内容。")!;
+        Expect(fixedWidth.Violation("交接码是54111") is not null && fixedWidth.Violation("54111") is null
+            && fixedWidth.Violation("5411") is not null,
+            "a fixed-width digits-only reply must reject its label and wrong length without guessing the value");
+
         var numeric = ChatOutputContract.Parse("那五箱呢？只答数字。")!;
         Expect(numeric.Violation("共 35 件。") is not null, "words must not pass an explicit digits-only answer");
         Expect(numeric.Normalize("-5。") == "-5" && numeric.Violation("-5。") is null,
@@ -107,8 +119,60 @@ internal static class ChatOutputContractTests
             Expect(ChatOutputContract.Parse(description) is null, "a question or a description is not an output instruction");
         const string bounded = "只答数字，总字数不超过3字。";
         var boundedContract = ChatOutputContract.Parse(bounded)!;
-        Expect(boundedContract.PrepareRequest(bounded) != bounded,
+        Expect(boundedContract.PrepareRequest(bounded).Contains("总字数不超过3字", StringComparison.Ordinal),
             "an existing length constraint must keep its first-request guidance");
+    }
+
+    private static void PreservesSingleValues()
+    {
+        foreach (var (prompt, value) in new[] {
+            ("正式转运号是什么？只要编号，不加标点。", "HT-592"),
+            ("临时转运号是什么？只回答编号，不加标点。", "LQ-417"),
+            ("预约号 PQ-82，提货号 FN-56，仓储号 GT-99。只写提货号，不加标点。", "FN-56"),
+            ("快递单号 AX020391，订单号 BX019381。只返回订单号。", "BX019381"),
+            ("送往哪儿？只回答两个汉字，不加标点。", "东馆"),
+            ("到站是哪里？仅输出地名。", "北站"),
+        })
+        {
+            var c = ChatOutputContract.Parse(prompt);
+            Expect(c != null && c.PrepareRequest(prompt) != prompt, "missing single-value instruction: " + prompt);
+            Expect(c!.Normalize("**" + value + "**。") == value && c.Violation(value) == null, "keep the literal value");
+            var wrong = value + "\n\n另一个可能是 X7。";
+            Expect(c.Normalize(wrong) == wrong && c.Violation(wrong) != null, "do not pick one line from an explanation");
+            Expect(c.Violation("PQ-82 FN-56 GT-99") != null, "do not select from a list");
+        }
+        var place = ChatOutputContract.Parse("只回答两个汉字。")!;
+        Expect(ChatOutputContract.ForRequest("只写提货号。", false)?.AnswerBudget(4096) == 128
+            && place.AnswerBudget(32) == 32 && ChatOutputContract.ForRequest("只给一句话，告诉大家周五十点集合。", false)?.AnswerBudget(4096) == 4096
+            && ChatOutputContract.ForRequest("请写一篇文章，分两段。", false) is null, "new tasks independent of alias, old profile settings preserved");
+        Expect(place.Violation("东") != null && place.Violation("北门口") != null && place.Violation("A2") != null, "exact Han count");
+        foreach (var prompt in new[] { "不要只写编号。", "请解释“只要编号”是什么意思。", "只要编号和名称。", "每项只回答两个汉字。",
+            "分别列出三个编号，只写编号。", "请同时写出预约号和仓储号。", "只输出编号，然后逐一解释。", "只写编号可以吗？",
+            "翻译为英文：只要编号。", "解释一下为什么，别只给编号。", "原文：只返回订单号。", "只要编号，其他都可以。"})
+            Expect(ChatOutputContract.Parse(prompt) is null, "not a one-cell request: " + prompt);
+    }
+
+    private static void GuidesExplicitSingleSentenceRepliesWithoutTruncating()
+    {
+        const string prompt = "请替我写一句简短回复，不要催同事，也不要新加承诺。";
+        var contract = ChatOutputContract.Parse(prompt);
+        Expect(contract is not null, "an explicit request to write one reply sentence must create a contract");
+        Expect(contract!.PrepareRequest(prompt).Contains("只输出一句", StringComparison.Ordinal),
+            "a one-sentence reply must be guided before the first request");
+        Expect(contract.Violation("附件已请对方补发，目前还没收到。") is null,
+            "a complete single sentence must pass");
+        Expect(contract.Violation("附件已请对方补发。目前还没收到。")?.Contains("一句", StringComparison.Ordinal) == true,
+            "two meaningful sentences must be repaired instead of silently truncating either one");
+        var oneSentenceOnly = ChatOutputContract.Parse("只给一句话，不加解释。")!;
+        Expect(oneSentenceOnly.PrepareRequest("只给一句话，不加解释。").Contains("只输出一句", StringComparison.Ordinal)
+            && oneSentenceOnly.Violation("先核对条件。再给结论。") is not null,
+            "only-one-sentence wording must guide and reject an added explanation sentence");
+        Expect(ChatOutputContract.Parse("请解释“写一句简短回复”是什么意思。") is null,
+            "a quoted format phrase remains an ordinary explanation request");
+        Expect(ChatOutputContract.Parse("请解释“只给一句话，不加解释”是什么意思。") is null
+            && ChatOutputContract.Parse("不要只给一句话，请完整说明。") is null
+            && ChatOutputContract.Parse("不加解释。") is null,
+            "quoted, negated, and explanation-only wording must not manufacture a sentence contract");
     }
 
     private static void EnforcesDialogueLiteralPrefixAndSentenceEnding()

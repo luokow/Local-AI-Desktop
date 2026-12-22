@@ -2,7 +2,7 @@
   "pine": {
     "artwork": {
       "path": "Assets/ConversationLandscape.png",
-      "sha256": "a964ceab9d6a351ab3b4557214d0534acfa444ee2b21720f6f360e2adab93771"
+      "sha256": "783f9439f95e0b457308345683798e03247e4abfaae23241dd5dd0a834961328"
     },
     "brand": {
       "path": "Assets/BrandPine.png",
@@ -12,7 +12,7 @@
   "coast": {
     "artwork": {
       "path": "Assets/ConversationCoast.png",
-      "sha256": "fb2b40e462b667e9eaee5980b7fca22d9a3540f7b54309b4703f6f302ca1ad79"
+      "sha256": "c213706bf916279f6a2a482118055de68ddb9017cf7244b261e6f3ff825e9c84"
     },
     "brand": {
       "path": "Assets/BrandCoast.png",
@@ -22,7 +22,7 @@
   "lemon": {
     "artwork": {
       "path": "Assets/ConversationLemon.png",
-      "sha256": "a8c2470edcdba844196b4036ea3f918a6ffdef6d8d03c6680bd6329c382bc54c"
+      "sha256": "fff639905ec0a2a6b6b6db889fe4163317f84becf569a372197f0b9abeb88518"
     },
     "brand": {
       "path": "Assets/BrandLemon.png",
@@ -32,7 +32,7 @@
   "orbit": {
     "artwork": {
       "path": "Assets/ConversationOrbit.png",
-      "sha256": "5e9e4cbe2ffcf25a79d309c76f2a9087700b865941132e1121bd51c8797b5e59"
+      "sha256": "a7f2359c5a9f6acfe43e2285d165e7ba0f8430f1ffe3cf4e6a55e02567d6cca0"
     },
     "brand": {
       "path": "Assets/BrandOrbit.png",
@@ -42,7 +42,7 @@
   "folio": {
     "artwork": {
       "path": "Assets/ConversationFolio.png",
-      "sha256": "76e87ec2b05e8d8ec73c165c553b30dd640250d18ed0e24580d82c96d86389eb"
+      "sha256": "204ccc1ad0d3e81c511cd395b82f9d39c9c82b99fe997afaf842ab2d94fa74b8"
     },
     "brand": {
       "path": "Assets/BrandFolio.png",
@@ -52,7 +52,7 @@
   "cinema": {
     "artwork": {
       "path": "Assets/ConversationCinema.png",
-      "sha256": "da401e52c875c41c3d5d19f49190b72712d1e34966988e3cf4c70d6f1fd0c946"
+      "sha256": "350e2e0b23de333568879442efae9d81a96bf24ee4a65b8030a3234ff8aa97e7"
     },
     "brand": {
       "path": "Assets/BrandCinema.png",
@@ -62,7 +62,7 @@
   "gilt": {
     "artwork": {
       "path": "Assets/ConversationGilt.png",
-      "sha256": "ddd453826cc3b5bf0eb629eef1a0060acde9b90ba9be190987fb24ce1d1d65f1"
+      "sha256": "bd1c68f7932333f0041a4a3b6ef4233bca779445fd87eb5495278f29c02d696c"
     },
     "brand": {
       "path": "Assets/BrandGilt.png",
@@ -72,11 +72,31 @@
   "monotype": {
     "artwork": {
       "path": "Assets/ConversationMonotype.png",
-      "sha256": "8eaba46bebfa3b73d2981b998ff05b0f7a0bd0834c5cf8c5d0648cb1b1fd6a95"
+      "sha256": "5661e7ad14da210cd6fe8eb74b20c98ed19997770c4471653f0824e36077a3cc"
     },
     "brand": {
       "path": "Assets/BrandMonotype.png",
       "sha256": "8c2f5d155174f69adbb2a0a82da7731d48546f738bf6736d318ce0789ab336bd"
+    }
+  },
+  "localai": {
+    "artwork": {
+      "path": "Assets/LocalAiSignature.png",
+      "sha256": "8c3d6983a1f2208cfa2d23ce59876103c305c6693ea7a87b81f3c56ab0923fe5"
+    },
+    "brand": {
+      "path": "Assets/AppIconMark.png",
+      "sha256": "21383ec454c821833a8abc090eec5045cd9dc0f2c32e8590c882a87ac7ed8912"
+    }
+  },
+  "ripple": {
+    "artwork": {
+      "path": "Assets/ConversationRipple.png",
+      "sha256": "cc554874462473fcebe4d6f74bf43f7e422b8d65fed2fa2300d6fdbbf95ef075"
+    },
+    "brand": {
+      "path": "Assets/BrandRipple.png",
+      "sha256": "286ad37e07071f6a269d87f07b2bf1eb04839cdd6def45eab8ad7c0c96495e18"
     }
   }
 }

@@ -1,10 +1,74 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
 using Windows.UI;
 
 namespace QwenLocalChat_WinUI;
+
+// A popup is outside the owner's visual tree. Resolve its theme when it opens,
+// including for dialogs created in code after the user switched palettes.
+public sealed class DialogAppearance : DependencyObject
+{
+    public static readonly DependencyProperty FollowOwnerProperty = DependencyProperty.RegisterAttached(
+        "FollowOwner", typeof(bool), typeof(DialogAppearance), new PropertyMetadata(false, OnFollowOwnerChanged));
+
+    public static bool GetFollowOwner(DependencyObject obj) => (bool)obj.GetValue(FollowOwnerProperty);
+    public static void SetFollowOwner(DependencyObject obj, bool value) => obj.SetValue(FollowOwnerProperty, value);
+
+    private static void OnFollowOwnerChanged(DependencyObject obj, DependencyPropertyChangedEventArgs args)
+    {
+        if (obj is not ContentDialog dialog) return;
+        dialog.Loading -= ApplyOwner;
+        dialog.Loaded -= ApplyDefaultCommand;
+        if (!(bool)args.NewValue) return;
+        dialog.Loading += ApplyOwner;
+        dialog.Loaded += ApplyDefaultCommand;
+    }
+
+    private static void ApplyDefaultCommand(object sender, RoutedEventArgs args)
+    {
+        // Opened can run before the popup attaches its visual tree, even one
+        // dispatcher turn before the command buttons exist. Loaded also handles
+        // a template that WinUI reattaches while opening the dialog.
+        if (sender is not ContentDialog dialog || dialog.DefaultButton == ContentDialogButton.None) return;
+        var action = (Style)Application.Current.Resources["DialogActionStyle"];
+        var option = (Style)Application.Current.Resources["DialogOptionStyle"];
+        if (dialog.DefaultButton != ContentDialogButton.Primary) dialog.PrimaryButtonStyle = option;
+        // The visual state takes precedence over Button.Style itself. Apply the
+        // same setters locally to the default template part, leaving its command,
+        // enabled state, focus, label and automation peer owned by ContentDialog.
+        var partName = dialog.DefaultButton + "Button";
+        if (FindCommand(dialog) is Button command) ApplySetters(command, action);
+
+        Button? FindCommand(DependencyObject element)
+        {
+            if (ReferenceEquals(element, dialog.Content)) return null;
+            if (element is Button button && button.Name == partName) return button;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                if (FindCommand(VisualTreeHelper.GetChild(element, i)) is Button result) return result;
+            return null;
+        }
+    }
+
+    private static void ApplySetters(Button button, Style style)
+    {
+        if (style.BasedOn is Style basis) ApplySetters(button, basis);
+        foreach (var setter in style.Setters.OfType<Setter>())
+            button.SetValue(setter.Property, setter.Value);
+    }
+
+    private static void ApplyOwner(FrameworkElement sender, object args)
+    {
+        if (sender.XamlRoot?.Content is FrameworkElement root &&
+            sender.ReadLocalValue(FrameworkElement.RequestedThemeProperty) == DependencyProperty.UnsetValue)
+            sender.SetBinding(FrameworkElement.RequestedThemeProperty, new Microsoft.UI.Xaml.Data.Binding
+            {
+                Source = root, Path = new PropertyPath(nameof(FrameworkElement.RequestedTheme))
+            });
+    }
+}
 
 /// <summary>
 /// Maps the persisted three-color appearance contract to the shared WinUI brush
@@ -32,9 +96,8 @@ public static class AppearanceTheme
         var border = Mix(primary, canvas, dark ? 0.84 : 0.87);
         var strongBorder = Mix(primary, canvas, dark ? 0.44 : 0.67);
         var railText = Contrast(rail);
-        var railSelected = grayscale ? Mix(rail, railText, 0.18) : Mix(accent, rail, 0.78);
-        if (Ratio(railText, railSelected) < 4.5) railSelected = rail;
-        var railSecondary = Subtle(railText, rail, 0.24, railSelected);
+        var railSelected = SelectedSurface(rail, railText, accent);
+        var railSecondary = Subtle(railText, rail, 0.21, Mix(rail, railSelected, 0.56));
         var railDivider = Mix(railText, rail, 0.76);
         // With a light rail the text is dark. Keep the secondary new-session
         // action on a light surface rather than mixing two dark inks together.
@@ -45,10 +108,11 @@ public static class AppearanceTheme
 
         Set("ChapterRuleBrush", accent);
         Set("ChapterKickerBrush", Ratio(accent, canvas) >= 4.5 ? accent : secondary);
-        Set("ChapterInkBrush", primary);
+        var heading = Mix(primary, accent, dark ? 0.22 : 0.32);
+        Set("ChapterInkBrush", Ratio(heading, canvas) >= 4.5 ? heading : primary);
         void SetChip(string chip, Color hue)
         {
-            var fill = Mix(hue, canvas, dark ? 0.80 : 0.88);
+            var fill = Mix(hue, canvas, dark ? 0.92 : 0.88);
             var ink = Mix(hue, Contrast(fill), dark ? 0.63 : 0.45);
             Set(chip + "FillBrush", fill);
             Set(chip + "InkBrush", Ratio(ink, fill) >= 4.5 ? ink : Contrast(fill));
@@ -59,11 +123,19 @@ public static class AppearanceTheme
         Set("WindowBackgroundBrush", canvas);
         Set("SurfaceBrush", surface);
         Set("RaisedBrush", raised);
+        // Recess the image surround and keep the reading panel below the inspector.
+        // Both follow the user's canvas, including custom palettes.
+        Set("StarterFillBrush", dark ? DarkSurface(canvas, .015) : surface);
+        Set("StudioMatBrush", dark ? Mix(canvas, Colors.Black, .08) : raised);
+        Set("WorkspacePanelBrush", dark ? DarkSurface(canvas, .036) : surface);
+        Set("WorkspaceRuleBrush", dark ? Mix(canvas, primary, .086) : border);
+        Set("ChoiceTrackBrush", dark ? Mix(canvas, Colors.Black, .10) : Mix(canvas, primary, .075));
+        Set("ChoiceSelectedBrush", dark ? Mix(canvas, primary, .16) : Colors.White);
         Set("BorderBrush", border);
         Set("StrongBorderBrush", strongBorder);
-        Set("ReadingEdgeBrush", border);
+        Set("ReadingEdgeBrush", dark ? Mix(canvas, primary, .103) : border);
         Set("ComposerSurfaceBrush", surface);
-        Set("ComposerEdgeBrush", border);
+        Set("ComposerEdgeBrush", dark ? Mix(canvas, primary, .108) : Mix(border, primary, .04));
         Set("TextPrimaryBrush", primary);
         Set("TextSecondaryBrush", secondary);
         Set("TextMutedBrush", muted);
@@ -87,18 +159,40 @@ public static class AppearanceTheme
         Set("RailTextBrush", railText);
         Set("RailSecondaryTextBrush", railSecondary);
         Set("RailSelectedBrush", railSelected);
+        Set("RailCommandBrush", WithOpacity(railText, 18));
+        Set("RailCommandEdgeBrush", WithOpacity(railText, 36));
         Set("RailDividerBrush", railDivider);
         Set("RailActionBrush", railAction);
-        Set("RailActionTextBrush", Contrast(railAction));
+        Set("PreviewMatBrush", Mix(canvas, Colors.Black, dark ? .35 : .095));
         Set("VideoCanvasBrush", videoCanvas);
         Set("VideoGuideBrush", Mix(Contrast(videoCanvas), videoCanvas, 0.30));
         Set("VideoCanvasTextBrush", Contrast(videoCanvas));
         Set("HanhuaDeskBrush", Mix(accent, surface, 0.88));
         Set("HanhuaMarkBrush", Mix(accent, surface, 0.48));
+        ApplyMaterial("InputMaterial", Color("ComposerSurfaceBrush"));
+        ApplyMaterial("RailMaterial", Color("RailBrush"));
+        // Soft reflections remain legible on dark paper and asymmetric custom palettes.
+        var input = ((LinearGradientBrush)Application.Current.Resources["InputReflection"]).GradientStops;
+        input[0].Color = WithOpacity(Colors.White, dark ? 5 : 40);
+        input[1].Color = WithOpacity(accent, dark ? 3 : 2);
+        input[3].Color = WithOpacity(accent, dark ? 6 : 5);
+        var pane = ((LinearGradientBrush)Application.Current.Resources["RailReflection"]).GradientStops;
+        pane[0].Color = WithOpacity(Colors.White, Luminance(rail) < .179 ? 34 : 56);
+        pane[3].Color = WithOpacity(Mix(accent, railText, .27), 40);
 
         var requestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        if (App.Window is MainWindow window)
+        foreach (var window in App.WorkspaceWindows)
             window.ApplyAppearanceTheme(requestedTheme, primary, accent);
+    }
+
+    private static Color WithOpacity(Color color, int alpha) =>
+        ColorHelper.FromArgb((byte)alpha, color.R, color.G, color.B);
+
+    private static void ApplyMaterial(string key, Color color)
+    {
+        var material = (AcrylicBrush)Application.Current.Resources[key];
+        material.FallbackColor = color;
+        material.TintColor = color;
     }
 
     public static Color Color(string key) =>
@@ -132,6 +226,17 @@ public static class AppearanceTheme
             (byte)Math.Round(source.B + (target.B - source.B) * amount));
 
     private static bool IsGray(Color color) => color.R == color.G && color.G == color.B;
+
+    // A single, quiet wash. Even an accent identical to the rail must show selection.
+    // Reverse the wash on mid-tone custom rails before sacrificing text contrast.
+    private static Color SelectedSurface(Color rail, Color ink, Color accent)
+    {
+        bool darkRail = Luminance(rail) < 0.179;
+        var tinted = Mix(rail, accent, 0.10);
+        var fill = Mix(tinted, ink, darkRail ? 0.18 : 0.14);
+        if (Ratio(ink, fill) >= 4.5 && Ratio(rail, fill) >= 1.30) return fill;
+        return Mix(rail, darkRail ? Colors.Black : Colors.White, 0.32);
+    }
 
     private static Color Contrast(Color background)
     {

@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.Storage.Pickers;
 using QwenLocalChat.Core;
 
@@ -31,6 +32,50 @@ public sealed class EditableChatFile
 
 public sealed partial class MainPage
 {
+    private static Image? ChatAttachmentThumbnail(string path)
+    {
+        try
+        {
+            return new Image
+            {
+                Source = new BitmapImage(new Uri(path)), Width = 34, Height = 34,
+                Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill,
+            };
+        }
+        catch { return null; }
+    }
+
+    private void PreviewChatAttachment(string path, ChatAttachment? attachment, string name)
+    {
+        var body = new StackPanel { Spacing = 9 };
+        body.Children.Add(ChatNote(UiLanguage.Pick("本次准备发送的附件", "Attachment prepared for this message")));
+        body.Children.Add(Identify(ChatNote(path), "ChatAttachmentPath"));
+        if (attachment?.HasTextForModel == true)
+        {
+            var state = attachment.Truncated
+                ? UiLanguage.Pick("内容会按单文件上限截断，以下是实际读入的内容。", "This file is trimmed to the per-file limit. The text below is what will be read.")
+                : UiLanguage.Pick("以下是本次会读入模型的内容。", "This is the text that will be read for this message.");
+            body.Children.Add(ChatNote(state));
+            body.Children.Add(Identify(new TextBox { Text = attachment.TextContent, IsReadOnly = true, AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap, MinHeight = 100, MaxHeight = 250 }, "ChatAttachmentPreviewText"));
+        }
+        else if (attachment?.HasImageForModel == true)
+        {
+            try
+            {
+                var image = new Image { Source = new BitmapImage(new Uri(path)), MaxHeight = 260,
+                    Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
+                body.Children.Add(Identify(image, "ChatAttachmentPreviewImage"));
+            }
+            catch { /* the following message still describes the safe send scope */ }
+            body.Children.Add(ChatNote(UiLanguage.Pick("图片会随本次消息发送给本机模型。历史不会保存图片内容。", "The image will be sent to the local model for this message. Its contents are not saved in history.")));
+        }
+        else body.Children.Add(ChatNote(UiLanguage.Pick("这个附件当前无法读入。请重选或移除。", "This attachment cannot currently be read. Replace it or remove it.")));
+        var preview = ChatDialog(UiLanguage.Pick("附件预览：", "Attachment preview: ") + name, body, "");
+        preview.CloseButtonText = UiLanguage.Pick("关闭", "Close");
+        _ = preview.ShowAsync();
+    }
+
     private int OccurrenceFromEnd(TranscriptEntry entry)
         => entry.TurnId is not null ? 0 : TranscriptItems.Skip(TranscriptItems.IndexOf(entry) + 1)
             .Count(other => other.Label == "你" && other.Text == entry.Text);

@@ -38,6 +38,15 @@ public static class HanhuaCompletion
         var parts = new List<string>();
         AddReceiptMessage(parts, receipts, HanhuaPhase.Fill, "填字阶段未报告结果。请打开输出核对。");
         AddReceiptMessage(parts, receipts, HanhuaPhase.Typeset, "嵌字阶段未报告结果。请打开输出核对。");
+        // The status area can fit only two lines. Keep the review result visible
+        // even when coverage details alone would fill both lines.
+        if (parts.Count == 2 && receipts.TryGetValue(HanhuaPhase.Typeset, out var output)
+            && (output.Outcome == "needs_attention"
+                || output.ReviewState is "needs_attention" or "not_retried"
+                || (output.ReviewState == "completed"
+                    && receipts.TryGetValue(HanhuaPhase.Fill, out var fill)
+                    && fill.ReviewState != "needs_attention")))
+            return parts[1] + " " + parts[0];
         return string.Join("；", parts);
     }
 

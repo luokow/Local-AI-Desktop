@@ -3,14 +3,14 @@ import argparse
 from contextlib import contextmanager
 import json
 from pathlib import Path
-import tempfile
 import time
 import traceback
 
 import run
-from export_roundtrip import menu_item
+import explorer_probe
+from export_roundtrip import export_conversation, menu_item
 from operations import prepare_services, wait_for_workspace
-from video_relocation import drive_native_file_picker
+from run import drive_native_file_picker
 from window_layout import normal_close
 
 
@@ -33,6 +33,10 @@ def session(key, messages, **extra):
                 transcript=[dict(label=("你", "AI")[i % 2], text=text) for i, text in enumerate(messages)], **extra)
 
 
+def named(key, title, *messages):
+    return dict(session(key, list(messages)), title=title)
+
+
 def find(data, key="A"):
     return next(s for s in data["sessions"] if s["id"] == key)
 
@@ -50,7 +54,7 @@ def restart(c):
 
 @contextmanager
 def fixture(exe, configure):
-    with tempfile.TemporaryDirectory(prefix="local-ai-chat-", ignore_cleanup_errors=True) as folder:
+    with explorer_probe.workspace("local-ai-chat-") as folder:
         root = run.picker_root(folder)
         name = "ChatContinuity" + run.uuid.uuid4().hex[:8]
         desk = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
@@ -76,11 +80,8 @@ def fixture(exe, configure):
 
 
 def export(c, root):
-    menu_item(c, "MoreActionsButton", "ExportConversationButton", "导出对话")
     target = root / "导出文件.md"
-    c.click("ExportConversationButton")
-    run.drive_native_folder_picker(c, target)
-    run.wait_value(c, "ChatWorkspaceStatus", f"已保存：{target}", seconds=15)
+    export_conversation(c, target)
     return target.read_text(encoding="utf-8-sig")
 
 

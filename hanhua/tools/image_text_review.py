@@ -17,6 +17,7 @@ from PIL import Image, ImageChops
 
 import bubble_recall_local as bubbles
 import local_qwen
+import texture_quality as texture
 from image_regions import RegionMixin, overlaps, valid_box
 import position_translation
 from rm_text_review import _atomic_json, _read_json
@@ -173,13 +174,15 @@ def protected_pages(work):
     return protected
 
 
-def initial_translation(work, fresh):
+def initial_translation(work, fresh, *, confirmed_sources=()):
     """Plan per-position meanings and local hints for unique neighbouring dialogue."""
     if not local_qwen.list_image_files(work / "typeset_in"):
         return {}, {}, {}
     review = ImageReview(work)
+    confirmed_sources = {str(source) for source in confirmed_sources}
     protected = protected_pages(work)
     counts = Counter(row["source"] for row in review.locations.values())
+    by_page_ordinal = {(row["file"], row["ordinal"]): row for row in review.locations.values()}
     trusted = {}
     for row in review.locations.values():
         page = row["file"]
@@ -187,23 +190,96 @@ def initial_translation(work, fresh):
                 and not review.pages[page]["unlocated"] and not local_qwen.is_short_vocal(row["source"])
                 and not bubbles.skip_as_art(row["source"], row["box"])):
             trusted[page, row["ordinal"]] = row["source"]
+
+    def continuation_pair(first, second):
+        """Whether two OCR blocks are one sentence split around an art label."""
+        head, tail = str(first["source"] or "").strip(), str(second["source"] or "").strip()
+        if (not head or not tail or head.endswith(("。", "！", "？", "…", "!", "?"))
+                or tail.startswith(("。", "！", "？", "…", "!", "?"))):
+            return False
+        left, top, right, bottom = first["box"]
+        x1, y1, x2, y2 = second["box"]
+        horizontal = max(0, min(right, x2) - max(left, x1))
+        vertical = max(0, min(bottom, y2) - max(top, y1))
+        same_column = horizontal >= min(right - left, x2 - x1) * .6
+        same_row = vertical >= min(bottom - top, y2 - y1) * .6
+        if not (same_column or same_row):
+            return False
+        # A grammatical continuation gives the geometry a textual check.  This
+        # intentionally excludes a new sentence, a sound effect, or a label.
+        return bool(re.match(r"(?:[がをにへとで]|[ぁ-んァ-ンー]*[でて]|[でま]す|[な]い)", tail))
+
+    def adjacent_context(page, ordinal, direction):
+        """Find the normal neighbour, or a safe sentence continuation over art."""
+        neighbour = by_page_ordinal.get((page, ordinal + direction))
+        if neighbour and (page, ordinal + direction) in trusted:
+            return neighbour
+        # Do not cross ordinary text, uncertain OCR, or more than two art labels.
+        first = by_page_ordinal.get((page, ordinal))
+        skipped = []
+        for distance in range(1, 4):
+            candidate = by_page_ordinal.get((page, ordinal + direction * distance))
+            if candidate is None:
+                break
+            if (page, candidate["ordinal"]) in trusted:
+                if skipped and first:
+                    ordered = (first, candidate) if direction > 0 else (candidate, first)
+                    if continuation_pair(*ordered):
+                        return candidate
+                break
+            if not bubbles.skip_as_art(candidate["source"], candidate["box"]):
+                break
+            skipped.append(candidate)
+        return None
+    def unresolved_nearby(page, rows):
+        """Keep uncertain recall candidates out of the same local dialogue only."""
+        for candidate in review.pages[page]["extra"]:
+            box = candidate.get("xyxy")
+            if not (isinstance(box, list) and len(box) == 4
+                    and all(isinstance(value, (int, float)) for value in box)):
+                return True
+            left, top, right, bottom = box
+            if not left < right or not top < bottom:
+                return True
+            for other in rows:
+                x1, y1, x2, y2 = other["box"]
+                if max(left, x1) < min(right, x2) and max(top, y1) < min(bottom, y2):
+                    # A duplicate reading of the exact same source at the exact
+                    # dialogue position does not make its neighbours ambiguous.
+                    if texture._norm(candidate.get("text")) == texture._norm(other["source"]):
+                        continue
+                    # A separately corroborated crop lets this source use a
+                    # neighbouring sentence as context. The candidate itself
+                    # remains visible to review and never becomes a new key.
+                    if other["source"] in confirmed_sources:
+                        continue
+                    return True
+        return False
+
     positions = []
     hints, pages = {}, {}
     for key, row in review.locations.items():
         src, page, i = row["source"], row["file"], row["ordinal"]
         if src not in fresh or (page, i) not in trusted:
             continue
-        previous = [trusted[page, i - 1]] if (page, i - 1) in trusted else []
-        following = [trusted[page, i + 1]] if (page, i + 1) in trusted else []
+        previous_row = adjacent_context(page, i, -1)
+        following_row = adjacent_context(page, i, 1)
+        previous = [previous_row["source"]] if previous_row else []
+        following = [following_row["source"]] if following_row else []
         if counts[src] > 1:
             positions.append((src, key, {"speaker": "", "previous": previous, "following": following}))
-        elif (previous or following) and not review.pages[page]["extra"]:
+        elif previous or following:
             # Keep persistent box identity unchanged. The reply between an offer
             # and its explanation may carry very little information on its own.
-            if previous and (page, i - 2) in trusted:
+            if previous and previous_row["ordinal"] == i - 1 and (page, i - 2) in trusted:
                 previous.insert(0, trusted[page, i - 2])
-            hints[src] = {"speaker": "", "previous": previous, "following": following}
-            pages[src] = page
+            nearby = [row]
+            for neighbour in (previous_row, following_row):
+                if neighbour:
+                    nearby.append(neighbour)
+            if not unresolved_nearby(page, nearby):
+                hints[src] = {"speaker": "", "previous": previous, "following": following}
+                pages[src] = page
     groups = position_translation.candidates(positions)
     if review.state.get("characters"):
         from character_memory import Book
@@ -831,12 +907,26 @@ def _compose(tmp, page, base, rows, edits, rendered, *, as_png=False, exact=None
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--work", required=True)
+    # Local AI's result preview may name a concrete rendered page.  Keep the
+    # review window's own click-to-edit workflow, but arrive on that page so a
+    # user does not have to rediscover the bubble in a multi-page album.
+    parser.add_argument("--focus-page")
+    parser.add_argument("--focus-id")
+    parser.add_argument("--locations-json", action="store_true",
+                        help="emit reviewable bubble locations for a host preview, then exit")
     args = parser.parse_args()
     import tkinter as tk
     from image_text_window import ImageWindow
-    state = ImageReview(Path(args.work))
+    state = ImageReview(Path(args.work), readonly=args.locations_json)
+    if args.locations_json:
+        # This is deliberately read-only.  The host needs the stable review id,
+        # page and box so a click can reach the existing per-bubble editor.
+        print(json.dumps([{"id": row["id"], "file": row["file"], "box": row["box"],
+                           "source": row["source"], "translation": row["translation"]}
+                          for row in state.rows()], ensure_ascii=False))
+        return
     root = tk.Tk()
-    ImageWindow(root, state)
+    ImageWindow(root, state, focus_page=args.focus_page, focus_id=args.focus_id)
     root.mainloop()
 
 

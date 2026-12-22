@@ -46,9 +46,20 @@ public sealed record ChatGenerationOptions(
     bool? CachePrompt = null,
     string? ReasoningEffort = null)
 {
-    // Already decoded, oriented and re-encoded locally. These belong to this request only.
+    // Bound to a single turn. Counting, fitting and sending share the same PNG data URLs.
+    private sealed record ImageBatch(IReadOnlyList<byte[]> Frames, object[] Parts);
+    private ImageBatch? Batch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
-    public IReadOnlyList<byte[]> Images { get; init; } = [];
+    public IReadOnlyList<byte[]> Images
+    {
+        get => Batch?.Frames ?? [];
+        init => Batch = value.Count == 0 ? null : new ImageBatch(value, value.Select(png => (object)new
+        {
+            type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(png) }
+        }).ToArray());
+    }
+    public ChatGenerationOptions WithImagesFrom(ChatGenerationOptions template)
+        => this with { Batch = template.Batch };
     /// <summary>Set only for callers that require a structured response. Free-form chat omits this key.</summary>
     public object? ResponseFormat { get; init; }
 
@@ -110,8 +121,7 @@ public sealed record ChatGenerationOptions(
         if (messages.Count == 0 || messages[^1].Role != "user")
             throw new InvalidOperationException("请在本次提问中添加图片。");
         var parts = new List<object>(Images.Count + 1);
-        foreach (var png in Images)
-            parts.Add(new { type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(png) } });
+        parts.AddRange(Batch!.Parts);
         parts.Add(new { type = "text", text = messages[^1].Content });
         return messages.Select((m, i) => new
         {

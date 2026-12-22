@@ -275,8 +275,13 @@ def creation(c, args, result):
         c.set_value('VideoPromptInput','第2秒开始下雨，镜头固定。')
         time.sleep(.65)
         assert read_session(store)['durationSeconds']==10
-        c.click('VideoJobParametersExpander')
+        if 'VideoJobDurationSetting' not in c.req('rects')['bounds']:
+            c.click('VideoJobParametersExpander')
         c.set_value('VideoJobDurationSetting', '8')
+        # Check before editing the prompt. The next change can mask a stale NumberBox.Text.
+        wait_until(c,lambda: read_session(store)['durationSeconds']==8)
+        assert c.req('value','VideoDurationSummaryText')['value'].startswith('8 ')
+        assert c.req('value','VideoPreviewTimelineText')['value'].endswith('0:08')
         c.click('VideoJobParametersExpander')
         c.set_value('VideoPromptInput','生成5秒短片，落日的余晖。')
         time.sleep(.8)

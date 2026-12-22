@@ -36,7 +36,7 @@ public sealed partial class MainPage
     private bool CanRevise(ConversationSession owner, TranscriptEntry entry)
         => !_disposed && ReferenceEquals(owner, _sessions.Active) && TranscriptItems.Contains(entry)
            && entry.IsAssistant && !entry.IsStreaming && entry.TurnId is not null
-           && _chatQueue.Position(owner.Id) is null && FindGeneration(owner.Id) is null;
+           && _shared.ChatQueue.Position(owner.Id) is null && FindGeneration(owner.Id) is null;
 
     private async void ReviseAssistantMessage_Click(object sender, RoutedEventArgs e)
     {
@@ -191,7 +191,7 @@ public sealed partial class MainPage
         OfferNoticeAction("UndoChatRevision", UiLanguage.Pick("撤销", "Undo"), () =>
         {
             if (_disposed || !ReferenceEquals(owner, _sessions.Active)) return Task.CompletedTask;
-            if (FindGeneration(owner.Id) is not null || _chatQueue.Position(owner.Id) is not null ||
+            if (FindGeneration(owner.Id) is not null || _shared.ChatQueue.Position(owner.Id) is not null ||
                 !_sessions.UndoRevisions(owner, saved.Select(r=>r.Id).ToArray()))
             {
                 SetNotice(UiLanguage.Pick("回答状态已变化，未覆盖新内容。", "The reply changed. Nothing was overwritten."), WarningText);

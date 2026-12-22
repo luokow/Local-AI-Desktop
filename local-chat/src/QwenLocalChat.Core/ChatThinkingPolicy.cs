@@ -1,16 +1,17 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace QwenLocalChat.Core;
 
 /// <summary>
-/// Selects a per-request Qwen4 reasoning effort when the profile owner explicitly opted in.
+/// Selects a per-request reasoning effort when the profile owner explicitly opted in.
 /// A null result leaves the profile's existing manual service setting untouched.
 /// </summary>
 public static partial class ChatThinkingPolicy
 {
-    public static string? Decide(TextModelProfile profile, TextModelSettingsCard card, string? prompt)
+    public static string? Decide(TextModelProfile profile, TextModelSettingsCard card, string? prompt, bool? liveSupport = null)
     {
-        if (!card.AutoReasoning || !card.Support.Reasoning || !SupportsAutoReasoning(profile)) return null;
+        if (!card.AutoReasoning || !card.Support.Reasoning || !SupportsAutoReasoning(profile, liveSupport)) return null;
 
         var text = prompt?.Trim() ?? "";
         if (DoNotThinkPattern().IsMatch(text)) return "off";
@@ -19,7 +20,30 @@ public static partial class ChatThinkingPolicy
         return NeedsReasoning(text) ? "low" : "off";
     }
 
-    public static bool SupportsAutoReasoning(TextModelProfile profile)
+    public static bool? ReadAutoReasoning(JsonElement props)
+    {
+        if (props.ValueKind != JsonValueKind.Object || !props.TryGetProperty("chat_template_caps", out var caps)
+            || caps.ValueKind != JsonValueKind.Object || !caps.TryGetProperty("supports_reasoning_effort", out var flag)
+            || flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
+        // The client sends enable_thinking=false for off, and enable_thinking=true + low otherwise.
+        return flag.ValueKind == JsonValueKind.True && caps.TryGetProperty("reasoning_effort_levels", out var levels)
+            && levels.ValueKind == JsonValueKind.Array && levels.EnumerateArray().Any(level =>
+                level.ValueKind == JsonValueKind.String && level.ValueEquals("low"))
+            && props.TryGetProperty("chat_template", out var template) && template.ValueKind == JsonValueKind.String
+            && template.GetString()!.Contains("enable_thinking", StringComparison.Ordinal);
+    }
+
+    public static bool SupportsAutoReasoning(TextModelProfile profile, bool? liveSupport = null)
+        => liveSupport ?? (Qwen4Family().IsMatch(profile.Service.ModelAlias ?? "")
+            || Qwen4Family().IsMatch(Path.GetFileName(profile.Service.ModelPath) ?? ""));
+
+    // Imports derive an alias from the GGUF name, but users can rename it.
+    // A parent folder, a longer model number or a different minor family is insufficient.
+    [GeneratedRegex(@"(?<![a-z0-9])qwen[-_. ]?4(?![a-z0-9]|\.\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Qwen4Family();
+
+    // Keep automatic output corrections limited to the previously tested profiles.
+    public static bool SupportsOutputContract(TextModelProfile profile)
     {
         var alias = profile.Service.ModelAlias ?? "";
         return alias.Contains("qwen4-35b-a3b-uncensored", StringComparison.OrdinalIgnoreCase)
@@ -28,12 +52,31 @@ public static partial class ChatThinkingPolicy
                 && alias.Contains("a3b", StringComparison.OrdinalIgnoreCase));
     }
 
+    [GeneratedRegex(@"(?:^|[。！？\r\n])\s*(?:请)?(?:只|仅)(?:把|将|修改|改)(?:最后一|第[一二三四五六七八九十\d]+)(?:个|处|次)[^\r\n。！？]{0,42}(?:换成|替换为|改成|改为)")]
+    private static partial Regex PositionalEdit();
+
+    [GeneratedRegex(@"(?:余款|尾款|应退|应补|应付|应找回|找零|找回|还[差剩欠])[^\r\n。！？]{0,10}(?:金额|数值|数字|多少|几元)|(?:多少|几元).{0,6}(?:余款|找零|退款)")]
+    private static partial Regex BalanceQuestion();
+
+    [GeneratedRegex(@"(?:\d+(?:\.\d+)?|[零一二三四五六七八九十百千万两]+)\s*(?:元|块钱)")]
+    private static partial Regex Money();
+
+    [GeneratedRegex(@"(?:不要|不用|无需|不必|别|禁止).{0,6}(?:计算|算钱|推算)|(?:只|仅)(?:摘录|抄录|照抄|提取)")]
+    private static partial Regex NoCalculation();
+
     private static bool NeedsReasoning(string prompt)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return false;
         if (TranslationPattern().IsMatch(prompt) || WritingTask().IsMatch(prompt)) return false;
+        if (PositionalEdit().IsMatch(prompt)) return true;
+        if (BalanceQuestion().IsMatch(prompt) && !NoCalculation().IsMatch(prompt)
+            && Money().Count(prompt) >= 2 && Quantity().Count(prompt) >= 3) return true;
+        // A requested reading order describes the layout. Other questions in the
+        // same message (dates, arithmetic, etc.) still use their normal checks.
+        var transcribing = TranscriptionPattern().IsMatch(prompt);
+        if (transcribing && IsTranscriptionFollowedByReasoning(prompt)) return true;
         if (IsMultiStepArithmetic(prompt)) return true;
-        if (SequencingPattern().IsMatch(prompt) && ConstraintPattern().IsMatch(prompt)) return true;
+        if (!transcribing && SequencingPattern().IsMatch(prompt) && ConstraintPattern().IsMatch(prompt)) return true;
 
         // A topic alone ("概率", "周三") is insufficient. Look for an operation and
         // its requested result so ordinary conversation doesn't spend a thinking budget.
@@ -41,7 +84,7 @@ public static partial class ChatThinkingPolicy
         if (CalendarQuestion().IsMatch(prompt) && Offset().IsMatch(prompt)) return true;
         if (ProbabilityQuestion().IsMatch(prompt) && (Quantity().IsMatch(prompt) || Sampling().IsMatch(prompt))) return true;
         if (TallyQuestion().IsMatch(prompt) && Range().IsMatch(DatePattern().Replace(prompt, " "))) return true;
-        if (OrderingQuestion().IsMatch(prompt) && (Position().Count(prompt) >= 2
+        if (OrderingQuestion().IsMatch(prompt) && ((!transcribing && Position().Count(prompt) >= 2)
             || AssignmentConstraint().Count(prompt) >= 2 || Movement().Count(prompt) >= 3))
             return true;
         if (!NumericQuestion().IsMatch(prompt)) return false;
@@ -108,6 +151,15 @@ public static partial class ChatThinkingPolicy
     [GeneratedRegex(@"(?:翻译|译成|翻成|translate)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TranslationPattern();
 
+    [GeneratedRegex(@"(?:逐字|原样|按原文).{0,8}抄录|抄录.{0,8}(?:文字|原文|内容)")]
+    private static partial Regex TranscriptionPattern();
+
+    [GeneratedRegex(@"(?:再|然后|并|后).{0,16}(?:判断|推断|排序|排列|计算|比较|选出|确定|分析|排好)")]
+    private static partial Regex TranscriptionFollowUpReasoningPattern();
+
+    [GeneratedRegex(@"(?:再|然后|并|后).{0,8}(?:不要|不用|无需|不必|别).{0,8}(?:判断|推断|排序|排列|计算|比较|选出|确定|分析|排好)")]
+    private static partial Regex TranscriptionNoReasoningFollowUpPattern();
+
     [GeneratedRegex(@"(?:仔细思考|先思考|思考后|开启思考|请(?:你)?推理|推理过程|一步步|逐步(?:分析|计算|推导)|reason\s+step|think\s+carefully)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ExplicitReasoningPattern();
 
@@ -139,4 +191,8 @@ public static partial class ChatThinkingPolicy
             + prompt.Count(character => character is '加' or '减' or '乘' or '除');
         return operators > 1 || prompt.Contains("再", StringComparison.Ordinal) || prompt.Contains("多步", StringComparison.Ordinal);
     }
+
+    private static bool IsTranscriptionFollowedByReasoning(string prompt)
+        => TranscriptionFollowUpReasoningPattern().IsMatch(prompt)
+            && !TranscriptionNoReasoningFollowUpPattern().IsMatch(prompt);
 }

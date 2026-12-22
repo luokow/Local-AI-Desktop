@@ -32,6 +32,108 @@ class GameOutputTests(unittest.TestCase):
         self.assertEqual(rm.translate_one(source, dry_run=False, engine="local"), 0)
         return rm.dest_folder(source)
 
+    def test_picture_choices_stay_bound_after_writing_and_reopening(self):
+        import rm_text_review
+        game = self.game("旅の朝")
+        labels = ["続ける", "終わる"]
+        entries = [json.dumps({"選択肢名": s, "画像": str(i)}) for i, s in enumerate(labels)]
+        def cmd(code, *args, level=0):
+            return dict(code=code, indent=level, parameters=list(args))
+        menu = [cmd(102, labels, -2, 0, 2, 0), cmd(402, 0, labels[0]), cmd(351, level=1),
+                cmd(402, 1, labels[1]), cmd(354, level=1), cmd(404), cmd(0)]
+        plugin = cmd(357, "Button", "set", "表示", {"choices":json.dumps(entries)})
+        events = [None, dict(id=1, list=[plugin, *menu]), dict(id=2, list=menu)]
+        (game/"data/CommonEvents.json").write_text(json.dumps(events), "utf8")
+        dest = rm.dest_folder(game)
+        work = rm.work_folder(dest, game)
+        work.mkdir(parents=True)
+        (work/"ManualTransFile.json").write_text(json.dumps({"旅の朝":"旅途的早晨", "続ける":"继续", "終わる":"结束"}),"utf8")
+        self.run_task(game)
+        for step in range(2):
+            saved = json.loads((dest/"data/CommonEvents.json").read_text("utf-8-sig"))
+            self.assertEqual(saved[1], events[1])
+            self.assertEqual(saved[2]["list"][0]["parameters"][0], ["继续", "结束"])
+            if not step:
+                receipt = rm_text_review.load(game, dest, work).apply()
+                self.assertEqual(receipt["changed_locations"], 3)
+
+    def test_resume_keeps_saved_actor_dialogue_and_locked_location_even_after_failure(self):
+        import rm_text_review
+        game = self.game("Alpha")
+        actor, opening, pending = r"\N[3]くんも来た。", "おはよう。", "待って。"
+        messages = []
+        for text in (actor, opening, pending):
+            messages.extend([dict(code=101, parameters=["", 0, 0, 2]), dict(code=401, parameters=[text])])
+        (game/"data/CommonEvents.json").write_text(json.dumps([None, dict(id=1, list=messages)]), "utf8")
+        dest = rm.dest_folder(game)
+        work = rm.work_folder(dest, game)
+        work.mkdir(parents=True)
+        rm.copy_game(game, dest)
+        (work/"source.txt").write_text(str(game), "utf8")
+        old = {actor: r"\N[3]君也来了。", opening: "早。", pending: ""}
+        _, locations = rm.rm_embed.extract_game(game/"data")
+        (work/"locations.json").write_text(json.dumps({"locations": locations}), "utf8")
+        table = work/"ManualTransFile.json"
+        table.write_text(json.dumps(old), "utf8")
+        editor = rm_text_review.load(game, dest, work)
+        editor.set_translation(opening, "早上好。", scope="location")
+        editor.apply()
+        with (patch.object(rm.local_qwen, "probe", return_value=(True, "")),
+              patch.object(rm.translate_direct, "_call_with_retry", side_effect=[[""], ["等等。"]]) as request):
+            for code, value in ((1, ""), (0, "等等。")):
+                self.assertEqual(code, rm.translate_one(game, dry_run=False, engine="local"))
+                self.assertEqual([pending], request.call_args.args[3])
+                self.assertEqual({**old, pending: value}, json.loads(table.read_text("utf8")))
+                current = rm_text_review.load(game, dest, work)
+                self.assertTrue(next(iter(current.state["overrides"].values()))["locked"])
+                written = json.loads((dest/"data/CommonEvents.json").read_text("utf8"))[1]["list"]
+                self.assertEqual([old[actor], "早上好。"], [written[i]["parameters"][0] for i in (1, 3)])
+                row = next(r for r in current.rows() if r["source"] == actor)
+                self.assertIn("角色名与相邻称呼待核", row["warnings"])
+
+    def test_resuming_old_index_counts_new_picture_rejections_separately_from_saved_work(self):
+        import rm_text_review
+        from memory_window import place
+        game = self.game("旧画面")
+        data = game / "data/CommonEvents.json"
+        source = "続けよう。"
+        old = [{"code": 101, "parameters": ["", 0, 0, 2, ""]}, {"code": 401, "parameters": [source]}]
+        pictures = [{"code": 357, "parameters": ["TextPicture", "set", "表示", {"text": text}]}
+                    for text in ("春を待つ。", "風の音。", "星の声。", "次の町へ。")]
+        data.write_text(json.dumps([None, {"id": 1, "list": old + pictures}]), "utf8")
+        dest = rm.dest_folder(game)
+        work = rm.work_folder(dest, game)
+        work.mkdir(parents=True)
+        table = work / "ManualTransFile.json"
+        table.write_text(json.dumps({"旧画面": "老画面", source: "继续。"}), "utf8")
+        loc = {"file": "CommonEvents.json", "kind": "message", "owner": "common:1", "index": 0,
+               "count": 1, "speaker": "", "before": [], "after": [], "following": []}
+        (work/"locations.json").write_text(json.dumps({"locations": {source: [loc]}}), "utf8")
+        rm.copy_game(game, dest)
+        (work/"source.txt").write_text(str(game), "utf8")
+        rm_text_review.load(game, dest, work).set_translation(source, "继续走吧。", scope="location")
+        with (patch.object(rm.local_qwen, "probe", return_value=(True, "")),
+              patch.object(rm.local_qwen, "fill_chunk", return_value=1),
+              patch.object(rm.local_qwen, "PROGRESS_JSONL", True),
+              patch.object(rm.local_qwen, "emit") as emit,
+              patch.object(rm.local_qwen, "post_chat", side_effect=TimeoutError("offline")) as second,
+              patch.object(rm.translate_direct, "_call_with_retry",
+                           side_effect=[["在等は春天"], ["风の声音"], ["星の声音"], ["去下一座城镇。"]]) as calls):
+            self.run_task(game)
+        self.assertEqual(4, calls.call_count)
+        self.assertEqual(1, second.call_count)
+        review = rm_text_review.load(game, dest, work)
+        self.assertEqual("继续。", review.translations[source])
+        written = json.loads((dest/"data/CommonEvents.json").read_text("utf8"))[1]["list"]
+        self.assertEqual("继续走吧。", written[1]["parameters"][0])
+        self.assertEqual(written[2:5], pictures[:3])
+        self.assertEqual("去下一座城镇。", written[-1]["parameters"][3]["text"])
+        receipt = emit.call_args.kwargs
+        self.assertEqual((3, 6, 0), (receipt["done"], receipt["total"], receipt["empty"]))
+        self.assertIn("本轮续译处理 4 条，新增 1 条，未采用 3 条", receipt["message"])
+        row = next(row for row in review.rows() if row["source"] == "星の声。")
+        self.assertIn("TextPicture.set.text", place(row))
+
     def test_window_titles_follow_only_the_written_game_title_and_can_be_undone(self):
         import rm_text_review
         game = self.game("物語")
@@ -626,6 +728,67 @@ class GameOutputTests(unittest.TestCase):
         self.run_task(game)
         self.assertEqual(json.loads((dest/"data/System.json").read_text("utf-8-sig"))["gameTitle"],fixed)
         self.assertEqual(json.loads(table.read_text("utf8")),mapping)
+
+    def test_all_damaged_controls_finish_in_review(self):
+        import rm_text_review
+        game = self.game("Protected")
+        source = r"\N[1]、駅に着いたら、\C[4]古い切符\C[0]を\V[2]枚渡してくれ。"
+        system = game / "data/System.json"
+        system.write_text(json.dumps({"gameTitle": source}), "utf8")
+        with (
+            patch.object(rm.translate_direct, "load_local", return_value=("http://127.0.0.1", "", "Sakura-GalTransl")),
+            patch.object(rm.local_qwen, "probe", return_value=(True, "")),
+            patch.object(rm.local_qwen, "post_chat", return_value={"choices": [
+                {"message": {"content": "RPG0、等到了车站，RPG1把RPG2RPG3张RPG4旧车票给我。"}}
+            ]}),
+            patch.object(rm.local_qwen, "PROGRESS_JSONL", True),
+            patch.object(rm.local_qwen, "emit") as emit,
+        ):
+            dest = self.run_task(game)
+        self.assertEqual(0, emit.call_args.kwargs["done"])
+        self.assertIn("1 条控制符异常，已保留原文", emit.call_args.kwargs["message"])
+        self.assertIn("复核正文 → 待复核", emit.call_args.kwargs["message"])
+        self.assertEqual(source, json.loads((dest / "data/System.json").read_text("utf-8-sig"))["gameTitle"])
+        review = rm_text_review.load(game, dest, rm.work_folder(dest, game))
+        self.assertEqual([source], [row["source"] for row in review.rows(problems_only=True)])
+        self.assertEqual("", review.translations[source])
+
+    def test_damaged_controls_keep_original_and_allow_following_text(self):
+        import rm_text_review
+        source = r"\N[1]、灰の庭に着いたら、\C[3]灯の種\C[0]を\V[2]個届けてくれ。"
+        game = self.game("Protected")
+        system = game / "data/System.json"
+        system.write_text(json.dumps({"gameTitle": source, "terms": {"commands": ["地下室へ進む"]}}), "utf8")
+        original = system.read_bytes()
+        replies = ["RPG0、到了烬园之后，RPG1把RPG2灯籽RPG3个RPG4送过来。", "前往地下室"]
+        with (
+            patch.object(rm.translate_direct, "load_local", return_value=("http://127.0.0.1", "", "Sakura-GalTransl")),
+            patch.object(rm.local_qwen, "probe", return_value=(True, "")),
+            patch.object(rm.local_qwen, "fill_chunk", return_value=1),
+            patch.object(rm.local_qwen, "post_chat", side_effect=[
+                {"choices": [{"message": {"content": text}}]} for text in replies
+            ]) as call,
+            patch.object(rm.local_qwen, "PROGRESS_JSONL", True),
+            patch.object(rm.local_qwen, "emit") as emit,
+        ):
+            dest = self.run_task(game)
+        self.assertEqual(2, call.call_count)
+        self.assertIn("@@RPG3@@", call.call_args_list[0].args[1]["messages"][-1]["content"])
+        self.assertIn("1 条控制符异常", emit.call_args.kwargs["message"])
+        self.assertIn("复核正文 → 待复核", emit.call_args.kwargs["message"])
+        review = rm_text_review.load(game, dest, rm.work_folder(dest, game))
+        self.assertEqual("", review.translations[source])
+        self.assertEqual([source], [r["source"] for r in review.rows(problems_only=True)])
+        self.assertFalse(review.state["kept"] or review.state["global_locks"])
+        read_copy = lambda: json.loads((dest / "data/System.json").read_text("utf-8-sig"))
+        self.assertEqual(source, read_copy()["gameTitle"])
+        self.assertEqual(["前往地下室"], read_copy()["terms"]["commands"])
+        fixed = r"\N[1]，到了烬园，把\C[3]灯籽\C[0]送来\V[2]个。"
+        review.set_translation(source, fixed, scope="location")
+        self.assertEqual(source, read_copy()["gameTitle"])
+        review.apply()
+        self.assertEqual(fixed, read_copy()["gameTitle"])
+        self.assertEqual(original, system.read_bytes())
 
     def test_result_separates_unchanged_terms_from_missing_responses(self):
         game = self.game("Alpha")

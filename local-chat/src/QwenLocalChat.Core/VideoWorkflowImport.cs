@@ -270,9 +270,15 @@ public static class VideoWorkflowImport
         var model = Link(shift, "model", 0, "UNETLoader", "LoraLoaderModelOnly");
         bool lora = model.Type == "LoraLoaderModelOnly";
         double strength = 0.8;
+        string? loraFileName = null;
         if (lora)
         {
-            if (model.Str("lora_name") != ComfyUiWorkflowVideoClient.MiniMaxH3LoraFileName) issues.Add("lora_name");
+            loraFileName = model.Str("lora_name");
+            if (!H3LoraCatalog.IsSafeFileName(loraFileName)) issues.Add("lora_name");
+            else if (!string.Equals(loraFileName, ComfyUiWorkflowVideoClient.MiniMaxH3LoraFileName, StringComparison.Ordinal)
+                && H3LoraCatalog.Find(H3LoraCatalog.Discover(profile.Service.ComfyUiRoot), loraFileName) is null)
+                issues.Add("lora_name");
+            if (loraFileName == H3LoraCatalog.LegacyFileName) loraFileName = null;
             strength = model.Num("strength_model");
             model = Link(model, "model", 0, "UNETLoader");
         }
@@ -295,11 +301,11 @@ public static class VideoWorkflowImport
         var height = conditioning.Int("height");
         var steps = sampler.Int("steps");
         var request = new VideoGenerationSettings { Width = width, Height = height, Steps = steps,
-            DurationSeconds = profile.Capabilities.MinimumDurationSeconds, LoraEnabled = lora, LoraStrength = strength };
+            DurationSeconds = profile.Capabilities.MinimumDurationSeconds, LoraEnabled = lora, LoraStrength = strength, LoraFileName = loraFileName };
         if (profile.Capabilities.Validate(request).Count > 0) issues.Add($"{width}×{height} · {steps}");
         var template = new VideoWorkflowTemplate(Guid.NewGuid().ToString("N"),
             new(name.Trim(), profile.Id, tuning, VideoGenerationCheckpointStore.ComputeWorkflowSha256(path), sharpen),
-            width, height, steps, lora, strength);
+            width, height, steps, lora, strength, loraFileName);
         if (!template.IsValid()) issues.Add("H3 · parameters");
         return template;
     }

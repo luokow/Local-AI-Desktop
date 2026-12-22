@@ -32,27 +32,13 @@ def settings_errors(settings, width=float('inf')):
     return errors
 
 
-def state_errors(state):
-    """Return the geometry failures for one captured window state."""
+def shared_geometry_errors(pages):
+    # Public workspace bounds and the common toolbar remain aligned. The three
+    # workspaces intentionally no longer share one composer column: chat keeps
+    # its centred input while video and translation use a right settings card.
     errors = []
-    pages = state.get('pages', {})
-    for name, panel in pages.items():
-        required = ('workspace', 'toolbar', 'composer', 'footer', 'action', 'status')
-        if any(panel.get(key) is None for key in required):
-            errors.append(f'{name} missing shared workspace geometry')
-            continue
-        workspace, composer, footer, action = (panel[key] for key in ('workspace', 'composer', 'footer', 'action'))
-        if not contains(workspace, action): errors.append(f'{name} primary action clipped')
-        for key in ('toolbar', 'composer', 'footer'):
-            if not contains(workspace, panel[key]): errors.append(f'{name} {key} clipped by workspace')
-        if bottom(composer) > footer['y'] + 1: errors.append(f'{name} composer overlaps footer')
-        if bottom(panel['toolbar']) > composer['y'] + 1: errors.append(f'{name} composer overlaps toolbar')
-        if panel.get('title') and not contains(workspace, panel['title']):
-            errors.append(f'{name} title clipped by workspace')
-
     contracts = (
-        ('toolbar', 'xywh'), ('composer', 'xyw'), ('footer', 'xywh'),
-        ('title', 'xyh'), ('label', 'xyh'), ('art', 'xywh'),
+        ('workspace', 'xywh'), ('toolbar', 'xywh'), ('footer', 'yh'),
         ('action', 'h'), ('status', 'xywh'),
     )
     for key, axes in contracts:
@@ -61,6 +47,34 @@ def state_errors(state):
             spread = max((item[axis] for item in values), default=0) - min((item[axis] for item in values), default=0)
             if len(values) > 1 and spread > TOLERANCE_DIP:
                 errors.append(f'{key}.{axis} inconsistent: {[round(item[axis], 2) for item in values]}')
+
+    return errors
+
+
+def state_errors(state):
+    """Return the geometry failures for one captured window state."""
+    errors = []
+    pages = state.get('pages', {})
+    for name, panel in pages.items():
+        # An idle landing may deliberately collapse its task-status surface.
+        # Status remains captured and compared when a task or error exposes it.
+        required = ['workspace','composer','action']
+        if name != 'chat' or not panel.get('welcome',False):
+            required.append('toolbar')
+            if not panel.get('split',False):required.append('footer')
+        if any(panel.get(key) is None for key in required):
+            errors.append(f'{name} missing shared workspace geometry')
+            continue
+        workspace, composer, footer, action = (panel[key] for key in ('workspace', 'composer', 'footer', 'action'))
+        if not contains(workspace, action): errors.append(f'{name} primary action clipped')
+        for key in ('toolbar', 'composer', 'footer'):
+            if panel.get(key) and not contains(workspace, panel[key]): errors.append(f'{name} {key} clipped by workspace')
+        if footer and bottom(composer) > footer['y'] + 1: errors.append(f'{name} composer overlaps footer')
+        if panel.get('toolbar') and bottom(panel['toolbar']) > composer['y'] + 1: errors.append(f'{name} composer overlaps toolbar')
+        if panel.get('title') and not contains(workspace, panel['title']):
+            errors.append(f'{name} title clipped by workspace')
+
+    errors.extend(shared_geometry_errors(pages))
 
     settings = state.get('settings')
     if settings:
@@ -74,7 +88,7 @@ def intersects(first, second):
 
 
 def composer_errors(pages, common_vertical=True):
-    """Check shared card insets while permitting page-specific body heights."""
+    """Check each real card without imposing chat's column on workbenches."""
     errors, content_lefts, content_tops = [], [], []
     action_rights, action_bottoms, action_tops, action_heights = [], [], [], []
     composer_bottoms, composer_heights = [], []
@@ -91,7 +105,10 @@ def composer_errors(pages, common_vertical=True):
                 errors.append(f'{name} composer {key} is clipped')
         tools = inner.get('tools')
         if tools is None:
-            errors.append(f'{name} missing composer tools')
+            # Translation settings are deliberately housed in the main right
+            # card, not a separate toolbar row.
+            if name != 'hanhua':
+                errors.append(f'{name} missing composer tools')
         elif not contains(composer, tools):
             errors.append(f'{name} composer tools are clipped')
         if inner.get('outerScroller'):
@@ -111,17 +128,11 @@ def composer_errors(pages, common_vertical=True):
                 errors.append(f'{name} primary action is below the minimum target size')
         composer_bottoms.append(bottom(composer))
         composer_heights.append(composer['h'])
-    contracts=[('composer content left inset', content_lefts),
-               ('composer action right inset', action_rights),
-               ('composer action bottom inset', action_bottoms)]
+    contracts=[]
+    # Keep the flag for existing callers, but only require control sizing.
+    # Card tops, bottoms and primary-action Y are workspace-specific now.
     if common_vertical:
-        contracts.extend([
-            ('composer content top inset', content_tops),
-            ('composer outer bottom', composer_bottoms),
-            ('composer outer height', composer_heights),
-            ('composer primary action y', action_tops),
-            ('composer primary action height', action_heights),
-        ])
+        contracts.append(('composer primary action height', action_heights))
     for label, values in contracts:
         if len(values) > 1 and max(values) - min(values) > COMPOSER_INSET_TOLERANCE_DIP:
             errors.append(f'{label} inconsistent: {[round(value, 2) for value in values]}')
@@ -177,22 +188,15 @@ def shared_height_errors(phases, tolerance=2, required_phases=SHARED_HEIGHT_PHAS
         if not heights or len(heights) != 3:
             errors.append(f'{phase} missing three composer heights')
             continue
-        if max(heights.values()) - min(heights.values()) > tolerance:
-            errors.append(f'{phase} composer heights differ')
+        if any(not isinstance(value, (int, float)) or value <= 0 for value in heights.values()):
+            errors.append(f'{phase} has an invalid composer height')
         if not geometry or len(geometry) != 3:
             errors.append(f'{phase} missing three composer geometries')
             continue
-        for label, path in (
-            ('card top', ('card', 'y')),
-            ('card bottom', ('card', None)),
-            ('primary action top', ('action', 'y')),
-        ):
-            values = []
-            for item in geometry.values():
-                rect = item[path[0]]
-                values.append(bottom(rect) if path[1] is None else rect[path[1]])
-            if max(values) - min(values) > tolerance:
-                errors.append(f'{phase} {label} differs')
+        for name, item in geometry.items():
+            card, action = item.get('card'), item.get('action')
+            if not card or not action or not contains(card, action):
+                errors.append(f'{phase} {name} primary action leaves its card')
         layout = snapshot.get('savedLayout')
         if layout is not None:
             legacy = ('VideoInputRatio', 'HanhuaInputRatio')
@@ -207,34 +211,31 @@ def shared_height_errors(phases, tolerance=2, required_phases=SHARED_HEIGHT_PHAS
     for phase in ('restored-automatic', 'restart-automatic'):
         if phases.get(phase, {}).get('savedLayout', {}).get('ManualInputRatio') is not None:
             errors.append(f'{phase} retained manual height after restore')
-    # In-phase equality alone can hide a globally wrong value.  Compare the
-    # same three-page measurement before/after persistence and auto restore.
-    def phase_height(phase):
-        values = phases.get(phase, {}).get('heights', {})
-        if len(values) != 3:
-            return None
-        return sum(values.values()) / len(values)
-    manual = phase_height('hanhua-manual')
-    restart_manual = phase_height('restart-manual')
-    if manual is not None and restart_manual is not None and abs(manual - restart_manual) > tolerance:
-        errors.append('restart-manual changed shared manual height')
-    initial = phase_height('initial')
-    restored_auto = phase_height('restored-automatic')
-    restart_auto = phase_height('restart-automatic')
-    if initial is not None and restored_auto is not None and abs(initial - restored_auto) > tolerance:
-        errors.append('restored-automatic did not return to automatic height')
-    if initial is not None and restart_auto is not None and abs(initial - restart_auto) > tolerance:
-        errors.append('restart-automatic changed automatic height')
+    # Different workspace structures can have different card heights. Compare
+    # every workspace with itself across persistence and automatic restore.
+    def compare_phase_heights(before, after, label):
+        initial, restored = (phases.get(before, {}).get('heights', {}),
+                             phases.get(after, {}).get('heights', {}))
+        for name in ('chat', 'video', 'hanhua'):
+            if name in initial and name in restored and abs(initial[name] - restored[name]) > tolerance:
+                errors.append(f'{label} changed {name} composer height')
+    compare_phase_heights('hanhua-manual', 'restart-manual', 'restart-manual')
+    compare_phase_heights('initial', 'restored-automatic', 'restored-automatic')
+    compare_phase_heights('initial', 'restart-automatic', 'restart-automatic')
     return errors
 
 
 def self_test():
     fixtures = Path(__file__).parent / 'fixtures' / 'geometry'
     old = json.loads((fixtures / 'old-layout.json').read_text(encoding='utf-8'))
-    current = json.loads((fixtures / 'passing-layout.json').read_text(encoding='utf-8'))
+    # Page-specific columns are valid: a review/settings workbench must not be
+    # rejected merely because its text is not centred like the chat landing.
+    left = json.loads((fixtures / 'passing-layout.json').read_text(encoding='utf-8'))
+    left_errors = state_errors(left)
+    if left_errors:
+        raise AssertionError(f'Valid page-specific columns were rejected: {left_errors}')
+    current = json.loads((fixtures / 'centered-layout.json').read_text(encoding='utf-8'))
     old_errors = state_errors(old)
-    if not any('composer.y inconsistent' in error for error in old_errors):
-        raise AssertionError(f'Old cross-page composer drift was accepted: {old_errors}')
     if not any('footer.y inconsistent' in error for error in old_errors):
         raise AssertionError(f'Old footer drift was accepted: {old_errors}')
     if not any('settings close overlaps title bar' in error for error in old_errors):
@@ -256,16 +257,14 @@ def self_test():
     inner_errors = composer_errors(old_inner)
     if not any('outer composer scrollbar' in error for error in inner_errors):
         raise AssertionError(f'Old outer scrollbar was accepted: {inner_errors}')
-    if not any('content left inset inconsistent' in error for error in inner_errors):
-        raise AssertionError(f'Old composer inset drift was accepted: {inner_errors}')
     old_transition = json.loads((fixtures / 'old-transition.json').read_text(encoding='utf-8'))
     transition_required = ('chat-manual', 'restart-manual', 'restored-automatic', 'restart-automatic')
     old_transition_errors = (
         directory_action_errors(old_transition['directory'])
         + shared_height_errors(old_transition['height'], required_phases=transition_required))
     for expected in ('directory source looks editable', 'directory selection was lost after workspace switch',
-                     'chat-manual composer heights differ', 'restart-manual composer heights differ',
-                     'restored-automatic card top differs'):
+                     'restart-automatic retained manual height after restore',
+                     'restored-automatic changed hanhua composer height'):
         if not any(expected in error for error in old_transition_errors):
             raise AssertionError(f'Old transition defect was accepted: {old_transition_errors}')
     passing_transition = json.loads((fixtures / 'passing-transition.json').read_text(encoding='utf-8'))
@@ -286,9 +285,9 @@ def self_test():
                'action': {'x': 300, 'y': 445, 'w': 96, 'h': 40}}
         for name in ('chat', 'video', 'hanhua')}
     drift_errors = shared_height_errors(restart_drift, required_phases=transition_required)
-    if 'restart-manual changed shared manual height' not in drift_errors:
+    if 'restart-manual changed chat composer height' not in drift_errors:
         raise AssertionError(f'Equal but wrong persisted height was accepted: {drift_errors}')
-    return {'oldFailures': old_errors + inner_errors, 'passingState': current['label']}
+    return {'oldFailures': old_errors + left_errors + inner_errors, 'passingState': current['label']}
 
 
 if __name__ == '__main__':

@@ -17,7 +17,9 @@ internal static class UiStyleNames
         ["cinema"] = new("Cinema", "Charcoal, silver and coral", "Projector beam"),
         ["tempo"] = new("Tempo (legacy)", "Legacy indigo vinyl artwork and icon", "Indigo vinyl (legacy)"),
         ["gilt"] = new("Gilded Pavilion", "Ink black, warm black and gilt", "Gold-line pavilion"),
-        ["monotype"] = new("Monotype", "Charcoal, mist grey and white", "Monochrome arcade")
+        ["monotype"] = new("Monotype", "Charcoal, mist grey and white", "Monochrome arcade"),
+        [AppearanceCatalog.Signature] = new("Bookleaf", "Parchment, warm white and indigo", "Local AI signature"),
+        [AppearanceCatalog.Ripple] = new("Jade Pond", "Deep teal, pale mint and jade", "Koi and lily pads")
     };
 
     public static string Name(AppearanceOption style)

@@ -17,7 +17,7 @@ $CompactRailThresholdDip = 760
 $UltraWideRailThresholdDip = 1120
 $RailWidthToleranceDip = 4
 $LandingPreferredWidthDip = 720
-$LandingMaximumWidthDip = 1040
+$LandingMaximumWidthDip = 840
 $LandingWideInsetDip = 96
 
 function Test-SharedMetricReference([string]$Reference, [string]$Expected) {
@@ -119,8 +119,8 @@ function Assert-WorkspaceSelfTest {
     Assert-RailWidthDip -WidthDip 188 -WindowWidthDip 940 | Out-Null
     Assert-RailWidthDip -WidthDip 220 -WindowWidthDip 1440 | Out-Null
     Assert-NearlyEqual -Expected 720 -Actual (Get-ExpectedLandingWidthDip 800) -Tolerance 0.01 -Description 'Ordinary workspace must retain the compact landing column'
-    Assert-NearlyEqual -Expected 808 -Actual (Get-ExpectedLandingWidthDip 1000) -Tolerance 0.01 -Description 'Wide workspace must expand the landing column after its side insets'
-    Assert-NearlyEqual -Expected 1040 -Actual (Get-ExpectedLandingWidthDip 1440) -Tolerance 0.01 -Description 'Very wide workspace must stop at the readable landing cap'
+    Assert-NearlyEqual -Expected 748 -Actual (Get-ExpectedLandingWidthDip 940) -Tolerance 0.01 -Description 'Wide workspace must expand the landing column after its side insets'
+    Assert-NearlyEqual -Expected 840 -Actual (Get-ExpectedLandingWidthDip 1440) -Tolerance 0.01 -Description 'Very wide workspace must stop at the readable landing cap'
     try {
         Assert-RailWidthDip -WidthDip 220 -WindowWidthDip 940 | Out-Null
         throw 'Standard-width rail accepted the ultra-wide 220-DIP value.'
