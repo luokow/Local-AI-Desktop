@@ -37,7 +37,8 @@ internal static class ChatExportReveal
                     for (int i = 0; i < windows.Count; i++)
                     {
                         dynamic window = windows.Item(i);
-                        if (window is null || window.Busy) continue;
+                        if (window is null) continue;
+                        if (window.Busy) continue;
                         dynamic view = window.Document;
                         if (view is null || !string.Equals((string)view.Folder.Self.Path, folder,
                                                           StringComparison.OrdinalIgnoreCase)) continue;
