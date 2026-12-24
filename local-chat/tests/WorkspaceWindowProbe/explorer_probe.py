@@ -36,14 +36,6 @@ def workspace(prefix):
         directory.cleanup()
 
 
-def selected_files(observation):
-    selected = observation["selected"]
-    classic = observation.get("classic", [])
-    if classic and (len(classic) != 1 or not classic[0] or (selected and selected != classic)):
-        return []
-    return selected or classic
-
-
 def matches(observation, folder, target):
     # Compare the path, not just the title. The drive and the shell's own root
     # can have localized names. The generated test directory is unique.
@@ -60,7 +52,7 @@ def matches(observation, folder, target):
         return False
     if target is None:
         return True
-    selected = selected_files(observation)
+    selected = observation["selected"]
     if selected == [target.name]:
         return True
     # Explorer may hide a known extension. Never guess between two same-stem files.
@@ -83,7 +75,7 @@ if ($n.Current.ProcessId -ne [int]$env:PROBE_PID -or $n.Current.ClassName -ne 'C
 $folder = @()
 $selected = @()
 $views = @()
-$classic = @()
+$available = 0
 $itemCount = 0
 $nodes = $n.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                     [System.Windows.Automation.Condition]::TrueCondition)
@@ -93,48 +85,22 @@ foreach ($node in $nodes) {
         $folder += $item.Name
     } elseif ($item.ClassName -eq 'UIItemsView') {
         $views += $node
-    } elseif ($item.ClassName -eq 'SysListView32' -and $item.NativeWindowHandle -and
-              $item.ProcessId -eq $n.Current.ProcessId -and -not $item.IsOffscreen) {
-        $classic += [IntPtr]$item.NativeWindowHandle
     } elseif ($item.ClassName -eq 'UIItem') {
         $itemCount++
         $pattern = $null
         if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,
-                                       [ref]$pattern) -and $pattern.Current.IsSelected) {
-            $selected += $item.Name
+                                       [ref]$pattern)) {
+            $available++
+            if ($pattern.Current.IsSelected) { $selected += $item.Name }
         }
     }
 }
-$result = @{folder=$folder; selected=$selected; items=$itemCount; views=$views.Count; lists=$classic.Count}
+$result = @{folder=$folder; selected=$selected; items=$itemCount; views=$views.Count; selectable=$available}
 if ($selected.Count -eq 0 -and $views.Count -eq 1) {
     $pattern = $null
     if ($views[0].TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern, [ref]$pattern)) {
         $result.selected = @($pattern.Current.GetSelection() | ForEach-Object { $_.Current.Name })
     }
-}
-# A classic Explorer list can appear as a pane with no UIA item children.
-# Read its single selection directly. Never infer selection from focus or the folder.
-if ($classic.Count -eq 1 -and $views.Count -eq 0) {
-    Add-Type -AssemblyName Accessibility
-    Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using Accessibility;
-public static class ClassicSelection {
-    [DllImport("oleacc.dll")]
-    static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
-        [MarshalAs(UnmanagedType.Interface)] out IAccessible view);
-    public static string Read(IntPtr hwnd) {
-        Guid iid = typeof(IAccessible).GUID;
-        IAccessible view;
-        Marshal.ThrowExceptionForHR(AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref iid, out view));
-        object item = view.accSelection;
-        // No selection and enumerators for multi-selection cannot prove a unique file.
-        return item is int && (int)item > 0 ? view.get_accName(item) : null;
-    }
-}
-'@
-    $result.classic = @([ClassicSelection]::Read($classic[0]))
 }
 } catch {
     $result = @{queryError=$_.Exception.Message; at=$_.InvocationInfo.ScriptLineNumber}
@@ -205,8 +171,8 @@ def finish(client, before, directory, target=None):
         if closing is not None:
             if not new and closing not in windows(client, include_hidden=True):
                 result = dict(directory=str(folder), explorerWindowObserved=True, closed=True,
-                              desktop=client.dname, pid=closing[1], selected=selected_files(observed),
-                              itemCount=observed.get("items"), classicLists=observed.get("lists"))
+                              desktop=client.dname, pid=closing[1], selected=observed["selected"],
+                              itemCount=observed.get("items"), selectable=observed.get("selectable"))
                 print("Explorer verified: " + json.dumps(result), flush=True)
                 return result
         elif len(new) == 1:

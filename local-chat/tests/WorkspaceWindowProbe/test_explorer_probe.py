@@ -7,22 +7,6 @@ import explorer_probe as probe
 
 
 class Reveal(unittest.TestCase):
-    def test_classic_list_needs_one_unambiguous_selected_file(self):
-        folder = Path(r"C:\Users\runneradmin\AppData\Local\Temp\local-ai-chat-test")
-        target = folder / "导出文件.md"
-        info = dict(folder=list(folder.parts[1:]), selected=[], errors=[])
-        self.assertFalse(probe.matches(info, folder, target))
-        classic = dict(classic=[target.name])
-        self.assertTrue(probe.matches(info | classic, folder, target))
-        for changes in (
-            dict(classic=[]), dict(classic=[None]), dict(classic=["其他.md"]),
-            dict(classic=[target.name, "其他.md"]),
-            dict(selected=["其他.md"]), dict(selected=[target.name, "其他.md"]),
-            dict(errors=["位置不可用"]), dict(folder=["Temp", "另一个目录"]),
-        ):
-            with self.subTest(changes=changes):
-                self.assertFalse(probe.matches(info | classic | changes, folder, target))
-
     def test_original_failure_and_wrong_selection(self):
         folder = Path(r"D:\checks\local-ai-chat-88isrxfc")
         target = folder / "导出文件.md"

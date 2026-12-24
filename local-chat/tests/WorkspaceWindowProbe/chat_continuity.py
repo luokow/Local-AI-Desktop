@@ -80,7 +80,12 @@ def fixture(exe, configure):
 
 
 def export(c, root):
-    target = root / "导出文件.md"
+    # The hook continuously replaces request/reply files in root. Give Explorer
+    # a stable delivery folder, with a second Markdown file to rule out misselection.
+    delivery = root / "exports"
+    delivery.mkdir()
+    (delivery / "another.md").write_text("other", encoding="utf-8")
+    target = delivery / "导出文件.md"
     export_conversation(c, target)
     return target.read_text(encoding="utf-8-sig")
 
