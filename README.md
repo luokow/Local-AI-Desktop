@@ -3,177 +3,199 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a> &nbsp;|&nbsp;
-  <a href="https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md">文档</a> ·
-  <a href="https://github.com/luokow/Local-AI-Desktop/releases">版本</a> ·
-  <a href="https://github.com/luokow/Local-AI-Desktop/issues">反馈</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> &nbsp;|&nbsp;
+  <a href="https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md">Docs</a> ·
+  <a href="https://github.com/luokow/Local-AI-Desktop/releases">Releases</a> ·
+  <a href="https://github.com/luokow/Local-AI-Desktop/issues">Issues</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12"><img src="docs/showcase/release.svg" alt="正式版 v1.0.12"></a>
-  <a href="#快速开始"><img src="docs/showcase/platform.svg" alt="Windows 11 24H2+"></a>
-  <a href="LICENSE"><img src="docs/showcase/license.svg" alt="MIT 许可"></a>
+  <a href="https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12"><img src="docs/showcase/release.svg" alt="Release v1.0.12"></a>
+  <a href="#quick-start"><img src="docs/showcase/platform.svg" alt="Windows 11 24H2+"></a>
+  <a href="LICENSE"><img src="docs/showcase/license.svg" alt="MIT license"></a>
 </p>
 
 # Local AI
 
-Local AI 是一款开源的 Windows 创作工具。用本机模型写作、阅读文档、生成短片，或汉化游戏和漫画。
+Local AI is an open-source Windows app. Use local models to write, read documents, make short films and translate games and comics into Simplified Chinese.
 
-**[下载 Windows 版][version]** · **[快速开始](#快速开始)** · [功能对比](#为什么选择-local-ai)<br>
-<sub>安装版 1.0.12 · 截图来自本机预览版 1.0.14.81 · <a href="#开发版与源码">版本区别</a></sub>
+**[Download][version]** · **[Quick start](#quick-start)** · [Why Local AI](#why-local-ai)<br>
+<sub>Installer v1.0.12 · <a href="#development">Preview screenshots v1.0.14.81</a></sub>
 
 <a id="视频创作"></a>
+<a id="video-creation"></a>
 
-## <img src="docs/showcase/cinema.png" width="25" alt=""> 视频创作
+## <img src="docs/showcase/cinema.png" width="25" alt=""> Video creation
 
-选一张图作为首帧，预览构图，再写下角色的动作和镜头的移动方式。
-
-<p align="center">
-  <a href="docs/showcase/shot-zh.png"><img src="docs/showcase/shot-zh.png" width="960" alt="放映主题下的视频工作区，左侧预览海边的小猫，右侧设置首帧图生视频并编辑跟拍草稿"></a>
-</p>
-
-<p align="center"><strong>小猫去看海</strong> · 30 秒 · MiniMax H3</p>
+Pick a first frame, then describe the action and camera movement.
 
 <p align="center">
-  <a href="docs/showcase/cat-courtyard.png"><img src="docs/showcase/cat-courtyard.png" width="32%" alt="小猫走出家门，在院子里的石板路上回头"></a>
-  <a href="docs/showcase/cat-crossing.png"><img src="docs/showcase/cat-crossing.png" width="32%" alt="小猫从斑马线上穿过街道"></a>
-  <a href="docs/showcase/cat-sunset.png"><img src="docs/showcase/cat-sunset.png" width="32%" alt="小猫走到海边，身后是落日"></a>
+  <a href="docs/showcase/shot-en.png"><img src="docs/showcase/shot-en.png" width="960" alt="Video workspace in English showing a cat at sunset as the first frame, with a new tracking shot drafted alongside it"></a>
 </p>
 
-修订短片时，只重拍了小猫出门的镜头，过街和看海的画面沿用原片。上方工作区以最后一张剧照为首帧，展示新镜头的草稿。
+<p align="center"><strong>A Cat by the Sea</strong> · 30 seconds · MiniMax H3</p>
+
+<p align="center">
+  <a href="docs/showcase/cat-courtyard.png"><img src="docs/showcase/cat-courtyard.png" width="32%" alt="A tabby pauses on a path outside the house"></a>
+  <a href="docs/showcase/cat-crossing.png"><img src="docs/showcase/cat-crossing.png" width="32%" alt="The cat crosses the street"></a>
+  <a href="docs/showcase/cat-sunset.png"><img src="docs/showcase/cat-sunset.png" width="32%" alt="The cat reaches the sea at sunset"></a>
+</p>
+
+The revised film replaces the opening shot and keeps the street crossing and sunset. The draft above uses the last still as the starting frame for a new tracking shot.
 
 <a id="把纸船拍成短片"></a>
+<a id="film-the-paper-boat"></a>
 <details>
-<summary>《红纸船》样片与参数 · 1.0.12</summary>
+<summary>Paper Boat · Clip and settings for 1.0.12</summary>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><img src="docs/showcase/paper-boat.gif" width="600" alt="一艘红纸船漂过桥下的灯光倒影，点击下载静音 MP4"></a>
+  <a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><img src="docs/showcase/paper-boat.gif" width="600" alt="A red paper boat drifts through reflections beneath a bridge. Click to download the silent MP4."></a>
 </p>
 
-<p align="center"><a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><strong>下载静音短片 · MP4</strong></a> · MiniMax H3 · 5.17 秒</p>
+<p align="center"><a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><strong>Download silent MP4</strong></a> · MiniMax H3 · 5.17 s</p>
+
+The Chinese shot description calls for a low camera tracking the boat across deep blue water.
 
 > 做个5秒的短片，横屏 16:9，夜晚安静的石桥下，一艘朱红色折纸小船在深蓝色水面上缓缓从左向右漂过。水面有柔和的月光波纹和远处暖金色窗灯倒影，小船始终清晰居中，镜头低机位缓慢平移跟随，纸张折痕与水波细节稳定，只有轻微流水和夜风环境声，无配乐。
 
-样片在本机 ComfyUI 中直接运行 1.0.12 随附的 MiniMax H3 工作流生成。上文为提示词中的中文分镜描述。实际输出为 672 × 384，24 帧/秒，共 124 帧。使用标准 KSampler，10 步，种子 `2026121701`。下载版移除了音轨。[H3 提示词指南][video]
+The clip was generated directly in a local ComfyUI instance with the MiniMax H3 workflow bundled with 1.0.12. The quoted description is part of the prompt. The output has 124 frames at 672 × 384 and 24 fps. The standard KSampler used 10 steps and seed `2026121701`. The downloadable MP4 has no audio track. [H3 prompt guide in Chinese][video]
 
 </details>
 
 <a id="用一份-pdf-试试追问"></a>
+<a id="ask-about-a-pdf"></a>
 <a id="写作与资料问答"></a>
+<a id="writing-and-document-chat"></a>
 
-## <img src="docs/showcase/folio.png" width="25" alt=""> 写作与资料问答
+## <img src="docs/showcase/folio.png" width="25" alt=""> Writing and Q&A
 
-把[《河畔摄影小记》](docs/showcase/Blue-Hour.pdf)附在对话里，先问晴天和雨天分别在哪儿集合，再追问 18:10 要拍什么。Qwen3.5 9B 从原计划里找到了红纸船和桥下的灯光倒影。
+Attach [Blue Hour](docs/showcase/Blue-Hour.pdf) and ask where to meet on Saturday if it rains. Ask what to photograph at 18:10 in the original plan. Qwen3.5 9B finds the red paper boat and the lights reflected under the bridge.
 
 <p align="center">
-  <a href="docs/showcase/reading-zh.png"><img src="docs/showcase/reading-zh.png" width="780" alt="纸墨主题下的两轮 PDF 问答。晴天 17:40 在柳桥东侧集合，雨天 18:00 在玻璃温室北门集合，18:10 拍红纸船和灯光倒影"></a>
+  <a href="docs/showcase/reading-en.png"><img src="docs/showcase/reading-en.png" width="780" alt="Two questions about the same PDF. The first answer distinguishes the original and rainy-day plans. The follow-up identifies the red paper boat."></a>
 </p>
 
-写同一场戏时，可以给两段对话附上相同的人物设定，用 **对话 → 指令** 分别指定守桥人和船客的视角。每段对话单独保存写作要求。
+To write the same scene from two perspectives, attach the character notes to two chats. Set **Instructions** for the bridge keeper in one and the passenger in the other. Each chat keeps its own instructions.
 
 <a id="自定义工作区"></a>
+<a id="customize-your-workspaces"></a>
 
-**对话首页**　星夜、纸墨与放映主题
+**Chat home.** Select a screenshot to see each theme at full size.
 
 <p align="center">
-  <a href="docs/showcase/home-orbit-zh.png"><img src="docs/showcase/home-orbit-zh.png" width="32%" alt="星夜主题的对话首页，靛蓝色背景上方是行星"></a>
-  <a href="docs/showcase/home-folio-zh.png"><img src="docs/showcase/home-folio-zh.png" width="32%" alt="纸墨主题的对话首页，米色背景上方是手绘书本"></a>
-  <a href="docs/showcase/home-cinema-zh.png"><img src="docs/showcase/home-cinema-zh.png" width="32%" alt="放映主题的对话首页，深灰色背景上方是电影放映机"></a>
+  <a href="docs/showcase/home-orbit-en.png"><img src="docs/showcase/home-orbit-en.png" width="32%" alt="Chat home with a planet illustration and an indigo theme"></a>
+  <a href="docs/showcase/home-folio-en.png"><img src="docs/showcase/home-folio-en.png" width="32%" alt="Chat home with an open sketchbook on ivory paper"></a>
+  <a href="docs/showcase/home-cinema-en.png"><img src="docs/showcase/home-cinema-en.png" width="32%" alt="Chat home with a film projector on a charcoal background"></a>
 </p>
 
 <details>
-<summary>提示词、续写与导出</summary>
+<summary>Prompts, continuations and export</summary>
 
-每个工作区可以单独设置标题、题图和背景。在 **设置 → 快捷模块** 保存常用提示词，再从首页点选，发送前仍可修改。回复达到输出上限时可点 **继续**，整段对话可导出为 Markdown。[自定义工作区][custom]
+Choose a title, illustration and background for each workspace. Save prompts under **Settings → Shortcuts** and pick one from the home screen to edit before sending. If a reply reaches the output limit, choose **Continue**. Export the conversation as Markdown when you finish. [Customization guide in Chinese][custom]
 
 </details>
 
 <a id="汉化时如何减少返工"></a>
+<a id="reuse-translations-and-fill-gaps"></a>
 <a id="给漫画和游戏配上中文"></a>
+<a id="translate-comics-and-games"></a>
 <a id="游戏与漫画汉化"></a>
+<a id="game-and-comic-localization"></a>
 
-## <img src="docs/showcase/orbit.png" width="25" alt=""> 游戏与漫画汉化
+## <img src="docs/showcase/orbit.png" width="25" alt=""> Game & comic translation
 
-**漫画嵌字**　识别对白、擦除原字，把译文排进气泡。预览版支持点选画面中的文字框，对照原文修改译文，再检查整页效果。
+**Comic lettering.** Detect dialogue, erase the original text and fit translations into speech bubbles. In the preview build, select a bubble to check the original line and edit its translation in context.
 
 <p align="center">
-  <a href="docs/showcase/comic-review.png"><img src="docs/showcase/comic-review.png" width="960" alt="星夜主题的图片复核窗口，左侧漫画中选中第三处对白，右侧显示原文「帰りも明るい」和译文「归途也亮」"></a>
+  <a href="docs/showcase/comic-review.png"><img src="docs/showcase/comic-review.png" width="960" alt="Image review in Chinese. The third bubble in Moonlit Post is selected, with its Japanese text and Chinese translation shown side by side."></a>
 </p>
 
-[《月夜邮局》日文原页](docs/showcase/comic-ja.png) · [简体中文成品](docs/showcase/comic-zh.png)
+[Moonlit Post in Japanese](docs/showcase/comic-ja.png) · [Chinese edition](docs/showcase/comic-zh.png)
 
-这页的三处对白由 1.0.13.6 配套工具识别。译文由人工提供，[manga-image-translator][mitool] 负责擦字和嵌字。
+The tools configured for 1.0.13.6 detected three lines of dialogue. A human supplied the translations. [manga-image-translator][mitool] erased the Japanese text and typeset the Chinese lines.
 
-**游戏对白**　为每部作品单独设定角色和道具译名。RPG Maker MV/MZ 游戏的文本未加密时，可将译文写入独立副本。Unity 游戏可复用已有的简中条目，在游玩时补译新台词。
+**Game dialogue.** Keep character and item names consistent with a glossary for each game. For RPG Maker MV/MZ games with unencrypted text, write the translation to a separate copy. Unity games can reuse existing Chinese entries and translate new lines during play.
 
-| 日文原版 | 中文副本 |
+| Japanese original | Chinese copy |
 | :---: | :---: |
-| [![纸船场景中的日文旁白](docs/showcase/game-ja.png)](docs/showcase/game-ja.png) | [![同一场景在中文副本中的对白，说话人标签保留日文](docs/showcase/game-zh.png)](docs/showcase/game-zh.png) |
+| [![Japanese narration in an original paper boat scene](docs/showcase/game-ja.png)](docs/showcase/game-ja.png) | [![Chinese dialogue in the same scene. The narrator label remains in Japanese.](docs/showcase/game-zh.png)](docs/showcase/game-zh.png) |
 
-上图是 Ren’Py 演示游戏的同一场景。开发版将人工译表写入游戏副本，说话人标签「語り手」仍为日文。
+Both screenshots come from an original Ren’Py demo. The development build wrote a human translation into a copy of the game. The narrator label “語り手” remains in Japanese.
 
 <details>
-<summary>术语表与游戏兼容性</summary>
+<summary>Task glossary and game compatibility</summary>
 
-在 **游戏汉化 → 更多 → 编辑本任务术语表** 中填写 `アリス = 爱丽丝`，或导入 TXT、两列 CSV 或 JSON 文件。已排队的任务沿用提交时的术语表。
+In **Game translation → More → Edit this task’s glossary**, enter a line such as `アリス = 爱丽丝` or import TXT, two-column CSV or JSON. Queued tasks keep the glossary they had when submitted.
 
-Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源会写入所选目录，建议使用游戏副本。兼容性取决于资源格式和文字控件。[支持的资源格式][formats] · [汉化说明][translation]
+Unity text capture uses [XUnity.AutoTranslator][xunity]. Work on a copy of the game because the tools install plugins and may modify resources in the selected folder. Compatibility depends on the resource format and text controls. [Supported resource formats][formats] · [Localization guide in Chinese][translation]
 
 </details>
 
-## 为什么选择 Local AI
+<a id="为什么选择-local-ai"></a>
 
-| 场景 | Local AI 的优势 |
+## Why Local AI
+
+| Use case | How Local AI helps |
 | --- | --- |
-| GPU 显存 | 查看历史无需加载模型。从写稿切换到生成视频时，默认释放空闲的聊天模型，腾出显存。 |
-| 镜头试拍 | 把画幅、时长和采样参数存为预设。用同一模型拍下一镜时，只换描述或参考图即可。 |
-| 译文复核 | 按作品复用术语，把译文写回支持的游戏。校对漫画后，只需给改动过的页面重新嵌字。 |
+| GPU memory | Browse history without loading a model. Starting video generation unloads the idle chat model by default to free VRAM. |
+| Test shots | Save dimensions, duration and sampling settings per model. Change only the description or reference image for the next shot. |
+| Translation | Reuse a glossary, write dialogue back to supported games and repeat lettering only on the comic pages you changed. |
 
-**工具选择**
+**Choosing a tool**
 
-- **本地对话**　需要跨平台聊天、下载模型或提供本地 API，可以考虑 [Jan][jan]。已有 GGUF 模型，想在写稿后直接试拍或汉化，可以在 Local AI 的同一窗口切换工作区。
-- **视频生成**　搭建和调试节点图用 [ComfyUI][comfy]。工作流配置好以后，Local AI 可以直接提交镜头、复用参数和预览成片。
+- **Local chat.** Consider [Jan][jan] for cross-platform chat, model downloads or serving a local API. If you have a GGUF model and want to move from writing to filming or localization, you can switch workspaces in the same Local AI window.
+- **Video.** Use [ComfyUI][comfy] to build and debug node graphs. Once the workflow is ready, submit shots, reuse settings and preview clips in Local AI.
 
 <a id="开始第一次对话"></a>
+<a id="start-your-first-chat"></a>
 
-## 快速开始
+<a id="快速开始"></a>
 
-**Windows 11 24H2 或更高版本 · x64**
+## Quick start
 
-运行 [Local AI 1.0.12 安装程序][setup]，从开始菜单打开应用。模型需另行下载，按需配置以下工作区。
+**Windows 11 24H2 or later · x64**
 
-- **对话**　安装包自带 llama.cpp 的 CPU 推理引擎。把兼容模型放在单独的文件夹里，确保其中只有一个 GGUF 文件。在 **设置 → 文本模型** 展开 **档案、模型文件与服务**，点 **选择或更换目录** 导入该文件夹，再回到对话发送消息。
-- **视频创作**　安装包包含 MiniMax H3 工作流。另行安装 ComfyUI、所需节点和视频模型。可以从文字开始，也可以指定首尾帧。
-- **汉化**　配置 Python，选择本机翻译模型或云端服务。图片另需 [manga-image-translator][mitool]。Unity 首次使用可能需要下载插件，请选择游戏副本。
+Run the [Local AI 1.0.12 installer][setup] and open the app from the Start menu. The installer is in Simplified Chinese. For English, open **设置 → 通用 → 界面语言**, choose **English** and restart the app. Some labels and the image review window still appear in Chinese.
 
-**数据与隐私**　对话在本机处理。新安装默认把会话和设置保存在 `%LOCALAPPDATA%\Local AI`，长期记忆和额外聊天日志默认关闭。**使用云端汉化时，待译文本和任务术语会发送给所选服务。**
+Download models separately for the workspaces you need.
+
+- **Chat.** The installer includes the llama.cpp CPU engine. Put a compatible model in a folder containing just one GGUF file. Under **Settings → Text models**, expand **Profiles, model files & service**, click **Choose or change folder** and select that folder. Return to chat and send your first message.
+- **Video creation.** The MiniMax H3 workflow is included. Install ComfyUI, the required nodes and a compatible video model separately. Start with text or specify the first and last frames.
+- **Localization.** Configure Python and choose a local translation model or cloud provider. Images require [manga-image-translator][mitool]. Unity jobs may download plugins on first use. Select a copy of the game.
+
+**Data and privacy.** Chat runs on your PC. A fresh installation stores conversations and settings in `%LOCALAPPDATA%\Local AI`. Long-term memory and additional chat logs are off by default. **Cloud translation sends the source text and task glossary to the provider you select.**
 
 <a id="在笔记本上使用"></a>
+<a id="using-local-ai-on-a-laptop"></a>
 <details>
-<summary>内存管理与界面语言</summary>
+<summary>Free memory and adjust GPU usage</summary>
 
-在 **设置 → 文本模型 → 档案、模型文件与服务** 中点 **释放模型**，无需关闭应用即可腾出内存。使用 GPU 后端时，可降低 GPU 层数或缩小上下文窗口，保存后重启模型。
+Under **Settings → Text models**, expand **Profiles, model files & service** and choose **Release model** to free memory without closing the app. With a GPU backend, reduce the GPU layers or context window, save and restart the model.
 
-在 **设置 → 通用 → 界面语言** 选择 English，重新打开应用即可切换语言。[安装与升级][install]
+[Installation and upgrades in Chinese][install]
 
 </details>
 
 <a id="开发版新功能"></a>
+<a id="new-in-development"></a>
 <a id="源码与测试"></a>
+<a id="source-and-tests"></a>
 
-## 开发版与源码
+<a id="开发版与源码"></a>
 
-[开发分支][dev]已支持[从多轮回复整理当前稿][draft]、[重拍短片中的单个镜头][frames]和[逐条复核游戏与漫画译文][review]。**1.0.12 安装包尚未包含这三项功能。**
+## Development
 
-构建正式版请使用 [v1.0.12 源码][tag]和[构建说明][build]。默认分支的客户端代码早于正式版。参与开发时，用以下命令克隆开发分支，再从[部署指南第 3 节][guide]的 `cd Local-AI-Desktop` 继续。
+On the [development branch][dev], you can [assemble a draft from multiple replies][draft], [retake one shot of a film][frames] or [review game and comic translations line by line][review]. **The 1.0.12 installer does not include these features.** The linked guides are in Chinese.
+
+To build the public release, use the [v1.0.12 source][tag] and [build instructions][build]. The default branch contains older client code. For development, clone the branch below, then continue from `cd Local-AI-Desktop` in [section 3 of the setup guide][guide].
 
 ```powershell
 git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-AI-Desktop.git
 ```
 
-[测试与维护][sop] · [反馈问题](https://github.com/luokow/Local-AI-Desktop/issues)
+[Testing and maintenance][sop] · [Report an issue](https://github.com/luokow/Local-AI-Desktop/issues)
 
-项目源码采用 [MIT 许可](LICENSE)。模型及第三方工具遵循各自的许可。
+The source code is available under the [MIT license](LICENSE). Models and third-party tools have their own licenses.
 
 [version]: https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12
 [setup]: https://github.com/luokow/Local-AI-Desktop/releases/download/v1.0.12/LocalAI-Setup-1.0.12.exe
