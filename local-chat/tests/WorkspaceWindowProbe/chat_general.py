@@ -209,8 +209,11 @@ def wait_stop(exe):
         c.click("SendButton")
         request(req)
         status = lambda: c.req("value", "ChatWorkspaceStatus")["value"]
-        time.sleep(1.3)
+        deadline = time.monotonic() + 5.0
         current = status()
+        while not ("Generating" in current and re.search(r"[1-9]\d*s", current)) and time.monotonic() < deadline:
+            time.sleep(0.1)
+            current = status()
         assert "Generating" in current and re.search(r"[1-9]\d*s", current), current
         c.select("SessionPicker", "B")
         run.wait_value(c, "MessageInput", "另一份草稿")
