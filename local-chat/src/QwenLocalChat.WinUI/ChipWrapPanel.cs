@@ -36,12 +36,6 @@ internal sealed class ChipWrapPanel : Panel
         set => SetValue(VerticalSpacingProperty, value);
     }
 
-    // DesiredSize is projected through a float. At 150% scale a sum such
-    // as 336.666664 can come back as 336.666656 in Arrange. Use the same
-    // sub-pixel tolerance in both passes so the last action stays in its row.
-    private static bool NeedsNewRow(double x, double width, double limit)
-        => x > 0 && x + width > limit + 0.001;
-
     protected override Size MeasureOverride(Size availableSize)
     {
         var widthLimit = double.IsInfinity(availableSize.Width) ? double.MaxValue : Math.Max(0, availableSize.Width);
@@ -59,7 +53,7 @@ internal sealed class ChipWrapPanel : Panel
                 size = new Size(0, size.Height);
             if (double.IsNaN(size.Height) || double.IsInfinity(size.Height))
                 size = new Size(size.Width, 0);
-            if (NeedsNewRow(x, size.Width, widthLimit))
+            if (x > 0 && x + size.Width > widthLimit)
             {
                 y += rowHeight + VerticalSpacing;
                 x = 0;
@@ -85,7 +79,7 @@ internal sealed class ChipWrapPanel : Panel
         {
             var size = child.DesiredSize;
             var width = Math.Min(size.Width, Math.Max(0, finalSize.Width));
-            if (NeedsNewRow(x, width, finalSize.Width))
+            if (x > 0 && x + width > finalSize.Width)
             {
                 y += rowHeight + VerticalSpacing;
                 x = 0;

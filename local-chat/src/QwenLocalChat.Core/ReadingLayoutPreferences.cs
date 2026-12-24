@@ -14,7 +14,7 @@ public sealed record ReadingLayoutPreferences
     public const double MinimumManualInputRatio = 0.15;
     public const double MaximumManualInputRatio = 0.75;
 
-    public int BodyFontSize { get; init; } = 17;
+    public int BodyFontSize { get; init; } = 14;
     public int InputFontSize { get; init; } = 15;
     public int UiFontSize { get; init; } = 14;
     public double? ManualInputRatio { get; init; }
@@ -34,7 +34,7 @@ public sealed record ReadingLayoutPreferences
     public bool PinHistory { get; init; }
     public bool InterfaceMotion { get; init; } = true;
     public bool ShowStatusBadges { get; init; } = true;
-    public int LineSpacingPercent { get; init; } = 114;
+    public int LineSpacingPercent { get; init; } = 100;
     // Zero uses the available width of the workspace.
     public int ChatReadingWidth { get; init; } = 1040;
     public bool WrapCode { get; init; } = true;

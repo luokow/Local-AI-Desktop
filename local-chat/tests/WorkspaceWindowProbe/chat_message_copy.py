@@ -154,12 +154,7 @@ def copy_and_check(client, button_id, expected, copied_label, accessible_name, t
     assert info["isTabStop"], info
     assert info["textArgument"] is not None, info
     presentation = client.req("copy-presentation", button_id)
-    if button_id == "AssistantMessageCopyAction":
-        # The text-labelled footer is distinct from the compact rail, code and user icons.
-        assert presentation["hasIcon"] and presentation["visibleText"] == ["复制"], presentation
-        assert all(label["fullyVisible"] for label in presentation["labels"]), presentation
-    else:
-        assert_icon_copy_presentation(presentation)
+    assert_icon_copy_presentation(presentation)
     if require_focus:
         focused = client.focus(button_id)
         assert focused["focused"] and focused["id"] == button_id, focused
@@ -449,18 +444,6 @@ def check_cross_owner_slow_path(client):
     prompt = client.req("text-bounds", value=CROSS_OWNER_PROMPT)
     reply = client.req("text-bounds", value="长回复第 002 行，用于让页尾保持在视口外。")
     assert prompt["found"] and reply["found"], (prompt, reply)
-    # The approved answer font is taller than the old shared 14 DIP style.
-    # Scroll just enough to show both markers. Keep the original viewport,
-    # slow path and ownership checks, and remeasure the rendered positions.
-    overflow = reply["y"] + reply["h"] - viewport["y"] - viewport["h"]
-    if overflow > 0:
-        client.req("scroll-transcript-offset", value=str(overflow + 2))
-        time.sleep(.15)
-        initial = client.req("rects")["bounds"]
-        viewport = initial["TranscriptList"]
-        prompt = client.req("text-bounds", value=CROSS_OWNER_PROMPT)
-        reply = client.req("text-bounds", value="长回复第 002 行，用于让页尾保持在视口外。")
-        assert prompt["found"] and reply["found"], (prompt, reply)
     assert prompt["y"] >= viewport["y"] and reply["y"] + reply["h"] <= viewport["y"] + viewport["h"], (
         prompt, reply, viewport)
     assert "UserMessageCopyAction" in initial and VISIBLE_READING_COPY not in initial, initial.keys()
@@ -713,14 +696,12 @@ def check_constrained_rail_copy(client):
 def check_short_reply_actions(client, expected_reply):
     bounds = client.req("rects")["bounds"]
     assert "AssistantMessageCopyAction" in bounds, bounds.keys()
-    # Traverse the complete visible footer in reading order, in both directions.
-    order = ["QuoteAssistantMessage", "ClipReplyButton", "AssistantMessageCopyAction",
-             "AssistantMessageReadAction"]
+    focused = client.focus("AssistantMessageCopyAction")
+    assert focused["id"] == "AssistantMessageCopyAction", focused
+    order = ["AssistantMessageCopyAction", "ClipReplyButton"]
     if "SendReplyToVideo" in bounds:
         order.append("SendReplyToVideo")
-    assert all(item in bounds for item in order), bounds.keys()
-    focused = client.focus(order[0])
-    assert focused["id"] == order[0], focused
+    order.append("AssistantMessageReadAction")
     for item in order[1:]:
         next_action = client.move_focus()
         assert next_action["moved"] and next_action["id"] == item, (order, item, next_action)

@@ -19,19 +19,6 @@ GLOSSARY_INPUTS = (
 NON_DEFAULT_INPUT_FONT_SIZE = 23
 
 
-def prepare_working_hanhua(root):
-    """Seed a selected source so the glossary is tested from a real task state."""
-    source = root / "visual-glossary-source"
-    source.mkdir()
-    sessions_path = root / "local-chat/data/hanhua-sessions.json"
-    sessions = run.get(sessions_path)
-    active = sessions["active_id"]
-    session = next(item for item in sessions["sessions"] if item["id"] == active)
-    session.update(sourcePath=str(source), kind="image", jobId=None,
-                   resultStatus=None, resultOutputPath=None, resultMessage=None)
-    run.put(sessions_path, sessions)
-
-
 def _normal_lines(value):
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -58,10 +45,8 @@ def _require_input_font_size(client, expected):
 
 def verify(client, root, out=None):
     client.click("HanhuaModeItem")
-    bounds = client.req("rects")["bounds"]
-    assert "HanhuaSourcePath" in bounds, "glossary must start from a selected source"
-    assert "HanhuaGlossaryQuickButton" in bounds, "selected source did not enter the editable task state"
-    client.click("HanhuaGlossaryQuickButton")
+    client.click("HanhuaMoreButton")
+    client.click("HanhuaMoreGlossaryItem")
     for control in ("HanhuaGlossaryText", "HanhuaGlossarySearch", "HanhuaGlossaryList",
                     "HanhuaGlossarySource", "HanhuaGlossaryTranslation",
                     "HanhuaGlossarySaveEntry", "HanhuaGlossaryNewEntry",
@@ -115,7 +100,7 @@ def main() -> int:
         try:
             client = run.Client(args.exe, Path(temporary), False)
             client.ratios = {"InputFontSize": NON_DEFAULT_INPUT_FONT_SIZE}
-            client.start(configure=prepare_working_hanhua)
+            client.start()
             from operations import wait_for_workspace
             wait_for_workspace(client)
             client.resize(960, 740)

@@ -14,7 +14,6 @@ public sealed partial class MainPage
     private void ConnectWorkspacePreferences()
     {
         ConnectInlineEditors();
-        ConnectWorkspaceNavigation();
         _layoutSaveTimer.Tick += (_, _) => FlushLayoutSave();
         ChatInputResizeHost.ResizeBy += ResizeSharedComposer;
         ChatInputResizeHost.RestoreAutomatic += () => SetSharedComposerHeight(null);
@@ -46,9 +45,7 @@ public sealed partial class MainPage
     private void ApplyReadingLayout(ReadingLayoutPreferences preferences)
     {
         var previousUiFontSize = _reading.UiFontSize;
-        var previousWorkspaces = _reading.Workspaces;
         _reading = preferences.Normalize();
-        ApplyWorkspaceNavigation();
         ((ReadingTypography)Application.Current.Resources["ReadingTypeScale"]).Apply(_reading);
         if (_moreShortcuts is not null && previousUiFontSize != _reading.UiFontSize)
             RefreshStarters();
@@ -57,15 +54,7 @@ public sealed partial class MainPage
         ChatSendKeyHint.Text = ChatInteractionPolicy.EnterHint(_reading.Workspaces.ChatCtrlEnter,
             UiLanguage.Pick("发送", "send"), UiLanguage.Pick("换行", "new line"));
         UpdateRailLayout();
-        if (_shared.VideoProfiles is not null)
-        {
-            ApplyWorkspaceVisibility(CurrentWorkspaceKey);
-            if (!previousWorkspaces.Equals(_reading.Workspaces))
-            {
-                RefreshSessionPicker();
-                UpdateStudioRecents();
-            }
-        }
+        if (_videoProfiles is not null) ApplyWorkspaceVisibility(CurrentWorkspaceKey);
         ChatComposerHost.Padding = WorkspaceLayoutMetrics.ComposerPadding(_reading.CompactDensity);
         VideoPanel?.ApplyReadingLayout(_reading);
         HanhuaPanel?.ApplyReadingLayout(_reading);
@@ -83,15 +72,7 @@ public sealed partial class MainPage
 
     private void SaveReadingLayout()
     {
-        try
-        {
-            _readingStore?.Save(_reading);
-            foreach (var other in OtherEditors)
-            {
-                other._layoutSaveTimer.Stop();
-                if (other._reading != _reading) other.ApplyReadingLayout(_reading);
-            }
-        }
+        try { _readingStore?.Save(_reading); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             SetNotice(UiLanguage.Pick($"阅读布局保存失败：{error.Message}", $"Could not save reading layout: {error.Message}"), ErrorText);
@@ -150,7 +131,6 @@ public sealed partial class MainPage
             VideoPanel?.SetSharedComposerHeight(height);
             HanhuaPanel?.SetSharedComposerHeight(height);
             UpdateChatComposerLayout();
-            if (IsStudioHome) UpdateChatLandingLayout();
         }
         finally
         {
@@ -180,10 +160,6 @@ public sealed partial class MainPage
             ChatComposerHost.ClearValue(FrameworkElement.HeightProperty);
             InputBox.MaxHeight = ComposerHeightPolicy.LargeMaximumHeight;
             ComposerTextBoxLayout.Apply(InputBox, ActualHeight);
-            // Use the spare room already reserved by the card. Short drafts
-            // must accept a click below the first line, outside the tool row.
-            if (ChatSubmitActions.ActualHeight > 0 && ChatAttachmentsHost.Visibility != Visibility.Visible)
-                InputBox.Height = Math.Max(InputBox.Height, Math.Floor(ChatComposerHost.MinHeight - ChatComposerChromeHeight()));
             return;
         }
 
@@ -198,20 +174,14 @@ public sealed partial class MainPage
 
     private void UpdateChatComposerToolOverflow()
     {
+        WorkspaceLayoutMetrics.ArrangeComposerActions(ChatComposerHost.ActualWidth, ChatComposerGrid, ChatComposerTools, ChatSubmitActions);
         var width = ChatComposerHost.ActualWidth;
-        var modelThreshold = (UiLanguage.IsEnglish ? 645 : 568) + Math.Max(0, _reading.UiFontSize - 14) * 14;
-        var modelVisible = width >= modelThreshold;
-        ChatComposerTools.Spacing = width >= modelThreshold + 160 ? 6 : 2;
-        ComposerModelButton.Visibility = modelVisible ? Visibility.Visible : Visibility.Collapsed;
-        // On a wide composer card the model can use its spare space; at the
-        // compact threshold we keep the action controls protected.
-        ComposerModelName.MaxWidth = modelVisible
-            ? Math.Clamp(width - (UiLanguage.IsEnglish ? 600 : 570) - Math.Max(0, _reading.UiFontSize - 14) * 14, 112, 280)
-            : 112;
-        WorkspaceLayoutMetrics.ArrangeComposerActions(width, ChatComposerGrid, ChatComposerTools, ChatSubmitActions);
+        ComposerModelButton.Visibility = width >= (UiLanguage.IsEnglish ? 645 : 568) + Math.Max(0, _reading.UiFontSize - 14) * 14
+            ? Visibility.Visible : Visibility.Collapsed;
         var compactTools = width > 0 && width < 495;
         ChatAttachLabel.Visibility = ChatExpandLabel.Visibility = Visibility.Collapsed;
-        ChatInstructionLabel.Visibility = compactTools ? Visibility.Collapsed : Visibility.Visible;
+        ChatInstructionButton.Visibility = compactTools ? Visibility.Collapsed : Visibility.Visible;
+        ChatComposerMoreButton.Visibility = compactTools ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ResizeSharedComposer(double delta)

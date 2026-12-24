@@ -7,7 +7,8 @@ from pathlib import Path
 
 import run
 import theme_pairs
-from footer_actions import reveal_preset, wait_until
+from style_library import reveal_preset
+from footer_actions import wait_until
 from operations import wait_for_workspace
 
 
@@ -162,7 +163,6 @@ def verify(client, root):
     # A workspace picker is editable before its Apply action. A global refresh
     # must not overwrite that pending choice just because the workspace still
     # follows the global artwork.
-    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     client.req("scroll-into-view", WORKSPACE_PICKER, "center")
     client.select(WORKSPACE_PICKER, "cinema")

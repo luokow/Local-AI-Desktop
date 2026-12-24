@@ -20,7 +20,7 @@ def screenshot(c, name):
     return str(path)
 
 
-def wait_for_source(c, text=None, expected_session=None):
+def wait_for_source(c, text=None):
     end = time.monotonic() + 8
     last = ""
     while time.monotonic() < end:
@@ -28,9 +28,6 @@ def wait_for_source(c, text=None, expected_session=None):
             last = c.req("value", "VideoChatSource")["value"]
             if text is None or text in last:
                 bounds = c.req("rects")["bounds"]
-                if expected_session and c.req("selected", "VideoSessionPicker")["id"] != expected_session:
-                    time.sleep(.08)
-                    continue
                 prompt, origin = bounds["VideoPromptInput"], bounds["OpenVideoChatSource"]
                 assert prompt["h"] > 0 and prompt["y"] + prompt["h"] <= origin["y"] + 1, (prompt, origin)
                 return last
@@ -90,13 +87,13 @@ def selected_text(exe):
         assert not req.exists(), "Creating a draft must not submit an inference request"
         c.resize(370, 700)
         assert "OpenVideoChatSource" in c.req("rects")["bounds"], "Narrow video view hid the source return action"
-        wait_for_source(c, "5 秒", draft["id"])
+        wait_for_source(c, "5 秒")
         after = screenshot(c, "selection-after.png")
         c.click("OpenVideoChatSource")
         assert c.req("selected", "SessionPicker")["id"] == "A"
         restart(c)
         c.click("VideoModeItem")
-        wait_for_source(c, "5 秒", draft["id"])
+        wait_for_source(c, "5 秒")
         c.click("OpenVideoChatSource")
         assert c.req("selected", "SessionPicker")["id"] == "A"
         return dict(source=source, duration=draft["durationSeconds"], oldVideoKept=True,
@@ -117,7 +114,7 @@ def full_reply(exe):
         draft = new_video(data)
         assert draft["draftChatSource"]["excerpt"] == reply and draft["draftChatSource"]["row"] == 1, draft
         assert draft.get("durationSeconds") == 8, draft
-        wait_for_source(c, "未指定时长", draft["id"])
+        wait_for_source(c, "未指定时长")
         after = screenshot(c, "reply-after.png")
         assert not req.exists()
         return dict(exactReply=draft["draftPrompt"], sourceRow=1, inheritedDuration=8, noGeneration=True,
@@ -141,7 +138,7 @@ def manual_duration_wins(exe):
         data = saved_video(doc, lambda item: item.get("draftPrompt") == selected)
         draft = new_video(data)
         assert draft.get("durationSeconds") == 8, draft
-        wait_for_source(c, "保留手动", draft["id"])
+        wait_for_source(c, "保留手动")
         after = screenshot(c, "manual-duration-after.png")
         assert not req.exists()
         return dict(textDuration=5, manualDuration=8, preservedManualChoice=True, noGeneration=True,

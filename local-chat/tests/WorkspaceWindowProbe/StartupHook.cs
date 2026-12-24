@@ -20,7 +20,6 @@ using Windows.Graphics.Imaging;
 
 public static class StartupHook
 {
-    private static int SelectedWindowIndex;
     private static string? CapturedCopyText;
     private static int CapturedCopyCount;
     private static bool CopyCaptureInstalled;
@@ -59,7 +58,6 @@ public static class StartupHook
     private static async Task Watch(string dir)
     {
         var req = Path.Combine(dir, "request.json");
-        var observing = false;
         while (true)
         {
             await Task.Delay(35);
@@ -88,32 +86,7 @@ public static class StartupHook
             if (!dispatcher.TryEnqueue(async () => {
                 IReadOnlyList<FrameworkElement> visible = [];
                 try {
-                    if (!observing)
-                    {
-                        observing = true;
-                        Application.Current.UnhandledException += (_, error) =>
-                        {
-                            try { File.AppendAllText(Path.Combine(dir, "unhandled.txt"), $"{error.Message}\n{error.Exception}\n"); }
-                            catch (IOException) { }
-                        };
-                    }
                     var window = app.GetProperty("Window")?.GetValue(null) as Window;
-                    if (action == "windows" || SelectedWindowIndex != 0)
-                    {
-                        var all = (app.GetProperty("WorkspaceWindows", BindingFlags.NonPublic | BindingFlags.Static)
-                            ?.GetValue(null) as IEnumerable)?.Cast<Window>().ToArray() ?? [window!];
-                        if (action == "windows")
-                        {
-                            if (int.TryParse(target, out var index)) SelectedWindowIndex = index;
-                            reply.SetResult(new { windows = all.Select(w => new
-                            {
-                                hwnd = WinRT.Interop.WindowNative.GetWindowHandle(w).ToInt64(),
-                                visible = w.AppWindow.IsVisible,
-                            }).ToArray(), selected = SelectedWindowIndex });
-                            return;
-                        }
-                        window = all[SelectedWindowIndex];
-                    }
                     if (action == "foreground-test-window")
                     {
                         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window!);
@@ -229,51 +202,6 @@ public static class StartupHook
                             surface = PointerDiagnosticState(root)
                         });
                     }
-                    else if (action == "workspace-press") {
-                        // Invoke the timed gesture at the pointer adapter boundary on the inactive desktop.
-                        // Actual capture, hardware movement and system dispatch are intentionally not simulated.
-                        var page = visible.First(e => e.GetType().Name == "MainPage");
-                        var selector = visible.OfType<ListView>().First(e => Id(e) == "ModeSelector");
-                        var modes = selector.Items.OfType<ListViewItem>().Where(m => m.Visibility == Visibility.Visible).ToArray();
-                        var item = modes.FirstOrDefault(m => Id(m) == target);
-                        var point = item is null ? new Point(-40, -40) : item.TransformToVisual(selector)
-                            .TransformPoint(new Point(item.ActualWidth / 2, item.ActualHeight / 2));
-                        void Call(string name, params object[] args) {
-                            var method = page.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
-                                ?? throw new InvalidOperationException("No workspace gesture: " + name);
-                            method.Invoke(page, args);
-                        }
-                        switch (value) {
-                            case "begin":
-                                if (item == null) throw new InvalidOperationException("No visible workspace");
-                                Call("BeginModePress", item, point); break;
-                            case "move": Call("MoveModePress", point); break;
-                            case "slip": Call("MoveModePress", new Point(point.X + 10, point.Y)); break;
-                            case "release": Call("FinishModePress", point); break;
-                            case "cancel": Call("CancelModePress"); break;
-                            case "read": break;
-                            default: throw new InvalidOperationException("Unknown workspace press phase");
-                        }
-                        var cue = EnumerateAll(selector.XamlRoot.Content).OfType<Border>().FirstOrDefault(b => b.Name == "ModeDropCue");
-                        reply.SetResult(new {
-                            selected = (selector.SelectedItem as FrameworkElement)?.Name,
-                            order = selector.Items.OfType<ListViewItem>().Where(m => m.Visibility == Visibility.Visible).Select(i => Id(i)).ToArray(),
-                            cue = cue?.Visibility == Visibility.Visible,
-                            transitions = selector.ItemContainerTransitions?.Select(x => x.GetType().Name).ToArray(),
-                            bounds = selector.Items.OfType<ListViewItem>().Where(i => i.Visibility == Visibility.Visible).Select(i => new {
-                                id = Id(i), x = i.TransformToVisual(selector).TransformPoint(new Point()).X,
-                                y = i.TransformToVisual(selector).TransformPoint(new Point()).Y,
-                                template = VisualTreeHelper.GetChild(i, 0).GetType().Name,
-                                wired = VisualTreeHelper.GetChild(i, 0) is FrameworkElement face &&
-                                    !face.IsHoldingEnabled && face.ManipulationMode == Microsoft.UI.Xaml.Input.ManipulationModes.None,
-                                name = AutomationProperties.GetName(i),
-                                selected = i.IsSelected,
-                                shortcut = AutomationProperties.GetAcceleratorKey(i),
-                                tooltip = ToolTipService.GetToolTip(i)?.ToString()
-                            }).ToArray(),
-                            mode = "test-hook-timed-gesture"
-                        });
-                    }
                     else if (action == "workspace-shortcut-owners") {
                         var targets = new[] { "ChatModeTooltipTarget", "VideoModeTooltipTarget", "HanhuaModeTooltipTarget" };
                         var shortcuts = visible
@@ -307,8 +235,8 @@ public static class StartupHook
                             CloseButtonText = "取消", Content = new TextBox { Text = "独立草稿" }
                         };
                         AutomationProperties.SetAutomationId((TextBox)sample.Content, "IndependentDraft");
-                        // Opened may precede template loading. The caller also waits for
-                        // the visible editor before measuring the dialog's real buttons.
+                        // Default command styling is finalized in ContentDialog.Opened.
+                        // Wait for that event and the next dispatcher turn before capture.
                         sample.Opened += (_, _) => sample.DispatcherQueue.TryEnqueue(() => reply.TrySetResult(true));
                         _ = sample.ShowAsync();
                     }
@@ -331,11 +259,9 @@ public static class StartupHook
                     else if (action == "hit-test-point") {
                         if (!TryReadPoint(value, out var point))
                             throw new ArgumentException("hit-test-point requires value 'x,y' in root DIP coordinates");
-                        var first = VisualTreeHelper.FindElementsInHostCoordinates(point, root).Take(12).ToArray();
-                        var hits = first.Select(DescribeElement).ToArray();
-                        bool ownsFirst = !string.IsNullOrEmpty(target) && first.Length > 0
-                            && IsDescendantOf(first[0], FindInteractive(visible, root, target));
-                        reply.SetResult(new { x = point.X, y = point.Y, hits, ownsFirst });
+                        var hits = VisualTreeHelper.FindElementsInHostCoordinates(point, root)
+                            .Take(12).Select(DescribeElement).ToArray();
+                        reply.SetResult(new { x = point.X, y = point.Y, hits });
                     }
                     else if (action == "click-point") {
                         if (!TryReadPoint(value, out var point))
@@ -349,46 +275,6 @@ public static class StartupHook
                         var item = FindInteractive(visible, root, target!);
                         ActivateInteractive(item, root, target!);
                         reply.SetResult(true);
-                    }
-                    else if (action is "panel-state" or "panel-drag") {
-                        var item = FindInteractive(visible, root, target!);
-                        var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
-                            .FirstOrDefault(p => p.Child is not null && IsDescendantOf(item, p.Child));
-                        var panel = popup?.Child switch {
-                            FlyoutPresenter presenter => (FrameworkElement)presenter,
-                            ContentDialog dialog => Enumerate(dialog).First(e => e.Name == "BackgroundElement"),
-                            _ => visible.First(e => e.Name is "ExpandedEditorContent" or "ExitPromptCard" or "WorkflowCard" or "HanhuaGlossaryEditor"
-                                && IsDescendantOf(item, e))
-                        };
-                        var grip = Enumerate(panel).OfType<Thumb>().FirstOrDefault(e => Id(e) == "FloatingPanelGrip");
-                        object Box(FrameworkElement e) {
-                            var p = e.TransformToVisual(root).TransformPoint(new Point());
-                            return new { x=p.X, y=p.Y, w=e.ActualWidth, h=e.ActualHeight };
-                        }
-                        bool Hit(FrameworkElement? e) {
-                            if (e is null || e.ActualWidth <= 0 || e.ActualHeight <= 0) return false;
-                            var p = e.TransformToVisual(root).TransformPoint(new Point(e.ActualWidth / 2, e.ActualHeight / 2));
-                            var first = VisualTreeHelper.FindElementsInHostCoordinates(p, popup?.Child ?? root).FirstOrDefault();
-                            return first is not null && IsDescendantOf(first, e);
-                        }
-                        if (action == "panel-drag") {
-                            if (grip is null || !Hit(grip) || !TryReadPoint(value, out var delta))
-                                throw new InvalidOperationException("No reachable panel grip or missing drag distance");
-                            // Like the resize probe, exercise the real Thumb handlers on a
-                            // private desktop. This is not a physical pointer injection.
-                            var owner = VisualTreeHelper.GetParent(grip);
-                            void Drag(string name, object args) {
-                                var method = owner.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
-                                    ?? throw new MissingMethodException(name);
-                                method.Invoke(owner, new[] { grip, args });
-                            }
-                            Drag("Grip_DragDelta", new DragDeltaEventArgs(delta.X, delta.Y));
-                            Drag("Grip_DragCompleted", new DragCompletedEventArgs(delta.X, delta.Y, false));
-                            reply.SetResult(true);
-                        } else {
-                            reply.SetResult(new { root=Box(root), panel=Box(panel), field=Box(item), fieldHit=Hit(item),
-                                grip=grip is null ? null : Box(grip), gripHit=Hit(grip) });
-                        }
                     }
                     else if (action == "resize") {
                         var item = visible.First(e => Id(e) == target);
@@ -662,15 +548,6 @@ public static class StartupHook
                             => (image?.Source as Microsoft.UI.Xaml.Media.Imaging.BitmapImage)?.UriSource?.ToString();
                         reply.SetResult(new { backdrop = Asset(backdrop), opacity = backdrop?.Opacity ?? 0, header = Asset(header) });
                     }
-                    else if (action == "transcript-type") {
-                        var result = visible.Where(e => e.GetType().Name == "MarkdownPresenter").Select(p =>
-                        {
-                            var para = Enumerate(p).OfType<RichTextBlock>().SelectMany(t => t.Blocks.OfType<Paragraph>()).FirstOrDefault();
-                            return new { role = p.GetType().GetProperty("Role")?.GetValue(p),
-                                size = para?.FontSize, line = para?.LineHeight, family = para?.FontFamily.Source };
-                        }).ToArray();
-                        reply.SetResult(new { paragraphs = result });
-                    }
                     else if (action == "header-baselines") {
                         double Baseline(Microsoft.UI.Xaml.Controls.TextBlock text) {
                             var origin = text.TransformToVisual(root).TransformPoint(new Point(0, 0));
@@ -698,12 +575,6 @@ public static class StartupHook
                             .OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
                             .FirstOrDefault(text => Id(text) == id)
                             ?? throw new InvalidOperationException($"{id} is not visible.");
-                        // A named label can also be measured on a docked or settings page
-                        // where the three sidebar labels are deliberately absent.
-                        if (target.Length > 0) {
-                            reply.SetResult(Metrics(Require(target)));
-                            return;
-                        }
                         // The new workspaces intentionally do not share the retired
                         // breadcrumb.  The common comparison role is the three rail
                         // labels; media pages additionally expose the same new-task
@@ -1551,12 +1422,12 @@ public static class StartupHook
                     else if (action == "selected") {
                         // The welcome page has no persistent session bar. Observe its
                         // real selection without treating that hidden control as clickable.
-                        var candidates = target is "SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker" or "HanhuaKind" or "HanhuaEngine" ? EnumerateAll(root) : InteractiveElements(visible, root);
+                        var candidates = target is "SessionPicker" or "HanhuaKind" or "HanhuaEngine" ? EnumerateAll(root) : InteractiveElements(visible, root);
                         var item = candidates.OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
                             .FirstOrDefault(e => Id(e) == target);
                         // The initially collapsed welcome toolbar may have no visual
                         // children until the first conversation has been opened.
-                        if (item is null && target is ("SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker"))
+                        if (item is null && target == "SessionPicker")
                             item = EnumerateAll(root).First(e => e.GetType().Name == "MainPage")
                                 .FindName(target) as Microsoft.UI.Xaml.Controls.Primitives.Selector;
                         if (item is null) throw new InvalidOperationException($"Selection unavailable for {target}");
@@ -1583,7 +1454,7 @@ public static class StartupHook
                         var player = element.MediaPlayer ?? throw new InvalidOperationException("No media player.");
                         var session = player.PlaybackSession;
                         reply.SetResult(new { seconds = session.Position.TotalSeconds,
-                            state = session.PlaybackState.ToString(), duration = session.NaturalDuration.TotalSeconds, nativeBar = element.AreTransportControlsEnabled,
+                            state = session.PlaybackState.ToString(), duration = session.NaturalDuration.TotalSeconds,
                             width = session.NaturalVideoWidth, height = session.NaturalVideoHeight, muted = player.IsMuted });
                     }
                     else if (action == "video-pause-at") {

@@ -6,6 +6,12 @@
     xmlns:local="using:QwenLocalChat_WinUI"
     HorizontalAlignment="Stretch">
     <UserControl.Resources>
+        <Style x:Key="HanhuaEditorialTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Noto Serif SC, SimSun" />
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        </Style>
         <Style x:Key="HanhuaSegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource QuietToolbarButtonStyle}">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="CornerRadius" Value="9" />
@@ -52,6 +58,8 @@
                         <StateTrigger x:Name="WideHanhuaLayout" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
+                        <Setter Target="HanhuaSettingsColumn.Width" Value="346" />
+                        <Setter Target="HanhuaResultColumn.Margin" Value="0,0,20,0" />
                         <Setter Target="HanhuaResultColumn.(Grid.RowSpan)" Value="5" />
                         <Setter Target="HanhuaInputResizeBar.Visibility" Value="Collapsed" />
                         <Setter Target="HanhuaComposerHost.(Grid.Row)" Value="0" />
@@ -120,8 +128,8 @@
                     <Button x:Uid="HanhuaPanelHanhuaErrorDetailsButton" x:Name="HanhuaErrorDetailsButton" Grid.Column="1" Grid.RowSpan="2" AutomationProperties.AutomationId="HanhuaErrorDetailsButton" AutomationProperties.Name="复制完整汉化错误" Content="复制详情" Click="ErrorDetailsButton_Click" Visibility="Collapsed" VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}" />
                 </Grid>
             </local:WorkspaceSurface>
-            <local:WorkspaceSurface x:Uid="HanhuaPanelHanhuaPrimarySurface" x:Name="HanhuaReviewSurface" AutomationProperties.AutomationId="HanhuaPrimarySurface" AutomationProperties.Name="汉化主内容区域" Grid.Row="1" Padding="20,18,20,20"
-                                    Background="{StaticResource WorkspacePanelBrush}" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="1" CornerRadius="16" Style="{StaticResource WorkspaceSurfaceBaseStyle}">
+            <local:WorkspaceSurface x:Uid="HanhuaPanelHanhuaPrimarySurface" AutomationProperties.AutomationId="HanhuaPrimarySurface" AutomationProperties.Name="汉化主内容区域" Grid.Row="1" Padding="20,18,20,20"
+                                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="22" Style="{StaticResource WorkspaceSurfaceBaseStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -154,32 +162,14 @@
                          preview image. It remains the honest state until a source is chosen. -->
                     <local:WorkspaceIntroduction x:Uid="HanhuaPanelHanhuaIntroduction" x:Name="HanhuaIntroduction" Grid.Row="1" Section="原文 / 译文"
                         Heading="选择游戏目录" Description="选好后在这里浏览原文，翻译完成即可逐句校对。" />
-                    <ScrollViewer x:Name="SourceSample" AutomationProperties.AutomationId="HanhuaSourceSample"
-                                  Grid.Row="1" Visibility="Collapsed" HorizontalScrollMode="Disabled"
-                                  VerticalScrollBarVisibility="Auto" Background="{StaticResource WorkspacePanelBrush}">
-                        <StackPanel>
-                        <Grid x:Name="HanhuaReviewColumnHeaders" Background="{StaticResource SurfaceBrush}" CornerRadius="7" Padding="10,10" ColumnSpacing="14" BorderThickness="0,0,0,1" BorderBrush="{StaticResource WorkspaceRuleBrush}" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="36" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="SourceNumberHeader" local:ReadingTypography.InterfaceSize="13" Text="#" Style="{StaticResource ComposerHintTextStyle}" HorizontalAlignment="Center" />
-                            <TextBlock Grid.Column="1" x:Uid="HanhuaPanelSourceOriginalHeader" x:Name="SourceOriginalHeader" Text="原文" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
-                            <TextBlock Grid.Column="2" x:Uid="HanhuaPanelSourceTranslationHeader" x:Name="SourceTranslationHeader" Text="译文" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
-                        </Grid>
-                            <StackPanel x:Name="SourceSampleRows" Spacing="4" />
-                        </StackPanel>
-                    </ScrollViewer>
                     <Grid x:Name="JobLogHeader" Margin="4,0,4,10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon x:Name="JobLogTitleAccent" FontSize="17" Glyph="&#xE8AB;" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
-                            <TextBlock x:Uid="HanhuaPanelJobLogTitle" x:Name="JobLogTitle" Text="原译文校对" Style="{StaticResource StudioSectionTitleStyle}" AutomationProperties.HeadingLevel="Level2" Visibility="Collapsed" />
+                            <Border x:Name="JobLogTitleAccent" Width="3" Height="18" Background="{StaticResource TextSecondaryBrush}" CornerRadius="2" VerticalAlignment="Center" Visibility="Collapsed" />
+                            <TextBlock x:Uid="HanhuaPanelJobLogTitle" x:Name="JobLogTitle" FontSize="17" Text="原译文校对" Style="{StaticResource HanhuaEditorialTitleStyle}" AutomationProperties.HeadingLevel="Level2" Visibility="Collapsed" />
                         </StackPanel>
-                        <TextBlock x:Uid="HanhuaPanelJobLogEmptyLabel" x:Name="JobLogEmptyLabel" Text="原译文校对" Style="{StaticResource StudioSectionTitleStyle}" AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" Visibility="Collapsed" />
-                        <TextBlock x:Name="SourceSampleCount" local:ReadingTypography.InterfaceSize="12" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed"
-                                   Style="{StaticResource ComposerHintTextStyle}"/>
+                        <TextBlock x:Uid="HanhuaPanelJobLogEmptyLabel" x:Name="JobLogEmptyLabel" Text="原译文校对" Style="{StaticResource HanhuaEditorialTitleStyle}" AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" Visibility="Collapsed" />
+                        <TextBlock x:Uid="HanhuaPanelHanhuaReviewColumnsLabel" x:Name="HanhuaReviewColumnsLabel" Grid.Column="1" Text="原文　/　译文" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" />
                         <StackPanel x:Name="HanhuaResultHeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="6">
                             <Button x:Uid="HanhuaPanelHanhuaCompareButton" x:Name="HanhuaCompareButton" AutomationProperties.AutomationId="HanhuaCompareButton" AutomationProperties.Name="对照原图和译图" Content="原译对照" Click="ResultPreviewButton_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" ToolTipService.ToolTip="并排查看当前任务的原图和译图；可点译图气泡直接改译" />
                             <Button x:Uid="HanhuaPanelHanhuaInlineReviewButton" x:Name="HanhuaInlineReviewButton" AutomationProperties.AutomationId="HanhuaInlineReviewButton" AutomationProperties.Name="复核当前汉化结果" Click="ReviewGame_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
@@ -205,26 +195,23 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Grid x:Name="HanhuaFields" Grid.Row="0" Grid.ColumnSpan="2" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" RowSpacing="12">
+                <Grid Grid.Row="0" Grid.ColumnSpan="2" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}" RowSpacing="12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                <StackPanel x:Name="HanhuaInspectorHeader" Grid.Row="0" Spacing="8" Orientation="Horizontal">
-                    <FontIcon FontSize="16" Glyph="&#xE713;" Foreground="{StaticResource AccentBrush}" />
-                    <TextBlock x:Uid="HanhuaPanelInspectorTitle" x:Name="InspectorTitle" Style="{StaticResource StudioSectionTitleStyle}" Text="汉化设置" AutomationProperties.HeadingLevel="Level2" />
+                <StackPanel x:Name="HanhuaInspectorHeader" Grid.Row="0" Spacing="10">
+                    <TextBlock x:Uid="HanhuaPanelInspectorTitle" x:Name="InspectorTitle" FontSize="17" FontWeight="SemiBold" Text="汉化设置" Style="{StaticResource ComposerTitleTextStyle}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Uid="HanhuaPanelHanhuaFolderCaption" x:Name="HanhuaFolderCaption" Text="原文目录" Style="{StaticResource ComposerHintTextStyle}" Margin="0,5,0,0" />
                 </StackPanel>
-                <StackPanel Grid.Row="2" Spacing="8">
-                    <TextBlock x:Uid="HanhuaPanelHanhuaFolderCaption" x:Name="HanhuaFolderCaption" AutomationProperties.AutomationId="HanhuaFolderCaption" Text="原文目录" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" Margin="0,5,0,0" />
-                <Grid ColumnSpacing="0">
+                <Grid Grid.Row="1" ColumnSpacing="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                <Button x:Uid="HanhuaPanelHanhuaPickFolderSurface" x:Name="HanhuaPickFolderSurface" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource WorkspaceRuleBrush}" AutomationProperties.AutomationId="HanhuaPickFolderSurface" AutomationProperties.Name="选择汉化源目录" Click="PickSourceButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" MinHeight="92" Padding="16,10" VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
+                <Button x:Uid="HanhuaPanelHanhuaPickFolderSurface" x:Name="HanhuaPickFolderSurface" AutomationProperties.AutomationId="HanhuaPickFolderSurface" AutomationProperties.Name="选择汉化源目录" Click="PickSourceButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" MinHeight="92" Padding="16,10" VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch">
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -236,62 +223,40 @@
                             <FontIcon x:Name="HanhuaSourceIcon" Glyph="&#xE8B7;" FontSize="14" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <TextBlock x:Uid="HanhuaPanelHanhuaPickFolderLabel" x:Name="HanhuaPickFolderLabel" Grid.Column="1" Text="选择游戏目录" FontFamily="Microsoft YaHei UI" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center" Visibility="Collapsed" x:Name="HanhuaSourceDetails">
-                            <TextBlock x:Name="HanhuaSourceNameText" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxLines="1" />
-                            <Grid ColumnSpacing="2" IsHitTestVisible="False">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="SourcePathEllipsis" Visibility="Collapsed" Text="…" Style="{StaticResource ComposerMetaTextStyle}"/>
-                                <ScrollViewer x:Name="SourcePathViewport" Grid.Column="1" IsTabStop="False" SizeChanged="SourcePathSizeChanged"
-                                              HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
-                                              VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled" ZoomMode="Disabled">
-                                    <TextBlock x:Uid="HanhuaPanelSourcePathText" x:Name="SourcePathText" AutomationProperties.AutomationId="HanhuaSourcePath" AutomationProperties.Name="汉化源目录" Style="{StaticResource ComposerMetaTextStyle}" SizeChanged="SourcePathSizeChanged" TextWrapping="NoWrap" MaxLines="1" />
-                                </ScrollViewer>
-                            </Grid>
-                        </StackPanel>
+                        <TextBlock x:Uid="HanhuaPanelSourcePathText" x:Name="SourcePathText" Grid.Column="2" AutomationProperties.AutomationId="HanhuaSourcePath" AutomationProperties.Name="汉化源目录" Style="{StaticResource ComposerMetaTextStyle}" Visibility="Collapsed" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
                         <FontIcon Grid.Column="3" Glyph="&#xE76C;" FontSize="14" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
                     </Grid>
                 </Button>
                 <Button x:Name="HanhuaAlternateImageSource" Grid.Column="1" Margin="6,0,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="HanhuaAlternateImageSource" Style="{StaticResource ComposerSecondaryButtonStyle}" Click="PickSourceButton_Click" />
                 </Grid>
-                </StackPanel>
-                <StackPanel x:Name="HanhuaInspectorChoices" Grid.Row="1" Spacing="9">
-                    <TextBlock x:Uid="HanhuaPanelInspectorKindLabel" x:Name="InspectorKindLabel" Text="汉化类型" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" />
-                    <Grid ColumnSpacing="6" CornerRadius="11" Padding="3" Background="{StaticResource ChoiceTrackBrush}">
+                <StackPanel x:Name="HanhuaInspectorChoices" Grid.Row="2" Spacing="9">
+                    <TextBlock x:Uid="HanhuaPanelInspectorKindLabel" x:Name="InspectorKindLabel" Text="汉化类型" Style="{StaticResource ComposerHintTextStyle}" />
+                    <Grid ColumnSpacing="6" CornerRadius="11" Padding="3" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Button x:Uid="HanhuaPanelHanhuaGameSegment" x:Name="HanhuaGameSegment" Padding="6,6" ContentTemplate="{StaticResource TranslationModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaGameSegment" Tag="game" Content="游戏文本" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
-                        <Button x:Uid="HanhuaPanelHanhuaImageSegment" x:Name="HanhuaImageSegment" Padding="6,6" ContentTemplate="{StaticResource ImageModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaImageSegment" Grid.Column="1" Tag="image" Content="漫画图片" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
+                        <Button x:Uid="HanhuaPanelHanhuaGameSegment" x:Name="HanhuaGameSegment" AutomationProperties.AutomationId="HanhuaGameSegment" Tag="game" Content="游戏文本" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
+                        <Button x:Uid="HanhuaPanelHanhuaImageSegment" x:Name="HanhuaImageSegment" AutomationProperties.AutomationId="HanhuaImageSegment" Grid.Column="1" Tag="image" Content="漫画图片" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                     </Grid>
-                </StackPanel>
-                <StackPanel x:Name="HanhuaInspectorAdvancedChoices" Grid.Row="3" Spacing="9">
-                    <TextBlock x:Uid="HanhuaPanelInspectorEngineLabel" x:Name="InspectorEngineLabel" Text="翻译引擎" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" Margin="0,5,0,0" />
-                    <Grid ColumnSpacing="6" CornerRadius="11" Padding="3" Background="{StaticResource ChoiceTrackBrush}">
+                    <TextBlock x:Uid="HanhuaPanelInspectorEngineLabel" x:Name="InspectorEngineLabel" Text="翻译引擎" Style="{StaticResource ComposerHintTextStyle}" Margin="0,5,0,0" />
+                    <Grid ColumnSpacing="6" CornerRadius="11" Padding="3" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Button x:Uid="HanhuaPanelHanhuaLocalSegment" x:Name="HanhuaLocalSegment" AutomationProperties.AutomationId="HanhuaLocalSegment" Tag="local" Content="本机" Click="EngineSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                         <Button x:Uid="HanhuaPanelHanhuaCloudSegment" x:Name="HanhuaCloudSegment" AutomationProperties.AutomationId="HanhuaCloudSegment" Grid.Column="1" Tag="aliyun" Content="云端" Click="EngineSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                     </Grid>
-                    <TextBlock x:Uid="HanhuaPanelInspectorGlossaryLabel" x:Name="InspectorGlossaryLabel" Text="术语表" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" />
-                    <Button x:Uid="HanhuaPanelHanhuaGlossaryQuickButton" x:Name="HanhuaGlossaryQuickButton" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource WorkspaceRuleBrush}" HorizontalAlignment="Stretch" Padding="12,7" AutomationProperties.AutomationId="HanhuaGlossaryQuickButton" AutomationProperties.Name="编辑本任务术语表" Content="编辑本任务术语表" Click="HanhuaGlossaryButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" HorizontalContentAlignment="Left">
-                        <Button.ContentTemplate><DataTemplate><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8A5;" FontSize="14" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding}" VerticalAlignment="Center" />
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" />
-                        </Grid></DataTemplate></Button.ContentTemplate>
-                    </Button>
+                    <TextBlock x:Uid="HanhuaPanelInspectorGlossaryLabel" x:Name="InspectorGlossaryLabel" Text="术语表" Style="{StaticResource ComposerHintTextStyle}" />
+                    <Button x:Uid="HanhuaPanelHanhuaGlossaryQuickButton" x:Name="HanhuaGlossaryQuickButton" HorizontalAlignment="Stretch" Padding="12,7" AutomationProperties.AutomationId="HanhuaGlossaryQuickButton" AutomationProperties.Name="编辑本任务术语表" Content="编辑本任务术语表" Click="HanhuaGlossaryButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" HorizontalContentAlignment="Left" />
                 </StackPanel>
                     <!-- Existing selectors remain the data source for saved sessions and compact layouts. -->
-                    <StackPanel x:Name="CompactHanhuaOptions" Orientation="Horizontal" Spacing="5" Grid.Row="1" Visibility="Collapsed">
+                    <StackPanel x:Name="CompactHanhuaOptions" Orientation="Horizontal" Spacing="5" Grid.Row="2" Visibility="Collapsed">
                         <ComboBox x:Uid="HanhuaPanelKindBox" x:Name="KindBox" AutomationProperties.AutomationId="HanhuaKind" AutomationProperties.Name="汉化种类" MinWidth="112" SelectionChanged="KindBox_SelectionChanged">
                             <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemGameText" x:Name="GameTextKind" Content="游戏文本" Tag="game" />
                             <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemImageTranslation" x:Name="ImageKind" Content="漫画图片" Tag="image" />
                         </ComboBox>
-                    </StackPanel>
-                    <StackPanel x:Name="CompactHanhuaEngineOptions" Orientation="Horizontal" Spacing="5" Grid.Row="3" Visibility="Collapsed">
                         <ComboBox x:Uid="HanhuaPanelEngineBox" x:Name="EngineBox" AutomationProperties.AutomationId="HanhuaEngine" AutomationProperties.Name="汉化引擎" MinWidth="112" SelectionChanged="EngineBox_SelectionChanged">
                             <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemLocal" Content="本机" Tag="local" />
                             <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemCloud" Content="云端" Tag="aliyun" />
                         </ComboBox>
                     </StackPanel>
-                <Border x:Name="DuplicateConfirmBar" Grid.Row="4" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,6,0,0" Padding="10,8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
+                <Border x:Name="DuplicateConfirmBar" Grid.Row="3" Grid.ColumnSpan="2" Visibility="Collapsed" Margin="0,6,0,0" Padding="10,8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
                         <Grid x:Name="DuplicateConfirmGrid" ColumnSpacing="8" RowSpacing="8">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -338,16 +303,7 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <Button x:Uid="HanhuaPanelComposerStartButton" x:Name="ComposerStartButton" CornerRadius="12" Grid.Column="1" AutomationProperties.AutomationId="HanhuaComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource WorkspacePrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
-                            <Button.Resources>
-                                <DataTemplate x:Key="TranslateAction">
-                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
-                                        <TextBlock Text="{Binding}" FontWeight="SemiBold" />
-                                        <FontIcon Glyph="&#xE72A;" FontSize="14" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </Button.Resources>
-                        </Button>
+                        <Button x:Uid="HanhuaPanelComposerStartButton" x:Name="ComposerStartButton" CornerRadius="12" Grid.Column="1" AutomationProperties.AutomationId="HanhuaComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource WorkspacePrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                     </Grid>
                 </Grid>
                 </Grid>
@@ -390,57 +346,52 @@
                 </StackPanel>
             </Grid>
         </local:WorkspaceSurface>
-                <Grid x:Name="GlossaryBackdrop" Canvas.ZIndex="3" Grid.RowSpan="5" Grid.ColumnSpan="2"
-                      Background="Transparent" Visibility="Collapsed" Tapped="GlossaryBackdrop_Tapped" />
-                <Border x:Name="HanhuaGlossaryEditor" Canvas.ZIndex="4" Grid.Row="0" Grid.RowSpan="5"
-                        TabFocusNavigation="Cycle" KeyDown="Glossary_KeyDown" MaxHeight="580" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="620" Visibility="Collapsed" Margin="4" Padding="8"
+                <Border x:Name="HanhuaGlossaryEditor" Canvas.ZIndex="4" Grid.Row="0" Grid.RowSpan="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="620" Visibility="Collapsed" Margin="4" Padding="8"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="10">
-                    <Grid RowDefinitions="Auto,*" RowSpacing="8">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                            <TextBlock x:Uid="HanhuaPanelTextBlockThisTaskSGlossary" VerticalAlignment="Center" Margin="0,0,32,0"
-                                       Text="本任务术语表" TextWrapping="Wrap" Style="{StaticResource ComposerTitleTextStyle}" />
-                            <local:FloatingPanel PositionKey="task-glossary" />
+                    <ScrollViewer Style="{StaticResource FormScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="4">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBlock x:Uid="HanhuaPanelTextBlockThisTaskSGlossary" Text="本任务术语表" Style="{StaticResource ComposerTitleTextStyle}" />
                             <Button x:Uid="HanhuaPanelHanhuaGlossaryCloseButton" Grid.Column="1" Content="关闭" Click="HanhuaGlossaryButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossaryClose" />
                         </Grid>
-                        <ScrollViewer Grid.Row="1" Style="{StaticResource FormScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="4">
-                            <TextBlock x:Uid="HanhuaPanelTextBlockOneEntryPerLineSourceFixed" Text="每行写“原文 = 固定译名”。只随当前汉化任务保存，并会传给本机或云端翻译。" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
-                            <TextBox x:Uid="HanhuaPanelHanhuaGlossarySearchBox" x:Name="HanhuaGlossarySearchBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" PlaceholderText="搜索原文或译名" TextChanged="HanhuaGlossarySearchBox_TextChanged"
-                                     AutomationProperties.AutomationId="HanhuaGlossarySearch" AutomationProperties.Name="搜索本任务术语表" />
-                            <ListView x:Uid="HanhuaPanelHanhuaGlossaryList" x:Name="HanhuaGlossaryList" MinHeight="54" MaxHeight="72" SelectionChanged="HanhuaGlossaryList_SelectionChanged"
-                                      AutomationProperties.AutomationId="HanhuaGlossaryList" AutomationProperties.Name="术语条目">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="local:GlossaryEntryView">
-                                        <Grid Padding="6,3" ColumnSpacing="6">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="{x:Bind Display}" local:ReadingTypography.InterfaceSize="14" TextWrapping="Wrap" />
-                                            <TextBlock Grid.Column="1" x:Uid="HanhuaGlossaryDuplicate" Text="重复" Visibility="{x:Bind NoticeVisibility}" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                            <Grid ColumnSpacing="6">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBox x:Uid="HanhuaPanelHanhuaGlossarySourceBox" x:Name="HanhuaGlossarySourceBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" Header="原文" PlaceholderText="原文" AutomationProperties.AutomationId="HanhuaGlossarySource" />
-                                <TextBox x:Uid="HanhuaPanelHanhuaGlossaryTranslationBox" x:Name="HanhuaGlossaryTranslationBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" Grid.Column="1" Header="译名" PlaceholderText="固定译名" AutomationProperties.AutomationId="HanhuaGlossaryTranslation" />
-                                <Button x:Uid="HanhuaPanelHanhuaGlossarySaveEntryButton" x:Name="HanhuaGlossarySaveEntryButton" Grid.Column="2" Content="保存条目" Click="HanhuaGlossarySaveEntryButton_Click" Style="{StaticResource CompactPrimaryButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossarySaveEntry" />
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Uid="HanhuaPanelHanhuaGlossaryNewEntryButton" x:Name="HanhuaGlossaryNewEntryButton" Content="新建条目" Click="HanhuaGlossaryNewEntryButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossaryNewEntry" />
-                                <Button x:Uid="HanhuaPanelHanhuaGlossaryDeleteEntryButton" x:Name="HanhuaGlossaryDeleteEntryButton" Content="删除条目" Click="HanhuaGlossaryDeleteEntryButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossaryDeleteEntry" />
-                                <TextBlock x:Name="HanhuaGlossaryEntryStatus" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <TextBlock x:Uid="HanhuaPanelHanhuaGlossaryBulkTextLabel" x:Name="HanhuaGlossaryBulkTextLabel" Text="批量文本（兼容原格式）" Style="{StaticResource ComposerHintTextStyle}" />
-                            <TextBox x:Uid="HanhuaPanelHanhuaGlossaryBox" x:Name="HanhuaGlossaryBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="92"
-                                     PlaceholderText="例：アリス = 爱丽丝" TextChanged="HanhuaGlossaryBox_TextChanged"
-                                     AutomationProperties.AutomationId="HanhuaGlossaryText" AutomationProperties.Name="本任务术语表内容" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Uid="HanhuaPanelImportHanhuaGlossaryButton" Content="导入文本" Click="ImportHanhuaGlossaryButton_Click" Style="{StaticResource ToolbarButtonStyle}"
-                                        AutomationProperties.AutomationId="ImportHanhuaGlossaryButton" AutomationProperties.Name="导入术语表文本" />
-                            </StackPanel>
+                        <TextBlock x:Uid="HanhuaPanelTextBlockOneEntryPerLineSourceFixed" Text="每行写“原文 = 固定译名”。只随当前汉化任务保存，并会传给本机或云端翻译。" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
+                        <TextBox x:Uid="HanhuaPanelHanhuaGlossarySearchBox" x:Name="HanhuaGlossarySearchBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" PlaceholderText="搜索原文或译名" TextChanged="HanhuaGlossarySearchBox_TextChanged"
+                                 AutomationProperties.AutomationId="HanhuaGlossarySearch" AutomationProperties.Name="搜索本任务术语表" />
+                        <ListView x:Uid="HanhuaPanelHanhuaGlossaryList" x:Name="HanhuaGlossaryList" MinHeight="54" MaxHeight="72" SelectionChanged="HanhuaGlossaryList_SelectionChanged"
+                                  AutomationProperties.AutomationId="HanhuaGlossaryList" AutomationProperties.Name="术语条目">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:GlossaryEntryView">
+                                    <Grid Padding="6,3" ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Display}" local:ReadingTypography.InterfaceSize="14" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="1" x:Uid="HanhuaGlossaryDuplicate" Text="重复" Visibility="{x:Bind NoticeVisibility}" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBox x:Uid="HanhuaPanelHanhuaGlossarySourceBox" x:Name="HanhuaGlossarySourceBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" Header="原文" PlaceholderText="原文" AutomationProperties.AutomationId="HanhuaGlossarySource" />
+                            <TextBox x:Uid="HanhuaPanelHanhuaGlossaryTranslationBox" x:Name="HanhuaGlossaryTranslationBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" Grid.Column="1" Header="译名" PlaceholderText="固定译名" AutomationProperties.AutomationId="HanhuaGlossaryTranslation" />
+                            <Button x:Uid="HanhuaPanelHanhuaGlossarySaveEntryButton" x:Name="HanhuaGlossarySaveEntryButton" Grid.Column="2" Content="保存条目" Click="HanhuaGlossarySaveEntryButton_Click" Style="{StaticResource CompactPrimaryButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossarySaveEntry" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Uid="HanhuaPanelHanhuaGlossaryNewEntryButton" x:Name="HanhuaGlossaryNewEntryButton" Content="新建条目" Click="HanhuaGlossaryNewEntryButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossaryNewEntry" />
+                            <Button x:Uid="HanhuaPanelHanhuaGlossaryDeleteEntryButton" x:Name="HanhuaGlossaryDeleteEntryButton" Content="删除条目" Click="HanhuaGlossaryDeleteEntryButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="HanhuaGlossaryDeleteEntry" />
+                            <TextBlock x:Name="HanhuaGlossaryEntryStatus" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
-                        </ScrollViewer>
-                    </Grid>
+                        <TextBlock x:Uid="HanhuaPanelHanhuaGlossaryBulkTextLabel" x:Name="HanhuaGlossaryBulkTextLabel" Text="批量文本（兼容原格式）" Style="{StaticResource ComposerHintTextStyle}" />
+                        <TextBox x:Uid="HanhuaPanelHanhuaGlossaryBox" x:Name="HanhuaGlossaryBox" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Style="{StaticResource GlossaryInputStyle}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="92"
+                                 PlaceholderText="例：アリス = 爱丽丝" TextChanged="HanhuaGlossaryBox_TextChanged"
+                                 AutomationProperties.AutomationId="HanhuaGlossaryText" AutomationProperties.Name="本任务术语表内容" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Uid="HanhuaPanelImportHanhuaGlossaryButton" Content="导入文本" Click="ImportHanhuaGlossaryButton_Click" Style="{StaticResource ToolbarButtonStyle}"
+                                    AutomationProperties.AutomationId="ImportHanhuaGlossaryButton" AutomationProperties.Name="导入术语表文本" />
+                            <Button x:Uid="HanhuaPanelButtonCollapse" AutomationProperties.AutomationId="CloseHanhuaGlossary" Content="收起" Click="HanhuaGlossaryButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                    </ScrollViewer>
                 </Border>
     </Grid>
 </UserControl>

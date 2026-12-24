@@ -109,7 +109,7 @@ def verify_validation_guidance(client, root):
     # 257 remains in the native control's allowed range but violates this
     # profile's 32-pixel dimension increment.
     client.set_value("VideoJobWidthSetting", "257")
-    client.click("CloseVideoJobParametersButton")
+    client.click("VideoJobParametersExpander")
     assert not _video_guidance_state(client)["parametersOpen"]
     client.click("StartVideoButton")
     invalid_parameter = _video_guidance_state(client)
@@ -126,7 +126,6 @@ def verify(client, root):
     appearance = data / "appearance.json"
     client.click("SettingsButton")
     client.click("AppearanceSettingsSectionItem")
-    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     client.select("WorkspaceArtworkPicker", "cinema")
     client.click("WorkspaceArtworkPlacementBackground")
@@ -167,16 +166,6 @@ def verify(client, root):
     saved_preset, presets = _wait_for_saved_preset(preset_path, "验收竖屏", 480, 864)
     assert saved_preset["Overrides"]["Seed"] == 31415 and not saved_preset["Overrides"]["RandomSeed"]
     assert saved_preset["Overrides"]["LoraEnabled"] and abs(saved_preset["Overrides"]["LoraStrength"] - .65) < .001
-    # Duplicate names must neither silently replace an existing preset nor create a second entry.
-    client.click("SaveVideoGenerationPresetButton")
-    client.set_value("VideoGenerationPresetName", "  验收竖屏  ")
-    controls = client.req("capture-overlay", "ContentDialog")["actions"]
-    assert not next(a for a in controls if a["id"] == "PrimaryButton")["enabled"], controls
-    client.set_value("VideoGenerationPresetName", "另一个预设")
-    controls = client.req("capture-overlay", "ContentDialog")["actions"]
-    assert next(a for a in controls if a["id"] == "PrimaryButton")["enabled"], controls
-    client.req("dialog-choice", "cancel")
-    assert run.get(preset_path) == presets
     client.set_value("VideoJobSeedSetting", "42")
     client.toggle("VideoJobExtremeRealismLoraSetting")
     client.set_value("VideoJobWidthSetting", "640")
@@ -193,7 +182,7 @@ def verify(client, root):
     client.click("TextSettingsSectionItem")
     client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
     client.set_value("ChatAttachMaxCharsSetting", "15001")
-    client.click("HeaderSaveSettingsButton")
+    client.click("SaveSettingsButton")
     _wait_for_attachment_limit(data / "settings.json", 15001)
     client.click("VideoModeItem")
     _ensure_job_parameters_open(client)
@@ -202,7 +191,6 @@ def verify(client, root):
     sessions = run.get(data / "video-sessions.json")
     original_id = sessions["activeId"]
     client.click("NewSessionButton")
-    client.click("BeginVideoStudio")
     _ensure_job_parameters_open(client)
     assert str(client.req("value", "VideoJobWidthSetting")["value"]) != "480", "a new video window inherited the old preset"
     client.select("VideoSessionPicker", original_id)

@@ -12,7 +12,6 @@ const fields = new Set([
   "context_size", "gpu_layers", "parallel_slots", "reasoning_enabled", "use_jinja",
   "startup_timeout_seconds", "auto_start_on_demand", "runtime_flags",
 ]);
-const runtimePathOptions = new Set(["--mmproj", "--lora"]);
 
 function sorted(value) {
   if (Array.isArray(value)) return value.map(sorted);
@@ -50,9 +49,7 @@ function validateRuntimeFlags(value) {
   const integerOptions = new Map([
     ["-b", 1], ["-ub", 1], ["-t", 1], ["-tb", 1],
     ["--n-cpu-moe", 0], ["--cache-ram", 0], ["--ctx-checkpoints", 0],
-    ["--image-min-tokens", 1], ["--image-max-tokens", 1],
   ]);
-  const configuredPaths = [];
   const seen = new Set();
   for (let index = 0; index < value.length; index += 1) {
     const option = value[index];
@@ -67,23 +64,7 @@ function validateRuntimeFlags(value) {
     }
     if (integerOptions.has(option) && /^(0|[1-9]\d*)$/.test(argument) && Number(argument) >= integerOptions.get(option) && Number(argument) <= 32768) continue;
     if (integerOptions.has(option)) throw new Error(`model-service runtime_flags ${option} has an invalid integer value`);
-    if (runtimePathOptions.has(option)) {
-      if (!argument.trim()) throw new Error(`model-service runtime_flags ${option} requires a non-empty path`);
-      configuredPaths.push({ option, value: argument });
-      continue;
-    }
     throw new Error(`model-service runtime_flags has unsupported option: ${option}`);
-  }
-  return configuredPaths;
-}
-
-async function requireReadableFile(target, label) {
-  try {
-    const info = await fsp.stat(target);
-    if (!info.isFile()) throw new Error("not a file");
-    await fsp.access(target, fs.constants.R_OK);
-  } catch {
-    throw new Error(`${label} must be a readable regular file: ${target}`);
   }
 }
 
@@ -104,16 +85,12 @@ export async function validateModelServiceConfig(config, root, { checkFiles = tr
   if (typeof config.use_jinja !== "boolean") throw new Error("model-service use_jinja must be boolean");
   if (!integerInRange(config.startup_timeout_seconds, 30, 600)) throw new Error("model-service startup_timeout_seconds must be between 30 and 600");
   if (typeof config.auto_start_on_demand !== "boolean") throw new Error("model-service auto_start_on_demand must be boolean");
-  const runtimePaths = config.runtime_flags === undefined ? [] : validateRuntimeFlags(config.runtime_flags);
+  if (config.runtime_flags !== undefined) validateRuntimeFlags(config.runtime_flags);
   if (checkFiles) {
     const server = resolveConfiguredPath(root, config.server_executable);
     const model = resolveConfiguredPath(root, config.model_path);
-    await requireReadableFile(server, "local LLM server");
-    await requireReadableFile(model, "local LLM model");
-    for (const { option, value } of runtimePaths) {
-      const configuredPath = resolveConfiguredPath(root, value);
-      await requireReadableFile(configuredPath, `local runtime file for ${option}`);
-    }
+    await fsp.access(server, fs.constants.R_OK).catch(() => { throw new Error(`missing local LLM server: ${server}`); });
+    await fsp.access(model, fs.constants.R_OK).catch(() => { throw new Error(`missing local LLM model: ${model}`); });
   }
   return config;
 }
@@ -152,11 +129,7 @@ export function buildLaunchArguments(config, root) {
   if (config.use_jinja) args.push("--jinja");
   args.push("--parallel", String(config.parallel_slots));
   if (config.parallel_slots > 1) args.push("--kv-unified");
-  const runtimeFlags = [...(config.runtime_flags ?? EIGHT_GB_RUNTIME_FLAGS)];
-  for (let index = 0; index < runtimeFlags.length - 1; index += 1) {
-    if (runtimePathOptions.has(runtimeFlags[index])) runtimeFlags[index + 1] = resolveConfiguredPath(root, runtimeFlags[index + 1]);
-  }
-  args.push(...runtimeFlags);
+  args.push(...(config.runtime_flags ?? EIGHT_GB_RUNTIME_FLAGS));
   return args;
 }
 
@@ -364,14 +337,14 @@ function pathHash(value) {
   return crypto.createHash("sha256").update(path.resolve(value).toUpperCase(), "utf8").digest("hex");
 }
 
-export async function appendLifecycleEvent({ root, config, configSha256: digest, client = "memos-codex", action, reason, result, pid = null, errorCode = null }) {
+export async function appendLifecycleEvent({ root, config, configSha256: digest, action, reason, result, pid = null, errorCode = null }) {
   const logPath = path.join(root, "runtime", "logs", "model-service-lifecycle.jsonl");
   await fsp.mkdir(path.dirname(logPath), { recursive: true });
   const record = {
     schema_version: 1,
     event_id: crypto.randomUUID().replaceAll("-", ""),
     timestamp: new Date().toISOString(),
-    client, client_pid: process.pid,
+    client: "memos-codex",
     action,
     reason,
     result,
@@ -385,14 +358,14 @@ export async function appendLifecycleEvent({ root, config, configSha256: digest,
   await fsp.appendFile(logPath, `${JSON.stringify(record)}\n`, "utf8");
 }
 
-export async function spawnModelProcess(config, root, { detached = false } = {}) {
+export async function spawnModelProcess(config, root) {
   const executable = resolveConfiguredPath(root, config.server_executable);
   const logPath = path.join(root, "runtime", "logs", "llama-server.log");
   await fsp.mkdir(path.dirname(logPath), { recursive: true });
   const logHandle = fs.openSync(logPath, "a");
   try {
     return spawn(executable, buildLaunchArguments(config, root), {
-      cwd: path.dirname(executable), detached,
+      cwd: path.dirname(executable),
       windowsHide: true,
       stdio: ["ignore", logHandle, logHandle],
     });
@@ -405,15 +378,14 @@ export async function ensureModelService({ root, reason, ownerClient = "memos-co
   const loadConfig = dependencies.loadConfig ?? (() => loadModelServiceConfig({ root }));
   const probe = dependencies.probe ?? ((config) => probeModelService(config, root));
   const spawnModel = dependencies.spawnModel ?? ((config) => spawnModelProcess(config, root));
-  const appendEvent = dependencies.appendEvent ?? ((event) => appendLifecycleEvent({ root, client: ownerClient, ...event }));
+  const appendEvent = dependencies.appendEvent ?? ((event) => appendLifecycleEvent({ root, ...event }));
   let loaded = await loadConfig();
   let state = await probe(loaded.config);
   if (state.identity === "mismatch") throw new ModelServiceError(state.errorCode ?? "service_identity_mismatch", "healthy local model service identity does not match shared config");
-  const reuse = async () => {
+  if (state.healthy) {
     await appendEvent({ ...loaded, action: "reuse", reason, result: state.identity === "partial" ? "partial" : "success", pid: state.pid });
     return { reused: true, pid: state.pid, identity: state.identity, config: loaded.config, configSha256: loaded.configSha256 };
-  };
-  if (state.healthy) return reuse();
+  }
   if (!loaded.config.auto_start_on_demand) throw new ModelServiceError("auto_start_disabled", "shared config disables on-demand model startup");
 
   const lockPath = path.join(root, "runtime", "locks", "model-service-start.lock");
@@ -428,17 +400,16 @@ export async function ensureModelService({ root, reason, ownerClient = "memos-co
   if (lease === null) {
     state = await probe(loaded.config);
     if (!state.healthy || state.identity === "mismatch") throw new ModelServiceError("service_identity_mismatch", "service became healthy but identity validation failed");
-    return await reuse();
+    return { reused: true, pid: state.pid, identity: state.identity, config: loaded.config, configSha256: loaded.configSha256 };
   }
 
   try {
     loaded = await loadConfig();
     state = await probe(loaded.config);
     if (state.identity === "mismatch") throw new ModelServiceError(state.errorCode ?? "service_identity_mismatch", "healthy local model service identity does not match shared config after lock acquisition");
-    if (state.healthy) return await reuse();
+    if (state.healthy) return { reused: true, pid: state.pid, identity: state.identity, config: loaded.config, configSha256: loaded.configSha256 };
     if (!loaded.config.auto_start_on_demand) throw new ModelServiceError("auto_start_disabled", "shared config disables on-demand model startup");
     if (state.portOccupied) throw new ModelServiceError("port_occupied", `port ${loaded.config.port} became occupied before model startup`);
-    const launchedAt = Date.now();
     const child = await spawnModel(loaded.config);
     const deadline = Date.now() + loaded.config.startup_timeout_seconds * 1000;
     while (Date.now() < deadline) {
@@ -447,7 +418,7 @@ export async function ensureModelService({ root, reason, ownerClient = "memos-co
       if (state.identity === "mismatch") throw new ModelServiceError(state.errorCode ?? "service_identity_mismatch", "started service identity does not match shared config");
       if (state.healthy) {
         await appendEvent({ ...loaded, action: "start", reason, result: state.identity === "partial" ? "partial" : "success", pid: child?.pid ?? state.pid });
-        return { reused: false, pid: child?.pid ?? state.pid, identity: state.identity, child, launchedAt, config: loaded.config, configSha256: loaded.configSha256 };
+        return { reused: false, pid: child?.pid ?? state.pid, identity: state.identity, child, config: loaded.config, configSha256: loaded.configSha256 };
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }

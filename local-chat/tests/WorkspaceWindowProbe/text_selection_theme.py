@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 import run
-from footer_actions import reveal_preset
+from style_library import reveal_preset
 
 
 INPUT = "MessageInput"

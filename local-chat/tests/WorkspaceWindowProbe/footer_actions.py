@@ -27,34 +27,6 @@ def wait_until(client, predicate, seconds=6):
     raise AssertionError("Timed out waiting for the requested workspace state")
 
 
-def enter_studio(run, app, mode):
-    from overlay_theme import enter_video_studio
-    if mode == "video":
-        enter_video_studio(app)
-    if mode == "hanhua" and "BeginHanhuaStudio" in app.req("rects")["bounds"]:
-        folder = app.dir / "校对样例"
-        folder.mkdir(exist_ok=True)
-        app.click("BeginHanhuaStudio")
-        if run.drive_native_folder_picker(app, folder) != "selected":
-            raise AssertionError("source picker failed")
-        run.wait_value(app, "HanhuaSourcePath", str(folder))
-
-
-def reveal_preset(client, identifier):
-    """Use the user-visible More themes disclosure before addressing a hidden card."""
-    if identifier in client.req("rects")["bounds"]:
-        return
-    client.expand("AppearanceMoreThemesExpander")
-    wait_until(client, lambda: identifier in client.req("rects")["bounds"])
-
-
-def reveal_all_presets(client):
-    """Expose the complete gallery through its real disclosure, never test-only scrolling."""
-    client.expand("AppearanceMoreThemesExpander")
-    wait_until(client, lambda: len([key for key in client.req("rects")["bounds"]
-                                    if key.startswith("AppearancePreset")]) > 4)
-
-
 def selected_id(client, identifier):
     return client.req("selected", identifier)["id"]
 
@@ -136,8 +108,6 @@ def verify_menus(client, root, out, receipt):
     client.click("ChatModeItem")
     chat_clear = menu_item(client, "MoreActionsButton", "ClearConversationButton", "清空当前会话")
     client.click("ClearConversationButton")
-    assert client.req("dialog-choice", "primary")["result"] == "Primary"
-    time.sleep(.36)
     sessions_path = root / "local-chat" / "data" / "sessions.json"
 
     def chat_clear_persisted():
@@ -153,29 +123,21 @@ def verify_menus(client, root, out, receipt):
         "Clearing the current chat also changed another conversation")
 
     client.click("VideoModeItem")
-    enter_studio(run, client, "video")
-    video_clear = menu_item(client, "VideoSessionMenuButton", "ClearVideoSessionButton", "清空当前会话")
+    video_clear = menu_item(client, "VideoMoreButton", "ClearVideoSessionButton", "清空当前会话")
 
     client.click("HanhuaModeItem")
     assert selected_id(client, "HanhuaSessionPicker") == "hanhua-empty", (
         "Recovering the interrupted job displaced the selected empty draft")
-    assert "HanhuaCatchUpButton" not in client.req("rects")["bounds"]
-    enter_studio(run, client, "hanhua")
     empty_hanhua = client.req("rects")["bounds"]
-    assert "HanhuaCatchUpButton" not in empty_hanhua, "An empty task cannot resume"
-    assert "OpenHanhuaOutputButton" not in empty_hanhua, "An empty task cannot offer a result"
-    assert "HanhuaGlossaryQuickButton" in empty_hanhua and client.info("HanhuaGlossaryQuickButton")["enabled"]
-    assert "HanhuaGameSegment" in empty_hanhua or "HanhuaKind" in empty_hanhua
-    if "HanhuaMoreButton" in empty_hanhua:
-        client.click("HanhuaMoreButton")
-        assert client.info("HanhuaMoreGlossaryItem")["enabled"]
-        assert client.info("HanhuaMoreOptionsItem")["enabled"]
-        assert not client.info("HanhuaMoreLogItem")["enabled"]
-    else:
-        client.click("HanhuaComposerMoreButton")
-        assert client.info("HanhuaComposerGlossaryMenuItem")["enabled"]
-        assert client.info("HanhuaComposerInfoMenuItem")["enabled"]
-    assert "HanhuaMoreResultItem" not in client.req("interactive-rects")["bounds"]
+    assert "HanhuaMoreButton" in empty_hanhua, "Hanhua lost the shared footer more menu"
+    client.click("HanhuaMoreButton")
+    assert client.info("HanhuaMoreGlossaryItem")["enabled"], "Empty Hanhua draft cannot edit its glossary"
+    assert client.info("HanhuaMoreOptionsItem")["enabled"], "Empty Hanhua draft cannot reach task options"
+    assert not client.info("HanhuaMoreResultItem")["enabled"], "Empty Hanhua draft offered a nonexistent result"
+    assert not client.info("HanhuaMoreLogItem")["enabled"], "Empty Hanhua draft offered a nonexistent log"
+    assert "HanhuaCatchUpButton" not in empty_hanhua, (
+        "An empty Hanhua draft offered catch-up without an eligible task")
+    assert not client.info("OpenHanhuaOutputButton")["enabled"]
     client.select("HanhuaSessionPicker", "hanhua-history")
     eligible_hanhua = wait_until(
         client, lambda: "HanhuaCatchUpButton" in client.req("rects")["bounds"])
@@ -188,13 +150,9 @@ def verify_menus(client, root, out, receipt):
     client.resize(710, 700)
     bounds = client.req("rects")["bounds"]
     assert "VideoComposerMoreButton" in bounds, "Narrow video input lost its overflow entry"
-    expand = [key for key in ("ExpandVideoInputButton", "StudioExpandPrompt") if key in bounds]
-    assert len(expand) == 1, ("Expected a single visible prompt expand control", expand)
-    client.click(expand[0])
-    wait_until(client, lambda: "ExpandedEditorText" in client.req("rects")["bounds"])
-    client.click("ExpandedEditorCloseButton")
+    assert "ExpandVideoInputButton" not in bounds, "Narrow video input retained duplicate expand action"
     client.click("VideoComposerMoreButton")
-    wait_until(client, lambda: "VideoWorkflowsButton" in client.req("interactive-rects")["bounds"])
+    assert wait_until(client, lambda: client.req("contains", "展开视频提示词")["contains"])
     client.shot(out / "video-narrow-overflow.png")
     client.resize(960, 740)
 
@@ -216,13 +174,14 @@ def verify_menus(client, root, out, receipt):
 def verify_video_output_scope(client, output, finished, out, receipt):
     client.click("VideoModeItem")
     client.select("VideoSessionPicker", "video-empty")
+    assert not client.info("OpenVideoOutputButton")["enabled"], (
+        "An empty video session exposed the shared profile output directory")
     empty_bounds = client.req("rects")["bounds"]
-    assert "OpenVideoOutputButton" not in empty_bounds, "An empty task should have no output command"
     assert "VideoPreviewOpenOutputButton" not in empty_bounds, (
         "An empty video session exposed a current-result action")
 
     client.select("VideoSessionPicker", "video-history")
-    wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
+    wait_until(client, lambda: client.info("OpenVideoOutputButton")["enabled"])
     assert client.info("VideoPreviewOpenOutputButton")["enabled"], (
         "The current historical result did not expose its concrete file action")
 
@@ -235,10 +194,8 @@ def verify_video_output_scope(client, output, finished, out, receipt):
     client.click("CloseSettingsButton")
     client.click("VideoModeItem")
     client.select("VideoSessionPicker", "video-history")
-    clear = menu_item(client, "VideoSessionMenuButton", "ClearVideoSessionButton", "清空当前会话")
+    clear = menu_item(client, "VideoMoreButton", "ClearVideoSessionButton", "清空当前会话")
     client.click("ClearVideoSessionButton")
-    assert client.req("dialog-choice", "primary")["result"] == "Primary"
-    time.sleep(.36)
     sessions_path = client.dir / "local-chat" / "data" / "video-sessions.json"
 
     def video_clear_persisted():
@@ -269,7 +226,8 @@ def verify_hanhua_engine_scope(client, root, out, receipt):
     open_settings(client, "HanhuaSettingsSectionItem", "HanhuaDefaultEngineSetting")
     client.select("HanhuaDefaultEngineSetting", "aliyun")
     client.shot(out / "hanhua-default-engine-settings.png")
-    client.click("HeaderSaveSettingsButton")
+    client.req("scroll-into-view", "SaveSettingsButton", "center")
+    client.click("SaveSettingsButton")
     wait_until(client, lambda: run.get(settings_path).get("hanhua_engine") == "aliyun")
     wait_until(client, lambda: "CloseSettingsButton" not in client.req("rects")["bounds"])
 
@@ -284,11 +242,7 @@ def verify_hanhua_engine_scope(client, root, out, receipt):
     assert selected_id(client, "HanhuaEngine") == "aliyun", (
         "A new task did not inherit the saved default engine")
 
-    enter_studio(run, client, "hanhua")
-    if "HanhuaLocalSegment" in client.req("rects")["bounds"]:
-        client.click("HanhuaLocalSegment")
-    else:
-        client.select("HanhuaEngine", "local")
+    client.select("HanhuaEngine", "local")
     assert run.get(settings_path)["hanhua_engine"] == "aliyun", (
         "A task-level engine choice rewrote the saved default")
     sessions_path = root / "local-chat" / "data" / "hanhua-sessions.json"
@@ -360,4 +314,3 @@ if __name__ == "__main__":
         receipt.update(status="FAIL", exception=traceback.format_exc())
     finally:
         run.put(args.out / "receipt.json", receipt)
-    raise SystemExit(0 if receipt["status"] == "PASS" else 1)

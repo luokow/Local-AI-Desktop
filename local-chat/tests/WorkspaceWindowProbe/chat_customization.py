@@ -30,7 +30,11 @@ def _starter_prompt(client):
 
 
 def _open_instruction(client):
-    client.click("ChatInstructionButton")
+    if "ChatInstructionButton" in client.req("rects")["bounds"]:
+        client.click("ChatInstructionButton")
+    else:
+        client.click("ChatComposerMoreButton")
+        client.click("ChatComposerInstructionMenuItem")
 
 
 def verify(client, root):
@@ -78,17 +82,7 @@ def verify(client, root):
     preset_id = next(item["Id"] for item in run.get(presets_path) if item["Name"] == "原文待办")
     client.select("ChatInstructionPresetPicker", preset_id)
     client.click("DeleteChatInstructionPresetButton")
-    assert client.req("dialog-choice", "cancel")["result"] == "None"
-    time.sleep(.32)
-    assert any(item["Id"] == preset_id for item in run.get(presets_path))
-    if "ChatInstructionPresetPicker" not in client.req("interactive-rects")["bounds"]:
-        _open_instruction(client)
-    client.select("ChatInstructionPresetPicker", preset_id)
-    client.click("DeleteChatInstructionPresetButton")
-    assert client.req("dialog-choice", "primary")["result"] == "Primary"
     _wait(lambda: all(item["Name"] != "原文待办" for item in run.get(presets_path)))
-    if "ChatInstructionSetting" not in client.req("interactive-rects")["bounds"]:
-        _open_instruction(client)
     assert client.req("value", "ChatInstructionSetting")["value"] == first_instruction, \
         "deleting a reusable preset changed the selected session snapshot"
 
@@ -144,7 +138,7 @@ def verify(client, root):
     client.req("scroll-into-view", "ChatAttachMaxCharsSetting", "center")
     client.set_value("ChatAttachMaxCharsSetting", "15001")
     assert client.req("value", "ChatAttachMaxCharsSetting")["value"] in ("15001", 15001), "attachment text limit must be editable"
-    client.click("HeaderSaveSettingsButton")
+    client.click("SaveSettingsButton")
     _wait(lambda: run.get(root / "local-chat" / "data" / "settings.json")["chat_attachments"]["max_chars_per_file"] == 15001)
 
     client.resize(570, 740)

@@ -36,137 +36,23 @@ def frame(workspace: str, stage: dict, composer: dict, width: int = 1000) -> dic
     return {"width": width, "height": 650, "bounds": bounds}
 
 
-import design_parity as design
-
-
-class OriginalDesignTests(unittest.TestCase):
-    def test_role_fonts_and_explicit_legacy_customization(self):
-        for role, size, line in [('question',17,30.6),('reply',19,37.05)]:
-            self.assertTrue(design.type_errors(14,24,role=role))
-            self.assertEqual([],design.type_errors(size,line,role=role))
-            self.assertEqual([],design.type_errors(14,24,role=role,custom=(14,24)))
-        self.assertTrue(design.type_errors(17,33.2,role="reply"))
-        self.assertEqual([],design.type_errors(15,29.25,role='reply',compact=True))
-
-    def test_studio_titles_use_the_rendered_role_and_follow_ui_size(self):
-        def measured(size, baseline=199, weight=600):
-            return dict(baseline=baseline, typography=dict(size=size, weight=weight, family="Microsoft YaHei UI"))
-        # The former preview title declared 17 but the status style rendered it at 13.
-        self.assertTrue(design.studio_title_errors(measured(13), measured(18)))
-        self.assertTrue(design.studio_title_errors(measured(13), measured(13)))
-        self.assertTrue(design.studio_title_errors(measured(18), measured(18, 212)))
-        self.assertTrue(design.studio_title_errors(measured(18, weight=400), measured(18)))
-        self.assertFalse(design.studio_title_errors(measured(18), measured(18, 200)))
-        self.assertFalse(design.studio_title_errors(measured(28.29), measured(28.29), ui_size=22))
-
-    def test_theme_disclosure_follows_gallery_center(self):
-        gallery = rect(638, 208, 899, 138)
-        self.assertTrue(design.disclosure_errors(gallery, rect(638, 353, 135, 48)))
-        self.assertTrue(design.disclosure_errors(gallery, rect(1022, 333, 131, 36)))
-        self.assertFalse(design.disclosure_errors(gallery, rect(1022, 353, 131, 36)))
-        self.assertFalse(design.disclosure_errors(rect(10, 10, 280, 290), rect(72, 308, 156, 36)))
-
-    def test_ratio_is_measured_instead_of_assuming_button_state(self):
-        self.assertTrue(design.aspect_errors(rect(0,0,544.67,408.67),864/480))
-        self.assertTrue(design.aspect_errors(rect(0,0,520,292),9/16))
-        self.assertEqual([],design.aspect_errors(rect(0,0,197.3,354.7),352/640))
-
-    def test_consistent_home_and_real_editor_have_different_requirements(self):
-        start = {k:{"bounds":{"WorkspaceLayoutHost":rect(0,0,1000,650),
-                       "ChapterArtwork":rect(410,60,180,115),"ChapterTitle":rect(340,200,320,60),
-                       design.CARDS[k]:rect(135,300,730,146),design.ACTIONS[k]:rect(640,375,185,40)}}
-                 for k in design.CARDS}
-        for page in start:
-            self.assertFalse(design.home_errors(start[page],page))
-        self.assertFalse(design.compare_homes(start))
-        start["video"]["bounds"]["StudioHomeCard"]["y"]+=12
-        self.assertTrue(design.compare_homes(start))
-        start["hanhua"]["bounds"]["HanhuaPrimarySurface"]=rect(0,0,200,200)
-        self.assertTrue(design.home_errors(start["hanhua"],"hanhua"))
-
-    def test_enlarged_studio_header_needs_room_for_both_actions(self):
-        b = {"StudioDescriptionLabel":rect(699,315,112,26),
-             "StudioInsertTemplate":rect(767,311,197,32), "StudioExpandPrompt":rect(968,311,32,32)}
-        self.assertTrue(design.work_errors("video", b))
-        b["StudioInsertTemplate"] = rect(829,311,135,32)
-        self.assertFalse(design.work_errors("video", b))
-
-    def test_compact_translation_must_show_the_first_sample_inside_its_parent(self):
-        b = {"HanhuaPrimarySurface":rect(18,220,485,26), "HanhuaComposerSurface":rect(18,258,485,451),
-             "HanhuaGameSegment":rect(35,343,223,41), "HanhuaLocalSegment":rect(35,527,223,41),
-             "HanhuaGlossaryQuickButton":rect(31,603,459,43), "HanhuaPickFolderSurface":rect(31,431,459,52),
-             "SourceSampleRow0":rect(99,355,141,30)}
-        frame = {"width":521, "height":732, "bounds":b}
-        self.assertTrue(design.compact_work_errors(frame, "hanhua"))
-        b.update(HanhuaPrimarySurface=rect(18,220,485,178), HanhuaComposerSurface=rect(18,410,485,299),
-                 HanhuaGameSegment=rect(35,420,223,41), HanhuaPickFolderSurface=rect(31,470,459,52))
-        self.assertFalse(design.compact_work_errors(frame, "hanhua"))
-
-    def test_compact_work_is_not_the_old_landing_form(self):
-        video = {"width":521,"height":732,"bounds":{
-            "VideoPreviewSurface":rect(18,198,485,230), "VideoComposerSurface":rect(18,452,485,107),
-            "StartVideoButton":rect(390,505,96,40)}}
-        self.assertEqual(6,len(design.compact_work_errors(video,"video")))
-        video["bounds"].update(VideoPreviewCaption=rect(28,202,406,36),VideoPreviewMetric=rect(303,207,120,18),
-            VideoCompositionFrame=rect(130,248,200,112),
-            VideoPreviewTimeline=rect(38,367,392,30),VideoStudioDuration15=rect(271,505,75,38),
-            VideoStudioPortrait=rect(271,459,75,38))
-        self.assertFalse(design.compact_work_errors(video,"video"))
-        video["bounds"]["VideoStudioCompositionHost"] = rect(38,280,392,13)
-        self.assertTrue(design.compact_work_errors(video,"video"))
-        video["bounds"]["VideoStudioCompositionHost"] = rect(38,240,392,126)
-        self.assertFalse(design.compact_work_errors(video,"video"))
-        video["bounds"]["VideoCompositionFrame"]["h"]=166
-        self.assertTrue(design.compact_work_errors(video,"video"))
-
-    def test_reordered_caption_and_settings_tabs(self):
-        h = {"HanhuaGameSegment":rect(80,180,130,30),"HanhuaPickFolderSurface":rect(80,266,300,70),
-             "HanhuaFolderCaption":rect(80,133,80,20)}
-        self.assertTrue(design.work_errors("hanhua",h))
-        h["HanhuaFolderCaption"]["y"]=225
-        self.assertFalse(design.work_errors("hanhua",h))
-        s = {"CurrentAppearancePreview":rect(20,100,260,520),
-             "AppearanceSettingsSectionItem":rect(105,64,72,24)}
-        self.assertTrue(design.work_errors("settings",s))
-        s["AppearanceOptionsPanel"]=rect(300,100,600,560)
-        for key in ("AppearancePreviewComposer","AppearancePreviewSend","PreviewQuestion","AppearancePreviewReply"):
-            s[key]=rect(32,160,180,35)
-        self.assertFalse(design.work_errors("settings",s))
-        s["AppearanceSettingsSectionItem"]=rect(302,115,84,24)
-        self.assertTrue(design.work_errors("settings",s))
-
-    def test_measured_card_width_and_message_column(self):
-        v={"WorkspaceLayoutHost":rect(0,0,1440,910), "VideoPreviewSurface":rect(0,0,1034,818),
-           "VideoComposerSurface":rect(1054,0,386,818),"StudioArtwork":rect(330,190,346,173)}
-        self.assertFalse(design.work_errors("video",v))
-        v["VideoComposerSurface"]["w"]-=20
-        self.assertTrue(design.work_errors("video",v))
-        v["VideoComposerSurface"]["w"]+=20
-        v["StudioArtwork"]=rect(32,52,892,446)
-        self.assertTrue(design.work_errors("video",v))
-        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180)}
-        self.assertTrue(design.work_errors("chat",chat))
-        chat["WorkspaceSessionBar"]=rect(200,0,1040,50)
-        self.assertFalse(design.work_errors("chat",chat))
-
-
 class LandingContinuityLayoutTests(unittest.TestCase):
     def test_wide_video_allows_preview_left_and_settings_right(self):
         actual = frame("video", rect(24, 50, 590, 500), rect(638, 50, 338, 500))
-        self.assertEqual([], landing._work_errors(actual, "video"))
+        self.assertEqual([], landing._landing_errors(actual, "video"))
 
     def test_wide_hanhua_allows_review_left_and_settings_right(self):
         actual = frame("hanhua", rect(24, 50, 590, 500), rect(638, 50, 338, 500))
-        self.assertEqual([], landing._work_errors(actual, "hanhua"))
+        self.assertEqual([], landing._landing_errors(actual, "hanhua"))
 
     def test_previous_centered_video_layout_is_rejected(self):
         old = frame("video", rect(0, 50, 1000, 250), rect(120, 340, 760, 160))
-        errors = landing._work_errors(old, "video")
+        errors = landing._landing_errors(old, "video")
         self.assertTrue(any("wide workbench is not split" in error for error in errors), errors)
 
     def test_narrow_hanhua_stacks_without_requiring_centered_columns(self):
         narrow = frame("hanhua", rect(16, 48, 428, 300), rect(16, 366, 428, 170), width=460)
-        self.assertEqual([], landing._work_errors(narrow, "hanhua"))
+        self.assertEqual([], landing._landing_errors(narrow, "hanhua"))
 
 
 if __name__ == "__main__":

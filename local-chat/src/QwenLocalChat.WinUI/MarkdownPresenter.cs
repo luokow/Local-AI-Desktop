@@ -42,25 +42,17 @@ public sealed class MarkdownPresenter : Grid
     private static void SetCodeCopyText(DependencyObject target, string text)
         => target.SetValue(CodeCopyTextProperty, text);
 
-    // Only normal transcript prose follows the display type ramp. Tables,
-    // quoted code, headings, manual reading settings and other hosts keep
-    // their own typography.
-    public static readonly DependencyProperty RoleProperty = DependencyProperty.Register(
-        nameof(Role), typeof(string), typeof(MarkdownPresenter), new PropertyMetadata("", OnBodyFontSizeChanged));
-    public string Role { get => (string)GetValue(RoleProperty); set => SetValue(RoleProperty, value); }
-    private bool _smallReadingColumn;
-
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(
         nameof(Text), typeof(string), typeof(MarkdownPresenter), new PropertyMetadata(string.Empty, OnTextChanged));
 
     public static readonly DependencyProperty BodyFontSizeProperty = DependencyProperty.Register(
-        nameof(BodyFontSize), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(17d, OnBodyFontSizeChanged));
+        nameof(BodyFontSize), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(14d, OnBodyFontSizeChanged));
 
     public static readonly DependencyProperty BodyLineHeightProperty = DependencyProperty.Register(
-        nameof(BodyLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(33d, OnBodyFontSizeChanged));
+        nameof(BodyLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(22d, OnBodyFontSizeChanged));
 
     public static readonly DependencyProperty ParagraphLineHeightProperty = DependencyProperty.Register(
-        nameof(ParagraphLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(33d, OnBodyFontSizeChanged));
+        nameof(ParagraphLineHeight), typeof(double), typeof(MarkdownPresenter), new PropertyMetadata(22d, OnBodyFontSizeChanged));
 
     public static readonly DependencyProperty WrapCodeProperty = DependencyProperty.Register(
         nameof(WrapCode), typeof(bool), typeof(MarkdownPresenter), new PropertyMetadata(false, OnBodyFontSizeChanged));
@@ -75,16 +67,7 @@ public sealed class MarkdownPresenter : Grid
         };
         WatchSelection(_content);
         Children.Add(_content);
-        SizeChanged += (_, _) =>
-        {
-            FitTableViewports();
-            // Use the window's reading area, not the width of a short question.
-            if (XamlRoot is null || string.IsNullOrEmpty(Role)) return;
-            bool small = XamlRoot.Size.Width <= 650;
-            if (small == _smallReadingColumn) return;
-            _smallReadingColumn = small;
-            Render(forceFullRebuild: true);
-        };
+        SizeChanged += (_, _) => FitTableViewports();
     }
 
     internal event Action<MarkdownPresenter, RichTextBlock>? PassageChanged;
@@ -467,17 +450,6 @@ public sealed class MarkdownPresenter : Grid
             FontSize = BodyFontSize,
             LineHeight = EffectiveParagraphLineHeight,
         };
-
-        if (block.Kind == MarkdownBlockKind.Paragraph && block.ListDepth == 0 && Role is "reply" or "question"
-            && BodyFontSize == ReadingLayoutPreferences.SafeDefaults.BodyFontSize
-            && Math.Abs(EffectiveParagraphLineHeight - ReadingTypography.ParagraphHeight(ReadingLayoutPreferences.SafeDefaults)) < .01)
-        {
-            bool answer = Role == "reply";
-            paragraph.FontSize = _smallReadingColumn ? 15 : answer ? 19 : 17;
-            paragraph.LineHeight = paragraph.FontSize * (answer ? 1.95 : 1.8);
-            if (answer) paragraph.FontFamily = new FontFamily("SimSun, Microsoft YaHei UI");
-            else paragraph.Margin = new Thickness(0);
-        }
 
         switch (block.Kind)
         {

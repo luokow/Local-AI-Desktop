@@ -214,6 +214,13 @@
       "group": "shell"
     },
     {
+      "id": "embedded-editor-confirm-7844c06d9048",
+      "path": "HanhuaPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<Border x:Name=\"HanhuaGlossaryEditor\"",
+      "group": "shell"
+    },
+    {
       "id": "embedded-editor-confirm-effc2e0a2f12",
       "path": "HanhuaPanel.xaml",
       "kind": "embedded-editor-confirm",
@@ -225,13 +232,6 @@
       "path": "HanhuaPanel.xaml",
       "kind": "embedded-editor-confirm",
       "locator": "<Grid x:Name=\"DuplicateConfirmGrid\"",
-      "group": "shell"
-    },
-    {
-      "id": "embedded-editor-confirm-7844c06d9048",
-      "path": "HanhuaPanel.xaml",
-      "kind": "embedded-editor-confirm",
-      "locator": "<Border x:Name=\"HanhuaGlossaryEditor\"",
       "group": "shell"
     },
     {
@@ -473,34 +473,6 @@
       "group": "popups"
     },
     {
-      "id": "menu-flyout-c307fcced3e2",
-      "path": "MainPage.Welcome.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout",
-      "group": "popups"
-    },
-    {
-      "id": "menu-flyout-ecef59f8596b",
-      "path": "MainPage.Welcome.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout [occurrence 2]",
-      "group": "popups"
-    },
-    {
-      "id": "dialog-factory-call-de354f0f9c54",
-      "path": "MainPage.WorkspaceModules.cs",
-      "kind": "dialog-factory-call",
-      "locator": "ChatDialog(",
-      "group": "dialogs"
-    },
-    {
-      "id": "menu-flyout-cc1ec6ad1fe7",
-      "path": "MainPage.WorkspaceModules.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout",
-      "group": "popups"
-    },
-    {
       "id": "xaml-menu-flyout-b109c1da12a6",
       "path": "MainPage.xaml",
       "kind": "xaml-menu-flyout",
@@ -611,13 +583,6 @@
       "kind": "native-window",
       "locator": "class ReviewWindow : Window",
       "group": "reviews"
-    },
-    {
-      "id": "flyout-02ad5d998df2",
-      "path": "RuntimeSettingsPanel.Profiles.cs",
-      "kind": "flyout",
-      "locator": "new Flyout",
-      "group": "popups"
     },
     {
       "id": "user-control-3e63f731cb03",
@@ -788,6 +753,13 @@
       "group": "dialogs"
     },
     {
+      "id": "xaml-menu-flyout-0570b0e15397",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout",
+      "group": "popups"
+    },
+    {
       "id": "xaml-flyout-75269decc59c",
       "path": "VideoGenerationPanel.xaml",
       "kind": "xaml-flyout",
@@ -799,13 +771,6 @@
       "path": "VideoGenerationPanel.xaml",
       "kind": "xaml-flyout",
       "locator": "<Flyout [occurrence 2]",
-      "group": "popups"
-    },
-    {
-      "id": "xaml-flyout-2914f5a2a12f",
-      "path": "VideoGenerationPanel.xaml",
-      "kind": "xaml-flyout",
-      "locator": "<Flyout [occurrence 3]",
       "group": "popups"
     },
     {
@@ -848,13 +813,6 @@
       "path": "VideoReviewDialog.cs",
       "kind": "content-dialog-subclass",
       "locator": "class VideoReviewDialog : ContentDialog",
-      "group": "dialogs"
-    },
-    {
-      "id": "content-dialog-d5c5d55e7e68",
-      "path": "WorkspaceConfirmation.cs",
-      "kind": "content-dialog",
-      "locator": "new ContentDialog",
       "group": "dialogs"
     },
     {
@@ -953,13 +911,6 @@
       "path": "../hanhua/tools/one_click_unity.py",
       "kind": "tool-window",
       "locator": "Tk",
-      "group": "reviews"
-    },
-    {
-      "id": "tool-window-ca1e1e02d85f",
-      "path": "../hanhua/tools/player_window.py",
-      "kind": "tool-window",
-      "locator": "Toplevel",
       "group": "reviews"
     },
     {

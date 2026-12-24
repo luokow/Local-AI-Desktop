@@ -13,9 +13,6 @@ import {
 import { bootstrapMemoryCoreFull } from "@memtensor/memos-local-plugin/dist/core/pipeline/index.js";
 import { loadConfig } from "@memtensor/memos-local-plugin/dist/core/config/index.js";
 import { ensureModelService, loadModelServiceConfig, probeModelService } from "./model-service.mjs";
-import { PendingChatMemory } from "./pending-chat-memory.mjs";
-import { chatMemoryContext } from "./chat-memory-context.mjs";
-import { acknowledgementOnly, recentUserEvidence, unrelatedTimeline, quotedValue } from "./chat-user-evidence.mjs";
 
 for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MEMOS_API_KEY"]) {
   delete process.env[key];
@@ -28,29 +25,19 @@ const root = path.resolve(process.env.LOCAL_AI_APPLICATION_ROOT || path.join(scr
 const runtimeRoot = path.resolve(process.env.MEMOS_HOME || path.join(root, "runtime"));
 const configFile = path.resolve(process.env.MEMOS_CONFIG_FILE || path.join(runtimeRoot, "config.yaml"));
 const transformersCache = path.resolve(process.env.MEMOS_TRANSFORMERS_CACHE || path.join(root, "runtime", "transformers-cache"));
-const codexNamespace = {
+const namespace = {
   agentKind: "codex",
   profileId: "local",
   profileLabel: "Codex Local",
   workspaceId: "d-codex",
   workspacePath: "D:\\codex",
 };
-const chatNamespace = {
-  agentKind: "local-ai",
-  profileId: "local-ai-chat",
-  profileLabel: "Local AI",
-  workspaceId: "local-ai",
-  workspacePath: root,
-};
 
-let namespace;
-let opening;
 let core = null;
-let chatOwnedLlama = null;
+let ownedLlama = null;
 let runtimeConfig = null;
 let shuttingDown = false;
 const knownSessions = new Map();
-const pendingChatMemory = new PendingChatMemory();
 const defaultSessionKey = `codex-${randomUUID()}`;
 
 function textResult(value, isError = false) {
@@ -76,10 +63,11 @@ function applyModelEndpoint(config) {
   runtimeConfig.llm.fallbackToHost = false;
 }
 
-async function ensureChatModel(reason) {
-  const result = await ensureModelService({ root, reason, ownerClient: "qwen-local" });
+async function ensureLocalLlm(reason) {
+  const result = await ensureModelService({ root, reason });
   applyModelEndpoint(result.config);
-  if (result.child) chatOwnedLlama = result.child;
+  if (result.child) ownedLlama = result.child;
+  return result;
 }
 
 async function localModelHealth() {
@@ -114,10 +102,10 @@ async function getSession(requested) {
   const cached = knownSessions.get(key);
   if (cached) return cached;
   const opened = await core.openSession({
-    agent: namespace.agentKind,
+    agent: "codex",
     sessionId: key,
     namespace,
-    meta: { source: namespace === chatNamespace ? "local-ai-chat" : "codex-mcp", workspace: namespace.workspacePath },
+    meta: { source: "codex-mcp", workspace: "D:\\codex" },
   });
   knownSessions.set(key, opened);
   return opened;
@@ -130,64 +118,36 @@ async function remember(args) {
   if (userMessage.length > 12_000 || assistantResponse.length > 24_000) {
     throw new Error("memory payload exceeds the local safety limit");
   }
-  // Register synchronously, before model startup or onTurnStart can yield.
-  const release = namespace === chatNamespace ? pendingChatMemory.begin() : null;
-  if (namespace === chatNamespace) {
-    return storeMemory(args, userMessage, assistantResponse, release);
-  }
-  const { acquireCodexModel } = await import("./codex-model-owner.mjs");
-  const lease = await acquireCodexModel(root);
-  try {
-    applyModelEndpoint(lease.config);
-    return await storeMemory(args, userMessage, assistantResponse);
-  } finally {
-    lease.release();
-  }
-}
-
-async function storeMemory(args, userMessage, assistantResponse, release) {
-  let started, episodeId, stored;
-  try {
-    if (namespace === chatNamespace) await ensureChatModel("foreground_remember");
-    const sessionId = await getSession(args?.session_id);
-    started = await core.onTurnStart({
-      agent: namespace.agentKind,
-      namespace,
-      sessionId,
-      turnKey: randomUUID(),
-      userText: userMessage,
-      // MemOS 2.0.12 normally re-ranks on turn start. This call records a
-      // completed answer, so its retrieved prompt is never sent to the model.
-      contextHints: namespace === chatNamespace
-        ? { source: "local-ai-chat", __memosDeferLlmFilterToCaller: true }
-        : { source: "codex-mcp" },
-      ts: Date.now(),
-    });
-    episodeId = started.query.episodeId;
-    if (!episodeId) throw new Error("MemOS did not return an episode id");
-    stored = await core.onTurnEnd({
-      agent: namespace.agentKind,
-      namespace,
-      sessionId: started.query.sessionId ?? sessionId,
-      episodeId,
-      agentText: assistantResponse,
-      toolCalls: [],
-      contextHints: { source: namespace === chatNamespace ? "local-ai-chat" : "codex-mcp" },
-      ts: Date.now(),
-    });
-    if (release && !stored.traceId) throw new Error("Local AI memory capture did not produce a trace");
-  } finally {
-    // onTurnEnd publishes the trace. Don't hold readers for episode enrichment.
-    release?.();
-  }
-  if (namespace === chatNamespace) pendingChatMemory.enrich(() => core.closeEpisode(episodeId));
-  else await core.closeEpisode(episodeId);
+  await ensureLocalLlm("foreground_remember");
+  const sessionId = await getSession(args?.session_id);
+  const started = await core.onTurnStart({
+    agent: "codex",
+    namespace,
+    sessionId,
+    turnKey: randomUUID(),
+    userText: userMessage,
+    contextHints: { source: "codex-mcp" },
+    ts: Date.now(),
+  });
+  const episodeId = started.query.episodeId;
+  if (!episodeId) throw new Error("MemOS did not return an episode id");
+  const stored = await core.onTurnEnd({
+    agent: "codex",
+    namespace,
+    sessionId: started.query.sessionId ?? sessionId,
+    episodeId,
+    agentText: assistantResponse,
+    toolCalls: [],
+    contextHints: { source: "codex-mcp" },
+    ts: Date.now(),
+  });
+  await core.closeEpisode(episodeId);
   return {
     stored: true,
     trace_id: stored.traceId,
     episode_id: stored.episodeId,
     recalled_before_store: started.hits.length,
-    evolution_flushed: namespace !== chatNamespace,
+    evolution_flushed: true,
   };
 }
 
@@ -195,39 +155,10 @@ async function recall(args) {
   const query = String(args?.query ?? "").trim();
   if (!query) throw new Error("query is required");
   if (query.length > 4_000) throw new Error("query exceeds 4000 characters");
-  if (namespace === chatNamespace && acknowledgementOnly(query)) {
-    return { query, hit_count: 0, context: "", hits: [] };
-  }
-  // Data from other clients, health checks and recent-list requests never wait.
-  if (namespace === chatNamespace && !await pendingChatMemory.beforeSearch(runtimeConfig.llm.timeoutMs)) {
-    throw new Error("Local AI memory capture is still pending after the configured model timeout");
-  }
+  await ensureLocalLlm("foreground_recall");
   const top = Math.max(1, Math.min(10, Number(args?.top_k ?? 5)));
-  // A reopened chat can be the model's owner, even when the timeline alone
-  // supplies all the relevant evidence. Keep the foreground service contract.
-  if (namespace === chatNamespace) await ensureChatModel("foreground_recall");
-  if (namespace === chatNamespace && /项目|读书会|工作室|小队|小组|《|周报|月报|日报|季报|年报|格式|文件|文档|汇报|最初|原先|平时|默认|固定|改口|这周|本周/u.test(query)) {
-    try {
-      const recent = await core.listTraces({
-        limit: 50, ownerAgentKind: namespace.agentKind, ownerProfileId: namespace.profileId,
-      });
-      const evidence = recentUserEvidence(query, recent, { limit: top });
-      if (!evidence && unrelatedTimeline(query, recent))
-        return { query, hit_count: 0, context: "", hits: [], no_subject_evidence: true };
-      if (evidence) {
-        const hits = evidence.rows.map(({id, text}) => ({
-          refId: id, refKind: "trace", tier: 2, score: 1, snippet: text,
-          ownerAgentKind: namespace.agentKind, ownerProfileId: namespace.profileId,
-        }));
-        const literal = quotedValue(query, evidence, recent);
-        return { query, hit_count: hits.length, context: evidence.context, hits, ...(literal ? { literal } : {}) };
-      }
-    } catch {
-      console.error("Local AI: recent user evidence unavailable, using ranked results");
-    }
-  }
   const result = await core.searchMemory({
-    agent: namespace.agentKind,
+    agent: "codex",
     namespace,
     query,
     topK: { tier1: top, tier2: top, tier3: top },
@@ -235,9 +166,7 @@ async function recall(args) {
   return {
     query,
     hit_count: result.hits.length,
-    context: namespace === chatNamespace
-      ? await chatMemoryContext(result, id => core.getTrace(id, namespace))
-      : result.injectedContext,
+    context: result.injectedContext,
     hits: result.hits,
   };
 }
@@ -272,7 +201,6 @@ const tools = [
   },
   {
     name: "memos_health",
-    annotations: { readOnlyHint: true },
     description: "Report local MemOS, embedding, model, and D-drive data paths without making a cloud request.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
@@ -290,62 +218,39 @@ const tools = [
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  if (!await pendingChatMemory.drain()) console.error("Local AI: shutdown before episode enrichment finished");
   try { await core?.shutdown(); } catch {}
-  if (chatOwnedLlama && chatOwnedLlama.exitCode === null) {
-    try { chatOwnedLlama.kill(); } catch {}
+  if (ownedLlama && ownedLlama.exitCode === null) {
+    try { ownedLlama.kill(); } catch {}
   }
 }
 
-// One stdio connection per process. Select storage after the MCP handshake,
-// before opening any database, even for health and list_recent.
-async function openMemory(clientName) {
-  if (!clientName) throw new Error("MemOS client identity missing");
-  namespace = clientName === "qwen-local-chat" ? chatNamespace : codexNamespace;
-  const folder = namespace === chatNamespace ? path.join(runtimeRoot, "local-ai-memory") : runtimeRoot;
-  const home = {
-    root: folder,
-    configFile,
-    dataDir: path.join(folder, "data"),
-    dbFile: path.join(folder, "data", "memos.db"),
-    skillsDir: path.join(folder, "skills"),
-    logsDir: path.join(folder, "logs"),
-    daemonDir: path.join(folder, "daemon"),
-  };
-  if (namespace === chatNamespace) {
-    // Do not follow a redirected chat directory or a linked database into the old store.
-    for (const entry of [folder, home.dataDir, home.dbFile, home.logsDir, home.skillsDir, home.daemonDir]) {
-      const stat = await fsp.lstat(entry).catch(error => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (stat?.isSymbolicLink() || (stat?.isFile() && stat.nlink > 1)) {
-        throw new Error("Local AI memory path is linked. Cannot open a private store.");
-      }
-    }
-    await fsp.mkdir(home.dataDir, { recursive: true });
-  }
-  await fsp.access(configFile, fs.constants.R_OK);
-  const bootModel = await loadModelServiceConfig({ root, checkFiles: namespace === chatNamespace });
-  const loadedRuntime = await loadConfig(home);
-  runtimeConfig = structuredClone(loadedRuntime.config);
-  // Codex ranks the locally retrieved snippets itself. Even with many candidates,
-  // a search must not send them to (or wake up) the shared generation model.
-  if (namespace === codexNamespace) runtimeConfig.algorithm.retrieval.llmFilterEnabled = false;
-  applyModelEndpoint(bootModel.config);
-  await configureOfflineEmbedding();
-  ({ core } = await bootstrapMemoryCoreFull({
-    agent: namespace.agentKind,
-    namespace,
-    home,
-    config: runtimeConfig,
-    autoRecovery: false,
-    pkgVersion: "2.0.12-codex-local",
-    hostLlmBridge: null,
-    telemetry: null,
-    initLogging: true,
-  }));
-  await core.init();
-}
+const home = {
+  root: runtimeRoot,
+  configFile,
+  dataDir: path.join(runtimeRoot, "data"),
+  dbFile: path.join(runtimeRoot, "data", "memos.db"),
+  skillsDir: path.join(runtimeRoot, "skills"),
+  logsDir: path.join(runtimeRoot, "logs"),
+  daemonDir: path.join(runtimeRoot, "daemon"),
+};
+await fsp.access(configFile, fs.constants.R_OK);
+const bootModel = await loadModelServiceConfig({ root });
+const loadedRuntime = await loadConfig(home);
+runtimeConfig = structuredClone(loadedRuntime.config);
+applyModelEndpoint(bootModel.config);
+await configureOfflineEmbedding();
+({ core } = await bootstrapMemoryCoreFull({
+  agent: "codex",
+  namespace,
+  home,
+  config: runtimeConfig,
+  autoRecovery: false,
+  pkgVersion: "2.0.12-codex-local",
+  hostLlmBridge: null,
+  telemetry: null,
+  initLogging: true,
+}));
+await core.init();
 
 const server = new Server(
   { name: "memos-local-codex", version: "0.1.0" },
@@ -355,8 +260,6 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     const { name, arguments: args = {} } = request.params;
-    opening ??= openMemory(server.getClientVersion()?.name);
-    await opening;
     if (name === "memos_recall") return textResult(await recall(args));
     if (name === "memos_remember") return textResult(await remember(args));
     if (name === "memos_health") {
@@ -380,7 +283,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
 process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
 process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));
-process.once("exit", () => { if (chatOwnedLlama && chatOwnedLlama.exitCode === null) try { chatOwnedLlama.kill(); } catch {} });
-process.stdin.once("end", () => void shutdown().finally(() => process.exit(0)));
+process.once("exit", () => { if (ownedLlama && ownedLlama.exitCode === null) try { ownedLlama.kill(); } catch {} });
 
 await server.connect(new StdioServerTransport());

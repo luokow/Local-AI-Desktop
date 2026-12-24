@@ -85,80 +85,8 @@ def assert_receipt(receipt):
         raise AssertionError("; ".join(failures))
 
 
-def assess_video_studio_motion_pair(enabled_state, disabled_state):
-    """Assess two captures from the real Video home -> studio entry action.
-
-    This is deliberately separate from the navigation receipt: callers such as
-    ``prototype_acceptance.py`` can seed their own home state and store these
-    records in a broader receipt without making the historical navigation and
-    drawer contract depend on the new landing transition.
-    """
-    failures = []
-    for motion_enabled, state in ((True, enabled_state), (False, disabled_state)):
-        label = f"video-studio-{motion_enabled}"
-        if not isinstance(state, dict):
-            failures.append(f"{label}: missing capture state")
-            continue
-        if state.get("errors"):
-            failures.append(f"{label}: final UI error: {state['errors']}")
-        if not state.get("endedInStudio"):
-            failures.append(f"{label}: BeginVideoStudio did not reach the editor")
-        try:
-            _, middle = _frames(state)
-        except AssertionError as error:
-            failures.append(f"{label}: {error}")
-            continue
-        if motion_enabled and not middle:
-            failures.append(f"{label}: no whole-surface intermediate frame")
-        if not motion_enabled and middle:
-            failures.append(f"{label}: motion remained when disabled")
-    return failures
-
-
-def assert_video_studio_motion_pair(enabled_state, disabled_state):
-    """Raise one useful assertion when either motion preference violates its contract."""
-    failures = assess_video_studio_motion_pair(enabled_state, disabled_state)
-    if failures:
-        raise AssertionError("; ".join(failures))
-
-
 def _difference(left, right):
     return round(sum(ImageStat.Stat(ImageChops.difference(left, right)).mean) / 3, 3)
-
-
-from contextlib import contextmanager
-
-
-@contextmanager
-def _region(client, box, window):
-    # Allocate native buffers once and copy only the measured region.
-    import ctypes, win32ui
-    from PIL import Image
-    from contextlib import ExitStack
-    x0,y0,x1,y1=box
-    w,h=window[2]-window[0],window[3]-window[1]
-    with ExitStack() as resources:
-        dc=gui.GetWindowDC(client.hwnd)
-        resources.callback(gui.ReleaseDC,client.hwnd,dc)
-        src=win32ui.CreateDCFromHandle(dc)
-        resources.callback(src.DeleteDC)
-        def target(width,height):
-            dst=src.CreateCompatibleDC()
-            resources.callback(dst.DeleteDC)
-            bm=win32ui.CreateBitmap()
-            bm.CreateCompatibleBitmap(src,width,height)
-            resources.callback(gui.DeleteObject,bm.GetHandle())
-            old=dst.SelectObject(bm)
-            resources.callback(dst.SelectObject,old)
-            return dst,bm
-        surface,canvas=target(w,h)
-        roi,bitmap=target(x1-x0,y1-y0)
-        def capture():
-            if not ctypes.windll.user32.PrintWindow(ctypes.c_void_p(int(client.hwnd)),ctypes.c_void_p(int(surface.GetSafeHdc())),2):
-                raise RuntimeError('PrintWindow failed')
-            roi.BitBlt((0,0),(x1-x0,y1-y0),surface,(x0,y0),0xcc0020)
-            return Image.frombytes('RGB',(x1-x0,y1-y0),bitmap.GetBitmapBits(True),'raw','BGRX',0,1)
-        yield capture
 
 
 def _sample(client, control, name, out, states):
@@ -176,28 +104,28 @@ def _sample(client, control, name, out, states):
         roi = (width * .70, height * .21, width * .94, height * .91)
     origin, window = gui.ClientToScreen(client.hwnd, (0, 0)), gui.GetWindowRect(client.hwnd)
     box = tuple(round(value + origin[index % 2] - window[index % 2]) for index, value in enumerate(roi))
-    with _region(client, box, window) as capture:
-        time.sleep(.34)
-        before, errors = capture(), []
+    capture = lambda: native_frame(client.hwnd).crop(box)
+    time.sleep(.34)
+    before, errors = capture(), []
 
-        def click():
-            try:
-                client.req("click", control)
-            except BaseException:
-                errors.append(traceback.format_exc())
+    def click():
+        try:
+            client.req("click", control)
+        except BaseException:
+            errors.append(traceback.format_exc())
 
-        action = threading.Thread(target=click)
-        started = time.perf_counter()
-        action.start()
-        images = []
-        while time.perf_counter() - started < .88 or action.is_alive():
-            image = capture()
-            images.append((round(1000 * (time.perf_counter() - started)), image))
-            time.sleep(.003)
-        action.join()
-        if errors:
-            raise AssertionError(errors)
-        after = capture()
+    action = threading.Thread(target=click)
+    started = time.perf_counter()
+    action.start()
+    images = []
+    while time.perf_counter() - started < .88 or action.is_alive():
+        image = capture()
+        images.append((round(1000 * (time.perf_counter() - started)), image))
+        time.sleep(.007)
+    action.join()
+    if errors:
+        raise AssertionError(errors)
+    after = capture()
     delta = _difference(before, after)
     states[name] = {"difference": delta,
                     "frames": [(ms, _difference(image, before), _difference(image, after)) for ms, image in images]}
@@ -208,73 +136,6 @@ def _sample(client, control, name, out, states):
         for i in range(max(0, chosen - 1), min(len(images), chosen + 2)):
             ms, image = images[i]
             image.save(out / f"{name}-{ms}ms.png")
-
-
-def capture_video_studio_transition(client, out: Path, *, motion_enabled: bool,
-                                    name: str | None = None):
-    """Capture the real ``BeginVideoStudio`` landing transition.
-
-    The caller must have selected video and prepared a fresh shared landing
-    page.  This helper intentionally does not toggle preferences or create a
-    session: the caller owns those preconditions.  It writes the start, chosen
-    middle, and end frames to ``out`` and returns a JSON-serializable state for
-    :func:`assert_video_studio_motion_pair`.
-    """
-    out.mkdir(parents=True, exist_ok=True)
-    name = name or f"video-studio-{motion_enabled}"
-    before_bounds = client.req("rects")["bounds"]
-    if "BeginVideoStudio" not in before_bounds:
-        raise AssertionError("BeginVideoStudio is unavailable; capture must begin on the video landing page")
-    host = before_bounds.get("WorkspaceLayoutHost") or before_bounds["BeginVideoStudio"]
-    scale = client.req("rects")["scale"]
-    origin, window = gui.ClientToScreen(client.hwnd, (0, 0)), gui.GetWindowRect(client.hwnd)
-    roi = ((host["x"] + .62 * host["w"]) * scale, (host["y"] + .16 * host["h"]) * scale,
-           (host["x"] + .96 * host["w"]) * scale, (host["y"] + .88 * host["h"]) * scale)
-    box = tuple(round(value + origin[index % 2] - window[index % 2]) for index, value in enumerate(roi))
-    with _region(client, box, window) as capture:
-        time.sleep(.20)
-        before, click_errors = capture(), []
-
-        def click():
-            try:
-                client.req("click", "BeginVideoStudio")
-            except BaseException:
-                click_errors.append(traceback.format_exc())
-
-        action = threading.Thread(target=click)
-        started = time.perf_counter()
-        action.start()
-        images = []
-        while time.perf_counter() - started < .88 or action.is_alive():
-            image = capture()
-            images.append((round(1000 * (time.perf_counter() - started)), image))
-            time.sleep(.003)
-        action.join()
-        if click_errors:
-            raise AssertionError(click_errors)
-        after = capture()
-    final_bounds = client.req("rects")["bounds"]
-    errors = []
-    # Details is only made visible for a real error. A model that is not yet
-    # running is not an entry error, so it must remain valid here.
-    if "VideoErrorDetailsButton" in final_bounds:
-        errors.append("VideoErrorDetailsButton is visible")
-    if "ErrorDialog" in final_bounds:
-        errors.append("ErrorDialog is visible")
-    state = {
-        "difference": _difference(before, after),
-        "frames": [(ms, _difference(image, before), _difference(image, after)) for ms, image in images],
-        "endedInStudio": "VideoPromptInput" in final_bounds and "VideoPreviewSurface" in final_bounds,
-        "errors": errors,
-        "control": "BeginVideoStudio",
-        "motionEnabled": motion_enabled,
-    }
-    before.save(out / f"{name}-start.png")
-    after.save(out / f"{name}-end.png")
-    if images:
-        chosen = max(range(len(images)), key=lambda i: min(state["frames"][i][1:]))
-        images[chosen][1].save(out / f"{name}-middle-{images[chosen][0]}ms.png")
-    return state
 
 
 def capture(exe, out):
@@ -299,7 +160,7 @@ def capture(exe, out):
                     client.toggle("AppearanceMotionToggle")
                 if client.toggle_state("AppearanceMotionToggle")["isOn"] != enabled:
                     raise AssertionError("AppearanceMotionToggle did not retain requested state")
-                client.click("CloseSettingsButton")
+                client.click("ReturnToWorkspace")
                 client.select("SessionPicker", "chat-history")
                 client.click("VideoModeItem")
                 client.click("ChatModeItem")

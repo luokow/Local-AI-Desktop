@@ -50,8 +50,8 @@ def _put(path, data, expected):
 def _target(state,name):
     if hasattr(state,"story_target"):
         return state.story_target(name)
-    _ensure(isinstance(name,str) and re.fullmatch(r"(?:Map\d+|CommonEvents|Actors|Troops)\.json",name),
-            "不支持向此游戏文件写入剧情修复。")
+    _ensure(isinstance(name,str) and re.fullmatch(r"(?:Map\d+|CommonEvents)\.json",name),
+            "只能修改地图和公共事件中的对白与选项。")
     return state._safe_destination_file(name)
 
 
@@ -109,7 +109,7 @@ def recover(state):
 def _by_file(rows):
     groups=defaultdict(list)
     for r in rows:
-        groups[(r["file"],r["location"].get("owner"))].append(r)
+        groups[(r["file"],r["location"]["owner"])].append(r)
     return groups
 
 
@@ -142,14 +142,6 @@ def _span(commands,index,current):
     return end
 
 
-def _profile(row, original, output):
-    """Only an identified actor's profile, never the adjacent name or nickname."""
-    loc=row["location"]
-    _ensure(row["file"]=="Actors.json" and row["kind"]=="db" and loc["field"]=="profile"
-            and qc._field(original,loc)==row["source"] and qc._field(output,loc)==row["translation"])
-    return qc._by_id(output,loc["id"])
-
-
 def _plan(state,rows,values):
     """Patch just the observed output blocks. Never flush unrelated, pending review edits."""
     changed={r["file"] for r in rows if r["id"] in values}
@@ -160,10 +152,6 @@ def _plan(state,rows,values):
         targets=[r for r in group if r["id"] in values]
         if not targets:
             continue
-        if not owner:
-            for row in targets:
-                _profile(row,original[file],output[file])["profile"]=values[row["id"]]
-            continue
         commands,positions=_align(group,original[file],output[file],owner)
         offsets={id(cmd):i for i,cmd in enumerate(commands)}
         for row in sorted(targets,key=lambda r:-r["location"]["index"]):
@@ -171,9 +159,6 @@ def _plan(state,rows,values):
             value=values[row["id"]]
             if row["kind"]=="choice":
                 header["parameters"][0][row["location"]["choice"]]=value
-                continue
-            if row["kind"]=="plugin_text":
-                header["parameters"][3]["text"]=value
                 continue
             start=offsets[id(header)]
             end=_span(commands,start,lines)
@@ -204,11 +189,6 @@ def _verify(state,rows,values):
             continue
         original=rm_embed.load_json(state.source_data/name)
         output=rm_embed.load_json(_target(state,name))
-        if not owner:
-            for row in targets:
-                _profile(row,original,output)
-                checked.add(row["id"])
-            continue
         _,positions=_align(group,original,output,owner)
         for row in targets:
             _read(row,positions)

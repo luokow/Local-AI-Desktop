@@ -624,24 +624,6 @@ static void ConversationSessionWorkspaceTests()
     var workspace = new ConversationSessionWorkspace();
     var first = workspace.EnsureBootstrap();
     Equal("新会话", first.Title, "bootstrap session starts empty-titled");
-    var windowOwner = new ConversationSessionWorkspace();
-    var left = windowOwner.EnsureBootstrap();
-    left.DraftInput = "甲窗口";
-    var spare = windowOwner.CreateWindowView();
-    spare.ReleaseWindowView();
-    Equal(1, windowOwner.Sessions.Count, "an untouched satellite does not create another saved conversation");
-    var sibling = windowOwner.CreateWindowView();
-    var right = sibling.Active;
-    right.DraftInput = "乙窗口";
-    Equal(false, ReferenceEquals(left, right), "a new window gets an independent chat");
-    Equal(true, ReferenceEquals(left, sibling.Find(left.Id)), "both windows read the same history");
-    Equal(true, ReferenceEquals(right, windowOwner.Find(right.Id)), "sibling edits use the same session objects");
-    Equal(false, sibling.TryActivate(left.Id, _ => { }, out _), "do not change to a chat open in another window");
-    Equal(true, sibling.TryDeleteActive(_ => { }, out var replacement), "delete current chat without adopting another window's draft");
-    Equal(false, ReferenceEquals(left, replacement), "a window gets a fresh draft when all remaining sessions are in use");
-    Equal("甲窗口", windowOwner.Active.DraftInput, "preserve the other draft");
-    sibling.ReleaseWindowView();
-    Equal(true, windowOwner.TryActivate(replacement.Id, _ => { }, out _), "a closed window releases its session");
     var sameTitle = ConversationSession.Create();
     sameTitle.Title = ConversationSession.DefaultTitle;
     sameTitle.SuggestTitleWhenDefault();
@@ -1750,24 +1732,6 @@ static void AppPathsPreferNestedInstalledPayloadOverSourceAncestor()
         Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", null);
         Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", userRoot);
 
-        var installedKey = AppPaths.InstanceKey(releaseRoot);
-        Equal(false, Directory.Exists(userRoot), "determining window ownership must not seed data");
-        Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", Path.Combine(root, "debug-user"));
-        Equal(false, installedKey == AppPaths.InstanceKey(releaseRoot), "two installed users must not intercept each other's windows");
-        Environment.SetEnvironmentVariable("LOCAL_AI_USER_ROOT", userRoot + Path.DirectorySeparatorChar);
-        Equal(installedKey, AppPaths.InstanceKey(releaseRoot), "trailing separator cannot create a second writer");
-        Directory.CreateDirectory(userRoot);
-        var pointer = Path.Combine(userRoot, "workspace.txt");
-        File.WriteAllText(pointer, Path.Combine(root, "offline", "local-chat"));
-        Equal(true, AppPaths.InstanceKey(releaseRoot) is null, "recovery must not consume a provisional key before a workspace is known");
-        File.WriteAllText(pointer, sourceWorkspace);
-        var linkedKey = AppPaths.InstanceKey(releaseRoot);
-        Equal(AppPaths.InstanceKey(sourceWorkspace), linkedKey, "a linked workspace already open in development has one owner");
-        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", sourceWorkspace);
-        Equal(linkedKey, AppPaths.InstanceKey(releaseRoot), "explicit and linked roots share one owner");
-        Environment.SetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT", null);
-        File.Delete(pointer);
-
         var installed = AppPaths.Discover(releaseRoot);
         Equal(releaseRoot, installed.ProjectRoot, "a nested self-contained release payload must not inherit the source repository workspace");
         Equal(Path.Combine(userRoot, "local-chat"), installed.LocalChatRoot, "installed sessions must use the isolated user workspace");
@@ -2702,12 +2666,6 @@ static void VideoPromptMentionsInsertReferenceTags()
         "a word-start @ query must be detected");
     Equal(5, atIndex, "@ index is the mention start");
     Equal("Pic", query, "query is the text after @");
-    foreach (var phrase in new[] { "船驶向@", "风起，@", "岸上：@图", "（@Pic" })
-    {
-        Equal(true, VideoPromptMentions.TryGetActiveQuery(phrase, phrase.Length, out var start, out _), phrase);
-        Equal(phrase.IndexOf('@'), start, "keep the punctuation when inserting an attachment");
-    }
-    Equal(false, VideoPromptMentions.TryGetActiveQuery("user.name@host", 14, out _, out _), "email is not a reference");
     Equal(false, VideoPromptMentions.TryGetActiveQuery("mail@Pic", 8, out _, out _),
         "mid-word @ must not open mentions");
 
@@ -3510,10 +3468,14 @@ static void VideoPreviewLayoutFitsMediaAspect()
     Equal(0d, invalid.Width, "invalid media dimensions must not produce an overflowing preview width");
     Equal(0d, invalid.Height, "invalid media dimensions must not produce an overflowing preview height");
 
-    Equal(false, VideoPreviewInteraction.ShouldRestart(false, .18, .20), "the end of a short clip can still be inspected");
-    Equal(true, VideoPreviewInteraction.ShouldRestart(true, 0, 2), "replay must handle a player which rewinds on end");
-    Equal(true, VideoPreviewInteraction.ShouldRestart(false, 8, 8), "play at the end of the seek bar must restart");
-    Equal(false, VideoPreviewInteraction.ShouldRestart(false, 1, 8), "pause and play must preserve a seek");
+    Equal(false, VideoPreviewInteraction.ShouldShowControls(pointerOver: false, keyboardFocused: false),
+        "transport controls must stay hidden when the preview is neither hovered nor focused");
+    Equal(true, VideoPreviewInteraction.ShouldShowControls(pointerOver: true, keyboardFocused: false),
+        "pointer hover alone must reveal transport controls");
+    Equal(true, VideoPreviewInteraction.ShouldShowControls(pointerOver: false, keyboardFocused: true),
+        "keyboard focus alone must reveal transport controls");
+    Equal(true, VideoPreviewInteraction.ShouldShowControls(pointerOver: true, keyboardFocused: true),
+        "transport controls must remain visible while either interaction state is active");
 }
 
 static void ComposerHeightIsBoundedAndAdaptive()

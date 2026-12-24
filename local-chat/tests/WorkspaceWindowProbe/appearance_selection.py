@@ -155,7 +155,6 @@ def check(run, exe: Path, out: Path, desktop) -> dict:
             _open_libraries(client)
             receipt["checks"].append({"secondIcon": _assert_current_row(client, "icon", identifiers["icon"], ICON_IDS[1])})
 
-            client.expand("WorkspaceArtworkBackgroundExpander")
             client.req("scroll-into-view", "WorkspaceArtworkWorkspacePicker", "center")
             client.popup_select("WorkspaceArtworkWorkspacePicker", "video")
             client.popup_select("WorkspaceArtworkPicker", ARTWORK_IDS[0])

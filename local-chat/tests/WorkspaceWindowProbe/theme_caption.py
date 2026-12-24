@@ -8,7 +8,7 @@ import time
 import traceback
 
 import run
-from footer_actions import reveal_preset
+from style_library import reveal_preset
 from close_prompt import caption_metrics, patch_mean, wait_for_workspace
 
 sys.path.insert(0, str(run.HERE.parent / "StartupWindowProbe"))

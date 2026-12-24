@@ -8,7 +8,8 @@ from pathlib import Path
 import time
 
 import run
-from footer_actions import open_settings, reveal_preset
+from footer_actions import open_settings
+from style_library import reveal_preset
 
 
 TOGGLE = "StreamResponsesSetting"

@@ -114,25 +114,21 @@
                 <Grid x:Name="ClipsContent" Grid.Row="2" RowSpacing="8" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Uid="ActivityDrawerClipsTitle" x:Name="ClipsTitle" Text="本对话摘录" Style="{StaticResource ComposerTitleTextStyle}" />
-                            <TextBlock x:Name="ClipsCountText" Grid.Column="1" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" Visibility="Collapsed" />
-                        </Grid>
+                        <TextBlock x:Uid="ActivityDrawerClipsTitle" x:Name="ClipsTitle" Text="本对话摘录" Style="{StaticResource ComposerTitleTextStyle}" />
                     </Border>
                     <ListView x:Uid="ActivityDrawerClipList" x:Name="ClipList" IsItemClickEnabled="True" ItemClick="ClipList_ItemClick" SelectionMode="None"
                               Grid.Row="1" AutomationProperties.AutomationId="ActivityDrawerClips" AutomationProperties.Name="本对话摘录">
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/></Style></ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Grid Padding="12" Margin="0,6" RowSpacing="8" CornerRadius="13" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                <Grid Padding="9" Margin="0,5" RowSpacing="10" CornerRadius="13" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxLines="12" TextTrimming="CharacterEllipsis" />
                                     <Button Grid.Column="1" VerticalAlignment="Top" Tag="{Binding}" Click="RemoveClipButton_Click" Style="{StaticResource CopyMessageButtonStyle}" AutomationProperties.AutomationId="ActivityDrawerRemoveClip" AutomationProperties.Name="{Binding RemoveLabel}" ToolTipService.ToolTip="{Binding RemoveLabel}">
                                         <FontIcon Glyph="&#xE711;" FontSize="12"/>
                                     </Button>
-                                    <Button x:Uid="ActivityDrawerRestoreClipButton" Grid.Row="1" Tag="{Binding}" Click="RestoreClipButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" Padding="10,5"
+                                    <Button x:Uid="ActivityDrawerRestoreClipButton" Grid.Row="1" Tag="{Binding}" Click="RestoreClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" Padding="8,4"
                                             AutomationProperties.AutomationId="ActivityDrawerRestoreClip" AutomationProperties.Name="放回对话草稿" ToolTipService.ToolTip="放回对话草稿" Content="{Binding RestoreLabel}" />
                                     <local:MessageCopyButton Grid.Row="1" Grid.Column="1" Style="{StaticResource CopyMessageButtonStyle}" IconGlyph="&#xE8C8;" IconOnly="True" CopyText="{Binding Text}" AutomationProperties.AutomationId="ActivityDrawerCopyClip" AutomationProperties.Name="{Binding CopyLabel}"/>
                                 </Grid>

@@ -27,7 +27,6 @@ import rm_choice_review
 import position_translation
 import rm_version_bridge
 import translation_memory as tm
-import player_address
 
 _CONTROL = re.compile(local_qwen._RPG_ORDERED_RE.pattern + r"|<[^>]+>")
 _REVIEW = "正文复核.json"
@@ -106,38 +105,8 @@ def _controls(text: str) -> list[str]:
 
 def preserves_controls(source: str, translation: str) -> bool:
     from translate_direct import _ENGINE_PLACEHOLDER_RE
-    return (local_qwen.same_game_controls(source, translation) and _controls(source) == _controls(translation)
+    return (_controls(source) == _controls(translation)
             and sorted(_ENGINE_PLACEHOLDER_RE.findall(source)) == sorted(_ENGINE_PLACEHOLDER_RE.findall(translation)))
-
-
-_HIGHLIGHT = re.compile(r"\\[Cc]\[[1-9]\d*\]([^\\\r\n]+)\\[Cc]\[0\]")
-
-
-def display_warnings(source, value):
-    """Visible issues that control order alone cannot distinguish. Never reflow a saved turn."""
-    if not value or value == source:
-        return []
-    warnings = []
-    if not preserves_controls(source, value):
-        warnings.append("控制码变化")
-    else:
-        from translate_direct import lost_uncoloured_text, runtime_ordinals
-        if runtime_ordinals(source, value) != value:
-            warnings.append("序数语序待核")
-        if lost_uncoloured_text(source, value):
-            warnings.append("强调之外的正文待核")
-        for left, right in zip(_HIGHLIGHT.findall(source), _HIGHLIGHT.findall(value)):
-            # A named span still appears verbatim, but outside the coloured part.
-            if (re.fullmatch(r"[一-鿿]{2,}", left) and value.count(left) == 1 and left not in right
-                    or re.search(r"[。！？!?]$", right) and not re.search(r"[。！？!?]$", left)):
-                warnings.append("强调范围待核")
-                break
-    for before, after in zip(source.splitlines(), value.splitlines()):
-        if (re.fullmatch(r"[，。！？、,.!?：；]+", after.strip())
-                and re.search(r"[ぁ-ゖァ-ヺ一-鿿]", local_qwen._CODE_RE.sub("", before))):
-            warnings.append("断行待核")
-            break
-    return warnings
 
 
 def writable(source: str, translation: str) -> bool:
@@ -149,10 +118,10 @@ def writable(source: str, translation: str) -> bool:
 def validate_translation(source: str, translation: str) -> None:
     if not isinstance(translation, str) or not translation.strip():
         raise ValueError("译文不能为空。")
-    if problem := local_qwen.payload_problem(source, translation):
-        raise ValueError(problem + "，未写入。")
     if not preserves_controls(source, translation):
         raise ValueError("译文改变了控制码，未写入。")
+    if problem := local_qwen.payload_problem(source, translation):
+        raise ValueError(problem + "，未写入。")
 
 
 def _location_id(source: str, ordinal: int) -> str:
@@ -174,7 +143,7 @@ def _source_from_copy(dest: Path) -> Path:
     return source.resolve()
 
 
-class TextReview(tm.WorkMemory, player_address.PlayerEdits):
+class TextReview(tm.WorkMemory):
     validate = staticmethod(validate_translation)
 
     def __init__(self, source: Path, dest: Path, work: Path):
@@ -319,16 +288,13 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 or source in self.state["global_previous"] or source in self.state["kept"]):
             return {}
         result = saved.get(position_translation.game_key(source, loc), {})
-        if loc.get("kind") != "message" and result.get("origin") not in (
-                "rm_template", "character", "rm_adjacent_choice_term", "rm_button_bound_choice",
-                "rm_scene_deferred_action", "rm_choice_missing_action", "rm_name", "rm_review", "rm_second"):
+        if loc.get("kind") != "message" and result.get("origin") not in ("rm_template", "character"):
             return {}
         if result.get("base") != self.translations.get(source):
             return {}
         return result
 
     def rows(self, *, problems_only: bool = False, terms=None) -> list[dict[str, Any]]:
-        import actor_names
         if terms is None:
             terms = local_qwen.local_terms(os.getenv("HANHUA_GLOSSARY", ""))
         result: list[dict[str, Any]] = []
@@ -348,12 +314,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 action, reason = self.actions.get(id(location), ("", ""))
                 label, term = rm_choice_review.action_wording(action, location.get("before"), terms)
                 warnings = [] if keep else tm.warnings(source, effective) + rm_choice_review.check_action(action, effective or "", terms)
-                if not keep and location.get("kind") in rm_embed.DISPLAY_TEXT:
-                    warnings.extend(display_warnings(source, effective))
-                if not keep and not override and source not in global_locks and location.get("kind") == "choice":
-                    from translate_direct import missing_choice_action
-                    if missing_choice_action(source, effective, terms):
-                        warnings.append("选项只剩括注")
                 check_name = (effective and not keep and not override and source not in global_locks
                               and source not in self.state.get("global_previous", {}) and _catalog_name(location)
                               and not any(t["target"] in effective for t in local_qwen.matched_terms(source, terms)))
@@ -361,11 +321,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                     warnings.append("名称疑为英文")
                 if initial.get("warning"):
                     warnings.append(initial["warning"])
-                if (not keep and not override and source not in global_locks
-                        and source not in self.state["global_previous"]
-                        and actor_names.runtime_actor_text_problem(source, effective)
-                        and not any(local_qwen.matched_terms(source, terms))):
-                    warnings.append("角色名与相邻称呼待核")
                 if keep:
                     status = "kept"
                 elif warnings:
@@ -384,8 +339,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 if check_name:
                     catalog.append(result[-1])
         _review_series(catalog)
-        import rm_name_consistency
-        rm_name_consistency.annotate_plates(result, self.state["overrides"])
         import story_context
         story_context.annotate(result)
         if any(r["kind"] == "db" for r in result):
@@ -394,9 +347,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         if self.state.get("characters"):
             from character_memory import annotate
             annotate(self, result, terms)
-        player_address.annotate_title_conflicts(result)
-        if any(edit.get("address") for edit in self.state["overrides"].values()):
-            player_address.annotate(self.state, result, terms)
         return [row for row in result if not problems_only or row["status"] not in ("translated", "kept")]
 
     def _row(self, source: str, location: int) -> tuple[str, dict[str, Any]]:
@@ -436,15 +386,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         row = {"source": source, "translation": previous, "location": loc}
         if source in self.state["kept"] and not keep:
             raise ValueError("这句已整句保留原文，请先撤回整句。")
-        former = self.state["overrides"].get(key, {})
-        edit = self.make_edit(row, text, note=note, lock=lock, keep=keep)
-        if not keep and "address_context" in former:
-            edit["address_context"] = former["address_context"]
-            rule = former.get("address")
-            if (rule and lock and player_address.replacement(dict(row, translation=text),
-                                                            rule["new"], rule["old"])):
-                edit["address"] = rule
-        self.state["overrides"][key] = edit
+        self.state["overrides"][key] = self.make_edit(row, text, note=note, lock=lock, keep=keep)
         self.save()
 
     def keep_here(self, source, *, location=0):
@@ -539,8 +481,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             src: [self._locations(src)[(locations or {}).get(src, 0)]]
             for src in unique if 0 <= (locations or {}).get(src, 0) < len(self._locations(src))
         })
-        import actor_names
-        actor_names.enrich_contexts(self.source_data, self.locations, contexts)
         return {"version": 1, "eligible_keys": unique, "contexts": contexts}
 
     @staticmethod
@@ -573,7 +513,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         staged = {source: "" for source in request["eligible_keys"]}
         translate_direct.translate_mapping(
             staged, output, engine=engine, eligible_keys=set(staged), contexts=contexts,
-            defer_control_errors=engine == "local", retry_controls=controls, game_locations=self.locations,
+            defer_control_errors=engine == "local", retry_controls=controls,
         )
         return staged
 
@@ -681,7 +621,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         if decisions.get("source") and (not old_source_text or Path(decisions["source"]).resolve()!=Path(old_source_text).resolve()):
             same_project=False
         edited={}
-        address_rows = None
         automatic=set()
         for edit in old_overrides.values():
             if isinstance(edit,dict) and isinstance(edit.get("source"),str):
@@ -739,13 +678,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 if len(hits)!=1 or hits[0][0] in destinations:
                     break
                 i,kind=hits[0]
-                if "address_context" in edit:
-                    if address_rows is None:
-                        address_rows = self._current_rows()
-                        player_address.exchanges(list(address_rows.values()))
-                    here = address_rows.get(_location_id(source, i))
-                    if not here or player_address.identity(here) != edit["address_context"]:
-                        break
                 destinations[i]=edit
                 manually_moved |= kind=="moved"
             if len(destinations)!=len(edited.get(source,[])):
@@ -932,10 +864,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             _, event_id, _, page = owner.split(":")
             event = (data.get("events") or [])[int(event_id)]
             commands = event["pages"][int(page)]["list"]
-        elif owner.startswith("troop:"):
-            _, troop_id, _, page = owner.split(":")
-            troop = next(item for item in data if item and item.get("id") == int(troop_id))
-            commands = troop["pages"][int(page)]["list"]
         elif owner.startswith("common:"):
             event_id = int(owner.split(":", 1)[1])
             event = next(item for item in data if item and item.get("id") == event_id)
@@ -986,13 +914,6 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             raise ValueError("此类位置暂不支持只改一处。")
         index = int(loc["index"])
         command = commands[index]
-        if kind == "plugin_text":
-            params = command.get("parameters")
-            if (command.get("code") != 357 or rm_embed.picture_text(params) != source
-                    or loc.get("field") != f"{params[0]}.{params[1]}.text"):
-                raise ValueError("原游戏插件指令或文字已改变，停止按位置写回。")
-            params[3]["text"] = sentinel
-            return
         if kind == "speaker":
             if command.get("code") != 101 or command["parameters"][4] != source:
                 raise ValueError("原游戏事件已改变，停止按位置写回。")
@@ -1093,14 +1014,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                     shutil.copy2(source_file, destination)
             # The temporary keys represent real originals validated above, not
             # the literal sentinel (which has no formatting or dialogue).
-            checked = rm_embed._CheckedMapping(mapping)
-            # Opening an old review must not apply a coincidentally matching
-            # translation to a picture the user cannot yet see in the index.
-            checked.picture_keys = {src for src, rows in self.locations.items()
-                                    if any(loc.get("kind") == "plugin_text" for loc in rows)}
-            checked.picture_keys.update(_sentinel(key) for key, _, _, _, loc in overrides
-                                        if loc.get("kind") == "plugin_text")
-            receipt = rm_embed.inject_game(self.dest_data, checked, return_receipt=True)
+            receipt = rm_embed.inject_game(self.dest_data, rm_embed._CheckedMapping(mapping), return_receipt=True)
         except Exception:
             for saved in backup.glob("*.json"):
                 shutil.copy2(saved, self._safe_destination_file(saved.name))
@@ -1108,11 +1022,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         rm_embed.sync_window_titles(self.source, self.dest, backup)
         self.refresh_destination_baseline()
         originals = {_sentinel(key): source for key, _, source, _, _ in overrides}
-        # A sentinel restoring a plugin lookup key preserves the original
-        # option. It is not an additional translated location.
-        preserved = {key for key in receipt.keys if key in originals and mapping[key] == originals[key]}
-        return {"changed_keys": len({originals.get(key, key) for key in receipt.keys - preserved}),
-                "changed_locations": receipt.locations - len(preserved)}
+        return {"changed_keys": len({originals.get(key, key) for key in receipt.keys}), "changed_locations": receipt.locations}
 
 
 def load(source: Path, dest: Path, work: Path | None = None) -> TextReview:

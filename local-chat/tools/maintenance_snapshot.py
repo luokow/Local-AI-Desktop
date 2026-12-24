@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # product files and build settings; refresh only guidance and its validation tools.
 MAINTENANCE = (
     "AGENTS.md", "docs/product-direction.md", "docs/local-ai-maintenance-sop.md",
-    "docs/workspace-ui-sop.md", "docs/winui-ui-baseline.md", "docs/ui-change-ledger.json",
+    "docs/workspace-ui-sop.md", "docs/ui-change-ledger.json",
     "tools/maintenance_snapshot.py", "tests/test_maintenance_snapshot.py",
     "tests/verify-winui-ui-baseline.ps1", "tests/verify_ui_surface_inventory.py",
     "tests/test_ui_surface_inventory.py", "tests/WorkspaceWindowProbe/related_controls.py",
@@ -25,28 +25,12 @@ MAINTENANCE = (
     "tests/installed_release_suite.py", "tests/test_installed_release_suite.py",
     # Keep the shared picker, chat fixtures and their callers on the same revision.
     "tests/WorkspaceWindowProbe/run.py", "tests/WorkspaceWindowProbe/customization.py",
-    "tests/WorkspaceWindowProbe/window_layout.py", "tests/WorkspaceWindowProbe/test_window_layout_sections.py",
-    "tests/WorkspaceWindowProbe/test_customization_sections.py",
-    "tests/WorkspaceWindowProbe/hanhua_queue.py", "tests/WorkspaceWindowProbe/hanhua_submission.py",
-    "tests/WorkspaceWindowProbe/chat_customization.py", "tests/WorkspaceWindowProbe/video_composer.py",
-    "tests/WorkspaceWindowProbe/task_windows.py", "tests/WorkspaceWindowProbe/window_ownership.py",
-    "tests/WorkspaceWindowProbe/chat_reference.py", "tests/WorkspaceWindowProbe/overlay_theme.py",
     "tests/WorkspaceWindowProbe/video_relocation.py",
     "tests/WorkspaceWindowProbe/chat_continuity.py", "tests/WorkspaceWindowProbe/chat_sources.py",
     "tests/WorkspaceWindowProbe/chat_everyday.py", "tests/WorkspaceWindowProbe/chat_automatic.py",
     "tests/WorkspaceWindowProbe/export_roundtrip.py", "tests/WorkspaceWindowProbe/explorer_probe.py",
-    "tests/WorkspaceWindowProbe/StartupHook.cs", "tests/WorkspaceWindowProbe/landing_continuity.py",
-    "tests/WorkspaceWindowProbe/visual_homes.py",
-    "tests/WorkspaceWindowProbe/design_parity.py", "tests/WorkspaceWindowProbe/prototype_acceptance.py",
-    "tests/WorkspaceWindowProbe/test_landing_continuity_layout.py", "tests/WorkspaceWindowProbe/navigation_motion.py",
-    "tests/WorkspaceWindowProbe/product_transfer.py", "tests/WorkspaceWindowProbe/visual_translation.py",
-    "tests/WorkspaceWindowProbe/product_starters.py", "tests/WorkspaceWindowProbe/product_search.py",
-    "tests/WorkspaceWindowProbe/workspace_copy.py", "tests/WorkspaceWindowProbe/product_status.py",
     # Older snapshots still contain the rejected artwork, layout and transient-status checks.
     "tests/WorkspaceWindowProbe/icons.py", "tests/WorkspaceWindowProbe/style_library.py",
-    "tests/WorkspaceWindowProbe/first_question.py", "tests/WorkspaceWindowProbe/footer_actions.py", "tests/WorkspaceWindowProbe/theme_sweep.py",
-    "tests/WorkspaceWindowProbe/theme_caption.py", "tests/WorkspaceWindowProbe/artwork_picker.py",
-    "tests/WorkspaceWindowProbe/toggle_theme.py", "tests/WorkspaceWindowProbe/text_selection_theme.py",
     "tests/WorkspaceWindowProbe/settings_layout.py", "tests/WorkspaceWindowProbe/edit_regeneration.py",
 )
 PRODUCT = ("local-chat/src/QwenLocalChat.WinUI/QwenLocalChat.WinUI.csproj",

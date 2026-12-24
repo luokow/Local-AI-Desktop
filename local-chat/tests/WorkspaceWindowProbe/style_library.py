@@ -3,13 +3,28 @@ from PIL import Image, ImageColor
 import time
 import run
 from brand_pixels import compare
-from footer_actions import reveal_all_presets, reveal_preset, wait_until
+from footer_actions import wait_until
 
 
 # Gallery-only compatibility assets must remain usable in independently saved
 # combinations after their matching preset cards are replaced.
 LEGACY_ARTWORK = "apricot"
 LEGACY_ICON = "tempo"
+
+
+def reveal_preset(client, identifier):
+    """Use the user-visible More themes disclosure before addressing a hidden card."""
+    if identifier in client.req("rects")["bounds"]:
+        return
+    client.expand("AppearanceMoreThemesExpander")
+    wait_until(client, lambda: identifier in client.req("rects")["bounds"])
+
+
+def reveal_all_presets(client):
+    """Expose the complete gallery through its real disclosure, never test-only scrolling."""
+    client.expand("AppearanceMoreThemesExpander")
+    wait_until(client, lambda: len([key for key in client.req("rects")["bounds"]
+                                    if key.startswith("AppearancePreset")]) > 4)
 
 
 def check_gallery(client, expected_opening_columns=None):
@@ -92,35 +107,30 @@ def inspect(client, config, out, receipt, open_appearance):
 
     before = run.get(config)
     open_appearance()
-    folio, cinema = "AppearancePresetFolio", "AppearancePresetCinema"
-    card = wait_until(client, lambda: client.info(folio))
+    pine, coast = "AppearancePresetPine", "AppearancePresetCoast"
+    card = wait_until(client, lambda: client.info(pine))
     assert card["canDrag"] and card["allowDrop"]
     assert run.get(config) == before, "Opening Appearance changed persisted preferences"
+    # One-step reordering is on the card's context menu. The manager
+    # remains an independent path for editing or restoring saved styles.
+    client.req("scroll-into-view", pine, "center")
+    client.req("context-menu-open", pine)
+    wait_until(client, lambda: client.info("StyleLater_pine")["enabled"])
+    assert not client.info("StyleEarlier_pine")["enabled"], "the first style cannot move earlier"
+    client.click("StyleLater_pine")
 
-    def leading_cards():
-        bounds = client.req("rects")["bounds"]
-        cards = [key for key in bounds if key.startswith("AppearancePreset")]
-        return sorted(cards, key=lambda key: (bounds[key]["y"], bounds[key]["x"]))[:4]
+    def position(identifier):
+        rect = client.req("rects")["bounds"][identifier]
+        return rect["y"], rect["x"]
 
-    # Check the displayed order, including the actual neighbour on the first row.
-    # The storage catalog also serves other pickers which keep their own order.
-    opening = [folio, cinema, "AppearancePresetPine", "AppearancePresetOrbit"]
-    wait_until(client, lambda: leading_cards() == opening)
-    client.req("scroll-into-view", folio, "center")
-    client.req("context-menu-open", folio)
-    wait_until(client, lambda: client.info("StyleLater_folio")["enabled"])
-    assert not client.info("StyleEarlier_folio")["enabled"], "the first style cannot move earlier"
-    client.click("StyleLater_folio")
-    wait_until(client, lambda: leading_cards() == [cinema, folio, *opening[2:]])
+    wait_until(client, lambda: position(coast) < position(pine))
     moved = run.get(config)
-    assert moved["StyleOrder"][:4] == ["cinema", "folio", "pine", "orbit"]
     for name in ("PaletteId", "ArtworkId", "IconId", "Saved"):
         if name in before:
             assert moved[name] == before[name], f"Reordering changed {name}"
     manage()
     client.click("AppearanceResetStyleOrder")
-    wait_until(client, lambda: leading_cards() == opening)
-    assert not run.get(config).get("StyleOrder"), "Reset left a custom ordering in the store"
+    wait_until(client, lambda: position(pine) < position(coast))
     reveal_preset(client, "AppearancePresetFolio")
     client.click("AppearancePresetFolio")
     check_gallery(client, expected_opening_columns=4)
@@ -175,9 +185,7 @@ def inspect(client, config, out, receipt, open_appearance):
     assert prefs["PaletteId"] == key and len(prefs["Saved"]) == len(current["Saved"]) + 1
     assert (edited["Name"], edited["Colors"], edited["ArtworkId"], edited["IconId"], edited["Placement"]) == (
         "晚间校色", colors, "folio", "cinema", "background")
-    reveal_preset(client, "AppearancePresetCoast")
     client.click("AppearancePresetCoast")
-    reveal_preset(client, preset_id)
     client.req("scroll-into-view", preset_id, "center")
     client.click(preset_id)
     assert run.get(config)["IconId"] == "cinema" and run.get(config)["Placement"] == "background"

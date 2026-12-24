@@ -18,7 +18,6 @@ public sealed partial class VideoGenerationPanel
         var height = (int)Math.Round(VideoJobHeightBox.Value);
         VideoAspectSummaryText.Text = width > 0 && height > 0
             ? UiLanguage.Pick($"当前 {width} × {height}", $"Current {width} × {height}") : "";
-        UpdateStudioAspectFrame(VideoStudioEmptyPreview.Visibility == Visibility.Visible);
     }
 
     private void VideoAspectButton_Click(object sender, RoutedEventArgs e)
@@ -108,7 +107,6 @@ public sealed partial class VideoGenerationPanel
         AutomationProperties.SetAutomationId(image, "VideoImagePreview");
         var dialog = new ContentDialog
         {
-            Tag = new FloatingPanel.Purpose("video-preview"),
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title, Content = image,
             CloseButtonText = UiLanguage.Pick("关闭", "Close")
         };
@@ -307,7 +305,6 @@ public sealed partial class VideoGenerationPanel
         body.Children.Add(new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = view.Files, TextWrapping = TextWrapping.Wrap });
         var dialog = new ContentDialog
         {
-            Tag = new FloatingPanel.Purpose("storyboard"),
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = UiLanguage.Pick("编辑分镜", "Edit storyboard"),
             Content = new ScrollViewer
             {

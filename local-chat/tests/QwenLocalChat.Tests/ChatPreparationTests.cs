@@ -10,28 +10,6 @@ internal static class ChatPreparationTests
 
     public static void Run()
     {
-        static string? Direct(string json)
-        {
-            using var doc = JsonDocument.Parse(json);
-            return MemosStdioClient.ReadChatRecall(doc.RootElement).Literal;
-        }
-        Check(Direct("""{"context":"Word","hits":[{"refId":"ref","refKind":"trace","snippet":"默认发 Word 文件。"}],"literal":{"source":"ref","value":"Word"}}""") == "Word", "single literal from its matching trace");
-        foreach (var json in new[] {
-            """{"context":"历史资料说 Word"}""",
-            """{"context":"ok","hits":[],"literal":{"source":"ref","value":"Word"}}""",
-            """{"context":"ok","hits":[{"refId":"other","refKind":"trace","snippet":"Word"}],"literal":{"source":"ref","value":"Word"}}""",
-            """{"context":"ok","hits":[{"refId":"ref","refKind":"trace","snippet":"Word"}],"literal":{"source":"ref","value":"PDF"}}""",
-            """{"context":"ok","hits":[{"refId":"ref","refKind":"trace","snippet":"<b>Word</b>"}],"literal":{"source":"ref","value":"<b>Word</b>"}}"""
-        }) Check(Direct(json) is null, "invalid claim must use regular generation");
-        using (var unknown = JsonDocument.Parse("""{"context":"","hits":[],"no_subject_evidence":true}"""))
-        {
-            string? Missing(string q) => MemosStdioClient.ReadChatRecall(unknown.RootElement, q).Literal;
-            Check(Missing("湖畔项目平时的月报交什么格式？没有依据就只写不清楚。") == "不清楚", "explicit fallback comes from the current user");
-            Check(Missing("飞檐项目周报用什么文件？没有资料就只写不清楚。") == "不清楚", "a lack of supporting material is an explicit fallback");
-            Check(Missing("松帆项目默认文件格式是什么？没记录请只答不知道。") == "不知道", "alternative wording");
-            foreach (var q in new[] { "湖畔项目的周报呢？", "如果没有依据就只写不清楚。", "湖畔项目用什么格式？没有依据就只写 PDF。", "请翻译下面这句。湖畔项目用什么格式？没有依据就只写不清楚。" })
-                Check(Missing(q) is null, "no implicit fallback or embedded command");
-        }
         var image = new RecentChatImage();
         var pixels = new byte[] { 1, 2 };
         var stamp = image.Version;

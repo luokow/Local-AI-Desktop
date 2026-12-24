@@ -1,5 +1,5 @@
 <#
-Checks the unpackaged Local AI installation. Selected app probes run on a private desktop.
+Runs the installed, unpackaged Local AI executable on a private desktop.
 The test creates only temporary user roots. It never uses the current user's
 Local AI data or the installed application directory for mutable state.
 #>
@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)] [string]$ReleaseDirectory,
     [string]$OutputDirectory,
     [string]$Python,
-    # Pin the GGUF for candidate comparison. With -LocalUpdate, running it also requires -Recheck first_question.
+    # With a local GGUF, exercise model import and a real first reply using the bundled backend.
     [string]$FirstChatModel,
     # Formal installed-release validation checks Shell registration by default.
     # Use this only for a staged directory before an installer has been run.
@@ -21,28 +21,18 @@ param(
     [switch]$ShellOnly,
     # Check the dependencies and build the probe without opening an app window.
     [switch]$PreflightOnly,
-    # One group, specialist or group.section, e.g. window-layout.landing.
     # A focused check never produces the full release receipt.
-    [ValidateNotNullOrEmpty()]
     [string]$Group,
-    # Frozen local candidate only. Read groups, sections and their impact
-    # from candidate.json. This produces scoped.json, never a release PASS.
-    [switch]$Scoped,
     # Force a fresh ordered run, including when a candidate has resumable results.
     [switch]$Continuous,
     # Local installation only. Validate the completed staged suite in the same
-    # output root. No app launch unless -Recheck explicitly selects probes.
+    # output root, then run installed startup, reconnect and the selected groups.
     [switch]$LocalUpdate,
-    # Comma-separated risk-based groups, e.g. first-start for initialization
-    # or workspace_reconnect for relocation. Neither is added automatically.
+    # Comma-separated group names, including when invoked via powershell.exe -File.
     [string]$Recheck
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Scoped -and (!$SkipShellRegistration -or !$OutputDirectory -or $LocalUpdate -or
-        $ShellOnly -or $PreflightOnly -or $Continuous -or $Group)) {
-    throw '-Scoped requires a staged -OutputDirectory and -SkipShellRegistration. Use it without other modes.'
-}
 if ($LocalUpdate -and ($SkipShellRegistration -or !$OutputDirectory -or $ShellOnly -or
         $PreflightOnly -or $Continuous -or $Group)) {
     throw '-LocalUpdate requires installed Shell checks and the candidate -OutputDirectory. Use it on its own with optional -Recheck.'
@@ -175,7 +165,6 @@ $invocation = [ordered]@{
     Staged = [bool]$SkipShellRegistration
     PreflightOnly = [bool]$PreflightOnly
     Continuous = [bool]$Continuous
-    Scoped = [bool]$Scoped
     LocalUpdate = [bool]$LocalUpdate
     InstalledVersion = if ($LocalUpdate) { $registered.Version } else { $null }
     Recheck = $Recheck

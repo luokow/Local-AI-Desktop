@@ -40,13 +40,8 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual([], snapshot.inspect_archive(self.new, self.live)["differences"])
         with zipfile.ZipFile(self.new) as bundle:
             for script in ("chat_sources", "chat_continuity", "chat_automatic", "chat_everyday",
-                           "video_relocation", "run", "customization", "window_layout", "visual_homes",
-                           "test_customization_sections", "test_window_layout_sections", "hanhua_submission",
-                           "hanhua_queue", "chat_customization", "video_composer", "task_windows", "window_ownership", "overlay_theme",
-                           "chat_reference", "explorer_probe", "export_roundtrip",
-                           "icons", "style_library", "settings_layout", "edit_regeneration",
-                           "footer_actions", "first_question", "theme_sweep", "theme_caption", "artwork_picker", "toggle_theme",
-                           "text_selection_theme", "product_transfer", "product_starters", "product_search"):
+                           "video_relocation", "run", "customization", "explorer_probe", "export_roundtrip",
+                           "icons", "style_library", "settings_layout", "edit_regeneration"):
                 name = f"tests/WorkspaceWindowProbe/{script}.py"
                 self.assertEqual(bundle.read("local-chat/" + name), (self.live / name).read_bytes())
             for item in snapshot.PRODUCT:

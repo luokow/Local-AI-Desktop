@@ -22,8 +22,6 @@ def verify(client, root, out):
         wait_until(client, lambda: "VideoStoryboardAction_1" not in ready())
 
     client.click("VideoModeItem")
-    client.click("BeginVideoStudio")
-    wait_until(client, lambda: "VideoPromptInput" in ready())
     client.resize(980, 760)
     prompt = "做一个18秒的视频，第一镜小猫看向窗外，第二镜小猫走到门边，第三镜小猫推开门。"
     client.set_value("VideoPromptInput", prompt)

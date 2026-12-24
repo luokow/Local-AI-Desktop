@@ -82,43 +82,9 @@ public sealed class MemosStdioClient(
     }
 
     public async Task<string> RecallAsync(string query, int topK = 5, CancellationToken cancellationToken = default)
-        => (await RecallForChatAsync(query, topK, cancellationToken)).Context;
-
-    public async Task<(string Context, string? Literal)> RecallForChatAsync(
-        string query, int topK = 5, CancellationToken cancellationToken = default)
     {
         var result = await CallToolAsync("memos_recall", new { query, top_k = topK }, cancellationToken);
-        return ReadChatRecall(result, query);
-    }
-
-    // The model's prompt is never parsed as a command or an answer. An optional
-    // typed value is usable only when it occurs verbatim in its single trace.
-    public static (string Context, string? Literal) ReadChatRecall(JsonElement result, string? query = null)
-    {
-        static string? Text(JsonElement obj, string key) =>
-            obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var field)
-                && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
-        var context = Text(result, "context") ?? "";
-        // The requester can specify how to report a verified miss. Never take
-        // that phrase from historical text, or treat retrieval failure as a miss.
-        if (context.Length == 0 && query is { Length: > 0 and <= 120 }
-            && result.TryGetProperty("no_subject_evidence", out var missing) && missing.ValueKind == JsonValueKind.True
-            && result.TryGetProperty("hits", out var empty) && empty.ValueKind == JsonValueKind.Array && empty.GetArrayLength() == 0
-            && !System.Text.RegularExpressions.Regex.IsMatch(query, "翻译|改写|转述|举例|假如|如果|推荐|对比|分别|是否|还是|引用|总结"))
-        {
-            var fallback = System.Text.RegularExpressions.Regex.Match(query,
-                @"^[\p{L}\d，, _-]{1,60}项目[\p{L}\d，, _-]{1,40}[？?]\s*(?:没有|没|缺少)(?:依据|记录|约定|信息|资料)(?:就|请)?只(?:写|答|回答|回复)[“「]?(不清楚|不知道|没有记录|未约定|未指定|未说明)[”」]?[。!]?\s*$");
-            if (fallback.Success) return (context, fallback.Groups[1].Value);
-        }
-        if (context.Length > 0 && result.TryGetProperty("literal", out var literal)
-            && Text(literal, "value") is { Length: > 0 and <= 24 } value
-            && value.All(c => char.IsLetterOrDigit(c) || c is '.' or '-')
-            && Text(literal, "source") is { Length: > 0 } source
-            && result.TryGetProperty("hits", out var hits) && hits.ValueKind == JsonValueKind.Array
-            && hits.GetArrayLength() == 1 && Text(hits[0], "refKind") == "trace"
-            && Text(hits[0], "refId") == source && Text(hits[0], "snippet")?.Contains(value, StringComparison.Ordinal) == true)
-            return (context, value);
-        return (context, null);
+        return result.TryGetProperty("context", out var context) ? context.GetString() ?? "" : "";
     }
 
     public Task<JsonElement> RememberAsync(string userMessage, string assistantResponse, string sessionId, CancellationToken cancellationToken = default)

@@ -44,7 +44,7 @@ public sealed partial class MainPage
             }
         }
 
-        if (_shared.Paths is not null && _shared.VideoProfiles is not null && _reading.Workspaces.VideoVisible)
+        if (_paths is not null && _videoProfiles is not null && _reading.Workspaces.VideoVisible)
             EnsureVideoPanel();
         if (VideoPanel is not null && _reading.Workspaces.VideoVisible)
             foreach (var session in WorkspaceHistoryPolicy.MostRecent(VideoPanel.Sessions,
@@ -61,7 +61,7 @@ public sealed partial class MainPage
                         $"{VideoActivityState(session, VideoPanel.IsRunning(session.Id), VideoPanel.IsQueued(session.Id))}  {found.Label}", found.Text, -1, query);
             }
 
-        if (_shared.Paths is not null && _shared.ModelProfiles is not null && _reading.Workspaces.HanhuaVisible)
+        if (_paths is not null && _modelProfiles is not null && _reading.Workspaces.HanhuaVisible)
             EnsureHanhuaPanel();
         if (HanhuaPanel is not null && _reading.Workspaces.HanhuaVisible)
             foreach (var session in WorkspaceHistoryPolicy.MostRecent(HanhuaPanel.Sessions,

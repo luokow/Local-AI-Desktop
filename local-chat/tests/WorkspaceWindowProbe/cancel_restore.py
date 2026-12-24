@@ -7,7 +7,6 @@ import tempfile
 from PIL import Image
 
 import run
-import time
 from operations import wait_for_workspace
 
 
@@ -126,8 +125,6 @@ def queued_chat(exe, out, report):
             else:
                 menu_item(c, "MoreActionsButton", "ClearConversationButton", "清空当前会话")
                 c.click("ClearConversationButton")
-                assert c.req("dialog-choice", "primary")["result"] == "Primary"
-                time.sleep(.36)
             c.shot(out / (key + ".png"))
             report[key] = dict(value=c.req("value", "MessageInput")["value"],
                                stale=c.req("contains", "排队中")["contains"],

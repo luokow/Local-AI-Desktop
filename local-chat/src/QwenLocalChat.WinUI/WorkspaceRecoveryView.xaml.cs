@@ -49,10 +49,6 @@ public sealed partial class WorkspaceRecoveryView : UserControl
 
     private void Retry_Click(object sender, RoutedEventArgs args) => RetryRequested?.Invoke(this, EventArgs.Empty);
 
-    internal void NotifyAlreadyOpen() => Feedback.Text = UiLanguage.Pick(
-        "此工作区已在另一窗口打开。请在那里继续，或选择其他目录。",
-        "This workspace is open in another window. Continue there or choose a different folder.");
-
     internal void NotifyStillUnavailable() => Feedback.Text = UiLanguage.Pick(
         "仍然无法打开原位置。请检查磁盘是否连接，或选择搬迁后的文件夹。",
         "The original location is still unavailable. Check the drive connection or choose the moved folder.");

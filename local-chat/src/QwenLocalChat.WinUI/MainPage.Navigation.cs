@@ -74,10 +74,8 @@ public sealed partial class MainPage
     private void ApplyWorkspaceVisibility(string? preferred)
     {
         var workspaces = _reading.Workspaces;
-        // Hiding Chat changes the studio navigation. Keep already-open chat
-        // windows usable until their drafts have been saved and closed.
-        var target = IsStudio ? workspaces.Resolve(preferred) : "chat";
-        ChatModeItem.Visibility = !IsStudio || workspaces.ChatVisible ? Visibility.Visible : Visibility.Collapsed;
+        var target = workspaces.Resolve(preferred);
+        ChatModeItem.Visibility = workspaces.ChatVisible ? Visibility.Visible : Visibility.Collapsed;
         VideoModeItem.Visibility = workspaces.VideoVisible ? Visibility.Visible : Visibility.Collapsed;
         foreach (var entry in TranscriptItems) entry.SetVideoAvailable(workspaces.VideoVisible);
         HanhuaModeItem.Visibility = workspaces.HanhuaVisible ? Visibility.Visible : Visibility.Collapsed;
@@ -334,19 +332,11 @@ public sealed partial class MainPage
 
     private void OpenHistoryItem(RailHistoryItem item)
     {
-        if (!IsStudio && item.Workspace is RailHistoryWorkspace.Video or RailHistoryWorkspace.Hanhua)
-        {
-            BringStudioForward();
-            if (!_studio.SettingsPanel.IsHitTestVisible && !_studio.ExpandedEditorOverlay.IsHitTestVisible)
-                _studio.OpenHistoryItem(item);
-            return;
-        }
         if (!_reading.Workspaces.IsVisible(item.Workspace.ToString().ToLowerInvariant())) return;
         switch (item.Workspace)
         {
             case RailHistoryWorkspace.Video:
                 ModeSelector.SelectedItem = VideoModeItem;
-                _writingOnHome = null;
                 if (VideoPanel.TryActivateSession(item.SessionId))
                     RefreshVideoSessionPicker();
                 break;

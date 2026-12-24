@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using QwenLocalChat.Core;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -9,6 +8,7 @@ namespace QwenLocalChat_WinUI;
 
 public static class Program
 {
+    private const string MainInstanceKey = "QwenLocalChat.MainWindow";
     private const uint RedirectTimeoutMilliseconds = 10_000;
     private const int S_OK = 0;
     private const int RpcSCallPending = unchecked((int)0x80010115);
@@ -47,9 +47,7 @@ public static class Program
 
     private static InstanceStartupResult HandleInstanceStartup()
     {
-        string? key = AppPaths.InstanceKey(AppContext.BaseDirectory);
-        if (key is null) return InstanceStartupResult.Primary;
-        var mainInstance = AppInstance.FindOrRegisterForKey(key);
+        var mainInstance = AppInstance.FindOrRegisterForKey(GetInstanceKey());
 
         if (mainInstance.IsCurrent)
         {
@@ -64,27 +62,22 @@ public static class Program
             : InstanceStartupResult.RedirectFailed;
     }
 
-    // A recovery window may start without a usable workspace. Claim the resolved
-    // location before loading its stores. A second owner must never import a snapshot.
-    internal static bool ClaimRecoveredWorkspace()
+    private static string GetInstanceKey()
     {
-        string? key = AppPaths.InstanceKey(AppContext.BaseDirectory);
-        if (key is null) return true; // still missing, keep the recovery page
-        var current = AppInstance.GetCurrent();
-        if (current.Key == key) return true;
-        var owner = AppInstance.FindOrRegisterForKey(key);
-        if (owner.IsCurrent)
-        {
-            owner.Activated += MainInstance_Activated;
-            return true;
-        }
-        _ = AllowSetForegroundWindow((uint)owner.ProcessId);
-        _ = RedirectActivationAndWait(current.GetActivatedEventArgs(), owner);
-        return false;
+        // Each private UI fixture has its own data. A launch in that fixture
+        // must never redirect activation to the desktop window used for work.
+        var fixture = Environment.GetEnvironmentVariable("LOCAL_AI_FRAME_TEST");
+        var workspace = Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT");
+        if (string.IsNullOrWhiteSpace(fixture) || !Path.IsPathFullyQualified(fixture)
+            || !string.Equals(workspace, Path.Combine(fixture, "local-chat"), StringComparison.OrdinalIgnoreCase))
+            return MainInstanceKey;
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(fixture).ToUpperInvariant());
+        return MainInstanceKey + ".Fixture." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
     }
 
     private static void MainInstance_Activated(object? sender, AppActivationArguments args)
-        => App.OpenAnotherWindow();
+        => App.BringMainWindowToFront();
 
     private static bool RedirectActivationAndWait(AppActivationArguments activation, AppInstance mainInstance)
     {

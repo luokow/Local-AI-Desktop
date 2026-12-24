@@ -3,13 +3,9 @@ from footer_actions import open_settings
 from geometry import contains
 from operations import wait_for_workspace
 
-PAGES = {"chat": "ChatModeItem", "video": "VideoModeItem", "hanhua": "HanhuaModeItem"}
-EMPTY_TASK_CHROME = {
-    "chat": ("ChatTaskStatusSurface", "ChatCommandSurface"),
-    "video": ("VideoTaskStatusSurface", "VideoComposerSurface", "VideoCommandSurface"),
-    "hanhua": ("HanhuaTaskStatusSurface", "HanhuaComposerSurface", "HanhuaCommandSurface",
-                "HanhuaMoreButton", "HanhuaGlossaryQuickButton", "HanhuaComposerStartButton"),
-}
+PAGES = {"chat": ("ChatModeItem", "ChatWorkspaceStatus"),
+         "video": ("VideoModeItem", "VideoJobStatus"),
+         "hanhua": ("HanhuaModeItem", "HanhuaJobStatus")}
 
 
 def read(client, control):
@@ -63,14 +59,11 @@ def verify(client, root):
     original_chat = read(client, "PageTextHeading")
     draft_heading = "尚未保存的对话标题 "
     client.set_value("PageTextHeading", draft_heading)
-    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     assert read(client, "PageTextHeading") == draft_heading, "Changing artwork target discarded the text draft"
     client.select("WorkspaceArtworkPicker", "cinema")
     client.select("WorkspaceArtworkWorkspacePicker", "chat")
     client.select("PageTextWorkspace", "hanhua")
-    if "AppearancePresetCoast" not in client.req("rects")["bounds"]:
-        client.expand("AppearanceMoreThemesExpander")
     client.click("AppearancePresetCoast")
     assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "coast", "A visited but unedited workspace stopped following the theme"
     client.set_value("WorkspaceArtworkOpacity", "32")
@@ -99,7 +92,8 @@ def verify(client, root):
 
     def inspect(width, height=732, *, require_section=False):
         client.resize(width, height, allow_offscreen=width > 960 or height > 740)
-        for key, selector in PAGES.items():
+        labels = {}
+        for key, (selector, status) in PAGES.items():
             client.click(selector)
             assert read(client, "ChapterTitle") == "首页 " + key
             assert read(client, "ChapterSubtitle") == "本页说明 " + key
@@ -113,14 +107,34 @@ def verify(client, root):
                 assert "SectionLabel" in bounds, (width, height, key, bounds)
             if "SectionLabel" in bounds:
                 assert read(client, "SectionLabel") == key.upper()
-            stale = [item for item in EMPTY_TASK_CHROME[key] if item in bounds]
-            # A user-authored idle line is a real homepage setting. It must
-            # survive reopening, unlike the generic Ready row and task controls.
-            if key == "chat" and "ChatTaskStatusSurface" in stale:
-                assert read(client, "ChatWorkspaceStatus") == "当前空闲 chat"
-                stale.remove("ChatTaskStatusSurface")
-            assert not stale, (key, "empty homepage exposed task chrome", stale)
-        return {"homepage": True}
+            assert read(client, status) == "当前空闲 " + key, (key, read(client, status))
+            labels[key] = bounds[status]
+            host = bounds[{"chat": "ChatContentHost", "video": "VideoModeHost", "hanhua": "HanhuaModeHost"}[key]]
+            assert host["y"] <= labels[key]["y"] <= host["y"] + 18, (key, host, labels[key])
+        # The welcome chat has no session toolbar. The two media workspaces do.
+        values = [r["x"] for r in labels.values()]
+        assert max(values) - min(values) <= 2, (width, labels)
+        assert abs(labels["video"]["y"] - labels["hanhua"]["y"]) <= 2, (width, labels)
+        if "HanhuaMoreButton" not in bounds:
+            assert all(key in bounds for key in ("HanhuaGlossaryQuickButton", "HanhuaGameSegment", "HanhuaImageSegment"))
+            client.click("HanhuaComposerMoreButton")
+            client.click("HanhuaComposerGlossaryMenuItem")
+            assert "HanhuaGlossaryText" in client.req("rects")["bounds"]
+            client.click("CloseHanhuaGlossary")
+            assert "HanhuaGlossaryText" not in client.req("rects")["bounds"]
+            return labels
+        client.click("HanhuaMoreButton")
+        assert client.info("HanhuaMoreGlossaryItem")["enabled"]
+        assert client.info("HanhuaMoreOptionsItem")["enabled"]
+        client.click("HanhuaMoreGlossaryItem")
+        assert "HanhuaGlossaryText" in client.req("rects")["bounds"], "More must open the current task's editable glossary"
+        client.click("CloseHanhuaGlossary")
+        assert "HanhuaGlossaryText" not in client.req("rects")["bounds"]
+        client.click("HanhuaMoreButton")
+        client.click("HanhuaMoreOptionsItem")
+        assert client.info("HanhuaKind")["expanded"], "task options must open the available translation types"
+        client.req("collapse", "HanhuaKind")
+        return labels
 
     spacious = inspect(1720, 1026, require_section=True)
     wide = inspect(944)

@@ -99,14 +99,6 @@ def compare(frames):
     errors, groups = [], {}
     captions = defaultdict(list)
     for tag, controls in frames.items():
-        if tag in ("chat-expanded", "video-expanded"):
-            # Both actions fit side by side in this 1210 x 780 reference window.
-            # The accessibility tree includes buttons clipped below a one-row host.
-            by_id = {c["id"]: c for c in controls}
-            close = by_id.get("ExpandedEditorCloseButton")
-            action = by_id.get("ExpandedEditorActionButton")
-            if not close or not action or abs(close["y"] - action["y"]) > 1 or action["h"] < 39:
-                errors.append(f"{tag}: expanded primary action left its visible command row")
         # A dock can be vertical or horizontal.  The former uses a shared
         # leading column; the latter uses a contiguous centered navigation run.
         # Do not identify either by a fixed list of mode IDs.
@@ -157,10 +149,10 @@ def compare(frames):
                 for row in rows:
                     if row[attr] is None or abs(aligned(row) - expected) > .75:
                         errors.append(f"{tag}: {row['id']} {attr}={row[attr]} vs {expected}")
+        if compact:
+            continue
         for c in controls:
             region = c['region']
-            if compact and region != 'footer':
-                continue
             if not c['label'] or region not in ('composer', 'expanded', 'footer'):
                 continue
             if ('expanded' in tag) != (region == 'expanded'):
@@ -348,45 +340,21 @@ def evidence_errors(data):
 
 def _observe(run, app, out, data):
     from operations import wait_for_workspace
-    from footer_actions import enter_studio, prepare_fixture
-    # A stale job id alone only restores a draft, without result commands.
-    # Keep the input size different from the UI size. A generic TextBox style
-    # can replace the editor binding even when the XAML still declares it.
-    input_size = 17
-    app.ratios = {"UiFontSize": 14, "InputFontSize": input_size}
-    app.start(configure=prepare_fixture)
+    app.start()
     wait_for_workspace(app)
     app.resize(960,740,allow_offscreen=True)
-    import design_parity
     data['workspace'] = {}
-    homes = {}
-    for mode, (tab, status, _, _, footer, _) in run.MODES.items():
+    for mode, (tab, status, _, card, footer, action) in run.MODES.items():
         app.click(tab)
-        homes[mode] = app.req('rects')
-        b = homes[mode]['bounds']
-        card, action = design_parity.CARDS[mode], design_parity.ACTIONS[mode]
-        faults = design_parity.home_errors(homes[mode], mode)
-        if faults:
-            raise AssertionError(faults)
+        b = app.req('rects')['bounds']
         data['workspace'][mode] = dict(workspace=b['WorkspaceLayoutHost'],toolbar=b.get('WorkspaceModeToolbar'), composer=b[card],
             footer=b.get(footer), action=b[action], status=b.get(status), title=b.get('ChapterTitle',b.get('StudioCanvasLabel')),
             label=b.get('SectionLabel'), art=b.get('ChapterArtwork',b.get('StudioArtwork')))
-    faults = design_parity.compare_homes(homes)
-    if faults:
-        raise AssertionError(faults)
     app.resize(1210,780,allow_offscreen=True)
     def capture(key, action=None):
         peers = app.req('visual-peers')
         data['frames'][key] = [c for c in peers if c['region']]
         app.shot(out / (key + '.png'))
-        if key in ('chat-expanded', 'video-expanded'):
-            bounds = app.req('rects')['bounds']
-            panel, button = bounds['ExpandedEditorContent'], bounds['ExpandedEditorActionButton']
-            data.setdefault('expandedBounds', {})[key] = dict(panel=panel, button=button)
-            if (button['x'] < panel['x'] or button['y'] < panel['y']
-                    or button['x'] + button['w'] > panel['x'] + panel['w'] + 1
-                    or button['y'] + button['h'] > panel['y'] + panel['h'] + 1):
-                raise AssertionError(f'{key}: expanded action clipped by dialog: {button}, {panel}')
         if action:
             def layers(frame):
                 return next(e['layers'] for e in frame if e['id'] == action)
@@ -399,7 +367,6 @@ def _observe(run, app, out, data):
                     app.shot(out / (key + '-pressed.png'))
     for mode, (tab,*_,action) in run.MODES.items():
         app.click(tab)
-        enter_studio(run, app, mode)
         if mode == 'hanhua':
             capture(mode)
             continue
@@ -408,32 +375,19 @@ def _observe(run, app, out, data):
         app.set_value(field,draft)
         run.wait_value(app,field,draft)
         capture(mode,action)
-        inline_font = app.req('text-layout', field)['font']
         app.click('Expand' + mode.title() + 'InputButton')
         capture(mode + '-expanded','ExpandedEditorActionButton')
-        expanded_font = app.req('text-layout', 'ExpandedEditorText')['font']
-        data.setdefault('inputFonts', {})[mode] = dict(inline=inline_font, expanded=expanded_font)
-        if any(abs(size - input_size) > .1 for size in (inline_font, expanded_font)):
-            raise AssertionError(f'{mode}: input size {input_size}, inline {inline_font}, expanded {expanded_font}')
         app.click('ExpandedEditorCloseButton')
         run.wait_value(app,field,draft)
     app.resize(600,700,allow_offscreen=True)
     capture('compact')
     for key in ('video','hanhua'):
         app.click(run.MODES[key][0])
-        enter_studio(run, app, key)
         capture(key+'-stacked')
-    # Empty settings panels intentionally have no task command strip.
-    # Compare the same history item's real commands before and after resize.
-    app.select("HanhuaSessionPicker", "hanhua-history")
-    capture("history-stacked")
-    app.resize(1210,780,allow_offscreen=True)
-    capture("history-wide")
     data['hover'] = observe_hover(app, out)
 
 
 def _narrow(run, app, out, language):
-    from footer_actions import enter_studio
     from operations import wait_for_workspace
     def configure(root):
         data = root / 'local-chat/data'
@@ -447,7 +401,6 @@ def _narrow(run, app, out, language):
         app.click(tab)
         if language == 'en-US':
             app.click('NewSessionButton')
-        enter_studio(run, app, mode)
         b = app.req('rects')['bounds']
         content = run.COMPOSER_INNER[mode][0]
         pages[mode] = dict(composer=b[card],inner=dict(content=b[content],action=b[action],

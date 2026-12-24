@@ -19,10 +19,8 @@ public static class VideoPreviewLayout
 
 public static class VideoPreviewInteraction
 {
-    // Replay applies to the actual media end. A short clip can still be
-    // legitimately paused or scrubbed just before its last frame.
-    public static bool ShouldRestart(bool ended, double position, double duration)
-        => ended || duration > 0 && position >= duration;
+    public static bool ShouldShowControls(bool pointerOver, bool keyboardFocused)
+        => pointerOver || keyboardFocused;
 }
 
 public static class VideoPreviewHistory

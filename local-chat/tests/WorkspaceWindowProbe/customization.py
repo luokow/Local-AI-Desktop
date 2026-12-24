@@ -1,6 +1,5 @@
 """Exercise workspace preferences and direct editing through an installed Local AI window on a private desktop."""
 import argparse
-import importlib
 from pathlib import Path
 import tempfile
 import time
@@ -9,19 +8,11 @@ import traceback
 from PIL import Image
 
 import run
+import reading_scope
+import media_customization
+import toggle_theme
 from footer_actions import open_settings, wait_until
 from operations import wait_for_workspace
-
-
-# Each entry is independently executable with its own private profile.  Keep
-# the names literal so the installed-suite coordinator can hash only the
-# selected section and its local imports.
-SECTIONS = (
-    "navigation", "reading_scope", "chat_customization", "media_customization",
-    "glossary_customization", "workspace_copy", "artwork_picker", "toggle_theme",
-    "interface_language", "visual_shortcuts", "visual_writing", "visual_translation",
-    "visual_homes", "visual_reading", "visual_video",
-)
 
 
 def _workspace_checkbox_mark(client, identifier):
@@ -77,8 +68,8 @@ def navigation(client, root):
         return client.req("rects")["bounds"][row]["y"]
 
     for workspace, expected_tab, representative in (
-        ("ChatModeItem", "TextSettingsSectionItem", "TextProfileDisplayNameSetting"),
-        ("VideoModeItem", "VideoSettingsSectionItem", "VideoProfileDisplayNameSetting"),
+        ("ChatModeItem", "TextSettingsSectionItem", "TextModelProfileSetting"),
+        ("VideoModeItem", "VideoSettingsSectionItem", "VideoModelProfileSetting"),
         ("HanhuaModeItem", "HanhuaSettingsSectionItem", "HanhuaDefaultEngineSetting"),
     ):
         client.click(workspace)
@@ -125,14 +116,14 @@ def navigation(client, root):
     # The private fixture provides two text profiles. Switch through the real
     # selector while General has an unsaved startup draft, then restore the
     # normal profile before the remaining checks.
-    client.click("TextModelProfileCard_sakura-galtransl-7b-v3-7")
+    client.select("TextModelProfileSetting", "sakura-galtransl-7b-v3-7")
     client.click("GeneralSettingsSectionItem")
     client.expand("StartupSettingsExpander")
     assert client.req("selected", "StartupPageSetting")["id"] == "video", (
         "Changing settings sections or text profiles discarded the unsaved general startup draft")
     assert client.req("selected", "SessionSortModeSetting")["id"] == "updated"
     client.click("TextSettingsSectionItem")
-    client.click("TextModelProfileCard_qwen-local")
+    client.select("TextModelProfileSetting", "qwen-local")
     client.click("GeneralSettingsSectionItem")
 
     # Workspace preferences save immediately; make their value observable
@@ -156,7 +147,6 @@ def navigation(client, root):
     # General-only reset runs. Restore the field before the later normal save
     # so this probe remains a non-persistent draft regression.
     client.click("VideoSettingsSectionItem")
-    client.expand("VideoProfileParametersExpander")
     client.req("scroll-into-view", "VideoProfileDisplayNameSetting", "center")
     original_video_name = client.req("value", "VideoProfileDisplayNameSetting")["value"]
     edited_video_name = original_video_name + " 验收草稿"
@@ -194,7 +184,7 @@ def navigation(client, root):
         "Saved General startup setting did not reload after restart")
     assert client.req("selected", "SessionSortModeSetting")["id"] == "updated"
     client.select("SessionSortModeSetting", "created")
-    client.click("HeaderSaveSettingsButton")
+    client.click("SaveSettingsButton")
     wait_until(client, lambda: run.get(settings_path).get("session_sort_mode") == "created")
     wait_until(client, lambda: "CloseSettingsButton" not in client.req("rects")["bounds"])
 
@@ -221,8 +211,7 @@ def navigation(client, root):
     client.click("CloseSettingsButton")
     bounds = client.req("rects")["bounds"]
     assert "HanhuaModeItem" in bounds and "ChatModeItem" not in bounds and "VideoModeItem" not in bounds
-    assert client.req("selected", "ModeSelector")["selectedElementId"] == "HanhuaModeItem"
-    assert "HanhuaSessionPicker" in bounds or {"BeginHanhuaStudio", "SourceHint"} <= bounds.keys()
+    assert "HanhuaSessionPicker" in bounds
     open_settings(client, "GeneralSettingsSectionItem", "ShowHanhuaWorkspace")
     client.toggle("ShowHanhuaWorkspace")
     assert not client.info("CloseSettingsButton")["enabled"]
@@ -238,13 +227,11 @@ def navigation(client, root):
     assert client.toggle_state("VideoCtrlEnterSetting")["isOn"] and not client.toggle_state("ChatCtrlEnterSetting")["isOn"]
     client.toggle("ShowHanhuaWorkspace")
     client.click("CloseSettingsButton")
-    assert client.req("selected", "ModeSelector")["selectedElementId"] == "HanhuaModeItem"
-    assert {"BeginHanhuaStudio", "SourceHint"} <= client.req("rects")["bounds"].keys()
+    assert "HanhuaSessionPicker" in client.req("rects")["bounds"]
     client.stop()
     client.start(preserve_settings=True)
     wait_for_workspace(client)
-    assert client.req("selected", "ModeSelector")["selectedElementId"] == "HanhuaModeItem"
-    assert {"BeginHanhuaStudio", "SourceHint"} <= client.req("rects")["bounds"].keys()
+    assert "HanhuaSessionPicker" in client.req("rects")["bounds"]
     open_settings(client, "GeneralSettingsSectionItem", "ShowChatWorkspace")
     client.toggle("ShowChatWorkspace")
     client.toggle("ShowVideoWorkspace")
@@ -258,14 +245,8 @@ def navigation(client, root):
     chat_hint = wait_until(client, lambda: client.req("value", "ChatSendKeyHint")["value"])
     assert chat_hint.startswith("Enter 发送") and "Shift+Enter 换行" in chat_hint
     client.click("VideoModeItem")
-    if "BeginVideoStudio" in client.req("rects")["bounds"]:
-        client.click("BeginVideoStudio")
-    client.resize(1360, 900, allow_offscreen=True)
-    wait_until(client, lambda: "VideoPromptInput" in client.req("rects")["bounds"])
-    more = "VideoComposerMoreButton" in client.req("rects")["bounds"]
-    client.click("VideoComposerMoreButton" if more else "VideoComposerInfoButton")
-    hint_id = "VideoMoreSendKeyHint" if more else "VideoSendKeyHint"
-    video_hint = wait_until(client, lambda: client.req("value", hint_id)["value"])
+    client.click("VideoComposerInfoButton")
+    video_hint = wait_until(client, lambda: client.req("value", "VideoSendKeyHint")["value"])
     assert video_hint.startswith("Ctrl+Enter 生成") and "Enter 换行" in video_hint
     return dict(allHiddenRecovery=True, hiddenStartupFallback=True, generalSettingsOwner=True,
                 unsavedGeneralDraftSurvivesTabChange=True, generalResetIsScoped=True,
@@ -299,53 +280,49 @@ def failure_context(client, root, section):
     return result
 
 
-def main(exe, out, section=None):
-    if section is not None and section not in SECTIONS:
-        raise ValueError(f"Unknown customization section: {section}")
+def main(exe, out):
+    # Use the modules themselves as the list of sections. The suite can then
+    # discover every dependency without maintaining a second registry.
+    import chat_customization, glossary_customization, workspace_copy, artwork_picker, interface_language
+    import visual_shortcuts, visual_writing, visual_translation, visual_homes, visual_reading, visual_video
+
     out.mkdir(parents=True, exist_ok=True)
     receipt = {"status": "RUNNING", "sha256": run.sha(exe), "checks": {}}
     name = "LocalAICustom" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
     try:
-        selected = [name for name in SECTIONS if section is None or name == section]
-        modules = {name: importlib.import_module(name) for name in selected if name != "navigation"}
-        seeds = {}
-        if "reading_scope" in modules:
-            seeds["reading_scope"] = modules["reading_scope"].seed
-        if "media_customization" in modules:
-            seeds["media_customization"] = modules["media_customization"]._seed_missing_last_frame
-        if "toggle_theme" in modules:
-            seeds["toggle_theme"] = modules["toggle_theme"].seed_custom_palette
-        if "visual_translation" in modules:
-            seeds["visual_translation"] = modules["visual_translation"].prepare_working_hanhua
-        editing = {"visual_shortcuts", "visual_writing", "visual_translation", "visual_homes", "visual_reading", "visual_video"}
-        blank = {"workspace_copy", "interface_language", *editing} - {"visual_reading", "visual_translation"}
-        out_aware = {"toggle_theme", "interface_language", *editing}
-        for check_name in selected:
-            module = modules.get(check_name)
+        seeds = {
+            "reading_scope": reading_scope.seed,
+            "media_customization": media_customization._seed_missing_last_frame,
+            "toggle_theme": toggle_theme.seed_custom_palette,
+        }
+        editing = (visual_shortcuts, visual_writing, visual_translation, visual_homes, visual_reading, visual_video)
+        blank = {workspace_copy, interface_language, *editing} - {visual_reading}
+        for check in (navigation, reading_scope, chat_customization, media_customization,
+                      glossary_customization, workspace_copy, artwork_picker, toggle_theme,
+                      interface_language, *editing):
+            section = check.__name__
             with tempfile.TemporaryDirectory(prefix="localai-options-") as temp:
                 root = Path(temp)
-                client = run.Client(exe, root, False, history=check_name not in blank, desktop=(name, desktop))
+                client = run.Client(exe, root, False, history=check not in blank, desktop=(name, desktop))
                 try:
                     # Rail exercises require a visible side dock. A new library defaults to the top bar.
-                    if check_name in ("navigation", "visual_reading"):
+                    if section in ("navigation", "visual_reading"):
                         client.ratios = {"NavigationDock": "left"}
-                    if check_name == "visual_translation":
-                        client.ratios = {"InputFontSize": module.NON_DEFAULT_INPUT_FONT_SIZE}
-                    client.start(configure=seeds.get(check_name))
+                    if section == "visual_translation":
+                        client.ratios = {"InputFontSize": visual_translation.NON_DEFAULT_INPUT_FONT_SIZE}
+                    client.start(configure=seeds.get(section))
                     wait_for_workspace(client)
                     client.resize(960, 740)
-                    fn = navigation if check_name == "navigation" else module.verify
-                    receipt["checks"][check_name] = fn(client, root, out) if check_name in out_aware else fn(client, root)
+                    fn = navigation if check is navigation else check.verify
+                    receipt["checks"][section] = fn(client, root, out) if check in (toggle_theme, interface_language, *editing) else fn(client, root)
                 except Exception:
-                    receipt["checks"][check_name] = {"failure": traceback.format_exc(),
-                                                      "context": failure_context(client, root, check_name)}
+                    receipt["checks"][section] = {"failure": traceback.format_exc(),
+                                                  "context": failure_context(client, root, section)}
                 finally:
                     client.stop()
                 run.put(out / "receipt.json", receipt)
         receipt["status"] = "FAIL" if any(isinstance(v, dict) and "failure" in v for v in receipt["checks"].values()) else "PASS"
-        if section is not None and receipt["status"] == "PASS":
-            receipt.update(status="SECTION_PASS", section=section)
         if receipt["status"] == "FAIL":
             receipt["errors"] = [k + ": " + v["failure"] for k, v in receipt["checks"].items() if isinstance(v, dict) and "failure" in v]
     except Exception:
@@ -353,7 +330,7 @@ def main(exe, out, section=None):
     finally:
         desktop.CloseDesktop()
         run.put(out / "receipt.json", receipt)
-    if receipt["status"] not in ("PASS", "SECTION_PASS"):
+    if receipt["status"] != "PASS":
         raise SystemExit(f"Installed customization failed. See {out / 'receipt.json'}")
 
 
@@ -361,6 +338,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--section", choices=SECTIONS)
     args = parser.parse_args()
-    main(args.exe, args.out, args.section)
+    main(args.exe, args.out)

@@ -18,17 +18,6 @@ public sealed partial class StarterSettingsView : UserControl
         InitializeComponent();
     }
 
-    private void StarterColumns_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        bool split = e.NewSize.Width >= 1040;
-        StarterColumns.ColumnSpacing = split ? 18 : 0;
-        StarterColumns.ColumnDefinitions[1].Width = split
-            ? new GridLength(.72, GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(StarterOrderColumn, split ? 0 : 1);
-        Grid.SetColumn(StarterOrderColumn, split ? 1 : 0);
-        StarterModulePromptBox.MinHeight = split ? 220 : 136;
-    }
-
     private readonly BriefFeedback _briefFeedback = new();
 
     public void Refresh(string? feedback = null)
@@ -258,9 +247,6 @@ public sealed partial class StarterSettingsView : UserControl
     private void UpdateDraftStatus()
     {
         bool changed = HasDraftChanges();
-        StarterOrderTarget.Text = _saved is { } item
-            ? UiLanguage.Pick($"当前模块 · {item.Name}", $"Selected · {item.Name}")
-            : UiLanguage.Pick("新模块保存后可排序", "Save the new shortcut before reordering");
         StarterDraftStatusText.Text = changed
             ? UiLanguage.Pick("有未保存的编辑。保存后才会更新聊天首页。", "There are unsaved edits. Save them to update the chat home page.")
             : _saved is null ? UiLanguage.Pick("可填写名称和提示词后保存为新模块。", "Enter a name and prompt to save a new shortcut.")

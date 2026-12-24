@@ -160,3 +160,5 @@ def widget_fonts(assets: Mapping[str, bytes]) -> tuple[dict[tuple[str, str], str
 def font_bindings(assets: Mapping[str, bytes]) -> dict[tuple[str, str], str]:
     """Compatibility wrapper returning only exact Base-FText font bindings."""
     return widget_fonts(assets)[0]
+
+

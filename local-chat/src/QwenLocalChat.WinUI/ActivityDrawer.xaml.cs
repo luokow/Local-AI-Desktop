@@ -96,9 +96,6 @@ public sealed partial class ActivityDrawer : UserControl
         };
         SearchBox.PlaceholderText = UiLanguage.Pick("搜索标题、正文、提示或文件", "Search title, text, prompt, or file");
         ClipsTitle.Text = UiLanguage.Pick("本对话摘录", "This chat's excerpts");
-        ClipsCountText.Text = _clips.Count == 0 ? string.Empty
-            : UiLanguage.IsEnglish ? $"{_clips.Count} saved" : $"已收集 " + _clips.Count + " 条";
-        ClipsCountText.Visibility = _clips.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         EmptyClipsLabel.Text = UiLanguage.Pick("尚未收进摘录。", "No excerpts collected yet.");
         ActivityEmptyLabel.Text = _view == ActivityDrawerView.Tasks
             ? UiLanguage.Pick("暂无正在运行、排队或已有结果的任务。", "No running, queued, or saved-result tasks.")
@@ -123,10 +120,6 @@ public sealed partial class ActivityDrawer : UserControl
 
     public void SetEntries(IEnumerable<ActivityDrawerItem> items)
     {
-        if (_view == ActivityDrawerView.Tasks)
-            ActivityEmptyLabel.Text = string.IsNullOrWhiteSpace(SearchBox.Text)
-                ? UiLanguage.Pick("暂无正在运行、排队或已有结果的任务。", "No running, queued, or saved-result tasks.")
-                : UiLanguage.Pick("没有匹配的任务，换个关键词或清空搜索。", "No matching tasks. Try another term or clear the search.");
         var next = items.ToArray();
         if (_items.Count != 0 && next.Length == _items.Count &&
             next.Zip(_items).All(pair => pair.First.SessionId == pair.Second.SessionId && pair.First.Workspace == pair.Second.Workspace
@@ -142,9 +135,6 @@ public sealed partial class ActivityDrawer : UserControl
         _clips.Clear();
         foreach (var clip in clips) _clips.Add(clip);
         EmptyClipsLabel.Visibility = _clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClipsCountText.Text = _clips.Count == 0 ? string.Empty
-            : UiLanguage.IsEnglish ? $"{_clips.Count} saved" : $"已收集 {_clips.Count} 条";
-        ClipsCountText.Visibility = _clips.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void SetSelectionAvailable(bool available)
@@ -199,12 +189,6 @@ public sealed partial class ActivityDrawer : UserControl
         animation.InsertKeyFrame(1, 0);
         animation.Duration = TimeSpan.FromMilliseconds(120);
         visual.StartAnimation("Opacity", animation);
-        visual.Properties.InsertVector3("Translation", Vector3.Zero);
-        var offset = visual.Compositor.CreateVector3KeyFrameAnimation();
-        offset.InsertKeyFrame(0, Vector3.Zero);
-        offset.InsertKeyFrame(1, new Vector3(20, 0, 0));
-        offset.Duration = TimeSpan.FromMilliseconds(120);
-        visual.StartAnimation("Translation", offset);
         _ = CloseAfterAnimationAsync(version);
     }
 

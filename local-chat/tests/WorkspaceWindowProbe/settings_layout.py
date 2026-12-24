@@ -8,7 +8,6 @@ where room exists.
 """
 
 import argparse
-import json
 from pathlib import Path
 import tempfile
 import time
@@ -20,8 +19,8 @@ from operations import wait_for_workspace
 
 PAGES = (
     ("general", "GeneralSettingsSectionItem", "StartupSettingsExpander"),
-    ("text", "TextSettingsSectionItem", "TextProfileDisplayNameSetting"),
-    ("video", "VideoSettingsSectionItem", "VideoProfileDisplayNameSetting"),
+    ("text", "TextSettingsSectionItem", "TextModelProfileSetting"),
+    ("video", "VideoSettingsSectionItem", "VideoModelProfileSetting"),
     ("hanhua", "HanhuaSettingsSectionItem", "HanhuaDefaultEngineSetting"),
     ("reading", "ReadingSettingsSectionItem", "ReadingBodyFontSizeSetting"),
     ("appearance", "AppearanceSettingsSectionItem", "CurrentAppearancePreview"),
@@ -120,7 +119,6 @@ def layout_snapshot(client, section, representative):
         "layout": items,
         "tab": tab,
         "representative": item,
-        "appearanceOptions": bounds.get("AppearanceOptionsPanel") if section == "AppearanceSettingsSectionItem" else None,
         "generalOnlyVisible": {identifier: identifier in bounds for identifier in GENERAL_ONLY_CONTROLS},
     }
 
@@ -163,36 +161,17 @@ def assert_snapshot(label, page, sample, errors):
     if layout.get("verticalBar"):
         check(layout["verticalBar"]["x"] - right(content) >= 4,
               "vertical scrollbar encroaches on the card edges")
+    left_gutter = content["x"] - workspace["x"]
+    right_gutter = right(workspace) - right(content)
+    check(abs(left_gutter - right_gutter) <= LAYOUT_TOLERANCE,
+          f"content is one-sided (left={left_gutter:.1f}, right={right_gutter:.1f})")
     header_center = header["x"] + header["w"] / 2
     content_center = content["x"] + content["w"] / 2
     workspace_center = workspace["x"] + workspace["w"] / 2
     check(abs(header_center - workspace_center) <= LAYOUT_TOLERANCE,
           "header is not centered in settings workspace")
-    if page == "appearance" and content["w"] >= 860:
-        preview = representative
-        # The tab belongs to the shared header. The two adjacent columns are
-        # the live sample and options panel, both below that header.
-        options = require_rect(sample.get("appearanceOptions"), "AppearanceOptionsPanel")
-        check(right(preview) <= options["x"] - 12,
-              "appearance preview extends into the theme options")
-        check(abs(preview["y"] - options["y"]) <= LAYOUT_TOLERANCE,
-              "appearance preview and theme options do not share a top edge")
-        check(preview["y"] >= tabs["y"] + tabs["h"] - LAYOUT_TOLERANCE,
-              "appearance preview overlaps the section tabs")
-        check(right(options) <= right(content) + LAYOUT_TOLERANCE,
-              "theme options leave the settings column")
-    else:
-        if page == "appearance":
-            check(representative["y"] >= tabs["y"]+tabs["h"]-LAYOUT_TOLERANCE,
-                  "stacked preview overlaps the tabs")
-            check(abs(representative["w"] - content["w"]) <= LAYOUT_TOLERANCE,
-                  "stacked preview leaves an empty second column")
-        left_gutter = content["x"] - workspace["x"]
-        right_gutter = right(workspace) - right(content)
-        check(abs(left_gutter - right_gutter) <= LAYOUT_TOLERANCE,
-              f"content is one-sided (left={left_gutter:.1f}, right={right_gutter:.1f})")
-        check(abs(content_center - workspace_center) <= LAYOUT_TOLERANCE,
-              "content is not centered in settings workspace")
+    check(abs(content_center - workspace_center) <= LAYOUT_TOLERANCE,
+          "content is not centered in settings workspace")
 
 
 def check_previews(client, label, errors):
@@ -263,13 +242,6 @@ def sample_pages(client, label, out, errors, *, capture_video=False):
         result[page] = sample
         if page == "appearance":
             sample["previews"] = check_previews(client, label, errors)
-        if page == "text" and label == "narrow":
-            bounds = client.req("rects")["bounds"]
-            viewport = sample["layout"]["contentViewport"]
-            for key in ("TextModelPathPickButton", "TextModelPathEditButton"):
-                button = bounds[key]
-                if button["w"] <= 0 or right(button) > right(viewport) + 1:
-                    errors.append(f"{label}: {key} extends outside the page")
         if page == "hanhua" and label == "narrow":
             bounds = client.req("rects")["bounds"]
             viewport = sample["layout"]["contentViewport"]
@@ -318,10 +290,9 @@ def check_opening_actions(client, page, bounds, viewport, errors):
         close = bounds["CloseSettingsButton"]
         if (not header_save or header_save["w"] <= 0 or header_save["h"] <= 0
                 or header_save["x"] < viewport["x"] - LAYOUT_TOLERANCE
-                or right(close) > header_save["x"] or right(header_save) > right(viewport) + LAYOUT_TOLERANCE
-                or header_save["y"] < 32
+                or right(header_save) > close["x"] or header_save["y"] < 32
                 or header_save["y"] + header_save["h"] > viewport["y"]):
-            errors.append(f"{page}: Save must remain visible in the header, to the right of Back")
+            errors.append(f"{page}: Save must be visible beside Close")
     elif header_save:
         errors.append(f"{page}: do not show a global Save for independent settings")
     if page == "appearance":
@@ -330,7 +301,7 @@ def check_opening_actions(client, page, bounds, viewport, errors):
         save = require_rect(bounds.get("AppearanceNewStyleButton"), "AppearanceNewStyleButton")
         if not contains(viewport, save):
             errors.append(f"{page}: Save current style is not on the opening screen")
-        card = require_rect(bounds.get("AppearancePresetFolio"), "AppearancePresetFolio")
+        card = require_rect(bounds.get("AppearancePresetPine"), "AppearancePresetPine")
         target = {**card, "h": min(card["h"], 44)}
         if not contains(viewport, target):
             errors.append(f"{page}: first theme has no clickable area on the opening screen")
@@ -349,10 +320,10 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
     order = {
         "Reading": ("ReadingBodyFontSizeSetting", "RestoreAutomaticInputHeightButton",
                     "ResetWorkspaceLayoutButton", "ResetReadingLayoutButton"),
-        "Appearance": ("AppearanceNewStyleButton", "AppearancePresetFolio", "AppearanceMoreThemesExpander",
-                       "AppearanceArtworkToggle", "AppearanceMotionToggle", "AppearanceStyleManagerExpander", "AppearanceArtworkPicker",
+        "Appearance": ("AppearanceNewStyleButton", "AppearancePresetPine", "AppearanceArtworkToggle", "AppearanceMotionToggle",
+                       "AppearanceMoreThemesExpander", "AppearanceStyleManagerExpander", "AppearanceArtworkPicker",
                        "AppearanceLibraryExpander", "AppearanceIconPicker", "AppearanceIconLibraryExpander",
-                       "WorkspaceArtworkBackgroundExpander", "HomePageTextExpander"),
+                       "WorkspaceArtworkWorkspacePicker"),
         "Starter": ("StarterModulePicker", "StarterModulePromptSetting", "SaveStarterModuleButton",
                     "StarterPinnedSetting", "StarterOrderList"),
     }
@@ -368,12 +339,6 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
         check_opening_actions(client, page.lower(), bounds, viewport, errors)
         measured = {key: require_rect(bounds.get(key), key) for key in controls}
         for earlier, later in zip(controls, controls[1:]):
-            if page == "Starter" and later == "StarterPinnedSetting" and viewport["w"] - 40 >= 1040:
-                editor = measured["StarterModulePromptSetting"]
-                first_order = measured["StarterPinnedSetting"]
-                if right(editor) > first_order["x"] or first_order["y"] >= measured["SaveStarterModuleButton"]["y"]:
-                    errors.append(f"{label}/{page}: order actions must sit beside the editor")
-                continue
             if measured[earlier]["y"] + measured[earlier]["h"] > measured[later]["y"] + LAYOUT_TOLERANCE:
                 errors.append(f"{label}/{page}: {earlier} must precede {later}")
         if page == "Starter" and label == "ordinary":
@@ -389,11 +354,6 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
         if screenshots is not None and page in order:
             client.shot(screenshots / f"ordinary-{page.lower()}-settings.png")
         if page == "Appearance":
-            client.expand("WorkspaceArtworkBackgroundExpander")
-            wait_for_settled_bounds(client, "WorkspaceArtworkWorkspacePicker")
-            assert client.info("WorkspaceArtworkWorkspacePicker")["enabled"]
-            client.req("collapse", "WorkspaceArtworkBackgroundExpander")
-            wait_for_settled_bounds(client, "WorkspaceArtworkBackgroundExpander")
             # First screen offers a context menu on the visible card. The
             # remaining themes live behind their explicit disclosure; the
             # manager remains the durable edit/reorder entry point.
@@ -403,7 +363,7 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
             wait_for_settled_bounds(client, "AppearanceCancelStyleEditorButton")
             client.click("AppearanceCancelStyleEditorButton")
             client.expand("AppearanceMoreThemesExpander")
-            assert "AppearancePresetCoast" in client.req("rects")["bounds"], (
+            assert "AppearancePresetFolio" in client.req("rects")["bounds"], (
                 label, "more themes did not expose a non-leading preset")
             client.req("collapse", "AppearanceMoreThemesExpander")
             wait_for_settled_bounds(client, "AppearanceMoreThemesExpander")
@@ -461,93 +421,6 @@ def inspect_large_editors(exe, desktop, receipt):
             client.stop()
 
 
-def verify_settings_reach(client):
-    """Use the opening position and the bottom of the form, before centering any field."""
-    def tab(name, first):
-        client.click(name + "SettingsSectionItem")
-        wait_for_settled_bounds(client, first)
-        return client.req("rects")["bounds"]
-
-    theme = "CurrentAppearancePreview"
-    b = tab("Appearance", theme)
-    viewport = settings_layout(client)["contentViewport"]
-    start = b[theme]
-    assert contains(viewport, start) and contains(viewport, b["ActiveThemeLabel"])
-    client.req("scroll-into-view", "AppearanceCustomColorsExpander", "center")
-    wait_for_settled_bounds(client, "AppearanceCustomColorsExpander")
-    end = client.req("rects")["bounds"]
-    assert contains(viewport, end["AppearanceCustomColorsExpander"])
-    assert end["AppearanceOptionsPanel"]["y"] < b["AppearanceOptionsPanel"]["y"] - 100
-    assert contains(viewport, end[theme]) and abs(end[theme]["y"] - start["y"]) <= LAYOUT_TOLERANCE
-    b = tab("Text", "TextProfileDisplayNameSetting")
-    for key in ("TextModelPathPickButton", "TextModelPathEditButton"):
-        assert contains(viewport, b[key]), f"{key} must be in the current model group on the opening screen"
-    file_y = b["TextModelPathPickButton"]["y"]
-    expander = "VideoProfileParametersExpander"
-    b = tab("Video", "VideoProfileDisplayNameSetting")
-    assert b[expander]["h"] < 110 and b["VideoPromptPhrasesExpander"]["y"] < b[expander]["y"]
-    for left, right_name in (("Width", "Height"), ("Duration", "Steps"),
-                             ("Seed", "RandomSeed"), ("OutputFormat", "Codec")):
-        first, second = (b["Video" + name + "Setting"] for name in (left, right_name))
-        assert right(first) <= second["x"] and abs(first["y"] + first["h"] / 2
-            - second["y"] - second["h"] / 2) <= LAYOUT_TOLERANCE, (left, right_name, first, second)
-    client.expand(expander)
-    field = "VideoProfileFpsSetting"
-    client.req("scroll-into-view", field, "center")
-    anchor = wait_for_settled_bounds(client, field)
-    tab("Hanhua", "HanhuaDefaultEngineSetting")
-    again = tab("Video", field)
-    assert again[expander]["h"] > viewport["h"] and abs(again[field]["y"] - anchor["y"]) <= LAYOUT_TOLERANCE
-    client.req("collapse", expander)
-    wait_for_settled_bounds(client, expander)
-    tab("Hanhua", "HanhuaDefaultEngineSetting")
-    assert tab("Video", expander)[expander]["h"] < 110
-    client.expand(expander)
-    client.req("scroll-into-view", field, "center")
-    wait_for_settled_bounds(client, field)
-    scroll_pair=[anchor["y"], again[field]["y"]]
-    field = "VideoProfileDisplayNameSetting"
-    saved_name = client.req("value", field)["value"]
-    # Names are always editable outside the expander. Validation from another
-    # page must bring both the field and its actual error message into view.
-    for attempt in range(3):
-        client.set_value(field, " ")
-        if attempt == 0: client.req("collapse", expander)
-        if attempt == 0:
-            tab("Starter", "StarterModulePicker")
-            assert "其他分区有未保存" in client.info("SaveScopeHint")["accessibleName"]
-        tab("Text", "TextProfileDisplayNameSetting")
-        assert "未保存" in client.info("SaveScopeHint")["accessibleName"]
-        client.click("HeaderSaveSettingsButton")
-        wait_for_settled_bounds(client, "VideoModelOperationStatus")
-        invalid = client.req("rects")["bounds"]
-        assert "显示名" in client.req("value", "VideoModelOperationStatus")["value"]
-        for key in ("VideoModelOperationStatus", field):
-            assert contains(viewport, invalid[key]), (attempt, key, invalid[key], viewport)
-        client.set_value(field, saved_name)
-        wait_for_settled_bounds(client, field)
-        assert "未保存" not in client.info("SaveScopeHint")["accessibleName"]
-    b = tab("Starter", "StarterModulePicker")
-    assert right(b["StarterModulePromptSetting"]) < b["StarterOrderList"]["x"]
-    baseline = Path(__file__).resolve().parents[2] / "docs" / "winui-ui-baseline.json"
-    sizes = json.loads(baseline.read_text(encoding="utf-8-sig"))["workspaceVisuals"]["settings"]
-    client.resize(*sizes["compactPreviewWindowDip"])
-    b = tab("Appearance", "AppearancePreviewSize")
-    viewport = settings_layout(client)["contentViewport"]
-    first_row = [r for key, r in b.items() if key.startswith("AppearancePreset")]
-    assert len(first_row) == 4 and all(contains(viewport, r) for r in first_row)
-    assert max(r["y"] for r in first_row) - min(r["y"] for r in first_row) < LAYOUT_TOLERANCE
-    assert b[theme]["h"] < viewport["h"] * .4
-    client.click("AppearancePreviewSize")
-    full = wait_for_settled_bounds(client, "AppearancePreviewReply")
-    assert full["h"] > 0 and client.req("rects")["bounds"][theme]["h"] > b[theme]["h"]
-    client.click("AppearancePreviewSize")
-    client.resize(*WIDE_VIEWPORT, allow_offscreen=True)
-    return {"top": start, "scrolled": end[theme], "compact": b[theme], "fullReply": full,
-            "firstRow": first_row, "fileY": file_y, "invalidName": invalid[field],
-            "validationInfo": invalid["VideoModelOperationStatus"], "videoScroll": scroll_pair}
-
-
 def inspect(exe, out, receipt):
     name = "LocalAISettingsLayout" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
@@ -585,7 +458,6 @@ def inspect(exe, out, receipt):
                 set_wide_reading(client, False)
                 standard_wide = sample_pages(client, "wide-standard", out, errors)
                 receipt["states"]["wideStandard"] = standard_wide
-                receipt["settingsReach"] = verify_settings_reach(client)
                 check_reflow(receipt["states"]["ordinary"]["appearance"]["previews"],
                              standard_wide["appearance"]["previews"], errors)
                 ordinary_width = receipt["states"]["ordinary"]["reading"]["layout"]["content"]["w"]
@@ -627,8 +499,6 @@ def inspect(exe, out, receipt):
                 if "CloseSettingsButton" in final_bounds or "WorkspaceLayoutHost" not in final_bounds:
                     errors.append("settings close did not return to a workspace")
                 client.click("VideoModeItem")
-                if "BeginVideoStudio" in client.req("rects")["bounds"]:
-                    client.click("BeginVideoStudio")
                 client.click("VideoJobParametersExpander")
                 client.set_value("VideoJobSeedSetting", "2147483647")
                 receipt["jobSeed"] = check_number(client, "VideoJobSeedSetting", errors, "2147483647")

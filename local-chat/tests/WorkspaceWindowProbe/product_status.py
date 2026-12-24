@@ -95,14 +95,7 @@ def verify_game(exe, out, root, mode):
                 if mode == "new":
                     c.select("HanhuaKind", "image")
                     wait_until(c, lambda: not visible(c, "OpenHanhuaOutputButton"))
-                    # Switching type after a finished job creates a *blank* draft.
-                    # Its single-image picker lives in the shared home menu.
-                    wait_until(c, lambda: visible(c, "BeginHanhuaStudio"))
-                    assert "漫画" in c.req("value", "SourceHint")["value"]
-                    c.click("StudioHomeMore")
-                    c.click("StudioSingleImage")
-                    assert run.drive_native_file_picker(c) == "cancelled"
-                    wait_until(c, lambda: visible(c, "BeginHanhuaStudio"))
+                    wait_until(c, lambda: visible(c, "HanhuaAlternateImageSource"))
                     assert not visible(c, "HanhuaSourcePath") and not contains(c, "汉化完成")
                     state = run.get(sessions)
                     changed = state["sessions"]

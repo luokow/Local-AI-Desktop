@@ -50,7 +50,7 @@ public sealed partial class VideoGenerationPanel
             "Edit in local ComfyUI. Read the graph for validation, then generate from the video page.");
         WorkflowScope.Text = L("模板保存画幅、步数、采样和风格设置。素材、正向提示词、时长和种子沿用当前草稿。",
             "Templates store dimensions, steps, sampling and style. Media, positive prompt, duration and seed stay in this draft.");
-        WorkflowName.PlaceholderText = L("输入模板名，同名时自动加序号", "Template name · duplicates are numbered");
+        WorkflowName.PlaceholderText = L("输入模板名", "Template name");
         AutomationProperties.SetName(WorkflowTemplatePicker, WorkflowLibraryTitle.Text);
         AutomationProperties.SetName(WorkflowQualityPicker, L("视频画质", "Video quality"));
         AutomationProperties.SetName(WorkflowName, WorkflowName.PlaceholderText);
@@ -239,22 +239,7 @@ public sealed partial class VideoGenerationPanel
         try { _savedWorkflows = _workflows!.Load(); }
         catch (Exception ex) { _savedWorkflows = []; ShowWorkflowMessage(ex.Message); }
         RefreshWorkflowPanel();
-        // A closing flyout restores focus to its opener. Move into the new
-        // panel only after that restoration, and prevent focus escaping to it.
-        void FocusWorkflow()
-        {
-            if (VideoWorkflowOverlay.Visibility == Visibility.Visible && WorkflowOverview.Visibility == Visibility.Visible)
-                WorkflowClose.Focus(FocusState.Programmatic);
-        }
-        FocusWorkflow();
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FocusWorkflow);
-    }
-
-    private void WorkflowBackdrop_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
-    {
-        if (!ReferenceEquals(e.OriginalSource, VideoWorkflowOverlay)) return;
-        e.Handled = true;
-        WorkflowClose_Click(WorkflowClose, e);
+        WorkflowQualityPicker.Focus(FocusState.Programmatic);
     }
 
     private void CloseWorkflowPanel()

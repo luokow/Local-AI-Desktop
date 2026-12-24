@@ -124,8 +124,7 @@ public sealed partial class HanhuaPanel
     }
 
     private async Task<ContentDialogResult> GameDialogAsync(string title, string message,
-        string? primary = null, string? secondary = null, TextBox? input = null,
-        [System.Runtime.CompilerServices.CallerMemberName] string owner = "")
+        string? primary = null, string? secondary = null, TextBox? input = null)
     {
         var body = new StackPanel { Spacing = 12 };
         body.Children.Add(new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
@@ -135,7 +134,6 @@ public sealed partial class HanhuaPanel
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
             Title = title,
-            Tag = new FloatingPanel.Purpose("game-" + owner),
             Content = new ScrollViewer
             {
                 Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
