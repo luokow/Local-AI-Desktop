@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 from queue import Empty, Queue
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 import local_qwen
 from review_quality import row_missing_terms, glossary
@@ -95,6 +94,8 @@ class ReviewWindow:
         memory = ttk.Frame(page)
         memory.grid(row=4, column=0, sticky="ew", pady=(8,0))
         ttk.Button(memory, text="本作记忆", command=self.memory).pack(side="left")
+        self.character_button = ttk.Button(memory, text="角色记忆", command=lambda: self.memory("角色记忆"))
+        self.character_button.pack(side="left", padx=(5, 0))
         ttk.Button(memory, text="建议同类", command=lambda:self.memory("建议同类")).pack(side="left",padx=5)
         self.action_button=ttk.Button(memory, text="填入动作", command=self.suggest_action)
         self.action_button.pack(side="left")
@@ -117,7 +118,11 @@ class ReviewWindow:
         self.vision_button.pack(side="left",padx=(5,0))
         self.quality_button = ttk.Button(footer, text="批量质检", command=self.inspect_quality)
         self.quality_button.pack(side="left", padx=(5, 0))
-        ttk.Label(footer, textvariable=self.status, width=1, foreground=c["muted"]).pack(side="left", fill="x",expand=True,padx=6)
+        self.advisor_button = ttk.Button(footer, text="本作词表与核译", command=self.advisor)
+        self.advisor_button.pack(side="left", padx=(5,0))
+        self.story_button=ttk.Button(footer,text="剧情审校",command=self.story)
+        self.story_button.pack(side="left",padx=(5,0))
+        ttk.Label(page, textvariable=self.status, width=1, foreground=c["muted"]).grid(row=7,column=0,sticky="ew",pady=(3,0))
         self.status.set("修改会存到复核记录。点“写回中文副本”后才会在游戏中生效。")
         self.filter_after = None
         self.mode.trace_add("write", lambda *_: self.refresh())
@@ -129,6 +134,41 @@ class ReviewWindow:
         self.refresh()
         if os.getenv("HANHUA_PICK_SCREENSHOT") == "1":
             root.after_idle(self.vision)
+        elif request := os.getenv("HANHUA_GAME_REQUEST", "").strip():
+            root.after_idle(lambda:self.follow_request(request))
+
+    def advisor(self, request=""):
+        from game_advisor_window import open_window
+        return open_window(self,request)
+
+    def story(self,request=""):
+        from story_window import open_window
+        return open_window(self,request)
+
+    def follow_request(self,request):
+        from game_assistant import classify,_story_check,wants_catalog
+        action=classify(request)
+        def story():
+            d=self.story(request)
+            if d and wants_catalog(request):d.after_close=lambda:self.advisor(request)
+        if action=="inherit":
+            dialog=self.inherit(os.getenv("HANHUA_PREVIOUS_WORK",""))
+            if dialog and _story_check(request):
+                dialog.after_close=story
+        elif action=="review_story" or action=="translate" and _story_check(request):
+            story()
+        elif action=="rename":
+            people=[r for r in self.displayed.values() if r["file"]=="Actors.json" and r["location"].get("field")=="name"]
+            choices=[r for r in people if any(s and s in request for s in (r["source"],r["translation"]))]
+            if len(choices)==1:
+                self.tree.selection_set(choices[0]["id"])
+                self.tree.see(choices[0]["id"])
+                self.memory("角色记忆")
+            else:
+                self.search.set("Actors.json")
+                self.status.set("请选中对应的人物，再点“角色记忆”。")
+        elif action in ("review_catalog","translate"):
+            self.advisor(request)
 
     def inspect_quality(self):
         from quality_window import open_quality
@@ -181,7 +221,7 @@ class ReviewWindow:
                     "选项动作":bool(row["action"]), "同句多处":len(self.state.locations[source])>1,
                     "术语不一致":mismatch, "已有候选":key in self.candidates}.get(mode):
                 continue
-            if query and query not in " ".join([source,text,row.get("speaker") or "",where,place(row),row["note"]]).casefold():
+            if query and query not in " ".join([source,text,row.get("speaker") or "",where,place(row),row["note"],row["file"] or ""]).casefold():
                 continue
             reason = {"empty":"没有返回", "echo":"原样返回", "invalid":"格式异常", "placeholder":"变量变化"}.get(self.quality.get(source))
             label = ("保留原文" if kept else "术语不一致" if mismatch else reason or "待复核" if pending else
@@ -226,6 +266,8 @@ class ReviewWindow:
             self.info.set("   ·   ".join(summary))
             if row["before"]: self.context.insert("end", "上文  " + " / ".join(map(str,row["before"])) + "\n", "near")
             self.context.insert("end",row["source"],"active")
+            if row.get("object_context"):
+                self.context.insert("end", "\n"+row["object_context"],"near")
             if row.get("following"): self.context.insert("end", "\n下文  " + " / ".join(map(str,row["following"])), "near")
             if row["after"]: self.context.insert("end", "\n选项  " + " / ".join(map(str,row["after"])), "near")
             if row["source"] in self.unmatched:
@@ -249,7 +291,11 @@ class ReviewWindow:
         if self.drafts or self.note_drafts:
             self.status.set("请先确认编辑中的译文和理由，再查看记忆。")
             return
-        self.memory_dialog = MemoryWindow(self,selected[0],mode)
+        if mode == "角色记忆":
+            from character_window import CharacterWindow
+            self.memory_dialog = CharacterWindow(self, selected[0])
+        else:
+            self.memory_dialog = MemoryWindow(self,selected[0],mode)
 
     def fill_example(self,text):
         self.editor.delete("1.0","end")
@@ -381,63 +427,14 @@ class ReviewWindow:
         if not (self.drafts or self.note_drafts) or messagebox.askyesno("关闭复核","有尚未确认的编辑，放弃这些编辑并关闭？",parent=self.root):
             self.root.destroy()
 
-    def inherit(self):
-        old=filedialog.askdirectory(parent=self.root, initialdir=str(self.state.dest.parent),
-                                    title="选择上一版的中文副本，或对应的工作目录")
-        if not old: return
-        path=Path(old)
-        if not (path/"locations.json").is_file():
-            path=self.state.work.parent / path.name
-        if path.resolve()==self.state.work.resolve() or not (path/"locations.json").is_file():
-            messagebox.showinfo("对比旧版","请选择另一份有原文位置记录的中文副本。",parent=self.root)
+    def inherit(self,previous=""):
+        if self.busy:
+            self.status.set("等当前任务结束再对比旧版。")
             return
-        try:
-            groups=self.state.inheritance_candidates(path)
-            old_text=json.loads((path/"ManualTransFile.json").read_text(encoding="utf-8-sig"))
-        except (ValueError,OSError) as exc:
-            messagebox.showerror("无法比较",str(exc),parent=self.root)
+        self.keep_draft()
+        if self.drafts or self.note_drafts:
+            self.status.set("请先保存编辑中的文字和理由。")
             return
-        win=tk.Toplevel(self.root)
-        win.title("对比旧版  ·  " + path.name)
-        win.transient(self.root)
-        win.geometry("840x480")
-        win.configure(bg=self.theme["canvas"])
-        body=ttk.Frame(win,padding=16)
-        body.pack(fill="both",expand=True)
-        categories={"safe":"可沿用","review":"需复核","new":"本版新增","removed":"旧版独有","protected":"已保护"}
-        summary="     ".join(f"{label} {len(groups.get(group,[]))}" for group,label in categories.items())
-        ttk.Label(body,text=summary).pack(anchor="w",pady=(0,10))
-        footer=ttk.Frame(body)
-        footer.pack(side="bottom",fill="x",pady=(12,0))
-        tree=ttk.Treeview(body,columns=("state","source","old","new"),show="headings",selectmode="extended")
-        for key,title,width in (("state","判断",95),("source","原文",230),("old","旧版译文",210),("new","当前译文",210)):
-            tree.heading(key,text=title)
-            tree.column(key,width=width)
-        bar=ttk.Scrollbar(body,orient="vertical",command=tree.yview)
-        tree.configure(yscrollcommand=bar.set)
-        bar.pack(side="right",fill="y")
-        tree.pack(fill="both",expand=True)
-        safe={}
-        for group,label in categories.items():
-            for s in groups.get(group,[]):
-                item=tree.insert("","end",values=(label,one_line(s),one_line(old_text.get(s)),one_line(self.state.translations.get(s))))
-                if group=="safe": safe[item]=s
-
-        def confirm():
-            selected=[safe[i] for i in tree.selection() if i in safe]
-            if not selected:
-                messagebox.showinfo("沿用译文","请先选择标为“可沿用”的条目。",parent=win)
-                return
-            try:
-                self.state.accept_inheritance(path,selected)
-            except (OSError, ValueError) as exc:
-                messagebox.showerror("未沿用",str(exc),parent=win)
-                return
-            self.status.set(f"已沿用 {len(selected)} 句旧译文。请复核后写回副本。")
-            self.refresh()
-            win.destroy()
-
-        ttk.Label(footer,text="只沿用原文、位置和语境都匹配的旧译文。").pack(side="left")
-        ttk.Button(footer,text="沿用所选",style="Save.TButton",command=confirm).pack(side="right")
-        ttk.Button(footer,text="选中所有可沿用项",command=lambda:tree.selection_set(list(safe))).pack(side="right",padx=6)
-        win.grab_set()
+        from rm_version_window import open_window
+        self.version_dialog=open_window(self,previous)
+        return self.version_dialog

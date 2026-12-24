@@ -111,7 +111,9 @@ class BatchReader:
 
         def exchange():
             try:
-                proc.stdin.write(len(packet).to_bytes(8,"big"))
+                # High bit marks an output crop sheet; supplemental discovery belongs to original pages only.
+                header = len(packet) | (int(getattr(session,"reading_output",False)) << 63)
+                proc.stdin.write(header.to_bytes(8,"big"))
                 proc.stdin.write(packet)
                 proc.stdin.flush()
                 for line in proc.stdout:
@@ -140,6 +142,49 @@ class BatchReader:
             self.close()
             thread.join(timeout=1)
             raise
+
+    def read_output(self, image, checkpoint, boxes):
+        """Pack localized captions on one sheet and return page coordinates."""
+        from types import SimpleNamespace
+        from image_regions import valid_box
+        session = SimpleNamespace(checkpoint=checkpoint,reading_output=True)
+        targets = []
+        for box in boxes:
+            if not valid_box(box,image.size):
+                continue
+            x,y,r,b = box
+            pad = max(5,min(18,min(r-x,b-y)//5))
+            targets.append((max(0,x-pad),max(0,y-pad),min(image.width,r+pad),min(image.height,b+pad)))
+        if not targets:
+            return []
+        if (sum((r-x+28)*(b-y+28) for x,y,r,b in targets)>image.width*image.height*.6
+                or any(max(r-x,b-y)>1150 for x,y,r,b in targets)):
+            return self(session,image)
+        positions = []
+        left = top = 12
+        width = height = 0
+        for x,y,r,b in sorted(targets,key=lambda z:z[1]-z[3]):
+            if left!=12 and left+r-x>940:
+                left,top = 12,height+24
+            rect = [left,top,left+r-x,top+b-y]
+            positions.append((rect,(x,y,r,b)))
+            width,height = max(width,rect[2]),max(height,rect[3])
+            left = rect[2]+24
+        if height>1400:
+            return self(session,image)
+        sheet = Image.new("RGBA",(width+12,height+12),"white")
+        for rect,area in positions:
+            sheet.paste(image.crop(area),rect)
+        found = []
+        for hit in self(session,sheet):
+            if not valid_box(hit.get("box"),sheet.size):
+                continue
+            a,b,c,d = hit["box"]
+            for (l,t,r,u),(x,y,X,Y) in positions:
+                if l <= (a+c)/2 < r and t <= (b+d)/2 < u:
+                    found.append(dict(hit,box=[max(x,a-l+x),max(y,b-t+y),min(X,c-l+x),min(Y,d-t+y)]))
+                    break
+        return found
 
 
 def _detect(session, image):
@@ -240,13 +285,19 @@ def _run_detector():
 
     reader = Reader()
     if sys.argv[1:] == ["--batch"]:
+        from texture_quality import check_readings, contrast_hints
         while True:
             header = sys.stdin.buffer.read(8)
             if len(header) != 8:
                 return
-            packet = sys.stdin.buffer.read(int.from_bytes(header, "big"))
+            value = int.from_bytes(header,"big")
+            packet = sys.stdin.buffer.read(value & ((1<<63)-1))
             with Image.open(io.BytesIO(packet), formats=("PNG",)) as image:
-                rows = reader.read(np.asarray(image.convert("RGBA")))
+                rgba = np.asarray(image.convert("RGBA"))
+                rows = reader.read(rgba)
+                check_readings(rgba, rows, reader.engine)
+                if not value>>63:
+                    contrast_hints(rgba, rows, reader.engine)
             print("LOCAL_OCR " + json.dumps(rows,ensure_ascii=True), flush=True)
     else:
         with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=("PNG",)) as image:

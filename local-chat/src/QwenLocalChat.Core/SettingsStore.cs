@@ -141,8 +141,6 @@ public sealed record VideoGenerationOverrides
     public string? QualityMode { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? AutomaticMedia { get; init; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? AutomaticDuration { get; init; }
 
     public VideoGenerationSettings ApplyTo(VideoGenerationSettings defaults)
     {

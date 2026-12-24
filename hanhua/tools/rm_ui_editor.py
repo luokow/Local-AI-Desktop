@@ -46,6 +46,7 @@ class ReviewController:
             item
             and item.get("status") == "pending"
             and item.get("draft")
+            and not item.get("quality",{}).get("block")
             and not self.preview_stale
         )
 
@@ -57,6 +58,8 @@ class ReviewController:
         )
 
     def visible_items(self, filter_name: str) -> list[dict[str, Any]]:
+        if filter_name in SPECIAL:
+            return [item for item in self.session.items if SPECIAL[filter_name](item)]
         if filter_name == "all":
             return list(self.session.items)
         return [
@@ -174,8 +177,19 @@ def fit_preview(size, viewport, zoom):
     return max(1, round(w * ratio)), max(1, round(h * ratio))
 
 
-FILTERS = ("all", "pending", "applied", "kept", "blocked")
-FILTER_NAMES = {"all": "全部贴图", **STATUS}
+def _priority(item):
+    return bool(item["status"] == "blocked" or item.get("quality", {}).get("priority"))
+
+
+def _uncertain(item):
+    return any(q["kind"] in {"原画待核", "原字待辨认", "短字待核"} or
+               {"短字","疑似拟声","读数不一致","复杂背景"}.intersection(q.get("tags",()))
+               for q in item.get("quality",{}).get("issues",()))
+
+
+SPECIAL = {"priority": _priority, "uncertain": _uncertain}
+FILTERS = ("all", "pending", "priority", "uncertain", "applied", "kept", "blocked")
+FILTER_NAMES = {"all": "全部贴图", "priority": "质检优先", "uncertain":"原字待核", **STATUS}
 
 
 class ReviewWindow:
@@ -341,7 +355,7 @@ class ReviewWindow:
         nav.grid(row=2, column=0, sticky="ew", padx=13)
         self.filters = {}
         for f in FILTERS:
-            img = self.look.icon(f, c["rail_text"], 18)
+            img = self.look.icon({"priority":"star","uncertain":"pending"}.get(f,f), c["rail_text"], 18)
             button = self._button(
                 nav,
                 "",
@@ -589,7 +603,9 @@ class ReviewWindow:
             self._configure_width(event.width)
 
     def _configure_width(self, width):
-        compact = width < 780
+        height = self.root.winfo_height()
+        short = 1 < height < 670
+        compact = width < 780 or short
         if self._compact != compact:
             self._compact = compact
             if compact:
@@ -608,7 +624,7 @@ class ReviewWindow:
                 self.info.grid(row=0, column=0, sticky="ew")
                 self.position.pack(side="left", before=self.prev_button, padx=(0, 10))
                 self.shortcuts.pack(side="right")
-        tight = width < 580
+        tight = width < 580 or short
         self.main.grid_configure(
             padx=14 if tight else (22 if width < 1000 else 30),
             pady=(12 if tight else 22, 0),
@@ -650,6 +666,8 @@ class ReviewWindow:
         mode = self.filter_var.get()
         counts = {key: sum(item["status"] == key for item in items) for key in FILTERS}
         counts["all"] = len(items)
+        for key,accepts in SPECIAL.items():
+            counts[key] = sum(accepts(item) for item in items)
         done = counts["applied"] + counts["kept"]
         self.progress.configure(text=f"已处理    {done} / {len(items)} 张")
         self.fill.place(x=0, y=0, relheight=1, relwidth=done / max(1, len(items)))
@@ -672,8 +690,13 @@ class ReviewWindow:
         self.tree.delete(*self.tree.get_children())
         self._ids = []
         paths = []
-        for index, item in enumerate(items):
-            if mode != "all" and item["status"] != mode:
+        order = list(range(len(items)))
+        if mode in SPECIAL:
+            order = [i for i in order if SPECIAL[mode](items[i])]
+            order.sort(key=lambda i: not items[i].get("quality",{}).get("block"))
+        for index in order:
+            item = items[index]
+            if mode != "all" and mode not in SPECIAL and item["status"] != mode:
                 continue
             self._ids.append(index)
             paths.append(f"{len(paths) + 1}   {Path(item['path']).name}")
@@ -735,6 +758,19 @@ class ReviewWindow:
             self._active_item = self.review.index
         self._titles(max(440, self.root.winfo_width()))
         message = item.get("message")
+        quality = item.get("quality",{})
+        issues = quality.get("issues",())
+        if item["status"]=="pending" and not quality.get("block") and issues:
+            hint = next((r.get("contrast_reading") for r in item["rows"] if r.get("contrast_reading")),None)
+            if hint:
+                message = f"原字读数有分歧。增强后读作「{hint}」，请对照原图。"
+            elif any("增强候选" in i["tags"] for i in issues):
+                message = "仅在增强后读到，已保留原图。"
+            elif any("疑似拟声" in i["tags"] for i in issues):
+                message = "疑似拟声词，请先核对字形与背景图案。"
+            elif quality["priority"]:
+                first = next(i for i in issues if i["priority"])
+                message = first["kind"] + "。请核对原图和预览。" if item.get("draft") else "尚无译图，请核对文字和背景。"
         if message == "待确认，仅修改中文副本。" and item.get("recommended"):
             message = "请对照原图，确认译文和文字位置。"
         self.message_var.set(message or "请核对译文、字形和位置。")
@@ -1012,7 +1048,7 @@ class ReviewWindow:
             self.filter_var.set(choose_start(self.session.items))
             self._refresh_list(keep_selection=self.filter_var.get() == "all")
         else:
-            if self.filter_var.get() not in ("all", self.review.item["status"]):
+            if self.filter_var.get() not in SPECIAL and self.filter_var.get() not in ("all", self.review.item["status"]):
                 self.filter_var.set("all")
             self._refresh_list(keep_selection=True)
 
@@ -1055,6 +1091,7 @@ class ReviewWindow:
         self.state_label.configure(
             text=(
                 STATUS.get(status, "")
+                + ("  ·  质检优先" if item and status != "blocked" and _priority(item) else "")
                 + (
                     "  ·  推荐"
                     if item and item.get("recommended") and status == "pending"

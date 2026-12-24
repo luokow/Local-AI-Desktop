@@ -978,9 +978,6 @@ public static class StartupHook
                             assembled = CallVideo("CurrentAssembledPrompt"),
                             choices = choices.Cast<object>().Select(item => item.GetType().GetProperty("Display")?.GetValue(item)?.ToString()).ToArray(),
                             preview = TextOf("VideoShotSummary"), expanded = TextOf("ExpandedShotSummary"),
-                            editLabel = TextOf("VideoShotLabel"), files = TextOf("ExpandedShotFiles"),
-                            primary = visible.OfType<Microsoft.UI.Xaml.Controls.Button>().FirstOrDefault(e => Id(e) == "StartVideoButton")?.Content?.ToString(),
-                            expandedAction = visible.OfType<Microsoft.UI.Xaml.Controls.Button>().FirstOrDefault(e => Id(e) == "ExpandedEditorActionButton")?.Content?.ToString(),
                             actual = TextOf("ExpandedShotActual"), warning = TextOf("ExpandedShotWarning"),
                         });
                     }
@@ -1193,9 +1190,6 @@ public static class StartupHook
                         // This routes through the actual MediaPlayer used by the UI. It
                         // deliberately avoids trying to copy DComp video into the XAML
                         // screenshot, which RenderTargetBitmap cannot observe.
-                        // The test instance lives on a private desktop but shares the system audio device.
-                        player.IsMuted = true;
-                        if (!player.IsMuted) throw new InvalidOperationException("Could not mute probe playback");
                         player.Play();
                         await Task.Delay(650);
                         var after = session.Position;
@@ -1208,7 +1202,6 @@ public static class StartupHook
                             positionBeforeMilliseconds = before.TotalMilliseconds,
                             positionAfterMilliseconds = after.TotalMilliseconds,
                             positionRestoredMilliseconds = session.Position.TotalMilliseconds,
-                            muted = player.IsMuted,
                             advanced = after > before
                         });
                     }

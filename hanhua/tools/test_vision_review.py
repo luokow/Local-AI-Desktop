@@ -147,6 +147,18 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(other.ask("逐字", b"png"), "いいえ")
         self.assertEqual(len(self.calls), 6)
 
+    def test_incomplete_text_review_is_distinct_from_image_retry(self):
+        self.capable=True
+        self.finish="length"
+        session=vs.Session(self.endpoint)
+        with self.assertRaises(vs.IncompleteReply) as error:
+            session.ask("只核对剧情")
+        self.assertNotIn("小框",str(error.exception))
+        with self.assertRaisesRegex(ValueError,"小框"):
+            session.ask("识别图片",b"image")
+        self.finish="stop"
+        self.assertTrue(session.ask("只核对剧情"))
+
     def test_retry_after_bad_schema_and_mismatched_number_repeats_only_bad_request(self):
         """'stop' is a transport boundary, not proof of a valid transcription or line alignment."""
         self.capable=True

@@ -80,10 +80,26 @@ class QualityWindow:
         tree.bind("<<TreeviewSelect>>", self.select)
         tree.bind("<Double-Button-1>", self.go)
         tree.bind("<Return>", self.go)
-        self.explanation = tk.Text(body, height=4, width=1, padx=9, pady=7, wrap="word",
+        lower = ttk.Frame(body)
+        lower.grid(row=4, column=0, sticky="ew", pady=9)
+        lower.columnconfigure(0, weight=1)
+        self.crop_timer = None
+        self.pictures = []
+        self.explanation = tk.Text(lower, height=4, width=1, padx=9, pady=7, wrap="word",
                                    fg=c["ink"], bg=c["surface"], relief="flat", font=("Microsoft YaHei UI",10),
                                    highlightthickness=1, highlightbackground=c["border"], state="disabled")
-        self.explanation.grid(row=4, column=0, sticky="ew", pady=9)
+        self.explanation.grid(row=0, column=0, sticky="nsew")
+        if images:
+            self.pair = ttk.Frame(lower, width=238, height=100)
+            self.pair.grid(row=0,column=1,sticky="nsew",padx=(8,0))
+            self.pair.grid_propagate(False)
+            self.pair.rowconfigure(1,weight=1)
+            for i, caption in enumerate(("原图","当前成品")):
+                self.pair.columnconfigure(i,weight=1,uniform="comparison")
+                ttk.Label(self.pair,text=caption,foreground=c["muted"],anchor="center").grid(row=0,column=i,sticky="ew")
+                picture=tk.Label(self.pair,text="—",bg=c["surface"],fg=c["muted"],borderwidth=0)
+                picture.grid(row=1,column=i,sticky="nsew",padx=2)
+                self.pictures.append(picture)
         footer = ttk.Frame(body)
         footer.grid(row=5, column=0, sticky="ew")
         self.jump = ttk.Button(footer, text="定位到此处", style="Save.TButton", command=self.go)
@@ -97,6 +113,7 @@ class QualityWindow:
             self.status.set("请等当前操作完成再检查。")
             return
         self.stop.clear()
+        self.clear_pictures()
         self.report = None
         self.running = True
         self.revision = self.owner.state._revision
@@ -171,7 +188,8 @@ class QualityWindow:
         count_label = "个定位框" if self.images else "处记录"
         self.header.set(f"{data['pages']} {unit}    ·    {data['positions']} {count_label}    ·    {data['verified']} {result}"
                         f"    ·    {data['kept']} 处保留原文    ·    {len(data['issues'])} 项提示")
-        self.kinds.configure(values=["全部", "需处理", "待核对", "仅提示", *sorted(data["counts"])])
+        extra = ["质检优先", "短字与拟声", "复杂背景", "读数不一致", "增强候选"] if self.images else []
+        self.kinds.configure(values=["全部", *extra, "需处理", "待核对", "仅提示", *sorted(data["counts"])])
         self.display()
 
     def display(self, _event=None):
@@ -182,15 +200,20 @@ class QualityWindow:
         chosen = self.filter.get()
         for n, issue in enumerate(self.report["issues"]):
             level = labels[issue["level"]]
-            if chosen in ("全部", level, issue["kind"]):
-                self.tree.insert("", "end", iid=str(n), values=(level, issue["file"], issue["kind"],
+            tags = set(issue.get("tags",()))
+            priority = self.images and issue.get("priority")
+            if (chosen in ("全部", level, issue["kind"]) or chosen in tags
+                    or chosen=="质检优先" and priority or chosen=="短字与拟声" and tags.intersection({"短字","疑似拟声"})):
+                label = "优先看" if priority and issue["level"]=="review" else level
+                self.tree.insert("", "end", iid=str(n), values=(label, issue["file"], issue["kind"],
                     compact(issue["source"]), compact(issue["translation"])))
         entries = self.tree.get_children()
         if entries:
             self.tree.selection_set(entries[0])
             self.tree.focus(entries[0])
         self.select()
-        scope = "像素变化不能证明译文正确。" if self.images else "未覆盖插件绘字、贴图和实际游玩画面。"
+        count = sum(bool(i.get("priority")) for i in self.report["issues"])
+        scope = f"优先看 {count} 项。疑点须对照原画。" if self.images else "未覆盖插件绘字、贴图和实际游玩画面。"
         self.status.set(f"显示 {len(entries)} 项。{scope}")
 
     def selected(self):
@@ -206,6 +229,7 @@ class QualityWindow:
     def select(self, _event=None):
         if self.running:
             return
+        self.clear_pictures()
         row = self.selected()
         self.jump.state(["disabled"])
         if not row:
@@ -220,9 +244,54 @@ class QualityWindow:
         if row["actual"] is not None:
             label += "\n成品    " + row["actual"]
         self.show_detail(label)
+        if self.images and row.get("box"):
+            self.crop_timer = self.win.after(90,lambda: self.show_pictures(row))
         if (self.images and row["file"] in self.owner.state.pages) or row["id"]:
             self.jump.state(["!disabled"])
         self.jump.configure(text="去补框" if self.is_hint(row) else "定位到此处")
+
+    def clear_pictures(self):
+        if self.crop_timer is not None:
+            self.win.after_cancel(self.crop_timer)
+            self.crop_timer = None
+        for label in self.pictures:
+            label.configure(image="",text="—")
+            label.image = None
+
+    def show_pictures(self, row):
+        from PIL import Image, ImageTk
+        import translation_memory as tm
+        from image_regions import valid_box
+        from image_text_review import _guard
+        self.crop_timer = None
+        state, name = self.owner.state, row["file"]
+        if self.revision!=state._revision or name not in state.pages:
+            return
+        page = state.pages[name]
+        if not valid_box(row["box"],page["size"]):
+            return
+        x,y,r,b = row["box"]
+        pad = min(40,max(6,min(r-x,b-y)//4))
+        area = (max(0,x-pad),max(0,y-pad),min(page["size"][0],r+pad),min(page["size"][1],b+pad))
+        for label,key,slot in zip(self.pictures,("path","dest"),("input","output")):
+            path = page[key]
+            if not path:
+                continue
+            try:
+                _guard(state.work,path,write=key=="dest")
+                if tm.file_revision(path)!=state.state["baseline"][name][slot]:
+                    label.configure(text="文件已变化")
+                    continue
+                with Image.open(path) as im:
+                    if im.size != tuple(page["size"]):
+                        continue
+                    crop = im.crop(area).convert("RGBA")
+                ratio = min(113/crop.width,70/crop.height,3)
+                crop = crop.resize((max(1,int(crop.width*ratio)),max(1,int(crop.height*ratio))),Image.Resampling.LANCZOS)
+                label.image = ImageTk.PhotoImage(crop,master=self.win)
+                label.configure(image=label.image,text="")
+            except (OSError,ValueError,Image.DecompressionBombError):
+                label.configure(text="无法对照")
 
     def is_hint(self, row):
         return self.images and row["kind"] in ("缺少坐标", "补检待核", "本机找到新框", "其他识字候选")
@@ -276,4 +345,5 @@ class QualityWindow:
 
     def close(self):
         self.cancel()
+        self.clear_pictures()
         self.win.destroy()

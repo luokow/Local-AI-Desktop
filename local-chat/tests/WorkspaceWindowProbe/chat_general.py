@@ -186,7 +186,63 @@ def first_fragment(exe):
         return dict(visibleBeforeNext=True, answer=reply)
 
 
-CASES = dict(general_normal=normal, general_constrained=constrained, general_pronoun=pronoun,
+def automatic_effort(exe):
+    """Check what ordinary Send actually requests, without loading a model."""
+    profile_id = "qwen4-35b-vision"
+    alias = "atomicchat:qwen4-35b-a3b-uncensored-vision"
+
+    def configure(root):
+        (root / "chat-test-window").write_text("8192", encoding="ascii")
+        profiles_path = root / "runtime/model-profiles.json"
+        profiles = run.get(profiles_path)
+        first = profiles["profiles"][0]
+        first.update(id=profile_id, display_name="Qwen4 35B 看图")
+        first["service"].update(model_alias=alias, reasoning_enabled=False)
+        profiles["default_id"] = profile_id
+        run.put(profiles_path, profiles)
+        run.put(root / "runtime/model-service.json", first["service"])
+        path = root / "local-chat/data/settings.json"
+        settings = run.get(path)
+        settings.update(selected_text_profile_id=profile_id, text_model_cards={
+            profile_id: dict(auto_reasoning=True, stream_responses=False)})
+        run.put(path, settings)
+        return [session("A", [])]
+
+    cases = [
+        ("今天是星期三，往后推45天是星期几？", True, 1),
+        ("从第1页到第120页，数字1出现多少次？", True, 1),
+        ("那第二个呢？", False, 1),
+        ("直接回答。今天是星期三，往后推45天是星期几？", False, 1),
+        ("翻译成英文：星期六再过100天是星期几？", False, 1),
+        ("写一段100到150字的短文，主题是海边。", False, 2),
+    ]
+    with fixture(exe, configure) as (c, root, doc, req):
+        (root / "reply-to-chat").touch()
+        trace = root / "chat-service-requests.txt"
+        observed = []
+        for index, (question, low, calls) in enumerate(cases):
+            before = trace.read_text().splitlines() if trace.exists() else []
+            req.unlink(missing_ok=True)
+            c.set_value("MessageInput", question)
+            c.req("click", "SendButton")
+            saved = find(wait_json(doc, lambda d: len(find(d)["history"]) == (index + 1) * 2))
+            sent = run.get(req)
+            template = sent.get("chat_template_kwargs", {})
+            count = trace.read_text().splitlines()[len(before):].count("/v1/chat/completions")
+            assert sent["model"] == alias and saved["history"][-2]["content"] == question
+            assert saved["history"][-1]["content"] == "private-window-ok"
+            assert count == calls, (question, count, calls)
+            assert template.get("enable_thinking") is low, (question, template)
+            assert template.get("reasoning_effort") == ("low" if low else None), template
+            if low:
+                assert sent["reasoning_budget_tokens"] > 0, sent
+            if calls == 2:
+                assert "100" in sent["messages"][-1]["content"]
+            observed.append(dict(question=question, template=template, calls=count))
+        return observed
+
+
+CASES = dict(general_effort=automatic_effort, general_normal=normal, general_constrained=constrained, general_pronoun=pronoun,
              general_long=long_history, general_long_reply=long_reply,
              general_no_implicit_style=no_implicit_style, general_waiting=waiting,
              general_wait_stop=wait_stop, general_first_fragment=first_fragment)

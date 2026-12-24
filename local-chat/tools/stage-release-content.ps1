@@ -14,6 +14,8 @@ function Write-Template([string]$Name, $Value) {
     [IO.File]::WriteAllText($target, ($Value | ConvertTo-Json -Depth 64) + [Environment]::NewLine, $utf8)
 }
 Copy-Resource 'LICENSE'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/COPYING'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/SOURCE.txt'
 Copy-Resource 'runtime/workflows/minimax-h3-api.json'
 $service = Get-Content -Raw -Encoding utf8 (Join-Path $repo 'runtime/model-service.example.json') | ConvertFrom-Json
 $service.server_executable = 'Resources/llama/llama-server.exe'
@@ -36,8 +38,12 @@ foreach ($name in @('bubble_recall_local','cjk_wrap','crop_mit_local','fill_ocr_
     'unreal_text','unreal_pak','unreal_ftext','unreal_iostore','unreal_iostore_fonts','unreal_iostore_version','unreal_font_glyphs','unreal_release',
     'one_click_rm','one_click_unity','rm_embed','game_texture_local','game_texture_files','translate_direct','typeset_ocr_local','unity_auto_play','unity_l10n_tables',
     'unity_manage','rm_text_review','rm_text_window','rm_ui_appearance','rm_choice_review','rm_stock_text',
-    'translation_memory','memory_window','image_text_review','image_text_window','mit_review_local','position_translation',
-    'image_regions','region_render','image_region_window','image_style_window','review_quality','quality_window',
+    'translation_memory','memory_window','character_memory','character_window',
+    'game_catalog','game_lore','game_advisor','game_advisor_window','game_assistant','game_probe','game_local_session',
+    'rm_version_bridge','rm_version_textures','rm_version_prefill',
+    'story_context','story_contrast','story_review','story_runtime','story_external','story_formats','story_changes','story_window','rm_texture_transfer','rm_version_window',
+    'image_text_review','image_text_window','mit_review_local','position_translation',
+    'image_regions','region_render','image_region_window','image_style_window','review_quality','quality_window','texture_quality',
     'rm_ui_autoflow','rm_ui_editor','rm_ui_redraw','rm_ui_report','rm_ui_session','rm_ui_style','ui_assets','ui_terms',
     'vision_window','vision_review','vision_service','vision_ocr','game_ui_review','ui_panel_line','ui_sprite_line','ui_text_layout',
     'unity_managed_strings','unity_nani_community','unity_nani_managed','unity_naninovel','unity_native_font',

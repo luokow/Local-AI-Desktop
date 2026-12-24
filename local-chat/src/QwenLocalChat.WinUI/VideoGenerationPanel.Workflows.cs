@@ -22,7 +22,8 @@ public sealed partial class VideoGenerationPanel
     private VideoWorkflowTemplate? _importCandidate, _deletedWorkflow;
     private string _qualityMode = VideoQuality.Manual;
     private bool _automaticMedia, _refreshingWorkflows;
-    private bool _automaticDuration;
+    private string? _dimensionKey;
+    private Task<(int Width, int Height)>? _readDimensions;
     private CancellationTokenSource? _workflowOperation;
     private IReadOnlyList<VideoWorkflowTemplate> _savedWorkflows = [];
 
@@ -72,7 +73,6 @@ public sealed partial class VideoGenerationPanel
         _automaticMedia = false;
         var standard = VideoGenerationSettings.SafeDefaults;
         var enabled = SupportsH3Lora;
-        _automaticDuration = enabled && value.DurationSeconds == standard.DurationSeconds;
         VideoWorkflowsButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         _qualityMode = enabled && value.Width == standard.Width && value.Height == standard.Height && value.Steps == standard.Steps
             ? VideoQuality.Auto : VideoQuality.Manual;
@@ -83,9 +83,26 @@ public sealed partial class VideoGenerationPanel
         _qualityMode = value.QualityMode ?? VideoQuality.Manual; // Pre-template sessions already have concrete user choices.
         _activeWorkflow = value.Workflow;
         _automaticMedia = value.AutomaticMedia == true;
-        _automaticDuration = value.AutomaticDuration ?? (value.QualityMode == VideoQuality.Auto &&
-            value.DurationSeconds == VideoGenerationSettings.SafeDefaults.DurationSeconds);
     }
+
+    private static async Task<(int, int)> PictureSizeAsync(string file)
+    {
+        try
+        {
+            var item = await StorageFile.GetFileFromPathAsync(file);
+            using var stream = await item.OpenReadAsync();
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            return ((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
+        }
+        catch (Exception) { return (0, 0); } // Existing media validation reports missing / unreadable inputs at submission.
+    }
+
+    private string? FramingPicture() => _conditioningMode switch
+    {
+        VideoConditioningMode.FirstFrame or VideoConditioningMode.FirstLastFrame => _firstFramePath,
+        VideoConditioningMode.LastFrame => _lastFramePath,
+        _ => null
+    };
 
     private static string WorkflowCaption(VideoGenerationSettings settings)
     {
@@ -105,29 +122,34 @@ public sealed partial class VideoGenerationPanel
             if (files.Length > 0 && SuggestedMode(files) != _conditioningMode)
                 AssignWorkflowMedia(files, rerouting: true);
         }
-        if (DescribeEdit(ComposerText) is not null) return;
-        var signature = await InspectCreationMediaAsync();
-        if (_detaching || _applyingSession || !IsViewingSession(session.Id) || signature != _creationSignature
-            || DescribeEdit(ComposerText) is not null) return;
-        var current = ReadJobOverrides().ApplyTo(CurrentSettings);
-        var proposed = CreationFor(ComposerText)?.SuggestedSettings ?? current;
-        if (current.Width == proposed.Width && current.Height == proposed.Height && current.Steps == proposed.Steps
-            && current.DurationSeconds == proposed.DurationSeconds)
+        if (_qualityMode == VideoQuality.Manual) return;
+        var path = FramingPicture();
+        (int width, int height) = (0, 0);
+        if (!string.IsNullOrWhiteSpace(path))
         {
-            ShowShotPreview();
-            return;
+            var key = TrackStamp(path);
+            if (key != _dimensionKey || _readDimensions == null)
+            {
+                _dimensionKey = key;
+                _readDimensions = PictureSizeAsync(path);
+            }
+            (width, height) = await _readDimensions;
+            if (_detaching || _applyingSession || _qualityMode == VideoQuality.Manual || !IsViewingSession(session.Id)
+                || path != FramingPicture() || key != _dimensionKey) return;
         }
+        var current = ReadJobOverrides().ApplyTo(CurrentSettings);
+        var proposed = VideoQuality.Resolve(CurrentProfile.Capabilities, CurrentSettings with { DurationSeconds = current.DurationSeconds },
+            _qualityMode, AuthoredTags, width, height);
+        if (current.Width == proposed.Width && current.Height == proposed.Height && current.Steps == proposed.Steps) return;
         _populatingJobParameters = true;
         try
         {
             VideoJobWidthBox.Value = proposed.Width;
             VideoJobHeightBox.Value = proposed.Height;
             VideoJobStepsBox.Value = proposed.Steps;
-            VideoJobDurationBox.Value = proposed.DurationSeconds;
         }
         finally { _populatingJobParameters = false; }
         UpdateJobParameterSummary();
-        ShowShotPreview();
         // Media selection saves before the asynchronous image read. Persist the final framing
         // too, even if the user never touches the preset menu or editor again.
         FlushActiveDraft();
@@ -350,7 +372,7 @@ public sealed partial class VideoGenerationPanel
         {
             VideoQuality.Draft => L("优先缩短试拍时间。", "Prioritizes turnaround."),
             VideoQuality.Detail => L("增加采样步数，用时更长，画面和运动可能改变。", "More steps take longer and may change motion and detail."),
-            VideoQuality.Auto when CreationPaths().Length > 0 => L("按素材比例与时长定画幅，短片优先保留细节。", "Matches the media ratio and duration, favoring detail in short clips."),
+            VideoQuality.Auto when FramingPicture() != null => L("按图片比例与时长定画幅，短片优先保留细节。", "Matches the image ratio and duration, favoring detail in short clips."),
             VideoQuality.Auto => L("优先按画幅要求匹配，未指定时沿用模型设置。", "Matches framing instructions or uses model defaults."),
             _ => L("保留当前参数，在视频页可调宽高和步数。", "Edit dimensions or steps on the video page.")
         };
@@ -374,7 +396,6 @@ public sealed partial class VideoGenerationPanel
     {
         if (_refreshingWorkflows || WorkflowQualityPicker.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
         _qualityMode = mode;
-        if (mode == VideoQuality.Auto) _automaticDuration = true;
         _importCandidate = null;
         await UpdateAutomaticParametersAsync();
         if (_detaching) return;
@@ -392,7 +413,6 @@ public sealed partial class VideoGenerationPanel
             {
                 _activeWorkflow = null;
                 _qualityMode = VideoQuality.Auto;
-                _automaticDuration = true;
                 _populatingJobParameters = true;
                 try
                 {

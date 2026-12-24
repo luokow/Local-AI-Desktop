@@ -31,10 +31,79 @@ public static partial class ChatThinkingPolicy
     private static bool NeedsReasoning(string prompt)
     {
         if (string.IsNullOrWhiteSpace(prompt)) return false;
-        if (TranslationPattern().IsMatch(prompt)) return false;
+        if (TranslationPattern().IsMatch(prompt) || WritingTask().IsMatch(prompt)) return false;
         if (IsMultiStepArithmetic(prompt)) return true;
-        return SequencingPattern().IsMatch(prompt) && ConstraintPattern().IsMatch(prompt);
+        if (SequencingPattern().IsMatch(prompt) && ConstraintPattern().IsMatch(prompt)) return true;
+
+        // A topic alone ("概率", "周三") is insufficient. Look for an operation and
+        // its requested result so ordinary conversation doesn't spend a thinking budget.
+        if (Deduction().IsMatch(prompt)) return true;
+        if (CalendarQuestion().IsMatch(prompt) && Offset().IsMatch(prompt)) return true;
+        if (ProbabilityQuestion().IsMatch(prompt) && (Quantity().IsMatch(prompt) || Sampling().IsMatch(prompt))) return true;
+        if (TallyQuestion().IsMatch(prompt) && Range().IsMatch(DatePattern().Replace(prompt, " "))) return true;
+        if (OrderingQuestion().IsMatch(prompt) && (Position().Count(prompt) >= 2
+            || AssignmentConstraint().Count(prompt) >= 2 || Movement().Count(prompt) >= 3))
+            return true;
+        if (!NumericQuestion().IsMatch(prompt)) return false;
+        var quantities = Quantity().Count(prompt);
+        if (quantities >= 3 && Ratio().IsMatch(prompt)) return true;
+        return quantities >= 2 && (Change().Count(prompt) >= 2
+            || TimeOrRate().IsMatch(prompt) || Constraints().Count(prompt) >= 2);
     }
+
+    [GeneratedRegex(@"(?:改写|润色|校对|转述|复述|摘抄|照抄|第[一二三四五六七八九十\d]+段(?:写|介绍|说明)|写(?:一篇|一段|出一篇|个故事|一封|两句)|写.{0,15}(?:小说|故事|文案|对白|短信|邮件|通知|短文|诗歌)|写成|概括这段|总结以下)")]
+    private static partial Regex WritingTask();
+
+    [GeneratedRegex(@"(?:能否|是否|可以|能不能|可否).{0,6}(?:推出|推得|推断出|推导出|必然成立)|(?:恰有|只有|恰好).{1,6}(?:真话|说谎|为真|为假)")]
+    private static partial Regex Deduction();
+
+    [GeneratedRegex(@"(?:星期几|周几|礼拜几|几月几|几号|哪一天|哪天|哪一日|几点|什么时间|何时|多长时间|多久|相隔几天|多少天|几时|什么时候)")]
+    private static partial Regex CalendarQuestion();
+
+    [GeneratedRegex(@"(?:\d{1,6}|[一二三四五六七八九十百千万两半]{1,8})\s*(?:个半|个)?(?:天|日|周|星期|个月|小时|钟头|分钟|分半|秒)(?:[以之]?[前后内]|[，,。？\s]|$)|(?:再过|往[前后]推|提前|推迟|加上|经过|延后|倒推|持续|耗时|过了|相隔|跨过|时长).{0,8}(?:天|日|周|月|小时|分钟)")]
+    private static partial Regex Offset();
+
+    [GeneratedRegex(@"(?:概率|几率|可能性|胜算|机率).{0,10}(?:几|多[少大高]|求|[?？])|(?:求|计算|算出|算算).{0,36}(?:概率|几率)")]
+    private static partial Regex ProbabilityQuestion();
+
+    [GeneratedRegex(@"(?:随机|不放回|放回后|抛掷|抽取|抽中|掷出|摸出|抽出|抽到)")]
+    private static partial Regex Sampling();
+
+    [GeneratedRegex(@"(?:出现|多少次|几次|几个|多少个|多少种|几种|有多少|统计|计数|数一数|数一下)")]
+    private static partial Regex TallyQuestion();
+
+    [GeneratedRegex(@"(?:\d{1,10}|[一二三四五六七八九十百千万两]{1,10})\s*(?:页|号|个|位)?\s*(?:写到|数到|到|至|[-—~～])\s*第?\s*(?:\d+|[一二三四五六七八九十百千万两]+)")]
+    private static partial Regex Range();
+
+    [GeneratedRegex(@"(?:排列|顺序|排序|先后|次序|排在|排第|排成|排队|站位|从左到右|从右到左|从前到后|谁|哪(?:一)?个|哪位|几号|位置|所在|最[前后左右]|怎么排|如何排|分别[选带拿住])")]
+    private static partial Regex OrderingQuestion();
+
+    [GeneratedRegex(@"(?:左转|右转|转向|前进|后退|向[东南西北]走)")]
+    private static partial Regex Movement();
+
+    [GeneratedRegex(@"(?:各[选带拿住分]|不[选带拿住]|每.{1,4}只[能被]|不能重复|互不相同)")]
+    private static partial Regex AssignmentConstraint();
+
+    [GeneratedRegex(@"(?:[左右前后](?:侧|面|边|方|端)|之[前后]|紧[跟挨邻]|相邻|挨着|左邻|右邻|早于|晚于|高于|低于|排在|排第|先于|迟于|在.{1,6}[左右前后](?:[，,。；;？！\s]|$))")]
+    private static partial Regex Position();
+
+    [GeneratedRegex(@"(?:多少|几[个件本次元米天点时分种位张份克]|求出|算出|算一算|计算|剩下几|还剩几|答案是|只答数|只输出数)")]
+    private static partial Regex NumericQuestion();
+
+    [GeneratedRegex(@"[零一二三四五六七八九十百千万两\d]\s*(?:比|∶|[:：])\s*[零一二三四五六七八九十百千万两\d]")]
+    private static partial Regex Ratio();
+
+    [GeneratedRegex(@"(?:\d+(?:\.\d+)?|[零一二三四五六七八九十百千万两]+(?:分之[一二三四五六七八九十]+)?)")]
+    private static partial Regex Quantity();
+
+    [GeneratedRegex(@"(?:先|再|随后|然后|又|剩余|增加|减少|降低|提高|涨价|降价|打.{1,4}折|翻倍|分之|百分之|%|[得加扣减]\s*\d+\s*分)")]
+    private static partial Regex Change();
+
+    [GeneratedRegex(@"(?:\d{1,2}[:：]\d\d|每(?:小时|分钟|秒|天|公里|千米)|时速|速度|速率|顺流|逆流|间隔|休息|耗时)")]
+    private static partial Regex TimeOrRate();
+
+    [GeneratedRegex(@"(?:至少|至多|最多|恰好|恰有|不得|必须|不能|满足|仅当|不少于|不超过)")]
+    private static partial Regex Constraints();
 
     [GeneratedRegex(@"(?:翻译|译成|翻成|translate)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TranslationPattern();
@@ -48,7 +117,7 @@ public static partial class ChatThinkingPolicy
     [GeneratedRegex(@"(?<!\d)\d{4}[-/]\d{1,2}[-/]\d{1,2}(?!\d)", RegexOptions.CultureInvariant)]
     private static partial Regex DatePattern();
 
-    [GeneratedRegex(@"(?:不要|无需|不必|别|禁止).{0,8}(?:思考|推理)|直接回答", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:不要|不用|无需|不必|别|禁止).{0,8}(?:思考|推理)|直接回答", RegexOptions.CultureInvariant)]
     private static partial Regex DoNotThinkPattern();
 
     [GeneratedRegex(@"(?:两句(?:中文)?对白|舞台对白|第[一二三四].{0,8}句)", RegexOptions.CultureInvariant)]

@@ -154,6 +154,7 @@ def extract_event_list(
                 add_item(items, locations, "\n".join(lines), {
                     "file": file_name, "kind": "message", "owner": owner,
                     "index": i, "count": len(lines), **history(), "after": choices,
+                    **({"face":list(voice[1])} if voice[1] else {}),
                     "following": ["\n".join(next_lines)] if next_lines else [],
                 })
                 text = "\n".join(lines)

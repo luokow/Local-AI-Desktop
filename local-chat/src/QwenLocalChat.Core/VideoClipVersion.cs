@@ -29,17 +29,12 @@ public sealed record VideoClipVersion(
 
 // A local export is not a generation request. Coordinates count pixels removed from each edge.
 public sealed record VideoClipChanges(bool Mute = false, double StartSeconds = 0, double? EndSeconds = null,
-    int Left = 0, int Top = 0, int Right = 0, int Bottom = 0, double Speed = 1,
-    bool Stabilize = false, string? ReplacementAudioPath = null)
+    int Left = 0, int Top = 0, int Right = 0, int Bottom = 0)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Cropped => Left != 0 || Top != 0 || Right != 0 || Bottom != 0;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Trimmed => StartSeconds != 0 || EndSeconds.HasValue;
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool Retimed => Math.Abs(Speed - 1) > 0.000001;
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool ReplacesAudio => !string.IsNullOrWhiteSpace(ReplacementAudioPath);
 }
 
 public sealed record VideoClipEdit(string ParentId, VideoClipChanges Changes,

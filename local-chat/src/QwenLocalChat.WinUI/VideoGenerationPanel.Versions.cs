@@ -126,7 +126,6 @@ public sealed partial class VideoGenerationPanel
             || _sessions.Sessions.Count == 0) return;
         var session = _sessions.Active;
         if (session.SelectedVersionId == id || !session.SelectVersion(id)) return;
-        if (_commandTarget != null && _commandTarget != id) RestoreComposerText(session);
         // Only playback changes. In particular, don't reload the editor or save its values into this take.
         ClearVideoPreview();
         UpdateVideoResultPresentation();
@@ -149,14 +148,10 @@ public sealed partial class VideoGenerationPanel
         => IsViewingSession(session.Id) && session.SelectedVersion == version;
 
     private async void ReuseVideoVersionButton_Click(object sender, RoutedEventArgs e)
-        => await ReuseSelectedVersionAsync();
-
-    private async Task ReuseSelectedVersionAsync(string? revision = null)
     {
         if (_checkingVersion || IsActiveSessionGenerating || IsActiveSessionQueued) return;
         var session = _sessions.Active;
         if (session.SelectedVersion is not { } version) return;
-        var priorText = ComposerText;
         _checkingVersion = true;
         RefreshVersionActions();
         try
@@ -186,8 +181,7 @@ public sealed partial class VideoGenerationPanel
                 return;
             }
             var hashes = await VideoVersionFiles.InputsAsync(request.Media);
-            if (_detaching || !StillSelected(session, version) || IsActiveSessionGenerating || IsActiveSessionQueued
-                || priorText != ComposerText) return;
+            if (!StillSelected(session, version) || IsActiveSessionGenerating || IsActiveSessionQueued) return;
             if (VideoVersionFiles.ChangedInput(origin.MediaHashes, hashes) is { } changed)
             {
                 ShowVersionMessage(InputReplaced(changed));
@@ -197,7 +191,7 @@ public sealed partial class VideoGenerationPanel
                 && !string.Equals(recorded, VideoGenerationCheckpointStore.ComputeWorkflowSha256(WorkflowFile(CurrentProfile)),
                     StringComparison.OrdinalIgnoreCase);
             FlushActiveDraft();
-            if (revision is null && session.DraftSourceId == generated.Id && request.Prompt.Trim() == AssembleShot().Trim()
+            if (session.DraftSourceId == generated.Id && request.Prompt.Trim() == AssembleShot().Trim()
                 && ReadJobOverrides().ApplyTo(request.Settings) == request.Settings
                 && hashes.Count == origin.MediaHashes.Count && ReadMediaInputs().Mode == request.Media.Mode
                 && ReadMediaInputs().FirstFramePath == request.Media.FirstFramePath
@@ -212,18 +206,12 @@ public sealed partial class VideoGenerationPanel
                 ShowVersionMessage(UiLanguage.Pick("这版的参数不完整，已保留草稿。", "Some settings are missing. Draft kept."));
                 return;
             }
-            if (!string.IsNullOrWhiteSpace(revision))
-            {
-                var updated = VideoShotRevision.Apply(request.Prompt, revision);
-                if (string.IsNullOrWhiteSpace(session.DraftTemplate)) session.DraftPrompt = updated;
-                else session.AssembledOverride = updated;
-            }
             await ApplySessionToUiAsync(session, preservePreview: true);
             if (!StillSelected(session, version)) return;
             // A customized template may have changed since generation. In that case preserve the
             // recorded instruction rather than silently rebuilding it from today's defaults.
             var exact = request.Prompt.ReplaceLineEndings("\n").Trim();
-            if (revision is null && AssembleShot().Trim() != exact)
+            if (AssembleShot().Trim() != exact)
             {
                 if (HasAppliedTemplate)
                 {
@@ -236,8 +224,7 @@ public sealed partial class VideoGenerationPanel
             RefreshVersionActions();
             RefreshShotPreview();
             var index = session.Versions.ToList().FindIndex(v => v.Id == generated.Id);
-            var note = revision is not null ? UiLanguage.Pick("已更新拍摄要求。重拍会重新生成画面，请核对后点生成。", "Shot updated. Review the new draft before generating.")
-                : origin.Recovered ? UiLanguage.Pick("已从原片读取指令，请核对后再生成。", "Recovered the embedded prompt. Review it before generating.")
+            var note = origin.Recovered ? UiLanguage.Pick("已从原片读取指令，请核对后再生成。", "Recovered the embedded prompt. Review it before generating.")
                 : workflowChanged ? UiLanguage.Pick("工作流有变化，请核对拍摄要求。", "The workflow changed. Check the shot plan.")
                 : UiLanguage.Pick("只改需要调整的地方，再点「生成视频」。", "Edit what you want, then choose Generate.");
             ShowVersionMessage(UiLanguage.IsEnglish ? $"{TakeLabel(index + 1)} copied to draft. {note}"

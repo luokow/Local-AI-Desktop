@@ -138,7 +138,7 @@ def inspect(exe, out, baseline):
     desktop = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
     report = {"status": "FAIL", "executable": str(exe), "mode": "baseline" if baseline else "candidate"}
     with tempfile.TemporaryDirectory(prefix="localai-video-first-", ignore_cleanup_errors=True) as temp:
-        root = run.picker_root(temp)
+        root = Path(temp)
         client = run.Client(exe, root, False, desktop=desktop)
         try:
             fixtures = {}

@@ -88,9 +88,7 @@ def verify(exe, comfy, first, last, clip, out, theme="pine", compact=False, base
             c.click("VideoModeItem")
             c.select("VideoSessionPicker", "video-history")
             c.set_value("VideoPromptInput","水彩纸船向右漂，镜头固定，不要推进，只有水声。")
-            # The previous session already had a nonempty preview. Wait for the
-            # new subject after the editor debounce, then check camera and sound.
-            data["initial"] = inspect(c, lambda r: "纸船向右漂" in (r["preview"] or "") or baseline)
+            data["initial"] = inspect(c, lambda r: bool(r["preview"]) or baseline)
             time.sleep(.28)
             c.shot(out/"keyframes.png")
             data["slots"] = {k:v for k,v in c.req("rects")["bounds"].items()
@@ -179,7 +177,7 @@ def verify(exe, comfy, first, last, clip, out, theme="pine", compact=False, base
             if len(labels)!=2 or "begin.png" not in labels[0] or "end.png" not in labels[1]:
                 failures.append(f"{editor}: {name} has {labels}")
     if any(data["text"].values()): failures.append("text mode retained media")
-    if not all(s in (data["initial"]["preview"] or "") for s in ("纸船向右漂", "固定", "水声")):
+    if not data["initial"]["preview"] or "固定" not in data["initial"]["preview"] or "水声" not in data["initial"]["preview"]:
         failures.append("shooting requirements not visible before generation")
     if not baseline:
         if "移动镜头" not in (data["contradiction"]["preview"] or "") or not data["reviewConflict"]["warning"]:

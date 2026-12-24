@@ -189,7 +189,11 @@ def initial_translation(work, fresh):
                 previous.insert(0, trusted[page, i - 2])
             hints[src] = {"speaker": "", "previous": previous, "following": following}
             pages[src] = page
-    return position_translation.candidates(positions), hints, pages
+    groups = position_translation.candidates(positions)
+    if review.state.get("characters"):
+        from character_memory import Book
+        Book(review).initial(groups, fresh, trusted=trusted)
+    return groups, hints, pages
 
 
 def prepare_initial_context(work, groups, glossary):
@@ -400,12 +404,17 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                 problems.append("原框号重复" if original["box_number"] is not None else "缺原框号")
             if original["ambiguous"]:
                 problems.append("位置待确认")
-            if not problems_only or problems:
+            if not problems_only or problems or self.state.get("characters"):
                 out.append(dict(original, translation=shown, global_translation=base, contextual=applied,
                                 locked=bool(edit.get("locked")), pinned=bool(edit.get("pinned")),
                                 note=edit.get("note", ""), warnings=problems,
                                 style=edit.get("style") or original.get("region_style"),
                                 status="kept" if keep else "needs_review" if problems else "translated"))
+        if self.state.get("characters"):
+            from character_memory import annotate
+            annotate(self, out)
+            if problems_only:
+                return [row for row in out if row["warnings"]]
         return out
 
     def make_edit(self, row, text, *, note="", lock=True, keep=False):
@@ -437,6 +446,10 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         if not local_qwen.is_loopback_url(url):
             raise ValueError("本地重译仅允许本机端口。")
         context = {"speaker": "", "previous": row["before"], "following": row["after"]}
+        if self.state.get("characters"):
+            from character_memory import Book
+            self.check_visual_input(row["file"])
+            context = Book(self).context(key, context)
         managed = os.getenv("HANHUA_REVIEW_PREPARE") == "1"
         if managed:
             print(json.dumps({"type": "prepare_model"}), flush=True)

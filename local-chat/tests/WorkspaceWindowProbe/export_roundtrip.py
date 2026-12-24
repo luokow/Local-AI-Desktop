@@ -56,7 +56,7 @@ def read_with_windows_text_reader(destination):
 
 def check(executable, output):
     output.mkdir(parents=True, exist_ok=True)
-    delivery = run.picker_root(output) / "中文 交付目录" / ("第 " + run.uuid.uuid4().hex[:8] + " 次交付")
+    delivery = output / "中文 交付目录" / ("第 " + run.uuid.uuid4().hex[:8] + " 次交付")
     delivery.mkdir(parents=True)
     conversation_destination = delivery / "完整 对话.md"
     reply_destination = delivery / "最新 回复.md"

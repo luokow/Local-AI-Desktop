@@ -7,7 +7,7 @@ using QwenLocalChat.Core;
 namespace QwenLocalChat_WinUI;
 
 internal sealed record VideoShotView(string Prompt, string Summary, string Files, string Warning, bool CanRebind,
-    bool CameraConflict, string? EditAction = null, bool DurationConflict = false);
+    bool CameraConflict);
 
 public sealed partial class VideoGenerationPanel
 {
@@ -54,28 +54,14 @@ public sealed partial class VideoGenerationPanel
     {
         if (_detaching || _profileProvider is null || _applyingSession || VideoShotPreviewButton is null) return;
         _shotTimer?.Stop();
-        if (DescribeEdit(ComposerText) is null)
-        {
-            _ = UpdateAutomaticParametersAsync();
-            RememberShotSources();
-        }
-        ShowShotPreview();
-    }
-
-    private void ShowShotPreview()
-    {
-        if (_detaching || _applyingSession || _profileProvider is null || VideoShotPreviewButton is null) return;
+        _ = UpdateAutomaticParametersAsync();
+        RememberShotSources();
         var view = DescribeShot();
-        var action = view.EditAction ?? UiLanguage.Pick("生成视频", "Generate video");
-        StartVideoButton.Content = action;
-        AutomationProperties.SetName(StartVideoButton, action);
         var visible = !string.IsNullOrWhiteSpace(view.Prompt);
         VideoShotPreviewButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         VideoPromptTagHintText.Visibility = !visible && VideoPromptTagHintText.Text.Length > 0
             ? Visibility.Visible : Visibility.Collapsed;
-        VideoShotLabel.Text = view.EditAction != null ? UiLanguage.Pick("修改成片", "Edit take")
-            : view.Warning.Length == 0 ? UiLanguage.Pick("拍摄要求", "Shot plan")
-            : view.DurationConflict ? UiLanguage.Pick("检查片长", "Check duration")
+        VideoShotLabel.Text = view.Warning.Length == 0 ? UiLanguage.Pick("拍摄要求", "Shot plan")
             : view.CameraConflict ? UiLanguage.Pick("检查运镜", "Check camera") : UiLanguage.Pick("检查素材", "Check media");
         VideoShotSummary.Text = view.Warning.Length == 0 ? view.Summary : view.Warning;
         AutomationProperties.SetName(VideoShotPreviewButton, $"{VideoShotLabel.Text}  {VideoShotSummary.Text}");
@@ -87,13 +73,11 @@ public sealed partial class VideoGenerationPanel
 
     private string AssembleShot(string? expanded = null)
     {
-        var authored = expanded is not null && !HasAppliedTemplate ? expanded : ComposerText;
-        var fullPrompt = expanded is not null && HasAppliedTemplate ? expanded : _assembledOverride;
-        var creation = CreationFor(authored);
-        var duration = creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds();
-        var text = creation is null ? VideoPromptComposer.Compose(authored, _appliedTemplate, CurrentPhrases(),
-            fullPrompt, duration, _conditioningMode) :
-            VideoCreationPrompt.Enhance(authored, creation, CurrentPhrases(), _appliedTemplate, fullPrompt);
+        var duration = CurrentDurationSeconds();
+        var text = VideoPromptComposer.Compose(
+            expanded is not null && !HasAppliedTemplate ? expanded : ComposerText,
+            _appliedTemplate, CurrentPhrases(),
+            expanded is not null && HasAppliedTemplate ? expanded : _assembledOverride, duration, _conditioningMode);
         // WinUI TextBox returns CR for a line break. Keep one representation so
         // inspecting a template does not change what is queued or create an override.
         return VideoPromptComposer.ForSubmission(text, duration, _conditioningMode).ReplaceLineEndings("\n");
@@ -101,8 +85,6 @@ public sealed partial class VideoGenerationPanel
 
     internal VideoShotView DescribeShot(string? expanded = null)
     {
-        if (DescribeEdit(expanded ?? ComposerText) is { } edit) return EditView(edit);
-        var creation = CreationFor(expanded ?? ComposerText);
         var shot = VideoPromptComposer.Inspect(AssembleShot(expanded));
         var media = MentionCandidates();
         var changed = shot.FindConflict(media, _shotSources);
@@ -133,16 +115,13 @@ public sealed partial class VideoGenerationPanel
         if (warning.Length == 0 && _conditioningMode is (VideoConditioningMode.LastFrame or VideoConditioningMode.FirstLastFrame)
             && string.IsNullOrWhiteSpace(_lastFramePath))
             warning = UiLanguage.Pick("还未选择尾帧图片。", "Select a closing image.");
-        var lengthIssue = warning.Length == 0 && creation is not null ? CreationWarning(creation) : "";
-        if (lengthIssue.Length != 0) warning = lengthIssue;
         var cameraConflict = warning.Length == 0 && shot.HasCameraConflict;
         if (cameraConflict)
             warning = UiLanguage.Pick("同时要求固定机位和移动镜头。请保留一项，或写明先后顺序。",
                 "The camera is both fixed and moving. Choose one or specify the order.");
         var files = string.Join("   /   ", media.Select(item => $"{item.Tag}  {item.FileName}"));
-        if (creation is not null) files = CreationDetails(files, creation);
-        return new(shot.Prompt, ShotCaption(shot, creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds(), creation), files, warning,
-            changed?.Current is not null && AudioTagsReady, cameraConflict, DurationConflict: lengthIssue.Length != 0);
+        return new(shot.Prompt, ShotCaption(shot, CurrentDurationSeconds()), files, warning,
+            changed?.Current is not null && AudioTagsReady, cameraConflict);
     }
 
     internal void AcceptShotSources(string expanded)
@@ -153,7 +132,7 @@ public sealed partial class VideoGenerationPanel
         FlushActiveDraft();
     }
 
-    private string ShotCaption(VideoShotRequirements shot, int seconds, VideoCreationPlan? creation)
+    private string ShotCaption(VideoShotRequirements shot, int seconds)
     {
         var parts = new List<string> { UiLanguage.IsEnglish ? $"{seconds} s" : $"{seconds} 秒" };
         var route = _conditioningMode switch
@@ -174,26 +153,20 @@ public sealed partial class VideoGenerationPanel
         }
         var camera = CameraSummary(body);
         var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var narrative = lines.Where(line => !line.StartsWith("The camera ", StringComparison.Ordinal)
-            && line != VideoPromptComposer.DirectorNotesHeading);
-        // Enhancement notes follow the user's own description. Keep the subject
-        // and action in the compact preview, even after a continuity note is added.
-        var action = (creation is null ? narrative.LastOrDefault() : narrative.FirstOrDefault()) ?? body;
+        var action = lines.LastOrDefault(line => !line.StartsWith("The camera ", StringComparison.Ordinal)) ?? body;
         var clauses = action.Split(['，','。','；',',',';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         // Retain linked clauses ("先固定，随后推进") and a separate style followed by the action.
         var visible = clauses.Where(item => item != shot.Sound && item != shot.Music &&
-            !(creation != null && Regex.IsMatch(item, @"^(?:(?:生成|拍|制作|做)(?:一个|个)?|时长|片长)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*秒(?:的)?(?:短片|视频|片子)?$|^(?:正方形画幅|横屏|竖屏)$")) &&
             !(shot.Music == "N/A" && item is "无配乐" or "无音乐" or "不要配乐" or "不要音乐") &&
             (camera.Length == 0 || (!item.StartsWith("镜头", StringComparison.Ordinal) &&
                 item is not ("固定机位" or "固定镜头" or "不要推进")))).Distinct();
         var excerpt = string.Join(UiLanguage.IsEnglish ? ", " : "，", visible);
-        if (excerpt.Length > 0) parts.Add(Brief(excerpt, 40));
+        if (excerpt.Length > 0) parts.Add(Brief(excerpt, 32));
         if (camera.Length > 0) parts.Add(camera);
         if (shot.Sound.Length > 0)
             parts.Add(shot.Sound switch
             {
-                "Natural ambient sound consistent with the visible scene and action." or
-                "Natural ambient sound consistent with the described scene and action." => UiLanguage.Pick("自然环境声", "Ambient sound"),
+                "Natural ambient sound consistent with the visible scene and action." => UiLanguage.Pick("自然环境声", "Ambient sound"),
                 "Quiet room tone and soft fabric movement." => UiLanguage.Pick("室内底噪、衣料声", "Room tone and fabric"),
                 _ => Brief(shot.Sound, 24)
             });
@@ -202,7 +175,7 @@ public sealed partial class VideoGenerationPanel
                 : UiLanguage.Pick("配乐 ", "Music ") + Brief(shot.Music, 18));
         if (SupportsH3Lora)
         {
-            var job = creation?.SuggestedSettings ?? ReadJobOverrides().ApplyTo(CurrentSettings);
+            var job = ReadJobOverrides().ApplyTo(CurrentSettings);
             parts.Add(WorkflowCaption(job));
         }
         return string.Join("  /  ", parts.Distinct());

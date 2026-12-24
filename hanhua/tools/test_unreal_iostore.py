@@ -113,3 +113,4 @@ class UnrealIoStoreTests(unittest.TestCase):
         check = self.root / "check.locres"
         check.write_bytes(payload)
         self.assertEqual("使用物品", unreal_text.Table.read(check).pool[0][0])
+

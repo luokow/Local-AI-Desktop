@@ -129,8 +129,6 @@ var tests = new (string Name, Action Body)[]
     ("video-prompt-composes-extras-into-template-slots", VideoPromptComposesExtrasIntoTemplateSlots),
     ("video-prompt-promotes-user-shot-into-official-ir", VideoPromptPromotesUserShotIntoOfficialIr),
     ("video-prompt-compiles-shared-slots-and-duration", VideoPromptCompilesSharedSlotsAndDuration),
-    ("video-creation-request", VideoCreationTests.Run),
-    ("video-edit-request", VideoEditTests.Run),
     ("video-shot-frame-timing", VideoShotRegression.FrameTiming),
     ("video-shot-camera-subject", VideoShotRegression.CameraSubject),
     ("video-shot-preview-conflicts", VideoShotRegression.PreviewConflicts),

@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import tempfile
+from copy import deepcopy
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ import rm_embed
 import local_qwen
 import rm_choice_review
 import position_translation
+import rm_version_bridge
 import translation_memory as tm
 
 _CONTROL = re.compile(local_qwen._RPG_ORDERED_RE.pattern + r"|<[^>]+>")
@@ -153,6 +155,8 @@ class TextReview(tm.WorkMemory):
         self.locations_path = self.work / "locations.json"
         self._locations_revision = tm.file_revision(self.locations_path)
         self.review_path = self.work / _REVIEW
+        if (self.work/rm_version_bridge.PENDING).exists():
+            rm_version_bridge.recover_work(self)
         self._revision = tm.file_revision(self.review_path)
         self.translations = _read_json(self.translation_path, {})
         locations = _read_json(self.locations_path, {})
@@ -167,6 +171,11 @@ class TextReview(tm.WorkMemory):
         )
         if self.state.get("source") != str(self.source) or self.state.get("dest") != str(self.dest):
             raise ValueError("正文复核记录属于另一份游戏副本。")
+        if (self.work/"剧情修复写入中.json").exists():
+            import story_changes
+            story_changes.recover(self)
+            if tm.file_revision(self.review_path)!=self._revision:
+                raise ValueError("另一个窗口已完成剧情修复，请重新打开复核。")
         self.state.setdefault("overrides", {})
         self.state.setdefault("kept", [])
         self.state.setdefault("global_locks", [])
@@ -194,8 +203,7 @@ class TextReview(tm.WorkMemory):
             self.state["dest_hashes"] = self._destination_hashes()
             self.save()
 
-    def check_screenshot_target(self, row):
-        """Long-running screenshot reviews must still point at the original event."""
+    def check_review_inputs(self):
         self.check_current()
         if (tm.file_revision(self.locations_path) != self._locations_revision
                 or _read_json(self.translation_path, {}) != self.translations):
@@ -203,6 +211,10 @@ class TextReview(tm.WorkMemory):
         if self._source_revision != {p.name: tm.file_revision(p) for p in self.source_data.glob("*.json")}:
             raise ValueError("原游戏已有变化，请重新打开复核。")
         self.assert_destination_pristine()
+
+    def check_screenshot_target(self, row):
+        """Long-running screenshot reviews must still point at the original event."""
+        self.check_review_inputs()
         loc = row["location"]
         name = loc.get("file") or ""
         path = self.source_data / name
@@ -268,7 +280,7 @@ class TextReview(tm.WorkMemory):
                 or source in self.state["global_previous"] or source in self.state["kept"]):
             return {}
         result = saved.get(position_translation.game_key(source, loc), {})
-        if loc.get("kind") != "message" and result.get("origin") != "rm_template":
+        if loc.get("kind") != "message" and result.get("origin") not in ("rm_template", "character"):
             return {}
         if result.get("base") != self.translations.get(source):
             return {}
@@ -319,6 +331,14 @@ class TextReview(tm.WorkMemory):
                 if check_name:
                     catalog.append(result[-1])
         _review_series(catalog)
+        import story_context
+        story_context.annotate(result)
+        if any(r["kind"] == "db" for r in result):
+            import game_advisor
+            game_advisor.annotate(self, result, terms)
+        if self.state.get("characters"):
+            from character_memory import annotate
+            annotate(self, result, terms)
         return [row for row in result if not problems_only or row["status"] not in ("translated", "kept")]
 
     def _row(self, source: str, location: int) -> tuple[str, dict[str, Any]]:
@@ -440,6 +460,14 @@ class TextReview(tm.WorkMemory):
                 "choices": list(loc.get("after", []))[:4], "location": {key: loc[key] for key in ("file", "kind", "owner", "index") if key in loc},
             }
         output = self.work / _RETRY
+        import story_context
+        story_context.enrich(contexts, self.locations,
+                             suppressed={p.get("source") for p in self.state.get("characters",{}).values()})
+        import game_advisor
+        game_advisor.enrich(game_advisor.catalog(self), contexts, {
+            src: [self._locations(src)[(locations or {}).get(src, 0)]]
+            for src in unique if 0 <= (locations or {}).get(src, 0) < len(self._locations(src))
+        })
         _atomic_json(output, {"version": 1, "eligible_keys": unique, "contexts": contexts})
         return output
 
@@ -458,6 +486,13 @@ class TextReview(tm.WorkMemory):
                 raise RuntimeError("本地模型尚未就绪，未发起重译。")
         import translate_direct
 
+        contexts = request.get("contexts")
+        if engine == "local" and self.state.get("characters"):
+            from character_memory import Book
+            self.check_review_inputs()
+            book = Book(self)
+            contexts = {src: book.context(_location_id(src, (locations or {}).get(src, 0)), ctx)
+                        for src, ctx in contexts.items()}
         staged = {source: "" for source in selected}
         output = self.work / _RETRY_RESULTS
         translate_direct.translate_mapping(
@@ -465,7 +500,7 @@ class TextReview(tm.WorkMemory):
             output,
             engine=engine,
             eligible_keys=set(staged),
-            contexts=request.get("contexts") if isinstance(request.get("contexts"), dict) else None,
+            contexts=contexts if isinstance(contexts, dict) else None,
         )
         return output
 
@@ -502,28 +537,59 @@ class TextReview(tm.WorkMemory):
         title = system.get("gameTitle")
         return str(title).strip() if isinstance(title, str) and title.strip() else None
 
-    def inheritance_candidates(self, older_work: Path) -> dict[str, list[str]]:
-        """Compare a user-selected older task without copying a single translation."""
+    def _inheritance_plan(self, older_work: Path) -> dict[str, Any]:
+        """Build a no-write upgrade plan. Every proposed transfer is explicit."""
+        from game_texture_files import linked
+        from review_quality import glossary,missing_terms
+        terms=glossary()
+        if linked(Path(older_work)):
+            raise ValueError("旧工作目录不能是链接。")
         old = Path(older_work).resolve()
+        if old==self.work or any(linked(old/name) for name in ("ManualTransFile.json","locations.json","source.txt",_REVIEW)):
+            raise ValueError("请使用独立的旧版工作目录与记录。")
         translations = _read_json(old / "ManualTransFile.json", {})
         locations = _read_json(old / "locations.json", {}).get("locations", {})
         if not isinstance(translations, dict) or not isinstance(locations, dict):
             raise ValueError("旧任务缺少可读取的译文或位置记录。")
         old_source_text = (old / "source.txt").read_text(encoding="utf-8-sig").strip() if (old / "source.txt").is_file() else ""
-        old_marker = self._project_marker(Path(old_source_text)) if old_source_text else None
-        if old_marker:
+        old_identity = rm_version_bridge.project_identity(Path(old_source_text)) if old_source_text else None
+        old_actions = {}
+        old_data = None
+        tables = {}
+        if old_identity:
             old_data = rm_embed.find_data_dir(Path(old_source_text))
             if old_data:
-                rm_choice_review.inspect_choices(old_data, locations)
-        same_project = bool(old_marker and old_marker == self._project_marker(self.source))
+                old_actions = rm_choice_review.inspect_choices(old_data, locations)
+        same_project = rm_version_bridge.same_project(old_identity, rm_version_bridge.project_identity(self.source))
         safe: list[str] = []
+        moved: list[str] = []
         review: list[str] = []
         old_sources: set[str] = set()
+        mappings: dict[str, list[tuple[int, int, str]]] = {}
+        decisions = _read_json(old / _REVIEW, {})
+        old_overrides = decisions.get("overrides", {}) if isinstance(decisions, dict) else {}
+        if not isinstance(decisions,dict) or not isinstance(old_overrides,dict):
+            raise ValueError("旧复核记录无效。")
+        if decisions.get("source") and (not old_source_text or Path(decisions["source"]).resolve()!=Path(old_source_text).resolve()):
+            same_project=False
+        edited={}
+        for edit in old_overrides.values():
+            if isinstance(edit,dict) and isinstance(edit.get("source"),str):
+                edited.setdefault(edit["source"],[]).append(edit)
+        kept=set(decisions.get("kept",[]))
         for source, translation in translations.items():
-            if not isinstance(source, str) or not isinstance(translation, str) or not translation or translation == source:
+            if not isinstance(source, str) or not isinstance(translation, str):
+                continue
+            if (not translation or translation==source) and source not in kept and source not in edited:
                 continue
             old_sources.add(source)
             if not same_project:
+                review.append(source)
+                continue
+            if (any(local_qwen.matched_terms(source,terms)) or
+                    any(not isinstance(v.get("translation"),str) or not v.get("evidence")
+                        or not preserves_controls(source,v["translation"]) for v in edited.get(source,[])) or
+                    translation and not preserves_controls(source,translation)):
                 review.append(source)
                 continue
             if source not in self.translations:
@@ -531,62 +597,203 @@ class TextReview(tm.WorkMemory):
                 continue
             old_rows = locations.get(source, [])
             current_rows = self._locations(source)
-            if (isinstance(old_rows, list) and old_rows
-                    and sorted(self._location_signature(row) for row in old_rows)
-                    == sorted(self._location_signature(row) for row in current_rows)):
+            if not isinstance(old_rows, list) or not old_rows:
+                review.append(source)
+                continue
+            if (any(not isinstance(point,dict) for point in old_rows) or
+                    not rm_version_bridge.check_portraits(old_data,self.source_data,old_rows,current_rows,tables)):
+                review.append(source)
+                continue
+            matched = rm_version_bridge.match_locations(source, old_rows, current_rows,
+                                                        old_actions=old_actions, current_actions=self.actions)
+            verified = [pair for pair in matched["safe"]
+                        if self._same_database_record(old_data,old_rows[pair[0]],current_rows[pair[1]],tables)]
+            if len(verified)!=len(matched["safe"]):
+                review.append(source)
+                continue
+            mappings[source] = verified
+            if (not matched["review"] and len(matched["safe"]) == len(old_rows)
+                    and len(old_rows) == len(current_rows)
+                    and all(kind == "exact" for _, _, kind in verified)):
                 safe.append(source)
+                continue
+            manually_moved = False
+            for edit in edited.get(source,[]):
+                if not isinstance(edit, dict) or edit.get("source") != source or not edit.get("evidence"):
+                    continue
+                for old_index, current_index, kind in matched["safe"]:
+                    if self._location_evidence(old_rows[old_index]) == edit["evidence"]:
+                        manually_moved = kind == "moved" or manually_moved
+            if manually_moved:
+                moved.append(source)
             else:
                 review.append(source)
         # These are report categories only.  Copying never happens until the
         # caller names candidates explicitly through accept_inheritance().
-        protected = set(self.state["kept"]) | set(self.state["global_locks"])
-        protected_candidates = sorted(set(safe).intersection(protected))
+        protected = set(self.state["kept"]) | set(self.state["global_locks"]) | set(self.state.get("global_previous", {}))
+        protected_candidates = sorted((set(safe) | set(moved)).intersection(protected))
         safe = [source for source in safe if source not in protected]
+        moved = [source for source in moved if source not in protected]
+        profiles = decisions.get("characters", {}) if isinstance(decisions, dict) else {}
+        anchors: dict[str, str] = {}
+        faces={}
+        for source, pairs in (mappings.items() if profiles else ()):
+            old_rows, current_rows = locations.get(source, []), self._locations(source)
+            for old_index, current_index, _ in pairs:
+                before_face=rm_version_bridge.portrait(old_data,old_rows[old_index],faces)
+                after_face=rm_version_bridge.portrait(self.source_data,current_rows[current_index],faces)
+                if before_face is None or before_face!=after_face:continue
+                anchors[tm.fingerprint([source, self._location_evidence(old_rows[old_index]), before_face])] = tm.fingerprint(
+                    [source, self._location_evidence(current_rows[current_index]), after_face]
+                )
+        characters, character_review = rm_version_bridge.migrate_character_profiles(profiles if isinstance(profiles, dict) else {}, anchors)
+        for pid,p in list(characters.items()):
+            if (not same_project or pid in self.state.get("characters",{}) or
+                    not isinstance(p.get("source"),str) or not isinstance(p.get("target"),str) or
+                    missing_terms(p["source"],p["target"],terms)):
+                character_review.append(pid)
+                del characters[pid]
         return {
             "safe": sorted(safe),
+            "moved": sorted(moved),
             "review": sorted(review),
             "new": sorted(set(self.translations) - old_sources),
             "removed": sorted(old_sources - set(self.translations)),
             "protected": protected_candidates,
+            "characters": sorted(characters),
+            "character_review": character_review,
+            "_old": old,
+            "_translations": translations,
+            "_decisions": decisions if isinstance(decisions, dict) else {},
+            "_mappings": mappings,
+            "_characters": characters,
+            "_stamp": tm.fingerprint([str(old),old_source_text,translations,locations,decisions,mappings,characters,terms]),
+            "_locations":locations,
         }
 
-    def accept_inheritance(self, older_work: Path, sources: list[str]) -> None:
-        """Explicitly accept only exact-source, exact-location candidates."""
-        self.check_current()
-        candidates = self.inheritance_candidates(older_work)
-        requested = sorted(set(sources))
-        protected = set(self.state["kept"]) | set(self.state["global_locks"])
+    def inheritance_candidates(self, older_work: Path) -> dict[str, list[str]]:
+        """Compare an older task without copying anything into the current task."""
+        plan = self._inheritance_plan(older_work)
+        return {key: value for key, value in plan.items() if not key.startswith("_")}
+
+    def _same_database_record(self, old_data: Path | None, old_location: dict[str, Any], current_location: dict[str, Any], tables) -> bool:
+        """A same-ID database string is unsafe when its original record changed."""
+        if old_location.get("kind") != "db":
+            return True
+        if old_data is None or current_location.get("kind") != "db":
+            return False
+        file, ident = old_location.get("file"), old_location.get("id")
+        if not isinstance(file, str) or not isinstance(ident, int) or (file, ident) != (current_location.get("file"), current_location.get("id")):
+            return False
+        from rm_version_prefill import _same_database_evidence
+        return _same_database_evidence(old_data,self.source_data,[old_location],[current_location],[(0,0,"exact")],tables)
+
+    @staticmethod
+    def _edition_slice(table,state,sources,people):
+        # Scope the undo to the selected originals, not to a snapshot of the entire work.
+        sources=set(sources)
+        people=set(people)
+        return dict(translations={s:table[s] for s in sources},
+                    overrides={k:v for k,v in state["overrides"].items() if v.get("source") in sources},
+                    global_previous={s:v for s,v in state["global_previous"].items() if s in sources},
+                    kept=sorted(sources.intersection(state["kept"])),
+                    global_locks=sorted(sources.intersection(state["global_locks"])),
+                    forgotten_global=sorted(sources.intersection(state.get("forgotten_global",()))),
+                    characters={k:v for k,v in state.get("characters",{}).items() if k in people})
+
+    def accept_inheritance(self, older_work: Path, sources: list[str], *, character_ids=(),expected=None) -> None:
+        """Validate the user selection against both works and stage just those decisions."""
+        self.check_review_inputs()
+        plan=self._inheritance_plan(older_work)
+        if expected is not None and expected!=plan["_stamp"]:
+            raise ValueError("旧版决定、原文或用词已有变化，请重新比较。")
+        people=sorted(set(character_ids))
+        requested=sorted(set(sources))
+        if not requested and not people:
+            return
+        if set(people)-set(plan["characters"]):
+            raise ValueError("角色标记尚未唯一定位，或本版已有档案，未迁移。")
+        protected=set(self.state["kept"])|set(self.state["global_locks"])|set(self.state["global_previous"])
         if protected.intersection(requested):
             raise ValueError("所选项含人工保留或全局锁定译文，未覆盖。")
-        rejected = set(requested) - set(candidates["safe"])
-        if rejected:
-            raise ValueError("仅能接受位置未变化的候选译文。")
-        old = _read_json(Path(older_work) / "ManualTransFile.json", {})
-        decisions = _read_json(Path(older_work) / _REVIEW, {})
-        pending = {}
+        if set(requested)-set(plan["safe"])-set(plan["moved"]):
+            raise ValueError("只可采用原文、位置、动作和用词都已核实的候选。")
+        old,decisions=plan["_translations"],plan["_decisions"]
+        updated=deepcopy(self.state)
+        table=dict(self.translations)
+        before=self._edition_slice(table,self.state,requested,people)
+        exact=set(plan["safe"])
+        edits={}
+        for edit in decisions.get("overrides",{}).values():
+            if isinstance(edit,dict) and edit.get("evidence"):
+                edits.setdefault(edit["source"],[]).append(edit)
+        pending={}
         for source in requested:
-            validate_translation(source, old[source])
-            for edit in decisions.get("overrides", {}).values():
-                if edit.get("source") != source or not edit.get("evidence"):
+            old_rows=plan["_locations"][source]
+            if source in exact:
+                if old[source]:
+                    validate_translation(source,old[source])
+                    table[source]=old[source]
+                updated["global_previous"][source]=self.translations[source]
+                for field in ("kept","global_locks","forgotten_global"):
+                    if source in decisions.get(field,[]) and source not in updated.setdefault(field,[]):
+                        updated[field].append(source)
+            for edit in edits.get(source,[]):
+                matches=[i for j,i,_ in plan["_mappings"].get(source,[]) if self._same_evidence(old_rows[j],edit["evidence"])]
+                if len(matches)!=1:
+                    if source in exact:
+                        raise ValueError("旧改译没有唯一对应位置，请重新核对。")
                     continue
-                matches = [i for i, row in enumerate(self._locations(source))
-                           if self._location_evidence(row) == edit["evidence"]]
-                if len(matches) != 1:
+                i=matches[0]
+                key=_location_id(source,i)
+                if key in updated["overrides"]:
                     continue
-                key = _location_id(source, matches[0])
-                if key not in self.state["overrides"]:
-                    validate_translation(source, edit["translation"])
-                    pending[key] = edit
-        for source in requested:
-            self.state["global_previous"][source] = self.translations[source]
-            self.translations[source] = old[source]
-            if source in decisions.get("kept", []):
-                self.state["kept"].append(source)
-            if source in decisions.get("global_locks", []):
-                self.state["global_locks"].append(source)
-        self.state["overrides"].update(pending)
-        _atomic_json(self.translation_path, self.translations)
-        self.save()
+                if key in pending:raise ValueError("多条旧改译指向了同一位置。")
+                validate_translation(source,edit["translation"])
+                if edit.get("keep") and edit["translation"]!=source:
+                    raise ValueError("旧版原文保留决定不一致。")
+                copy=dict(edit,evidence=self._location_evidence(self._locations(source)[i]),
+                          previous=self.translations[source],inherited_version=str(plan["_old"]))
+                copy.pop("story_batch",None)
+                if copy.get("automatic"):copy["remember"]=False
+                pending[key]=copy
+        updated["overrides"].update(pending)
+        if people:
+            updated.setdefault("characters",{}).update({key:plan["_characters"][key] for key in people})
+        applied=self._edition_slice(table,updated,requested,people)
+        updated["last_inheritance"]=dict(before=before,sources=requested,people=people,after=tm.fingerprint(applied),
+                                          origin=str(plan["_old"]))
+        rm_version_bridge.commit_work(self,table,updated)
+
+    def inherit_characters(self, older_work: Path, ids: list[str]) -> None:
+        self.accept_inheritance(older_work,[],character_ids=ids)
+
+    def undo_inheritance(self) -> None:
+        self.check_review_inputs()
+        saved=self.state.get("last_inheritance")
+        if not isinstance(saved,dict):
+            raise ValueError("没有可撤回的旧版沿用。")
+        if "after" not in saved:
+            raise ValueError("这批来自旧工具，没有写入后的核对记录。请在正文中逐处撤回，以免覆盖后续修改。")
+        keys=set(saved["sources"])
+        people=set(saved["people"])
+        actual=self._edition_slice(self.translations,self.state,keys,people)
+        if tm.fingerprint(actual)!=saved["after"]:
+            raise ValueError("这批内容已有后续修改，未覆盖。请在正文复核中逐处核对。")
+        prior=saved["before"]
+        if (set(prior["translations"])!=keys or not set(prior["characters"]).issubset(people)
+                or any(e.get("source") not in keys for e in prior["overrides"].values())):
+            raise ValueError("撤回记录不属于当前选择。")
+        updated=deepcopy(self.state)
+        table={**self.translations,**prior["translations"]}
+        for field in ("overrides","characters","global_previous"):
+            for k in actual[field]:updated[field].pop(k,None)
+            if prior[field]:updated.setdefault(field,{}).update(prior[field])
+        for field in ("global_locks","kept","forgotten_global"):
+            if field in updated or prior[field]:
+                updated[field]=[s for s in updated.get(field,()) if s not in keys]+prior[field]
+        updated.pop("last_inheritance",None)
+        rm_version_bridge.commit_work(self,table,updated)
 
     def _put_sentinel(self, data: dict[str, Any], loc: dict[str, Any], source: str, sentinel: str) -> None:
         owner = str(loc.get("owner", ""))
@@ -803,14 +1010,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine", choices=("local", "mt"), help="显式执行所选重译；未给则仅保存选择项")
     parser.add_argument("--accept-retry", nargs="*", help="人工确认后采用待重译结果")
     parser.add_argument("--inherit", help="旧版任务 work 目录，只比较候选，不自动写入")
-    parser.add_argument("--accept-inherit", nargs="*", help="显式接受 --inherit 中位置未变的原文")
+    parser.add_argument("--accept-inherit", nargs="*", help="显式接受 --inherit 中位置未变或唯一定位的人工改译")
+    parser.add_argument("--undo-inherit", action="store_true", help="撤回上次旧版沿用")
     args = parser.parse_args(argv)
     source = _source_from_copy(Path(args.review))
     record = Path(args.work) / "source.txt"
     if not record.is_file() or _identity(Path(record.read_text(encoding="utf-8-sig").strip())) != _identity(source):
         parser.error("工作目录与游戏来源不匹配，未读取或改写译文。")
     state = TextReview(source, Path(args.review), Path(args.work))
-    actions = any((args.translation is not None, args.keep, args.revert, args.unlock, args.apply, args.retry is not None, args.accept_retry is not None, args.inherit))
+    actions = any((args.translation is not None, args.keep, args.revert, args.unlock, args.apply, args.retry is not None, args.accept_retry is not None, args.inherit, args.undo_inherit))
     # WinUI opens this process with its current engine/configuration.  A plain
     # invocation therefore opens a real editor; scripted calls remain CLI.
     if args.engine and not actions:
@@ -845,6 +1053,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(candidates, ensure_ascii=False, indent=2))
         if args.accept_inherit is not None:
             state.accept_inheritance(Path(args.inherit), args.accept_inherit)
+    if args.undo_inherit:
+        state.undo_inheritance()
     if args.apply:
         print(json.dumps(state.apply(), ensure_ascii=False))
     if not actions:

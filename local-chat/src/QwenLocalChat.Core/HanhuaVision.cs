@@ -6,6 +6,11 @@ namespace QwenLocalChat.Core;
 public static class HanhuaVision
 {
     public const string EnvironmentKey = "HANHUA_REVIEW_VISION";
+    public const string StoryEnvironmentKey = "HANHUA_REVIEW_STORY";
+
+    // Only the desktop host can grant this lease. It starts no chat or image model.
+    public static bool NeedsReviewLease(HanhuaGpuNeed need, bool album)
+        => album || need is HanhuaGpuNeed.Qwen or HanhuaGpuNeed.Story;
 
     public static string Describe(LocalChatSettings settings, ModelServiceConfig? service)
     {

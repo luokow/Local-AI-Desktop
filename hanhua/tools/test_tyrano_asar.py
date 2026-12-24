@@ -37,7 +37,6 @@ def unpack_entry(archive, parts):
 
 class TyranoAsarTests(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(game_text.local_qwen.enable_progress, game_text.local_qwen.PROGRESS_JSONL)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "old-electron"

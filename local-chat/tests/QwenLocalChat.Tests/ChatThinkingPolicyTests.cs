@@ -42,6 +42,55 @@ internal static class ChatThinkingPolicyTests
         var unrelated = profile with { Id = "other", Service = profile.Service with { ModelAlias = "other-local-model" } };
         Equal(null, ChatThinkingPolicy.Decide(unrelated, enabled, "请仔细思考后计算 19 乘以 27"),
             "automatic policy must not change unrelated models");
+
+        var vision = profile with
+        {
+            Id = "qwen4-35b-vision",
+            Service = profile.Service with { ModelAlias = "atomicchat:qwen4-35b-a3b-uncensored-vision" }
+        };
+        foreach (var question in new[]
+        {
+            "四本书红、蓝、绿、白从左到右排成一行。绿在红左边，白紧挨在蓝右边，红在蓝左边。只答从左到右的四个颜色字。",
+            "十进制从1写到120（含首尾），数字1总共出现多少次？只答数字。",
+            "某天是星期六，再过100天是星期几？只答星期几。",
+            "有2个红球、3个蓝球，依次不放回随机抽两个球，两球同色的概率是多少？只答最简分数。",
+            "今天是周三，往前推二十天是周几？",
+            "从23:47开始，完成3段各18分钟的工作，段与段之间休息7分钟，最后一段结束就停止。结束时是次日几点几分？",
+            "甲在乙之前，丙紧跟在甲后面，丁排最后。请给出出场顺序。",
+            "原价先提高25%，再打八折，实付240元，原价多少元？",
+            "所有梨都是水果。有些水果在冷库里。能否必然推出有些梨在冷库里？",
+            "五张牌里抽两张，恰好一张是红色的可能性有多大？",
+            "甲、乙、丙三人各选一张票。甲不选红票，乙选的票在丙之前，丙不选蓝票。红、蓝、绿三张票每张只被一人选。请判断三人分别选哪张票，只答顺序。",
+            "三个人各带一种水果。小李不带苹果，小王不带梨也不带苹果，每种只能选一次。谁带香蕉？",
+            "今天是周三，45天之后周几？不用解释，只答星期。",
+            "每满20元得1分，满100元再加5分，买了两件各60元的商品，最后有多少积分？",
+            "配一杯饮料需要果汁和苏打水按三比五混合。现有果汁二百一十毫升，最多能配出多少毫升饮料？只答数字。",
+            "金色和银色彩纸的数量之比为 2∶7，共有 63 张。银色彩纸有几张？",
+            "用 4:1 的比例混合，总共需要 250 克，分别要多少克？",
+            "我在方格中心面朝北，前进两格，右转，前进一格，再左转，最后在哪个位置？",
+            "从第12页到第38页，页码里一共有几个数字2？"
+        })
+        {
+            Equal("low", ChatThinkingPolicy.Decide(vision, enabled, question), question);
+            Equal("low", ChatThinkingPolicy.Decide(profile, enabled, question), question);
+            Equal("off", ChatThinkingPolicy.Decide(vision, enabled, "直接回答。" + question), question);
+            Equal(null, ChatThinkingPolicy.Decide(vision, enabled with { AutoReasoning = false }, question), question);
+        }
+        foreach (var ordinary in new[]
+        {
+            "今天星期几？", "我下周三有空，帮我写一段确认时间的短信。",
+            "用通俗的话解释什么是概率。", "那第二个呢？", "从 1 到 100 随便选一个数。",
+            "不用推理，周三过45天是周几？", "我只有一次机会，怎么办？", "2026-12-12 有几次会议？",
+            "把每满20元得1分、满100元再加5分的规则改写成两句广告语。",
+            "从车站左转，再右转。帮我翻成日文。", "写一段带有左转、右转和前进的舞台对白。",
+            "三比五是什么意思？", "这场比赛比分三比五，帮我写一句鼓励的话。",
+            "活动海报是 3:5 的比例，请给它写个标题。",
+            "翻译成英文：今天周三，45天后是星期几？", "用两句话写一个有关概率和抽球的故事。",
+            "把“甲在乙左边，丙在丁右边”改写得通顺一些。", "第一段介绍背景，第二段写至少两个建议。",
+            "写一篇100到150字的故事，主人公从周一忙到周五。", "我存了两个文件，放在桌面左边的是哪一个？",
+            "刚才那份清单最后说备用钥匙放在哪儿？只答具体位置，找不到就说不知道。"
+        })
+            Equal("off", ChatThinkingPolicy.Decide(vision, enabled, ordinary), ordinary);
     }
 
     private static void Equal(string? expected, string? actual, string message)

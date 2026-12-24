@@ -15,6 +15,7 @@ public sealed partial class HanhuaPanel
     {
         var descriptor = CurrentVision();
         start.Environment[HanhuaVision.EnvironmentKey] = descriptor;
+        start.Environment[HanhuaVision.StoryEnvironmentKey] = album is null ? "1" : "0";
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException(UiLanguage.Pick("无法打开复核。", "Cannot open review."));
         var stderr = process.StandardError.ReadToEndAsync();
@@ -33,21 +34,23 @@ public sealed partial class HanhuaPanel
         async Task PrepareAsync(HanhuaGpuNeed need, CancellationToken token)
         {
             var vision = need == HanhuaGpuNeed.Qwen;
+            var lease = HanhuaVision.NeedsReviewLease(need, album is not null);
             var response = "busy";
             if (vision && (descriptor == "off" || descriptor != CurrentVision()))
                 response = "changed";
-            else if (!vision && album is null && engine != HanhuaEngine.LocalQwen)
+            else if (!lease && engine != HanhuaEngine.LocalQwen)
                 response = "ready";
-            else if (_prepareGpu is not null && !IsBusy && !_managingGame
+            else if (_prepareGpu is not null && !IsBusy && !_managingGame && (!_reviewRendering || ownsRenderer)
                 && HanhuaArbitration.RefuseHanhua(_chatBusy?.Invoke() == true, _videoBusy?.Invoke() == true) is null)
             {
                 try
                 {
-                    if (vision || album is not null)
+                    if (lease)
                     {
                         _reviewRendering = ownsRenderer = true;
                         var message = need switch
                         {
+                            HanhuaGpuNeed.Story => UiLanguage.Pick("正在本机审校剧情", "Reviewing dialogue locally"),
                             HanhuaGpuNeed.Qwen => UiLanguage.Pick("正在本机看图复核", "Reviewing image locally"),
                             HanhuaGpuNeed.Mit => UiLanguage.Pick("正在重绘图片", "Rendering image"),
                             _ => UiLanguage.Pick("正在重译选中气泡", "Translating bubble"),
@@ -91,12 +94,12 @@ public sealed partial class HanhuaPanel
                     if (_sessions.Active.Id == session && DisplayedJob()?.Id == album.Id) await ShowPreviewAsync(album);
                     continue;
                 }
-                if (message == "prepare_vision")
+                if (message == "prepare_vision" || (message == "prepare_story" && album is null))
                 {
                     // Keep reading while a cold start is in progress so Cancel still works.
                     startToken?.Dispose();
                     startToken = new CancellationTokenSource();
-                    pending = PrepareAsync(HanhuaGpuNeed.Qwen, startToken.Token);
+                    pending = PrepareAsync(message == "prepare_story" ? HanhuaGpuNeed.Story : HanhuaGpuNeed.Qwen, startToken.Token);
                 }
                 else if (message == "prepare_mit" && album is not null)
                     await PrepareAsync(HanhuaGpuNeed.Mit, CancellationToken.None);

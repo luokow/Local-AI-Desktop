@@ -101,8 +101,6 @@ internal static class VideoShotNotes
 
     public static bool HasNonLiveStyle(string text) => Illustrated.IsMatch(WithoutDialogue(text));
 
-    public static bool RequestsSilence(string sound) => Mute.IsMatch(sound.Trim().TrimEnd('。', '.', '！', '!'));
-
     public static void FillSoundSlots(Dictionary<string, string> slots, string text)
     {
         // Empty template controls serialize as named fields, even before the

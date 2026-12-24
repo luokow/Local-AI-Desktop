@@ -32,6 +32,10 @@ class Cancelled(Exception):
     """No reply or partially received reply is a completed review."""
 
 
+class IncompleteReply(ValueError):
+    """The service stopped before a text reply was complete. No semantic decision."""
+
+
 class PageInterrupted(ValueError):
     """Only a stopped page transcription can fall back to already detected crops."""
 
@@ -67,10 +71,10 @@ class _Host:
                     pass
 
     @contextmanager
-    def acquire(self, session):
+    def acquire(self, session, *, story=False):
         with self.lock:
             session.checkpoint()
-            self.send("prepare_vision")
+            self.send("prepare_story" if story else "prepare_vision")
             self.preparing = True
         try:
             reply = self.reader.readline().strip()
@@ -141,10 +145,11 @@ class _ReviewSocket(socket.socket):
 
 
 class Session:
-    def __init__(self, endpoint, *, cache=None, report=lambda message: None, host=None, unavailable=None):
+    def __init__(self, endpoint, *, cache=None, report=lambda message: None, host=None, unavailable=None, text_only=False):
         self.endpoint = endpoint
         self.unavailable = unavailable
         self.host = host
+        self.text_only = text_only
         self.previous_client = False
         self.cache = cache if cache is not None else {}
         self.report = report
@@ -226,6 +231,8 @@ class Session:
         self.wait()
         if self.unavailable:
             raise ValueError(self.unavailable)
+        if self.text_only and image is not None:
+            raise ValueError("剧情审校的文字服务不接收图片。")
         # A cache is owned by just this work's review window, never by the chat service.
         key = hashlib.sha256(json.dumps([self.endpoint.model, self.endpoint.profile, scope, prompt,
             schema, limit, page, sparse, hashlib.sha256(image).hexdigest() if image else None],
@@ -255,7 +262,7 @@ class Session:
         return result
 
     def _generate(self, prompt, image, limit, schema, stage, *, page=False, sparse=False):
-        if self._get("/props").get("modalities", {}).get("vision") is not True:
+        if not self.text_only and self._get("/props").get("modalities", {}).get("vision") is not True:
             raise ValueError("当前服务未启用看图，请检查视觉组件。")
         models = self._get("/v1/models").get("data", [])
         if not any(m.get("id") == self.endpoint.model for m in models):
@@ -284,6 +291,8 @@ class Session:
                     break
                 event = json.loads(raw)
                 if "error" in event:
+                    if image is None:
+                        raise IncompleteReply("本机回答中断，结果不完整，请重试。")
                     raise ValueError("模型中途报错，结果不完整。")
                 for item in event.get("choices", []):
                     text = item.get("delta", {}).get("content")
@@ -301,5 +310,7 @@ class Session:
         if page and finish == "length":
             raise PageInterrupted("整页抄录达到长度上限，未采信截断内容。")
         if finish != "stop" or not value:
+            if image is None:
+                raise IncompleteReply("回答中断或截断，未作完整结果。请重试。")
             raise ValueError("回答中断或截断，未作完整结果。可选一个小框重试。")
         return value

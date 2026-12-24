@@ -12,10 +12,6 @@ public sealed record VideoShotRequirements(string Prompt, string Picture, string
 
     public bool HasCameraConflict => VideoShotNotes.HasCameraConflict(Picture);
 
-    // Use the frozen sound field, never a substring from the picture, dialogue, or a later draft.
-    public bool RequiresSilentOutput => VideoShotNotes.RequestsSilence(Sound)
-        && (Music.Length == 0 || Music.Equals("N/A", StringComparison.OrdinalIgnoreCase));
-
     public static void RememberSources(Dictionary<string, string> sources, string authored,
         IReadOnlyList<VideoPromptMention> media, bool confirmChanges = false)
     {

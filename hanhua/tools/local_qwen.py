@@ -1462,6 +1462,41 @@ def probe() -> tuple[bool, str]:
     return probe_port(LOCAL_PORT)
 
 
+_COUNT_CLASSES={"個":"个只件颗粒枚瓶份块把组盒支条种","枚":"张枚片块","人":"人名位","本":"本支条根瓶把枝",
+                "回":"回次","秒":"秒","分":"分","日":"天日","年":"年","円":"元日","匹":"只头匹条","冊":"本册"}
+_COUNT_SLOT=re.compile(r"(?<!\\)\\[Vv]\[\d+\](?=(["+"".join(_COUNT_CLASSES)+r"]))")
+
+
+def _sakura_count_prompt(text,glossary=""):
+    """Sakura may interpret RPG0 as an actual number. Only mask standalone runtime counts."""
+    slots=list(_COUNT_SLOT.finditer(text))
+    if (not 1<=len(slots)<=3 or len(_CODE_RE.findall(text))!=len(slots) or re.search(r"[XYZＸＹＺ]",text+glossary)
+            or "\n" in text or "\r" in text):
+        return None
+    labels=iter("XYZ")
+    return _COUNT_SLOT.sub(lambda _:next(labels),text),[(m.group(),m[1]) for m in slots]
+
+
+def _restore_count_slots(original,rendered,slots):
+    # Returning a guess with a number instead of a runtime variable is never safe.
+    value=rendered.translate(str.maketrans("ＸＹＺ","XYZ"))
+    marks=list(re.finditer("[XYZ]",value))
+    if ([m[0] for m in marks]!=list("XYZ"[:len(slots)]) or _CODE_RE.search(value)
+            or re.findall(r"\d+",value)!=re.findall(r"\d+",_COUNT_SLOT.sub("",original))):
+        return ""
+    pieces=[]
+    start=0
+    for token,(control,unit) in zip(marks,slots):
+        tail=value[token.end():].lstrip()
+        if (not tail or tail[0] not in _COUNT_CLASSES[unit] or
+                re.search("[a-zA-Z0-9_]",value[max(0,token.start()-1):token.start()])):
+            return ""
+        pieces.extend([value[start:token.start()],control])
+        start=token.end()
+    text="".join(pieces)+value[start:]
+    return text if same_game_controls(original,text) else ""
+
+
 def translate_chat(
     url: str,
     key: str,
@@ -1476,6 +1511,18 @@ def translate_chat(
     source_language: str = "Japanese",
     contexts: list[Any] | None = None,
 ) -> list[str]:
+    if (len(texts)==1 and source_language=="Japanese" and system==GAME_SYSTEM and contexts
+            and is_galtransl_model(model) and is_loopback_url(url)
+            and (counted:=_sakura_count_prompt(texts[0],glossary))):
+        masked,slots=counted
+        raw=translate_chat(url,key,model,[masked],system,timeout=timeout,temperature=temperature,glossary=glossary,
+                           leftover=leftover,source_language=source_language,contexts=contexts)
+        return [_restore_count_slots(texts[0],raw[0],slots)] if len(raw)==1 else [""]
+    if contexts and any(isinstance(ctx, dict) and ctx.get("character") for ctx in contexts):
+        from character_memory import local_glossary
+        if len(texts) != 1 or len(contexts) != 1 or not is_loopback_url(url):
+            raise ValueError("角色用词仅适用于本机逐句翻译。")
+        glossary = local_glossary(glossary, contexts)
     protected, helds = protect_batch(texts)
     payload = chat_payload(
         model, protected, system, glossary=glossary, leftover=leftover, temperature=temperature,

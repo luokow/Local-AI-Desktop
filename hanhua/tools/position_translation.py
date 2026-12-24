@@ -81,11 +81,17 @@ def initial(groups, translations, validate, *, phase="translate", glossary=None,
         local_qwen.emit("phase", phase, done=0, total=total, message=f"结合前后文翻译 {total} 组短句")
     for number, (src, base, ctx, keys) in enumerate(requests, 1):
         result = {"base": base}
+        role = ctx.get("character")
+        if role:
+            result["origin"] = "character"
         try:
-            values = local_qwen.translate_chat(url, secret, model, [src], local_qwen.GAME_SYSTEM,
-                                               glossary=glossary, contexts=[ctx], temperature=0)
+            exact = (role or {}).get("terms", {}).get(src)
+            values = [exact] if exact else local_qwen.translate_chat(
+                url, secret, model, [src], local_qwen.GAME_SYSTEM,
+                glossary=glossary, contexts=[ctx], temperature=0)
             if (len(values) != 1 or not isinstance(values[0], str)
-                    or translate_direct._quality_reason(src, values[0]) or tm.warnings(src, values[0])):
+                    or translate_direct._quality_reason(src, values[0]) or tm.warnings(src, values[0])
+                    or any(word not in values[0] for word in (role or {}).get("terms", {}).values())):
                 raise ValueError("invalid single translation")
             validate(src, values[0])
             result["translation"] = values[0]

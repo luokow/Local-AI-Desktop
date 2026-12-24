@@ -42,6 +42,7 @@ public enum HanhuaGpuNeed
     Qwen,
     GalTransl,
     Mit,
+    Story,
 }
 
 public static class HanhuaEngineCodec

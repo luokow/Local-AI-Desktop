@@ -46,6 +46,10 @@ def _same_counts(src, dst):
 
 
 def warnings(source, translated):
+    if translated and source == translated:
+        from translate_direct import ambiguous_label
+        if ambiguous_label({"source":source,"reason":"echo"}):
+            return ["同形短词"]
     if not translated or source == translated:
         return ["待翻译"]
     problems = []
@@ -55,6 +59,10 @@ def warnings(source, translated):
     numbers = lambda s: sorted(re.findall(r"\d+(?:\.\d+)?", s))
     if numbers(src) != numbers(dst) and not _same_counts(src, dst):
         problems.append("数字变化")
+    # Remove just a confirmed expression of obligation. A second sentence
+    # may contain a real prohibition or negative statement.
+    if re.search(r"必须|务必|须要|需要|得(?:先|去|要|再|把|赶|回|到|找|做|走)|一定要|非.{1,16}不可|有必要|不得不",dst):
+        src=re.sub(r"(?:なければ|なくては|ないと)(?:いけない|ならない|なりません|いけません)", "",src)
     if (re.search(r"(?:できない|できません|しない|しません|ませんでした|なかった|いけない|ならない|禁止|不可|無効)", src)
             and not re.search(r"不|没|無|无|未|勿|禁止|别|莫|难以|不得|禁用|失效|拒绝", dst)):
         problems.append("疑似漏否定")
@@ -124,7 +132,8 @@ def _relation(anchor, other):
         return False, "不同原文，仅供参考"
     if anchor["kind"] != other["kind"]:
         return False, "文字用途不同"
-    if anchor.get("speaker") != other.get("speaker"):
+    if (anchor.get("speaker") != other.get("speaker")
+            or anchor.get("character_id") != other.get("character_id")):
         return False, "说话人不同"
     if anchor["kind"] == "choice":
         if not anchor.get("action") or not other.get("action"):

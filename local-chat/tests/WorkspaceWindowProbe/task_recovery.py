@@ -3,7 +3,6 @@ import argparse
 from pathlib import Path
 import tempfile
 import time
-import json
 
 import close_prompt
 import chat_recovery_menu
@@ -111,43 +110,14 @@ def check_english_exit(exe, desktop):
             client.stop()
 
 
-def _save_reply_snapshot(client, destination, reply, *, known_status=None):
-    """Record the observable state before a picker or status failure is cleaned up."""
-    if known_status is not None:
-        status = known_status
-    else:
-        try:
-            status = (client.req("value", "ChatWorkspaceStatus").get("value")
-                      if "ChatWorkspaceStatus" in client.req("rects")["bounds"] else None)
-        except Exception as error:  # The diagnostic must not hide the original assertion.
-            status = f"<unavailable: {type(error).__name__}: {error}>"
-    item = {"status": status, "destination": str(destination), "exists": destination.exists()}
-    try:
-        item["visibleDialogCount"] = sum(
-            1 for hwnd in client.desk.EnumDesktopWindows()
-            if run.gui.IsWindowVisible(hwnd) and run.gui.GetClassName(hwnd) == "#32770")
-    except (AttributeError, run.pywintypes.error):
-        item["visibleDialogCount"] = None
-    if item["exists"]:
-        try:
-            actual = destination.read_text(encoding="utf-8-sig")
-            item.update(bytes=destination.stat().st_size, contentMatches=(actual == reply))
-        except Exception as error:
-            item["readError"] = f"{type(error).__name__}: {error}"
-    return item
-
-
-def check_save_reply(exe, desktop, evidence):
+def check_save_reply(exe, desktop):
     reply = "## 最终安排\n\n16:30 在柳杉室集合。"
     with tempfile.TemporaryDirectory(prefix="localai-save-reply-", ignore_cleanup_errors=True) as tmp:
-        root = run.picker_root(tmp)
-        evidence.update(status="FAIL", expectedStatus=f"已保存：{root / '会议安排.md'}")
-
+        root = Path(tmp)
         def prepare(directory):
             transcript = [dict(label="你", text="请核对内部草稿。"), dict(label="Qwen", text=reply)]
             session = dict(id="export", title="会议", transcript=transcript)
             run.put(directory / "local-chat/data/sessions.json", dict(version=1, activeId="export", sessions=[session]))
-
         client = open_client(exe, root, desktop, prepare)
         try:
             assert client.info("AssistantMessageCopyAction")["textArgument"] == reply
@@ -158,36 +128,12 @@ def check_save_reply(exe, desktop, evidence):
             menu_item(client, "MoreActionsButton", "SaveLatestReplyButton", "另存最新回复…")
             client.click("SaveLatestReplyButton")
             destination = root / "会议安排.md"
-            evidence["picker"] = run.drive_native_folder_picker(client, destination)
-            # The installed export probe already allows this native save operation
-            # twelve seconds.  Keep the same observable status condition here.
-            saved_status = run.wait_value(client, "ChatWorkspaceStatus", f"已保存：{destination}", seconds=12)
-            evidence["afterStatus"] = _save_reply_snapshot(client, destination, reply, known_status=saved_status)
+            run.drive_native_folder_picker(client, destination)
+            run.wait_value(client, "ChatWorkspaceStatus", f"已保存：{destination}")
             assert destination.read_text(encoding="utf-8-sig") == reply
-            evidence["status"] = "PASS"
-            print("Save reply verified:", json.dumps(evidence), flush=True)
             return destination.name
-        except Exception:
-            evidence["failureSnapshot"] = _save_reply_snapshot(client, root / "会议安排.md", reply)
-            print("Save reply diagnostics:", json.dumps(evidence), flush=True)
-            raise
         finally:
             client.stop()
-
-
-def check_save_reply_only(exe, out):
-    """Run the reported sequence alone and preserve evidence for a failed save."""
-    out.mkdir(parents=True, exist_ok=True)
-    name = "LocalAISaveReply" + run.uuid.uuid4().hex[:8]
-    desktop = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
-    report = {"status": "FAIL", "sha256": run.sha(exe)}
-    try:
-        report["saveDiagnostics"] = {}
-        report["savedReply"] = check_save_reply(exe, desktop, report["saveDiagnostics"])
-        report["status"] = "PASS"
-    finally:
-        desktop[1].CloseDesktop()
-        run.put(out / "receipt.json", report)
 
 
 def main(exe, out):
@@ -203,8 +149,7 @@ def main(exe, out):
         report["retriedAttachment"] = check_retry(exe, desktop)
         report["savedSubmissions"] = chat_recovery_menu.check_failed_submission_recovery_menu(exe, desktop)
         report["englishExit"] = check_english_exit(exe, desktop)
-        report["saveDiagnostics"] = {}
-        report["savedReply"] = check_save_reply(exe, desktop, report["saveDiagnostics"])
+        report["savedReply"] = check_save_reply(exe, desktop)
         report["status"] = "PASS"
     finally:
         desktop[1].CloseDesktop()
@@ -215,9 +160,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--save-reply-only", action="store_true")
     args = parser.parse_args()
-    if args.save_reply_only:
-        check_save_reply_only(args.exe, args.out)
-    else:
-        main(args.exe, args.out)
+    main(args.exe, args.out)

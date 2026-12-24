@@ -5,6 +5,12 @@ internal static class HanhuaVisionTests
 {
     public static void ReviewUsesSelectedLocalVisionOnly()
     {
+        if (HanhuaVision.StoryEnvironmentKey != "HANHUA_REVIEW_STORY"
+            || !HanhuaVision.NeedsReviewLease(HanhuaGpuNeed.Story, false)
+            || !HanhuaVision.NeedsReviewLease(HanhuaGpuNeed.Qwen, false)
+            || HanhuaVision.NeedsReviewLease(HanhuaGpuNeed.GalTransl, false)
+            || !HanhuaVision.NeedsReviewLease(HanhuaGpuNeed.Mit, true))
+            throw new InvalidOperationException("Local text review requires its own GPU lease even for an imported translation.");
         var settings = new LocalChatSettings
         {
             HanhuaMitRoot = Path.Combine(Path.GetTempPath(), "本机 OCR"),
@@ -45,5 +51,47 @@ internal static class HanhuaVisionTests
         if (game.Environment[HanhuaCommand.MitRootEnv] != settings.HanhuaMitRoot
             || game.Environment[HanhuaCommand.LocalPortEnv] != "18240")
             throw new InvalidOperationException("Adding visual review must preserve ordinary translation port settings.");
+        ReviewGameTranslations(settings);
+    }
+
+    private static void ReviewGameTranslations(LocalChatSettings settings)
+    {
+        var temp = Directory.CreateTempSubdirectory("review-text-");
+        try
+        {
+            var source = Path.Combine(temp.FullName, "原作 RenPy");
+            var target = source + "-简中";
+            Directory.CreateDirectory(Path.Combine(source, "game"));
+            File.WriteAllText(Path.Combine(source, "game", "story.rpy"), "label start:\n    \"ここです。\"");
+            Directory.CreateDirectory(Path.Combine(target, "game"));
+            if (HanhuaCommand.ResolveStory(source, null) is not null)
+                throw new InvalidOperationException("A directory name alone must not enable story review.");
+            File.WriteAllText(Path.Combine(target, "LocalAI-翻译结果.json"), "{}");
+            var pair = HanhuaCommand.ResolveStory(source, null)
+                ?? throw new InvalidOperationException("A Ren'Py sibling with a report should be discoverable.");
+            var launch = HanhuaCommand.ReviewStory(settings, pair, "家=家里");
+            if (pair.Engine != "renpy" || pair.Destination != target ||
+                !launch.Arguments.Skip(2).SequenceEqual(new[] { "--engine", "renpy", "--source", source, "--review", target }) ||
+                !launch.Environment.ContainsKey(HanhuaCommand.GlossaryEnv) ||
+                launch.Environment.ContainsKey(HanhuaCommand.CloudConfigEnv) ||
+                launch.Environment.ContainsKey(HanhuaCommand.LocalPortEnv) ||
+                HanhuaCommand.ResolveStory(source, source) is not null)
+                throw new InvalidOperationException("Review needs one explicit source/copy pair without remote translation.");
+            var unity = Path.Combine(temp.FullName, "原作 Unity");
+            var dict = Path.Combine(unity, "BepInEx", "Translation", "zh-CN", "Text");
+            Directory.CreateDirectory(dict);
+            Directory.CreateDirectory(Path.Combine(unity, "Sample_Data"));
+            File.WriteAllText(Path.Combine(dict, "00_terms.txt"), "鍵=钥匙");
+            if (HanhuaCommand.ResolveStory(unity, null) is not null)
+                throw new InvalidOperationException("A glossary alone is not dialogue.");
+            File.WriteAllText(Path.Combine(dict, "01_filled.txt"), "さようなら=再见");
+            var table = HanhuaCommand.ResolveStory(unity, null)
+                ?? throw new InvalidOperationException("Unity filled text should be discoverable.");
+            var review = HanhuaCommand.ReviewStory(settings, table, "");
+            if (table.Engine != "unity" || table.Destination != unity || Path.GetFileName(review.Arguments[1]) != "story_external.py" ||
+                !review.Arguments.Skip(2).SequenceEqual(new[] { "--engine", "unity", "--source", unity }))
+                throw new InvalidOperationException("Unity story review must not install or start a game.");
+        }
+        finally { temp.Delete(recursive: true); }
     }
 }

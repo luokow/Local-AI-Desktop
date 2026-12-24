@@ -21,7 +21,8 @@ class Report:
         self.verified = 0
         self.translated_positions = 0
 
-    def add(self, kind, file, row=None, detail="", *, level="review", actual=None, box=None, ref=None, source=None):
+    def add(self, kind, file, row=None, detail="", *, level="review", actual=None, box=None, ref=None, source=None,
+            tags=(), priority=None):
         row = row or {}
         key = row.get("id")
         box = box or row.get("box")
@@ -40,12 +41,14 @@ class Report:
         else:
             address = " · ".join(str(loc[k]) for k in ("eventId","id","field","group","key","index") if k in loc)
         self.issues.append(dict(kind=kind, file=file, id=key, level=level, detail=detail, actual=actual,
-                                address=address,
+                                address=address, tags=list(tags),
+                                priority=level == "error" if priority is None else priority,
                                 box=box, ref=ref, source=source or row.get("source", ""),
                                 translation=row.get("translation", "")))
 
     def result(self):
-        self.issues.sort(key=lambda i: ({"error": 0, "review": 1, "info": 2}[i["level"]], i["file"] or ""))
+        self.issues.sort(key=lambda i: ({"error": 0, "review": 1, "info": 2}[i["level"]],
+                                       not i["priority"], i["file"] or ""))
         return dict(pages=self.pages, positions=self.positions, kept=self.kept, verified=self.verified,
                     counts=dict(Counter(i["kind"] for i in self.issues)), issues=self.issues)
 
@@ -88,7 +91,19 @@ def _check_text(report, row, text, terms, *, actual=False):
 
     flags = tm.warnings(source, text) + check_action(row.get("action"), text, terms) if actual else row["warnings"]
     for flag in flags:
-        issue(flag)
+        if flag == "名称与用途待核":
+            issue(flag, row.get("object_context", "核对原始用途与图标。"))
+            continue
+        if row.get("kind") in ("message","choice","scroll"):
+            from story_context import hint
+            if hint(flag):
+                issue(flag,hint(flag))
+                continue
+        if flag == "同形短词":
+            issue(flag, "译表与原词相同。请按语境判断是否需要改译。","info")
+            continue
+        details = [detail for kind, detail in row.get("character_issues", ()) if kind == flag]
+        issue(flag, "  ".join(details))
     if not text.strip():
         return
     if "\ufffd" in text or "\x00" in text or re.search(r"@@RPG\d+@@|__LOCALAI_[A-Za-z0-9_]+__", text):
@@ -103,16 +118,6 @@ def _check_text(report, row, text, terms, *, actual=False):
         issue("选项含换行")
     if row["kind"] == "message" and len(text.splitlines()) > 4:
         issue("对话将分页", "请在游戏中核对翻页和说话人。", "info")
-
-
-def _flat(image):
-    # Transparent RGB bytes alone do not represent visible text.
-    from PIL import Image
-    if image.mode == "RGBA":
-        matte = Image.new("RGB", image.size, "white")
-        matte.paste(image, mask=image.getchannel("A"))
-        return matte
-    return image.convert("RGB")
 
 
 def _image_pair(report, name, state, page, dest):
@@ -164,8 +169,8 @@ def inspect_images(state, terms=None, *, progress=None, scan=False, checkpoint=l
 
 
 def _inspect_images(state, terms, progress, reader, checkpoint):
-    from PIL import ImageChops
-    from image_regions import overlaps
+    import texture_quality as tq
+    from image_regions import overlaps, valid_box
     from image_text_review import _output_groups
     state.check_current()
     terms = glossary(terms)
@@ -188,10 +193,20 @@ def _inspect_images(state, terms, progress, reader, checkpoint):
         opts = state.region_options(name)
         if page["empty"] and not opts:
             report.add("无定位文字", name, detail="可能是无字页或艺术字，可按需用本机找框。", level="info")
+        def suggestion(kind, hit, prefix=""):
+            text, box = hit["source"], hit["box"]
+            clue = tq.candidate(text, hit.get("confidence"), recheck=hit.get("recheck"),
+                                reasons=hit.get("reasons",()), reading=hit.get("local_reading"),
+                                contrast=hit.get("contrast_reading"),complex_art=bool(
+                                    pair and tq.complex_background(pair[0],box)))
+            title = kind or ("其他识字候选" if clue["reference"] else "本机找到新框")
+            report.add(title, name, detail=prefix + clue["detail"], ref=hit.get("ref"),
+                       box=box,source=text,level="info" if not kind and clue["reference"] else "review",
+                       priority=clue["priority"],tags=clue["tags"])
+
         for opt in opts:
             flag = "缺少坐标" if opt["kind"] == "unlocated" else "补检待核"
-            report.add(flag, name, detail=f"记录 {opt['index']}，核对原画后再补框。", ref=opt["ref"],
-                       box=opt["box"], source=opt["source"])
+            suggestion(flag, opt, f"记录 {opt['index']}，")
         if state.pending(name):
             report.add("尚未写入", name, detail="复核决定与当前成品不同，先预览这页。")
         if state._lost_on_page(page["hash"]):
@@ -200,15 +215,13 @@ def _inspect_images(state, terms, progress, reader, checkpoint):
             try:
                 for hit in state.detect_regions(name, checkpoint=checkpoint, detector=reader):
                     if not any(o["box"] and overlaps(o["box"], hit["box"]) for o in opts):
-                        cjk = re.search(r"[ぁ-んァ-ヺ一-鿿]", hit["source"])
-                        flag = "本机找到新框" if cjk else "其他识字候选"
-                        report.add(flag, name, detail="识字候选，尚未确认。" if cjk else "仅拉丁字母或数字，可能是图案。",
-                                   source=hit["source"], box=hit["box"], level="review" if cjk else "info")
+                        suggestion(None,hit)
             except InterruptedError:
                 raise
             except (OSError, ValueError) as exc:
                 report.add("本机找框未完成", name, detail=str(exc), level="error")
         published = state.state["published"].get(page["hash"], {})
+        localized = []
         for row in groups[name]:
             key = row["id"]
             _check_text(report, row, row["translation"], terms)
@@ -221,19 +234,49 @@ def _inspect_images(state, terms, progress, reader, checkpoint):
                 continue
             if row["translation"] == row["source"]:
                 continue
-            src, dst = (_flat(im.crop(row["box"])) for im in pair)
-            if ImageChops.difference(src, dst).getbbox() is None:
-                report.add("译区与原图相同", name, row, "已有译文，但此处像素没变。请核对是否漏嵌。")
-            elif all(low == high for low,high in dst.getextrema()):
-                report.add("疑似空白", name, row, "文字范围只有单一亮度，请核对。")
-            else:
+            issues = tq.region(*pair, row["box"])
+            for issue in issues:
+                report.add(issue["kind"],name,row,issue["detail"],level=issue["level"],priority=True)
+            if not issues:
                 report.verified += 1
+                if (reader and not re.search("[ぁ-ゖァ-ヺ]",row["translation"]) and
+                        (re.search("[ぁ-ゖァ-ヺ]",row["source"]) or re.fullmatch("[一-鿿]{2,6}",row["translation"]))):
+                    localized.append(row)
+        if pair and localized and hasattr(reader, "read_output"):
+            try:
+                checkpoint()
+                hits = reader.read_output(pair[1],checkpoint,[r["box"] for r in localized])
+                for row in localized:
+                    here = [h for h in hits if valid_box(h.get("box"),page["size"]) and tq.same_area(h["box"],row["box"])]
+                    for hit in here:
+                        note = tq.readback_issue(row["source"],row["translation"],hit.get("text"),hit.get("confidence"),
+                                                 hit.get("recheck"),parts=len(here))
+                        if note:
+                            report.add(note["kind"],name,row,note["detail"],actual=hit["text"],priority=True)
+                            break
+            except InterruptedError:
+                raise
+            except (OSError,ValueError) as exc:
+                report.add("成品回读未完成",name,detail=str(exc),level="error")
+        if (pair and groups[name] and not opts and not page["ambiguous"] and not state.pending(name)
+                and page["path"].suffix.lower()==".png" and page["dest"] and page["dest"].suffix.lower()==".png"):
+            area = tq.outside_art(*pair,[r.get("box") for r in groups[name]])
+            if area:
+                report.add("框外画面待核",name,detail="离所有文字框较远的地方也有明显变化，请对照原画。",
+                           box=area,priority=True)
+        if pair and reader:
+            state.check_visual_input(name)
+            if tm.file_revision(page["dest"]) != state.state["baseline"][name]["output"]:
+                report.add("成品有外部修改",name,level="error")
         del pair
     for key, item in state.unmatched.items():
         name = next((n for n, p in state.pages.items() if p["hash"] == item["evidence"]["page"]), "")
         report.add("旧位置待核", name, source=item.get("source"), detail="旧决定未自动套用。", ref=key)
     checkpoint()
     state.check_current()
+    for issue in report.issues:
+        if issue["kind"] in {"待翻译","角色译名待核","角色称呼待核","术语待核","字号偏小","疑似漏否定"}:
+            issue["priority"] = True
     return report.result()
 
 

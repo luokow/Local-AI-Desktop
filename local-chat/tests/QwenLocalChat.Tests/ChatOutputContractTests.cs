@@ -5,6 +5,7 @@ internal static class ChatOutputContractTests
     public static void Run()
     {
         EnforcesAnExplicitCharacterLimitAndParagraphCount();
+        EnforcesARequestedCharacterRange();
         EnforcesDialogueLiteralPrefixAndSentenceEnding();
         NormalizesOnlyExplicitlyRequestedOutputFormat();
         SupportsOneLineOrderAndTimeWithoutInferringFacts();
@@ -24,6 +25,38 @@ internal static class ChatOutputContractTests
             "per-paragraph limits are not whole-answer limits");
         Expect(contract.Violation("只有一段。")?.Contains("两段", StringComparison.Ordinal) == true, "one paragraph must fail the requested structure");
         Expect(contract.Violation(new string('字', 181))?.Contains("180", StringComparison.Ordinal) == true, "181 visible characters must fail an 180-character limit");
+    }
+
+    private static void EnforcesARequestedCharacterRange()
+    {
+        var fiction = ChatOutputContract.Parse("写一段100到150字的中文现实主义小说。只交正文。");
+        Expect(fiction is not null, "an explicit short-fiction range must create a contract");
+        Expect(fiction!.Violation(new string('字', 100)) is null, "the lower bound is inclusive");
+        Expect(fiction.Violation(new string('字', 150)) is null, "the upper bound is inclusive");
+        Expect(fiction.Violation(new string('字', 99))?.Contains("少于100", StringComparison.Ordinal) == true,
+            "a short fiction reply below the requested range must retry");
+        Expect(fiction.Violation(new string('字', 151))?.Contains("超过150", StringComparison.Ordinal) == true,
+            "a short fiction reply above the requested range must retry");
+
+        var dialogue = ChatOutputContract.Parse("只写六句对白，不要旁白。")!;
+        Expect(dialogue.Violation("甲：先坐下。\n乙：我站着。\n甲：那就说吧。\n乙：你先说。\n甲：伞留下。\n乙：明天再来。") is null,
+            "six dialogue sentences must pass");
+        Expect(dialogue.Violation("甲：先坐下。\n乙：我站着。\n甲：那就说吧。\n乙：你先说。\n甲：伞留下。\n乙：明天再来。\n甲：路上小心。")?.Contains("六句", StringComparison.Ordinal) == true,
+            "an extra dialogue sentence must retry");
+
+        var brief = ChatOutputContract.Parse("只交60字以内的正文。")!;
+        Expect(brief.Violation(new string('字', 60)) is null && brief.Violation(new string('字', 61)) is not null,
+            "a concise reply with an explicit 以内 limit must keep its maximum");
+        var reply = ChatOutputContract.Parse("写一句不超过35个汉字的微信回复，不加称呼和引号。只交回复正文。");
+        Expect(reply is not null && reply.Violation(new string('好', 35) + "，12:30。") is null
+            && reply.Violation(new string('好', 36)) is not null, "a Han-only limit excludes numbers and punctuation");
+        Expect(reply!.Guidance.Contains("35个汉字") && reply.Violation("今天刚下单。\n\n" + new string('字', 36) + "\n\n今天刚下单。") is not null,
+            "an answer followed by its own counting process and a repeated draft exceeds the requested limit");
+        Expect(dialogue.Violation("“先坐下。”\n“我站着。”\n“说吧。”\n“你先说。”\n“伞留下。”\n“明天再来。”") is null,
+            "closing quotes are not extra lines of dialogue");
+        Expect(ChatOutputContract.Parse("写篇80至100字的故事。")?.Violation(new string('字', 80)) is null
+            && ChatOutputContract.Parse("写篇80至100字的故事。")?.Violation(new string('字', 79)) is not null,
+            "a range also applies to a complete article");
     }
 
     private static void EnforcesDialogueLiteralPrefixAndSentenceEnding()
@@ -94,6 +127,11 @@ internal static class ChatOutputContractTests
     private static void LeavesUnrelatedAndApproximateRequestsUnconstrained()
     {
         Expect(ChatOutputContract.Parse("大约写两百字，解释这段程序。") is null, "approximate length is guidance, not a hard output contract");
+        Expect(ChatOutputContract.Parse("第一段大约100到150字，第二段自行安排。") is null,
+            "a range without an explicit whole-answer instruction must remain ordinary prose guidance");
+        foreach (var text in new[] { "每段控制在60字以内。", "不要只写六句对白。", "请解释“只写六句对白”是什么意思。",
+            "写一段100到150字左右的故事。", "每段字数100到150字。", "写三条短信，每条35字以内。", "他问我能否把内容压到60字以内，我该怎么回答？" })
+            Expect(ChatOutputContract.Parse(text) is null, text);
         Expect(ChatOutputContract.Parse("上一句分两段来解释。") is null, "an incidental reference to a sentence and paragraph must not become a contract");
         Expect(ChatOutputContract.Parse("举一个例子，第一句要自然。") is null, "an incidental first-sentence mention must not become a sentence-count contract");
         Expect(ChatOutputContract.Parse("翻译：\\N[2]\\nHello") is null, "translation placeholders must not receive an unrelated output contract");

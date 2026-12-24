@@ -152,7 +152,9 @@ class RegionMixin:
             if not box and self._overlap(name, area):
                 continue
             found.append({"box": area, "source": str(hit.get("text") or "").strip(), "kind": "ocr",
-                          "ref": None, "index": len(found)+1, "confidence": hit.get("confidence")})
+                          "ref": None, "index": len(found)+1, "confidence": hit.get("confidence"),
+                          "recheck": hit.get("recheck",""), "reasons": hit.get("reasons",[]),
+                          "local_reading": hit.get("local_reading",""), "contrast_reading":hit.get("contrast_reading","")})
         checkpoint()
         self.check_visual_input(name)
         return found

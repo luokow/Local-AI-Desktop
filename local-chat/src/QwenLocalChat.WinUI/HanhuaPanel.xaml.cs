@@ -755,6 +755,7 @@ public sealed partial class HanhuaPanel : UserControl
         try
         {
             bool launch = ReferenceEquals(sender, OpenHanhuaOutputButton);
+            if (launch && job.Kind == HanhuaKind.Game && _openReviews.Contains(output)) return;
             if (launch && CanPlayUnity(job))
             {
                 await PlayUnityAsync(output);
@@ -959,7 +960,8 @@ public sealed partial class HanhuaPanel : UserControl
             return false;
         }
         if (kind == HanhuaKind.Game && (CopyInUse(source)
-            || HanhuaCommand.ResolveUnityRoot(source) is { } game && _launchedUnityGames.Contains(game)
+            || HanhuaCommand.ResolveUnityRoot(source) is { } game && (_launchedUnityGames.Contains(game) || _openReviews.Contains(game))
+            || _openReviews.Count > 0 && HanhuaCommand.ResolveStory(source, null) is { } story && _openReviews.Contains(story.Destination)
             || DisplayedJob()?.OutputPath is { } copy && _openReviews.Contains(copy)))
         {
             SetIdleStatus(UiLanguage.Pick("请先关闭此游戏或正文复核窗口。", "Close this game or its text review first."));
@@ -1759,7 +1761,7 @@ public sealed partial class HanhuaPanel : UserControl
             AutomationProperties.SetName(OpenHanhuaOutputButton, play || copy is not null
                 ? action : UiLanguage.Pick("打开汉化结果", "Open translation result"));
             OpenHanhuaOutputButton.IsEnabled = canOpenOutput && !playing
-                && !_launchedUnityGames.Contains(displayed!.OutputPath!)
+                && !_launchedUnityGames.Contains(displayed!.OutputPath!) && (!play || !_openReviews.Contains(displayed.OutputPath!))
                 && (copy is null || !_openReviews.Contains(copy.Folder));
             var emphasizePlay = (play || copy is not null) && OpenHanhuaOutputButton.IsEnabled;
             OpenHanhuaOutputButton.Style = (Style)Application.Current.Resources[

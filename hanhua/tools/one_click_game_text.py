@@ -122,12 +122,15 @@ def _quality_items(path: Path | None, mapping: dict[str, str]) -> list[dict[str,
 
 def _write_copy_quality_report(
     copy: Path, *, source_count: int, mapping: dict[str, str], quality: list[dict[str, Any]], written: int,
+    story: dict | None = None,
 ) -> None:
     attention = sum(str(row.get("state") or "") != "valid" for row in quality)
     payload = {"schema_version": 1, "summary": {
         "source_count": source_count, "candidate_count": len(mapping),
         "written_count": written, "attention_count": attention,
     }, "items": quality}
+    if story is not None:
+        payload["story"] = story
     (copy / QUALITY_REPORT_NAME).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -221,7 +224,12 @@ def run(root: Path, kind: str, args: argparse.Namespace) -> int:
         written = receipt["translated_count"] if isinstance(receipt, dict) else receipt
         if written != len(mapping):
             raise ValueError("副本读回的译文数量与提交数不符。")
-        _write_copy_quality_report(copy, source_count=len(sources), mapping=mapping, quality=quality, written=written)
+        story = None
+        if kind == "renpy_text":
+            from story_formats import renpy_receipt
+            story = renpy_receipt(root, manual=bool(args.translations))
+        _write_copy_quality_report(copy, source_count=len(sources), mapping=mapping, quality=quality, written=written,
+                                   story=story)
         if output.exists():
             raise ValueError("输出位置已被占用，请选择新的副本路径。")
         copy.rename(output)

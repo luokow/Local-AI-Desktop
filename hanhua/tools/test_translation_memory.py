@@ -137,6 +137,10 @@ class MemoryTests(TestCase):
         import translation_memory as tm
         self.assertIn("数字变化", tm.warnings("MPを20消費", "消耗 2 MP"))
         self.assertIn("疑似漏否定", tm.warnings("使用できません。", "可以使用。"))
+        self.assertNotIn("疑似漏否定", tm.warnings("駅まで歩かなくてはならない。","必须走到车站。"))
+        self.assertNotIn("疑似漏否定", tm.warnings("入口を探さないといけない。","得去找入口。"))
+        self.assertIn("疑似漏否定", tm.warnings("扉を開けてはいけない。","必须打开门。"))
+        self.assertIn("疑似漏否定", tm.warnings("行かなければならない。彼は来ませんでした。","必须去。他来了。"))
         self.assertFalse(tm.warnings("使用できません。", "无法使用。"))
         self.assertFalse(tm.warnings("３回", "3次"))
         self.assertIn("残留假名", tm.warnings("先に行こう", "先に走"))

@@ -151,9 +151,6 @@ def verify(exe, out, runtime):
             (root / "release").touch()
             wait_until(client, lambda: not runtime_file.exists(), seconds=24)
             a, b = selected(client), selected(client, "video-same-title")
-            run.put(out / "handover.json", dict(submitted=(root / "queued.json").exists(),
-                queuedStatus=b.get("lastStatus"), queuedError=b.get("lastError"),
-                versions=[len(a.get("versions", [])), len(b.get("versions", []))]))
             assert len(a["versions"]) == 3 and a["versions"][:2] == original
             assert a["versions"][-1]["request"]["origin"]["editor"]["text"] == "成片请求中的云"
             assert a["versions"][-1]["request"]["origin"]["parentId"] == "a"

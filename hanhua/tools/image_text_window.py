@@ -108,6 +108,8 @@ class ImageWindow:
         reason=ttk.Frame(right)
         reason.grid(row=4,column=0,pady=6,sticky="ew")
         ttk.Label(reason,text="理由（选填）",foreground=c["muted"]).pack(side="left")
+        self.character_button = ttk.Button(reason, text="角色记忆", command=lambda: self.memory("角色记忆"))
+        self.character_button.pack(side="right", padx=(5, 0))
         ttk.Entry(reason,textvariable=self.note,width=10).pack(side="left",fill="x",expand=True)
         controls=ttk.Frame(right)
         controls.grid(row=5,column=0,sticky="ew")
@@ -362,7 +364,11 @@ class ImageWindow:
         if self.drafts:
             self.status.set("请先确认编辑中的译文，再查看本作记忆。")
             return
-        self.memory_dialog=MemoryWindow(self,self.editing,mode)
+        if mode == "角色记忆":
+            from character_window import CharacterWindow
+            self.memory_dialog = CharacterWindow(self, self.editing)
+        else:
+            self.memory_dialog=MemoryWindow(self,self.editing,mode)
 
     def memory_changed(self,message):
         self.refresh(self.editing["id"] if self.editing else None)

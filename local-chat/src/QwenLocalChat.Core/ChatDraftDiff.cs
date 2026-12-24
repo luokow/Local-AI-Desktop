@@ -88,3 +88,4 @@ public static class ChatDraftDiff
         return output.Append(original,offset,original.Length-offset).ToString();
     }
 }
+

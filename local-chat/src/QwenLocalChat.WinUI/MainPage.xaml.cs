@@ -793,6 +793,14 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        if (need == HanhuaGpuNeed.Story)
+        {
+            // Review owns only its short-lived text server. Never stop an externally managed service.
+            if ((_modelManager is { OwnsModel: false } && await _modelManager.IsHealthyAsync(cancellationToken))
+                || (_hanhuaFillManager is { OwnsModel: false } && await _hanhuaFillManager.IsHealthyAsync(cancellationToken)))
+                throw new InvalidOperationException(UiLanguage.Pick("其他本机服务正在使用模型，请释放后再审校。", "Another local service is running. Release it before reviewing."));
+        }
+
         await StopHanhuaFillModelAsync(cancellationToken);
         if (_modelManager is not null)
             await _modelManager.StopServiceAsync(cancellationToken);
@@ -1865,12 +1873,11 @@ public sealed partial class MainPage : Page
         ExpandedVideoDetails.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         if (!video) return;
         var plan = VideoPanel.DescribeShot(ExpandedEditorText.Text);
-        ExpandedEditorActionButton.Content = plan.EditAction ?? (plan.CameraConflict
+        ExpandedEditorActionButton.Content = plan.CameraConflict
             ? UiLanguage.Pick("仍然生成", "Generate anyway")
-            : UiLanguage.Pick("生成视频", "Generate video"));
+            : UiLanguage.Pick("生成视频", "Generate video");
         ExpandedShotBar.Visibility = plan.Prompt.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ExpandedShotSummary.Text = (plan.EditAction != null ? UiLanguage.Pick("修改成片　", "Edit take   ")
-            : UiLanguage.Pick("拍摄要求　", "Shot plan   ")) + plan.Summary;
+        ExpandedShotSummary.Text = UiLanguage.Pick("拍摄要求　", "Shot plan   ") + plan.Summary;
         ExpandedShotFiles.Visibility = plan.Files.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpandedShotFiles.Text = plan.Files;
         ToolTipService.SetToolTip(ExpandedShotFiles, plan.Files);
