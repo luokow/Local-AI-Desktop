@@ -17,7 +17,7 @@
 
 # Local AI
 
-Local AI 是一款开源的 Windows 创作工具。你可以用本机模型读文档、写故事，把分镜做成短片，或为游戏和漫画制作中文版。
+Local AI 是一款开源的 Windows 创作工具。用本机模型写作、阅读文档、生成短片，或汉化游戏和漫画。
 
 **[下载 Windows 版][version]** · **[快速开始](#快速开始)** · [功能对比](#为什么选择-local-ai)<br>
 <sub>安装版 1.0.12 · 截图来自本机预览版 1.0.14.81 · <a href="#开发版与源码">版本区别</a></sub>
@@ -40,11 +40,11 @@ Local AI 是一款开源的 Windows 创作工具。你可以用本机模型读�
   <a href="docs/showcase/cat-sunset.png"><img src="docs/showcase/cat-sunset.png" width="32%" alt="小猫走到海边，身后是落日"></a>
 </p>
 
-这三帧取自修订后的成片。小猫出门的一镜经过重拍，过街和看海的两镜沿用原片。上方工作区展示了如何用最后一张图起草新的跟拍镜头。
+修订短片时，只重拍了小猫出门的镜头，过街和看海的画面沿用原片。上方工作区以最后一张剧照为首帧，展示新镜头的草稿。
 
 <a id="把纸船拍成短片"></a>
 <details>
-<summary>查看 1.0.12 工作流样片《红纸船》、分镜和参数</summary>
+<summary>《红纸船》样片与参数 · 1.0.12</summary>
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><img src="docs/showcase/paper-boat.gif" width="600" alt="一艘红纸船漂过桥下的灯光倒影，点击下载静音 MP4"></a>
@@ -73,7 +73,7 @@ Local AI 是一款开源的 Windows 创作工具。你可以用本机模型读�
 
 <a id="自定义工作区"></a>
 
-**对话首页**　星夜、纸墨和放映三种主题，可点击查看原图。
+**对话首页**　星夜、纸墨与放映主题
 
 <p align="center">
   <a href="docs/showcase/home-orbit-zh.png"><img src="docs/showcase/home-orbit-zh.png" width="32%" alt="星夜主题的对话首页，靛蓝色背景上方是行星"></a>
@@ -82,7 +82,7 @@ Local AI 是一款开源的 Windows 创作工具。你可以用本机模型读�
 </p>
 
 <details>
-<summary>保存常用提示词、续写与导出</summary>
+<summary>提示词、续写与导出</summary>
 
 每个工作区可以单独设置标题、题图和背景。在 **设置 → 快捷模块** 保存常用提示词，再从首页点选，发送前仍可修改。回复达到输出上限时可点 **继续**，整段对话可导出为 Markdown。[自定义工作区][custom]
 
@@ -123,11 +123,11 @@ Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源
 
 ## 为什么选择 Local AI
 
-| 使用场景 | Local AI 的优势 |
+| 场景 | Local AI 的优势 |
 | --- | --- |
-| 一张显卡兼顾写作和视频 | 查看历史无需加载模型。开始生成视频时，默认释放空闲的聊天模型，腾出显存。 |
-| 同一组分镜反复试拍 | 把画幅、时长和采样参数存为预设。用同一模型拍下一镜时，只换描述或参考图即可。 |
-| 校对整部作品的译文 | 按作品复用术语，直接写回支持的游戏或给漫画嵌字。改过对白的漫画只需重新处理有变化的页面。 |
+| GPU 显存 | 查看历史无需加载模型。从写稿切换到生成视频时，默认释放空闲的聊天模型，腾出显存。 |
+| 镜头试拍 | 把画幅、时长和采样参数存为预设。用同一模型拍下一镜时，只换描述或参考图即可。 |
+| 译文复核 | 按作品复用术语，把译文写回支持的游戏。校对漫画后，只需给改动过的页面重新嵌字。 |
 
 **工具选择**
 
@@ -150,7 +150,7 @@ Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源
 
 <a id="在笔记本上使用"></a>
 <details>
-<summary>释放模型、调整显存占用与切换界面语言</summary>
+<summary>内存管理与界面语言</summary>
 
 在 **设置 → 文本模型 → 档案、模型文件与服务** 中点 **释放模型**，无需关闭应用即可腾出内存。使用 GPU 后端时，可降低 GPU 层数或缩小上下文窗口，保存后重启模型。
 

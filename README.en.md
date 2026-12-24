@@ -17,7 +17,7 @@
 
 # Local AI
 
-Local AI is an open-source Windows app for writing, document Q&A, video creation and translating games and comics into Simplified Chinese. Models run on your PC.
+Local AI is an open-source Windows app. Use local models to write, read documents, make short films and translate games and comics into Simplified Chinese.
 
 **[Download][version]** · **[Quick start](#quick-start)** · [Why Local AI](#why-local-ai)<br>
 <sub>Installer v1.0.12 · <a href="#development">Preview screenshots v1.0.14.81</a></sub>
@@ -26,7 +26,7 @@ Local AI is an open-source Windows app for writing, document Q&A, video creation
 
 ## <img src="docs/showcase/cinema.png" width="25" alt=""> Video creation
 
-Choose a starting frame and describe the action and camera movement beside the preview.
+Pick a first frame, then describe the action and camera movement.
 
 <p align="center">
   <a href="docs/showcase/shot-en.png"><img src="docs/showcase/shot-en.png" width="960" alt="Video workspace in English showing a cat at sunset as the first frame, with a new tracking shot drafted alongside it"></a>
@@ -44,7 +44,7 @@ The revised film replaces the opening shot and keeps the street crossing and sun
 
 <a id="film-the-paper-boat"></a>
 <details>
-<summary>Watch Paper Boat and inspect the 1.0.12 workflow settings</summary>
+<summary>Paper Boat · Clip and settings for 1.0.12</summary>
 
 <p align="center">
   <a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><img src="docs/showcase/paper-boat.gif" width="600" alt="A red paper boat drifts through reflections beneath a bridge. Click to download the silent MP4."></a>
@@ -63,7 +63,7 @@ The clip was generated directly in a local ComfyUI instance with the MiniMax H3 
 <a id="ask-about-a-pdf"></a>
 <a id="writing-and-document-chat"></a>
 
-## <img src="docs/showcase/folio.png" width="25" alt=""> Writing and document chat
+## <img src="docs/showcase/folio.png" width="25" alt=""> Writing and Q&A
 
 Attach [Blue Hour](docs/showcase/Blue-Hour.pdf) and ask where to meet on Saturday if it rains. Ask what to photograph at 18:10 in the original plan. Qwen3.5 9B finds the red paper boat and the lights reflected under the bridge.
 
@@ -84,7 +84,7 @@ To write the same scene from two perspectives, attach the character notes to two
 </p>
 
 <details>
-<summary>Save prompts, continue a reply and export a chat</summary>
+<summary>Prompts, continuations and export</summary>
 
 Choose a title, illustration and background for each workspace. Save prompts under **Settings → Shortcuts** and pick one from the home screen to edit before sending. If a reply reaches the output limit, choose **Continue**. Export the conversation as Markdown when you finish. [Customization guide in Chinese][custom]
 
@@ -94,7 +94,7 @@ Choose a title, illustration and background for each workspace. Save prompts und
 <a id="translate-comics-and-games"></a>
 <a id="game-and-comic-localization"></a>
 
-## <img src="docs/showcase/orbit.png" width="25" alt=""> Game and comic localization
+## <img src="docs/showcase/orbit.png" width="25" alt=""> Game & comic translation
 
 **Comic lettering.** Detect dialogue, erase the original text and fit translations into speech bubbles. In the preview build, select a bubble to check the original line and edit its translation in context.
 
@@ -112,7 +112,7 @@ The tools configured for 1.0.13.6 detected three lines of dialogue. A human supp
 | :---: | :---: |
 | [![Japanese narration in an original paper boat scene](docs/showcase/game-ja.png)](docs/showcase/game-ja.png) | [![Chinese dialogue in the same scene. The narrator label remains in Japanese.](docs/showcase/game-zh.png)](docs/showcase/game-zh.png) |
 
-Both screenshots come from an original Ren’Py demo. The development build wrote a human translation into a copy of the game, keeping the Japanese narrator label “語り手”.
+Both screenshots come from an original Ren’Py demo. The development build wrote a human translation into a copy of the game. The narrator label “語り手” remains in Japanese.
 
 <details>
 <summary>Task glossary and game compatibility</summary>
@@ -125,11 +125,11 @@ Unity text capture uses [XUnity.AutoTranslator][xunity]. Work on a copy of the g
 
 ## Why Local AI
 
-| When you need to | How Local AI helps |
+| Use case | How Local AI helps |
 | --- | --- |
-| Write and generate video on one GPU | Browse history without loading a model. Starting video generation unloads the idle chat model by default to free VRAM. |
-| Try another take | Save dimensions, duration and sampling settings per model. Change only the description or reference image for the next shot. |
-| Revise translations | Reuse a glossary, write dialogue back to supported games and repeat lettering only on the comic pages you changed. |
+| GPU memory | Browse history without loading a model. Starting video generation unloads the idle chat model by default to free VRAM. |
+| Test shots | Save dimensions, duration and sampling settings per model. Change only the description or reference image for the next shot. |
+| Translation | Reuse a glossary, write dialogue back to supported games and repeat lettering only on the comic pages you changed. |
 
 **Choosing a tool**
 
