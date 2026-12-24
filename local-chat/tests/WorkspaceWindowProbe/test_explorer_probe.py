@@ -49,6 +49,35 @@ class Reveal(unittest.TestCase):
             owner.return_value = 42
             self.assertFalse(run._owns_picker(client, 21))
 
+    def test_chat_exports_choose_the_shell_fixture_before_launch(self):
+        from unittest.mock import patch
+        import chat_continuity
+        import chat_revision
+        import export_roundtrip
+
+        class DesktopRequested(Exception):
+            pass
+
+        # Intercept both choices before a window or application can be created.
+        with patch.object(probe, "export_desktop", side_effect=DesktopRequested) as shell, \
+                patch.object(probe.win32service, "CreateDesktop", side_effect=DesktopRequested) as private, \
+                tempfile.TemporaryDirectory() as tmp:
+            for key, check, exports in (
+                ("cancel", chat_continuity.CASES["cancel"], True),
+                ("different", chat_continuity.CASES["different"], True),
+                ("files", chat_continuity.CASES["files"], True),
+                ("revision", chat_revision.CASES["edit"], True),
+                ("roundtrip", lambda exe: export_roundtrip.check(exe, Path(tmp)), True),
+                ("meeting", chat_revision.CASES["meeting"], False),
+            ):
+                with self.subTest(key=key):
+                    shell.reset_mock()
+                    private.reset_mock()
+                    with self.assertRaises(DesktopRequested):
+                        check(None)
+                    self.assertEqual(shell.called, exports)
+                    self.assertEqual(private.called, not exports)
+
     def test_original_failure_and_wrong_selection(self):
         folder = Path(r"D:\checks\local-ai-chat-88isrxfc")
         target = folder / "导出文件.md"

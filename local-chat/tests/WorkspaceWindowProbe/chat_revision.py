@@ -45,7 +45,7 @@ def revision(exe):
     def configure(_):
         return [session("A", ["写检查和访谈日程", before], draftInput="留着的新草稿"),
                 session("B", ["写检查和访谈日程", before])]
-    with fixture(exe, configure) as (c, root, doc, req):
+    with fixture(exe, configure, exports=True) as (c, root, doc, req):
         start_edit(c, before, first, "只动周五现场检查")
         assert "周三" in read(c, "ChatKeptPositions", "周三")
         assert check(c) and flat(read(c, "ChatRevisionPreview", "14:45")) == final
