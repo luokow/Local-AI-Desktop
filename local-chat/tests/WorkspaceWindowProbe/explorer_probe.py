@@ -73,6 +73,7 @@ def matches(observation, folder, target):
 # Run this read-only query on the same private desktop without switching to it.
 _OBSERVE = r"""
 $ErrorActionPreference = 'Stop'
+try {
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $n = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:PROBE_HWND)
 if ($n.Current.ProcessId -ne [int]$env:PROBE_PID -or $n.Current.ClassName -ne 'CabinetWClass' -or
@@ -108,7 +109,7 @@ $result = @{folder=$folder; selected=$selected; items=$itemCount; views=$views.C
 if ($selected.Count -eq 0 -and $views.Count -eq 1) {
     $pattern = $null
     if ($views[0].TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern, [ref]$pattern)) {
-        $result.selected = @($pattern.GetCurrentSelection() | ForEach-Object { $_.Current.Name })
+        $result.selected = @($pattern.Current.GetSelection() | ForEach-Object { $_.Current.Name })
     }
 }
 # A classic Explorer list can appear as a pane with no UIA item children.
@@ -134,6 +135,9 @@ public static class ClassicSelection {
 }
 '@
     $result.classic = @([ClassicSelection]::Read($classic[0]))
+}
+} catch {
+    $result = @{queryError=$_.Exception.Message; at=$_.InvocationInfo.ScriptLineNumber}
 }
 $result | ConvertTo-Json -Compress |
     Set-Content -LiteralPath $env:PROBE_RESULT -Encoding utf8
@@ -209,7 +213,7 @@ def finish(client, before, directory, target=None):
             key, = new
             hwnd, pid, _ = key
             observed = _observe(client, hwnd, pid)
-            if observed is not None:
+            if observed is not None and "queryError" not in observed:
                 observed["errors"] = errors
                 if matches(observed, folder, target) and windows(client).keys() - before.keys() == {key}:
                     win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
