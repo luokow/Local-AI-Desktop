@@ -16,9 +16,6 @@ public sealed record HanhuaSession(
 {
     public const string DraftTitle = "新任务";
 
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    public bool? ResultGameReady { get; init; }
-
     public static string TitleFor(string? sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath)) return DraftTitle;
@@ -174,7 +171,7 @@ public sealed class HanhuaSessionWorkspace
             job.UpdatedUtc,
             ResultOutputPath: job.IsActive ? null : job.OutputPath,
             ResultStatus: job.IsActive ? null : job.Status,
-            ResultMessage: job.IsActive ? null : job.Message) { ResultGameReady = job.IsActive ? null : job.GameReady };
+            ResultMessage: job.IsActive ? null : job.Message);
 
     /// <summary>
     /// Reconstructs the small terminal receipt kept with a session after the
@@ -198,7 +195,7 @@ public sealed class HanhuaSessionWorkspace
             session.ResultMessage,
             null,
             session.UpdatedAt,
-            session.UpdatedAt) { GameReady = session.ResultGameReady };
+            session.UpdatedAt);
     }
 
     private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)

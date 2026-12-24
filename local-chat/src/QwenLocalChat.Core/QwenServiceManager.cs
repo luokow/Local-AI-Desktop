@@ -46,8 +46,6 @@ public sealed class QwenServiceManager(
     HttpClient? httpClient = null) : ILocalModelService
 {
     private readonly HttpClient _http = httpClient ?? new HttpClient(new SocketsHttpHandler { UseProxy = false });
-    private readonly bool _checkLocalListener = httpClient is null && options.HealthUri.IsLoopback
-        && options.HealthUri.Port == options.Port;
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private IOwnedModelProcess? _ownedProcess;
     private bool _lastIdentityPartial;
@@ -352,11 +350,6 @@ public sealed class QwenServiceManager(
     private async Task<bool> IsHealthyTargetAsync(CancellationToken cancellationToken)
     {
         _lastIdentityPartial = false;
-        // On Windows a cold loopback connect can consume the full health timeout
-        // before and again inside the start lock. Only skip a known absent listener.
-        // Keep the final port-conflict check, startup lock and identity checks.
-        cancellationToken.ThrowIfCancellationRequested();
-        if (_checkLocalListener && LocalServicePort.HasNoListener(options.Port)) return false;
         if (!await IsHealthyAsync(cancellationToken)) return false;
         if (!options.VerifyServiceIdentity) return true;
 

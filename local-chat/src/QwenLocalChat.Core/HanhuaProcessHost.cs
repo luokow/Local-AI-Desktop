@@ -114,24 +114,15 @@ public sealed class HanhuaProcessHost
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is null) { stdoutDone.TrySetResult(); return; }
-            // Exceptions escaping a Process callback terminate the application.
-            // Drain the pipe and report a failed consumer to the awaiting task.
-            if (stdoutDone.Task.IsCompleted) return;
-            try
-            {
-                var parsed = HanhuaProgress.ParseLine(e.Data);
-                onEvent(parsed);
-                if (!parsed.IsJson && !string.IsNullOrWhiteSpace(parsed.RawLine))
-                    onLog(parsed.RawLine);
-            }
-            catch (Exception error) { stdoutDone.TrySetException(error); }
+            var parsed = HanhuaProgress.ParseLine(e.Data);
+            onEvent(parsed);
+            if (!parsed.IsJson && !string.IsNullOrWhiteSpace(parsed.RawLine))
+                onLog(parsed.RawLine);
         };
         process.ErrorDataReceived += (_, e) =>
         {
             if (e.Data is null) { stderrDone.TrySetResult(); return; }
-            if (stderrDone.Task.IsCompleted) return;
-            try { onLog(e.Data); }
-            catch (Exception error) { stderrDone.TrySetException(error); }
+            onLog(e.Data);
         };
 
         if (!process.Start())

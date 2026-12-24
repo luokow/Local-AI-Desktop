@@ -106,8 +106,8 @@ public sealed partial class MainPage
                 SyncEditedEntries(owner,revisions.Select(v=>v.TurnId));
                 TranscriptContentChanged();
                 UpdateContinueButtonState();
-                SetNotice(UiLanguage.Pick($"已更新 {revisions.Count} 条回答。", $"Updated {revisions.Count} replies."),MutedText);
-                OfferRevisionUndo(owner,revisions);
+                SetNotice(UiLanguage.Pick($"已更新 {revisions.Count} 条回答，可分别撤销。",
+                    $"Updated {revisions.Count} replies. Each can be undone separately."),MutedText);
             }
             owner.ReviewedCorrection=source.TurnId;
             RebuildChatAttachmentChips();
@@ -117,3 +117,4 @@ public sealed partial class MainPage
         catch (InvalidOperationException ex) { SetNotice(ex.Message,WarningText); }
     }
 }
+

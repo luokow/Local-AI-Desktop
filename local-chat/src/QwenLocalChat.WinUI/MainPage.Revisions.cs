@@ -154,9 +154,8 @@ public sealed partial class MainPage
                 var after=apply ? quickPlan!.Apply(linked) : draft;
                 var accepted=apply ? quickPlan!.Changes
                     .Select(c=>$"{c.Before} → {c.After}    {c.Reason}").ToArray() : [];
-                var saved = _sessions.Revise(owner,id,original,after,partial ? "修改选段" : "修改回答","once","","","",accepted);
-                FinishRevision(entry,after,UiLanguage.Pick("已保存修改。","Changes saved."));
-                OfferRevisionUndo(owner,[saved]);
+                _sessions.Revise(owner,id,original,after,partial ? "修改选段" : "修改回答","once","","","",accepted);
+                FinishRevision(entry,after,UiLanguage.Pick("已保存。再次点铅笔可撤销。","Saved. Reopen the editor to undo."));
                 return;
             }
             reason = note.Text.Trim();
@@ -185,33 +184,10 @@ public sealed partial class MainPage
         FinishRevision(entry,prior.Before,UiLanguage.Pick("已恢复修改前的回答。", "Previous reply restored."));
     }
 
-    private void OfferRevisionUndo(ConversationSession owner, IReadOnlyList<ChatRevision> saved)
-    {
-        if (saved.Count == 0 || _disposed || !ReferenceEquals(owner, _sessions.Active)) return;
-        OfferNoticeAction("UndoChatRevision", UiLanguage.Pick("撤销", "Undo"), () =>
-        {
-            if (_disposed || !ReferenceEquals(owner, _sessions.Active)) return Task.CompletedTask;
-            if (FindGeneration(owner.Id) is not null || _chatQueue.Position(owner.Id) is not null ||
-                !_sessions.UndoRevisions(owner, saved.Select(r=>r.Id).ToArray()))
-            {
-                SetNotice(UiLanguage.Pick("回答状态已变化，未覆盖新内容。", "The reply changed. Nothing was overwritten."), WarningText);
-                return Task.CompletedTask;
-            }
-            SyncEditedEntries(owner, saved.Select(r=>r.TurnId));
-            RefreshAfterRevision(UiLanguage.Pick("已撤销本次修改。", "Changes undone."));
-            return Task.CompletedTask;
-        });
-    }
-
     private void FinishRevision(TranscriptEntry entry, string after, string notice)
     {
         entry.SelectedExcerpt = null;
         entry.Complete(after);
-        RefreshAfterRevision(notice);
-    }
-
-    private void RefreshAfterRevision(string notice)
-    {
         CaptureActiveSession();
         TranscriptContentChanged();
         RefreshSessionPicker();
@@ -316,15 +292,12 @@ public sealed partial class MainPage
         var after = plan.Apply(picked);
         var accepted = plan.Changes.Where(c => c.CanApply && picked.Contains(c.Start))
             .Select(c => $"{c.Before} → {c.After}    {c.Reason}").ToArray();
-        var firstRevision = owner.Revisions.Count;
         var revision = _sessions.ReviseWithLinks(owner,entry.TurnId!,plan.Original,after,plan.Reason,ChoiceKey(scope),project.Text,
             condition.Text,instruction.Text,accepted,related.Where(pickedRelated.Contains).ToArray());
         SyncEditedEntries(owner,pickedRelated.Select(c=>c.TurnId));
-        var saved = owner.Revisions.Skip(firstRevision).ToArray();
         FinishRevision(entry,after,revision.RuleId is null
-            ? UiLanguage.Pick($"已保存 {saved.Length} 条回答的修改。",$"Saved changes to {saved.Length} replies.")
-            : UiLanguage.Pick("已保存修改和约定。撤销将同时撤回约定。","Changes and rule saved. Undo removes both."));
-        OfferRevisionUndo(owner,saved);
+            ? UiLanguage.Pick("已更新这条回答，可从修改入口撤销。","Reply updated. Use the edit action to undo.")
+            : UiLanguage.Pick("已更新回答并保存约定，可在「更多」中管理。","Reply updated and rule saved. Manage it under More."));
         return false;
     }
 }

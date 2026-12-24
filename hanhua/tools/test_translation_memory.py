@@ -141,31 +141,6 @@ class MemoryTests(TestCase):
         self.assertFalse(tm.warnings("３回", "3次"))
         self.assertIn("残留假名", tm.warnings("先に行こう", "先に走"))
 
-    def test_equivalent_use_counts_are_not_changed_quantities(self):
-        import translation_memory as tm
-        for old, new in (("２回まで重ねがけできる。", "最多可以叠加两次。"), ("3回、MPを20消費", "三次，消耗20点MP"),
-                         ("2回攻撃", "攻击二次"), ("２回使える","可使用 2 次"),
-                         ("１ターンの間、味方を守る。","保护同伴一回合。"), ("４本の爪","四根爪子"),
-                         ("２回攻撃、３ターン", "三回合，攻击两次")):
-            self.assertNotIn("数字变化",tm.warnings(old,new))
-        for old, new in (("3回まで", "最多两次"), ("2回", "十二次"), ("2回、MP20", "两次，MP21"),
-                         ("2回", "两人"), ("2回", "攻击一次"), ("2個", "两次"), ("2回", "两次，另一次"),
-                         ("1ターン", "一次"), ("4本", "五根"), ("2回攻撃、3ターン", "两回合，攻击三次")):
-            self.assertIn("数字变化",tm.warnings(old,new))
-
-    def test_level_gains_match_only_the_same_quantity_and_direction(self):
-        import translation_memory as tm
-        for old, new in (("「全員のレベルを1上げるよ！","「全员提升一级吧！"),
-                         ("レベルを２上げる。MP20消費。","等级提高两级。消耗20点MP。"),
-                         ("レベルを3上げる、2回","升三级，两次")):
-            self.assertNotIn("数字变化",tm.warnings(old,new))
-        old = "レベルを1上げる。MP20消費。"
-        for bad in ("降低一级，消耗20点MP","提升十一级，消耗20点MP","提升一级，消耗2点MP",
-                    "提升一级，另升一级，消耗20点MP","提升两级，消耗20点MP","提升一次，消耗20点MP"):
-            self.assertIn("数字变化",tm.warnings(old,bad))
-        for bad in ("レベルを1下げる","レベルを11上げる","レベルを1.5上げる","MPを1上げる"):
-            self.assertIn("数字变化",tm.warnings(bad,"提升一级"))
-
     def _transfers(self):
         events = [None]
         for i, (choice, target) in enumerate([(0, 6), (1, 6), (0, 4), (0, 6)], start=1):

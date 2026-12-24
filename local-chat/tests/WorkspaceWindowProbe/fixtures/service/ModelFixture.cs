@@ -79,12 +79,6 @@ internal static class ModelFixture
             body = joined.ToString();
         }
         else body = Drain(reader, contentLength);
-        // Opt-in only. A small simulated window makes the ordinary conversation
-        // path observable without loading a model or recording any message text.
-        var windowPath = Path.Combine(root, "chat-test-window");
-        bool trace = File.Exists(windowPath);
-        if (trace)
-            File.AppendAllText(Path.Combine(root, "chat-service-requests.txt"), path + Environment.NewLine);
         string json = "{}";
         if (path == "/v1/models")
         {
@@ -99,26 +93,8 @@ internal static class ModelFixture
         else if (path == "/system_stats")
             json = "{\"system\":{\"argv\":[" + String.Join(",", Array.ConvertAll(args, JsonString)) + "]}}";
         else if (path == "/health") json = "{\"status\":\"ok\"}";
-        else if (path == "/props")
-        {
-            var size = trace ? Int32.Parse(File.ReadAllText(windowPath), CultureInfo.InvariantCulture) : 8192;
-            json = "{\"default_generation_settings\":{\"n_ctx\":" + size + "}}";
-        }
+        else if (path == "/props") json = "{\"default_generation_settings\":{\"n_ctx\":8192}}";
         else if (path == "/slots") json = "[]";
-        else if (trace && path == "/apply-template")
-        {
-            var messages = System.Text.RegularExpressions.Regex.Matches(body, "\"role\"\\s*:").Count;
-            var costPath = Path.Combine(root, "chat-test-pair-cost");
-            var pairCost = File.Exists(costPath) ? Int32.Parse(File.ReadAllText(costPath), CultureInfo.InvariantCulture) : 500;
-            json = "{\"prompt\":\"units-" + (32 + (messages - 1) / 2 * pairCost) + "\"}";
-        }
-        else if (trace && path == "/tokenize")
-        {
-            var units = System.Text.RegularExpressions.Regex.Match(body, "units-(\\d+)").Groups[1].Value;
-            var count = Int32.Parse(units, CultureInfo.InvariantCulture);
-            if (count < 1 || count > 100000) throw new InvalidDataException();
-            json = "{\"tokens\":[1" + new StringBuilder().Insert(0, ",1", count - 1) + "]}";
-        }
         else if (path == "/apply-template") json = "{\"prompt\":\"fixture\"}";
         else if (path == "/tokenize") json = "{\"tokens\":[1,2]}";
         else if (path == "/v1/chat/completions")
@@ -155,8 +131,7 @@ internal static class ModelFixture
             writer.WriteLine("Content-Type: text/event-stream");
             writer.WriteLine("Connection: close");
             writer.WriteLine();
-            int parts = File.Exists(Path.Combine(root, "one-stream-fragment")) ? 1 : 160;
-            for (int index = 1; index <= parts; index++)
+            for (int index = 1; index <= 160; index++)
             {
                 string segment = "第 " + index.ToString("D3") + " 段流式内容。";
                 writer.WriteLine("data: {\"choices\":[{\"delta\":{\"content\":\"" + segment + "\\n\"}}]}");

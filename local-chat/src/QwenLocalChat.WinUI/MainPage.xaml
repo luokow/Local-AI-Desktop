@@ -245,19 +245,12 @@
                                 <TextBlock x:Uid="MainPageWorkspaceTitle" local:ReadingTypography.InterfaceSize="16" x:Name="WorkspaceTitle" Text="对话" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                                 <TextBlock local:ReadingTypography.InterfaceSize="16" x:Name="WorkspaceSeparator" Text="/" FontSize="16" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <Grid x:Name="ChatToolsHost" Grid.Column="1" HorizontalAlignment="Left" ColumnSpacing="6" VerticalAlignment="Center">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <ComboBox x:Uid="MainPageSessionPicker" x:Name="SessionPicker" AutomationProperties.AutomationId="SessionPicker" AutomationProperties.Name="会话列表" Style="{StaticResource WorkspaceSessionPickerStyle}" MinWidth="105" MaxWidth="194" HorizontalAlignment="Stretch" Background="Transparent" BorderThickness="0" PlaceholderText="会话" SelectionChanged="SessionPicker_SelectionChanged">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <Button Grid.Column="1" x:Uid="MainPageDeleteSessionButton" x:Name="DeleteSessionButton" AutomationProperties.AutomationId="DeleteSessionButton" AutomationProperties.Name="删除当前会话" Click="DeleteSessionButton_Click" Style="{StaticResource SessionIconButtonStyle}" ToolTipService.ToolTip="删除当前会话。至少保留一个会话，删除会先停止本会话的生成。">
+                            <StackPanel x:Name="ChatToolsHost" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <ComboBox x:Uid="MainPageSessionPicker" x:Name="SessionPicker" AutomationProperties.AutomationId="SessionPicker" AutomationProperties.Name="会话列表" Style="{StaticResource WorkspaceSessionPickerStyle}" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="会话" SelectionChanged="SessionPicker_SelectionChanged" />
+                                <Button x:Uid="MainPageDeleteSessionButton" x:Name="DeleteSessionButton" AutomationProperties.AutomationId="DeleteSessionButton" AutomationProperties.Name="删除当前会话" Click="DeleteSessionButton_Click" Style="{StaticResource SessionIconButtonStyle}" ToolTipService.ToolTip="删除当前会话。至少保留一个会话，删除会先停止本会话的生成。">
                                     <FontIcon Glyph="&#xE74D;" FontSize="14" />
                                 </Button>
-                            </Grid>
+                            </StackPanel>
                             <StackPanel x:Name="VideoSessionToolsHost" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
                                 <ComboBox x:Uid="MainPageVideoSessionPicker" x:Name="VideoSessionPicker" AutomationProperties.AutomationId="VideoSessionPicker" AutomationProperties.Name="视频窗口列表" Style="{StaticResource WorkspaceSessionPickerStyle}" MinWidth="105" MaxWidth="150" Background="Transparent" BorderThickness="0" PlaceholderText="视频窗口" SelectionChanged="VideoSessionPicker_SelectionChanged" />
                                 <Button x:Uid="MainPageNewVideoSessionButton" x:Name="NewVideoSessionButton" AutomationProperties.AutomationId="NewVideoSessionButton" AutomationProperties.Name="新建视频窗口" Click="NewVideoSessionButton_Click" Style="{StaticResource SessionIconButtonStyle}" ToolTipService.ToolTip="新建视频窗口。正在生成的任务会留在原窗口。">
@@ -307,18 +300,7 @@
             <Grid x:Name="ChatContentHost" Grid.Row="1">
                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <local:WorkspaceSurface x:Uid="MainPageChatTaskStatusSurface" x:Name="ChatTaskStatusSurface" AutomationProperties.AutomationId="ChatTaskStatusSurface" AutomationProperties.Name="聊天状态区域" Style="{StaticResource WorkspaceStatusSurfaceStyle}">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Uid="MainPageNoticeText" x:Name="NoticeText" AutomationProperties.AutomationId="ChatWorkspaceStatus" AutomationProperties.Name="聊天状态" Style="{StaticResource WorkspaceStatusTextStyle}" />
-                        <StackPanel Grid.Column="1" Style="{StaticResource WorkspaceStatusActionsStyle}">
-                            <Button x:Name="ChatNoticeAction" Click="ChatNoticeAction_Click"
-                                Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center"
-                                Visibility="Collapsed" />
-                        </StackPanel>
-                    </Grid>
+                    <TextBlock x:Uid="MainPageNoticeText" x:Name="NoticeText" AutomationProperties.AutomationId="ChatWorkspaceStatus" AutomationProperties.Name="聊天状态" Style="{StaticResource WorkspaceStatusTextStyle}" />
                 </local:WorkspaceSurface>
                 <local:WorkspaceSurface x:Uid="MainPageChatTranscriptHost" x:Name="ChatTranscriptHost" Grid.Row="1" HorizontalAlignment="Stretch" Style="{StaticResource WorkspaceSurfaceBaseStyle}"
                         AutomationProperties.AutomationId="TranscriptShell" AutomationProperties.Name="聊天主内容区域">
@@ -351,8 +333,7 @@
                                                         <TextBlock Text="{x:Bind Label}" Foreground="{x:Bind LabelBrush}" Style="{StaticResource RoleLabelTextStyle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                     </StackPanel>
                                                     <TextBlock Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind StreamingVisibility, Mode=OneWay}" Style="{StaticResource BodyTextStyle}" FontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" LineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                                                    <local:MarkdownPresenter Loaded="TranscriptMarkdown_Loaded" Unloaded="TranscriptMarkdown_Unloaded"
-                                                        ParagraphLineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" WrapCode="{Binding WrapCode, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" BodyFontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind FormattedVisibility, Mode=OneWay}" />
+                                                    <local:MarkdownPresenter ParagraphLineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" WrapCode="{Binding WrapCode, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" BodyFontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind FormattedVisibility, Mode=OneWay}" />
                                                     <StackPanel x:Name="TranscriptEntryFooterActions" Orientation="Horizontal" Spacing="2" Visibility="{x:Bind CopyVisibility, Mode=OneWay}">
                                                         <local:MessageCopyButton Style="{StaticResource CopyMessageButtonStyle}" IconGlyph="&#xE8C8;" IconOnly="True"
                                                             AutomationLabel="{x:Bind CopyLabel}"
@@ -440,13 +421,6 @@
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                            <Button x:Name="QuoteSelectedTextButton" AutomationProperties.AutomationId="QuoteSelectedText"
-                                Style="{StaticResource PrimaryButtonStyle}" MinHeight="32" Padding="12,2"
-                                HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed"
-                                Click="QuoteSelectedText_Click" AllowFocusOnInteraction="False"
-                                SizeChanged="QuoteSelectedText_SizeChanged">
-                                <Button.RenderTransform><TranslateTransform x:Name="QuoteSelectionPosition" /></Button.RenderTransform>
-                            </Button>
                             <Grid x:Name="TranscriptNavigationRail" x:Uid="MainPageTranscriptNavigationRail" Grid.Row="0"
                                         Width="32" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Margin="0,3,18,3" MaxHeight="256" RowSpacing="4" Visibility="Collapsed"

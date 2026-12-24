@@ -76,13 +76,6 @@ class ReviewBridgeTests(unittest.TestCase):
             ):
                 self.assertEqual(flow._mit_python().parents[2], self.root / "explicit")
 
-    def test_task_glossary_keeps_literal_json_but_not_sakura_comments(self):
-        path = self.root / "terms.txt"
-        path.write_text("戦う=旧名\n戦う->战斗 # 按钮\n#戦う=不生效\n技 = C#",encoding="utf8")
-        self.assertEqual(flow._glossary_mapping(path),{"戦う":"战斗","技":"C#"})
-        path.write_text(json.dumps({"技":"隐匿 #1"}),encoding="utf8")
-        self.assertEqual(flow._glossary_mapping(path),{"技":"隐匿 #1"})
-
     def test_success_reads_fresh_report_and_uses_local_only_arguments(self):
         report = {"summary": {"draft_images": 2}}
 

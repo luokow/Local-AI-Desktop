@@ -94,7 +94,7 @@ def texture_result_message(receipt) -> str:
     )
 
 
-def review_game_ui(source: Path, dest: Path, work: Path, *, ready: bool = False) -> str:
+def review_game_ui(source: Path, dest: Path, work: Path) -> str:
     """Reapply exact decisions first. Discovery only generates new previews."""
     def progress(line):
         fields = line.split()
@@ -117,11 +117,6 @@ def review_game_ui(source: Path, dest: Path, work: Path, *, ready: bool = False)
             reused = f"沿用已采用 {info['applied']} 张，保留原图 {info['kept']} 张。"
         if info["skipped"]:
             reused += f"{info['skipped']} 条旧决定与当前文件不符，未覆盖。"
-        # No changes to game data or textures after this boundary. Discovery only
-        # produces reports, previews and a shortcut. Keep it in the cancellable job.
-        if ready and (dest / "Game.exe").is_file():
-            local_qwen.emit("phase", "inject", outcome="game_ready", output=str(dest),
-                            message="正文已写入，可以启动汉化版。正在后台检查贴图。")
         result = rm_ui_autoflow.run_review(source, dest, work, progress=progress, decisions=info)
         if result["status"] not in {"ok", "partial"}:
             return reused + result["message"]
@@ -422,55 +417,6 @@ def publish_text_review(source: Path, dest: Path, work: Path, *, engine: str = "
         return "未生成正文复核入口。"
 
 
-def check_game_copy(source: Path, dest: Path, work: Path, echoed_labels=()) -> tuple[str, bool]:
-    """Audit the written data, without editing it or starting another model."""
-    try:
-        import review_quality
-        import rm_text_review
-        state = rm_text_review.load(source, dest, work)
-        report = review_quality.inspect_game(state, echoed_labels=echoed_labels)
-        rm_text_review._atomic_json(work / "正文自动质检.json", report)
-        counts = report["counts"]
-        text = f"正文核对 {report['verified']}/{report['positions']} 处，其中 {report['translated_positions']} 处为译文。"
-        if counts:
-            text += "、".join(f"{kind} {count}" for kind, count in counts.items()) + "。"
-        # A rejected cached translation may remain in the review table while the
-        # original text is still intact in the copy. Only file errors block play.
-        unreadable = {"缺少成品文件", "成品无法读取", "原游戏位置已变化", "检查期间成品已改变", "成品有外部修改"}
-        return text, report["translated_positions"] > 0 and not unreadable.intersection(counts)
-    except Exception as exc:
-        log(f"正文核对未完成：{type(exc).__name__}: {exc}")
-        return "正文核对未完成，仍可从复核正文检查。", False
-
-
-def fill_project_names(items, locations, eligible, prior_review):
-    """An explicit whole label is authoritative only for otherwise untranslated names."""
-    terms = local_qwen.local_terms(os.environ.get("HANHUA_GLOSSARY", ""))
-    if not terms:
-        return 0
-    import rm_text_review
-    protected = set()
-    if prior_review:
-        state = prior_review.state
-        protected.update(state["global_locks"])
-        protected.update(state["global_previous"])
-        protected.update(r.get("source") for r in state["overrides"].values())
-    filled = 0
-    for term in terms:
-        src, dst = term["source"], term["target"]
-        if src not in eligible or src in protected or items[src] or src == dst:
-            continue
-        rows = locations.get(src, [])
-        if not rows or not all(row.get("kind") in ("speaker", "terms", "system")
-                               or row.get("kind") == "db" and row.get("field") in ("name", "nickname")
-                               for row in rows):
-            continue
-        if rm_text_review.preserves_controls(src, dst) and local_qwen.translation_ok(src, dst):
-            items[src] = dst
-            filled += 1
-    return filled
-
-
 def read_old_trans(trans_path: Path) -> dict[str, str]:
     if not trans_path.is_file():
         return {}
@@ -644,26 +590,12 @@ def translate_one(
     reused = merge_old_trans(items, trans_path, keep_unextracted=resumed_output)
     if reused:
         log(f"沿用上次译文 {reused} 句。")
-    eligible = extracted_keys - (set(prior_review.state["kept"]) if prior_review else set())
-    names = fill_project_names(items, locations, eligible, prior_review) if engine == "local" else 0
-    templates = {}
-    stock_filled = 0
-    if engine == "local" and not resumed_output:
-        import rm_stock_text
-        terms = local_qwen.local_terms(os.environ.get("HANHUA_GLOSSARY", ""))
-        templates = rm_stock_text.suggestions(locations, terms)
-        if prior_review:
-            for key in (*prior_review.state["global_locks"], *prior_review.state["global_previous"]):
-                templates.pop(key, None)
-        for key, value in templates.items():
-            if key in eligible and not items.get(key):
-                items[key] = value
-                stock_filled += 1
     trans_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     (work / "locations.json").write_text(
         json.dumps({"count": len(extracted_keys), "locations": locations}, ensure_ascii=False),
         encoding="utf-8",
     )
+    eligible = extracted_keys - (set(prior_review.state["kept"]) if prior_review else set())
     pending = {key for key in eligible if not items.get(key) or items[key] == key}
     groups = {}
     if engine == "local" and pending and not resumed_output:
@@ -733,58 +665,33 @@ def translate_one(
             return 1
 
     trans = json.loads(trans_path.read_text(encoding="utf-8-sig"))
-    # Old tables may predate control-order validation. Preserve the user's table and
-    # let valid per-location decisions supersede a blocked global translation.
-    import rm_text_review
-    unsafe = {key for key, value in trans.items() if value and value != key
-              and not rm_text_review.preserves_controls(key, value)}
-    writable = {key: value for key, value in trans.items() if key not in unsafe}
     decisions = {}
     if groups:
+        import rm_text_review
         decisions = position_translation.initial(groups, trans, rm_text_review.validate_translation)
-    # Never rewrite an old table to rescue a broken control sequence. Use the
-    # same per-location first pass as context translations. Hand edits win.
-    corrected = unsafe & eligible & templates.keys()
-    for key in corrected:
-        for loc in locations[key]:
-            decisions[position_translation.game_key(key, loc)] = {
-                "origin": "rm_template", "base": trans[key], "translation": templates[key]}
     log("正在写回游戏文件…")
     local_qwen.emit("phase", "inject", message="正在写回游戏文件")
     if prior_review or decisions:
         current = rm_text_review.load(extract_root, dest, work)
-        initial = current.state.get("initial_context", {})
-        for key in list(initial):
-            if initial[key].get("origin") == "rm_template":
-                initial.pop(key)
         if decisions:
             current.state.setdefault("initial_context", {}).update(decisions)
             current.save()
-        elif prior_review and current.state != prior_review.state:
-            current.save()
-        if unsafe:
-            current.translations = {**writable, **{key: trans[key] for key in corrected}}
-            unsafe = {r["source"] for r in current.rows() if r["source"] in unsafe
-                      and not r["translation"] and r["status"] != "kept"}
         receipt = current.apply()
         filled = receipt["changed_keys"]
         written_locations = receipt["changed_locations"]
     else:
-        writeback = rm_embed.inject_game(dest_data, writable, return_receipt=True)
+        writeback = rm_embed.inject_game(dest_data, trans, return_receipt=True)
         filled = len(writeback.keys)
         written_locations = writeback.locations
-        rm_embed.sync_window_titles(extract_root, dest)
     local_qwen.emit("phase", "inject", message="正在写入已验证的游戏贴图")
     texture_receipt = apply_game_textures(dest, source_root=extract_root)
-    write_open_bat(dest)
-    text_review_message = publish_text_review(extract_root, dest, work, engine=engine)
+    review_message = review_game_ui(extract_root, dest, work) if engine == "local" else ""
     # The quality ledger distinguishes a model echo from an actually missing
     # response even though both intentionally remain retryable blank entries
     # in ManualTransFile.json.
     empty_after = sum(1 for key in eligible if not trans.get(key))
     unchanged = sum(1 for key in extracted_keys if trans.get(key) == key)
     invalid = 0
-    echoed_labels = set()
     if empty:
         try:
             quality = json.loads((work / "translation-quality.json").read_text(encoding="utf-8-sig"))
@@ -792,68 +699,33 @@ def translate_one(
                 row.get("source"): row.get("reason")
                 for row in quality.get("items", []) if isinstance(row, dict) and row.get("source") in extracted_keys
             }
-            echoed_labels = {src for src, reason in reasons.items() if reason == "echo"
-                             and translate_direct.ambiguous_label({"source": src, "reason": reason})}
+            historical_unchanged = sum(1 for key in extracted_keys if trans.get(key) == key)
             empty_after = sum(reason == "empty" for reason in reasons.values())
-            unchanged += sum(reason == "echo" for reason in reasons.values())
+            unchanged = historical_unchanged + sum(reason == "echo" for reason in reasons.values())
             invalid = sum(reason in ("invalid", "placeholder") for reason in reasons.values())
         except (OSError, ValueError, json.JSONDecodeError):
             pass
-    audit_message = review_message = ""
-    checked = None
-    if engine == "local" and not resumed_output:
-        local_qwen.emit("phase", "inject", message="正在核对中文副本中的正文、选项和术语。")
-        audit_message, checked = check_game_copy(extract_root, dest, work, echoed_labels)
-        review_message = review_game_ui(extract_root, dest, work, ready=checked)
-    written = f"已写入 {filled} 条译文，覆盖游戏中 {written_locations} 处。"
-    texture = texture_result_message(texture_receipt)
-    notes = []
-    if names:
-        notes.append(f"按本任务术语表填入 {names} 个名称。")
-    if stock_filled:
-        notes.append(f"沿用标准选项和提示 {stock_filled} 条。")
-    if corrected:
-        notes.append(f"{len(corrected)} 条旧译的变量不完整，在副本中使用匹配的标准提示，原译表未改。")
+    write_open_bat(dest)
+    text_review_message = publish_text_review(extract_root, dest, work, engine=engine)
+    result_message = (
+        f"已写入 {filled} 条译文，覆盖游戏中 {written_locations} 处。"
+        f"{texture_result_message(texture_receipt)}"
+        f"{review_message}{text_review_message}"
+    )
     if prior_review and current.state.get("unmatched"):
-        notes.append(f"{len(current.state['unmatched'])} 处旧改译无法确认位置，未自动套用。")
-    contextual = [d for d in decisions.values() if d.get("origin") != "rm_template"]
-    if contextual:
-        count = sum("translation" in d for d in contextual)
-        notes.append(f"结合语境初译 {count} 处。")
-        if count != len(contextual):
-            notes.append(f"{len(contextual) - count} 处沿用通用译文，请复核。")
+        result_message += f"{len(current.state['unmatched'])} 处旧改译无法确认位置，未自动套用。"
+    if decisions:
+        count = sum("translation" in d for d in decisions.values())
+        result_message += f"结合语境初译 {count} 处。"
+        if count != len(decisions):
+            result_message += f"{len(decisions) - count} 处沿用通用译文，请复核。"
     if unchanged:
-        notes.append(f"{unchanged} 条与原文相同。")
+        result_message += f"{unchanged} 条与原文相同。"
     if empty_after:
-        notes.append(f"{empty_after} 条未获得译文。")
+        result_message += f"{empty_after} 条未获得译文。"
     if invalid:
-        notes.append(f"{invalid} 条译文校验未通过，已保留待复核。")
-    if unsafe & extracted_keys:
-        notes.append(f"{len(unsafe & extracted_keys)} 条旧译文的控制码有变化，保留原文，旧译仍可复核。")
-    # CLI users need the path. The desktop already offers a launch button,
-    # a review action and a result folder. Emit a short status once, keeping
-    # the detailed counts in the log instead of repeating them on every surface.
-    terminal = written + audit_message + texture + review_message + text_review_message + "".join(notes)
-    if local_qwen.PROGRESS_JSONL and checked is not None:
-        if not checked:
-            terminal = "未能确认中文副本已正确写入。请打开结果目录核对。"
-        else:
-            terminal = written if written_locations else "已核对现有中文副本。"
-            if invalid or empty_after or (unsafe & extracted_keys):
-                terminal += "部分文字保留原文，可复核正文。"
-            elif "未完成" in review_message:
-                terminal += "贴图检查未完成，保留原图。"
-        log(audit_message)
-        if notes:
-            log("".join(notes))
-        if review_message:
-            log(review_message)
-        if texture and (getattr(texture_receipt, "eligible", 0) or getattr(texture_receipt, "custom_or_unknown", 0)):
-            log(texture)
-        if text_review_message.startswith("未生成"):
-            log(text_review_message)
-    elif not local_qwen.PROGRESS_JSONL:
-        log(terminal)
+        result_message += f"{invalid} 条译文校验未通过，已保留待复核。"
+    log(result_message)
     local_qwen.emit(
         "done",
         "inject",
@@ -862,13 +734,12 @@ def translate_one(
         empty=empty_after,
         image_pages=getattr(texture_receipt, "updated", 0),
         output=str(dest),
-        outcome="writeback_review" if checked is False else "writeback_complete",
-        message=terminal,
+        outcome="writeback_complete",
+        message=result_message,
     )
-    if not local_qwen.PROGRESS_JSONL and checked is not False:
-        log("")
-        log("可以玩了。打开：")
-        log(str(dest / "点我打开中文版.bat"))
+    log("")
+    log("可以玩了。打开：")
+    log(str(dest / "点我打开中文版.bat"))
     return 0
 
 

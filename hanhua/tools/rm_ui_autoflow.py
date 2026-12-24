@@ -160,7 +160,7 @@ def _glossary_mapping(path: Path | None) -> dict[str, str]:
             raw = ""
     else:
         raw = str(os.environ.get("HANHUA_GLOSSARY") or "")
-    return {item["source"]: item["target"] for item in local_qwen.local_terms(raw)}
+    return {item["source"]: item["target"] for item in local_qwen.glossary_terms(raw)}
 
 
 def run_review(

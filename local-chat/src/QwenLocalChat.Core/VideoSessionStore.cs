@@ -143,7 +143,6 @@ public sealed class VideoSessionStore(string path)
         Workflow = session.JobOverrides?.Workflow,
         QualityMode = session.JobOverrides?.QualityMode,
         AutomaticMedia = session.JobOverrides?.AutomaticMedia,
-        AutomaticDuration = session.JobOverrides?.AutomaticDuration,
     };
 
     private static VideoSession? ToSession(SessionDto dto)
@@ -169,7 +168,6 @@ public sealed class VideoSessionStore(string path)
                 Workflow = dto.Workflow,
                 QualityMode = dto.QualityMode,
                 AutomaticMedia = dto.AutomaticMedia,
-                AutomaticDuration = dto.AutomaticDuration,
             };
         }
 
@@ -328,6 +326,5 @@ public sealed class VideoSessionStore(string path)
         public VideoWorkflowTuning? Workflow { get; set; }
         public string? QualityMode { get; set; }
         public bool? AutomaticMedia { get; set; }
-        public bool? AutomaticDuration { get; set; }
     }
 }

@@ -129,8 +129,6 @@ var tests = new (string Name, Action Body)[]
     ("video-prompt-composes-extras-into-template-slots", VideoPromptComposesExtrasIntoTemplateSlots),
     ("video-prompt-promotes-user-shot-into-official-ir", VideoPromptPromotesUserShotIntoOfficialIr),
     ("video-prompt-compiles-shared-slots-and-duration", VideoPromptCompilesSharedSlotsAndDuration),
-    ("video-creation-request", VideoCreationTests.Run),
-    ("video-edit-request", VideoEditTests.Run),
     ("video-shot-frame-timing", VideoShotRegression.FrameTiming),
     ("video-shot-camera-subject", VideoShotRegression.CameraSubject),
     ("video-shot-preview-conflicts", VideoShotRegression.PreviewConflicts),
@@ -160,21 +158,6 @@ var tests = new (string Name, Action Body)[]
     ("chat-quote-remaining-terms", ChatReferenceSetTests.Continuation),
     ("chat-composition-preparation", ChatCompositionTests.Preparation),
     ("chat-composition-preparation-from-prompt", ChatCompositionTests.PreparationFromPrompt),
-    ("chat-everyday-clauses", EverydayReferenceTests.ReuseAcrossClauses),
-    ("chat-everyday-precision", EverydayReferenceTests.AvoidLooseMatches),
-    ("chat-everyday-materials", EverydayReferenceTests.MissingMaterials),
-    ("chat-everyday-choices", EverydayReferenceTests.ShortChoices),
-    ("chat-everyday-qualifiers", EverydayReferenceTests.Qualifiers),
-    ("chat-everyday-related", EverydayReferenceTests.RelatedTurn),
-    ("chat-everyday-same-purpose", EverydayReferenceTests.RecallOrAdapt),
-    ("chat-everyday-topic-boundaries", EverydayReferenceTests.TopicBoundaries),
-    ("chat-everyday-phrasing", EverydayReferenceTests.Phrasing),
-    ("chat-everyday-topics", EverydayReferenceTests.DifferentTopics),
-    ("chat-everyday-competing", EverydayReferenceTests.Competing),
-    ("chat-everyday-recall", EverydayReferenceTests.Recall),
-    ("chat-everyday-boundaries", EverydayReferenceTests.Boundaries),
-    ("chat-everyday-locality", EverydayReferenceTests.Locality),
-    ("chat-everyday-control", EverydayReferenceTests.NormalConversation),
     ("chat-auto-intent", ChatAutomaticTests.Intent),
     ("chat-auto-style", ChatAutomaticTests.Style),
     ("chat-auto-boundary", ChatAutomaticTests.Boundary),
@@ -239,9 +222,6 @@ var tests = new (string Name, Action Body)[]
     ("context-keeps-latest-20-rounds", ContextKeepsLatest20Rounds),
     ("context-removes-oldest-complete-round-for-budget", ContextRemovesOldestCompleteRoundForBudget),
     ("context-budget-dynamically-reserves-output", ContextBudgetDynamicallyReservesOutput),
-    ("chat-general-follow-up", ChatGeneralTests.FollowUp),
-    ("chat-general-history-counts", ChatGeneralTests.ManyRounds),
-    ("chat-general-cancel-fit", ChatGeneralTests.CancelFit),
     ("input-history-navigates-newest-first", InputHistoryNavigatesNewestFirst),
     ("input-history-restores-unsent-draft", InputHistoryRestoresUnsentDraft),
     ("input-history-clear-removes-navigation-records", InputHistoryClearRemovesNavigationRecords),
@@ -375,7 +355,6 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-progress-parses-jsonl-and-plain-lines", HanhuaProgressParsesJsonlAndPlainLines),
     ("hanhua-completion-uses-script-receipt-without-overclaiming", HanhuaCompletionUsesScriptReceiptWithoutOverclaiming),
     ("hanhua-progress-counter-only-log", HanhuaProgressCounterOnlyLog),
-    ("hanhua-game-progress-keeps-only-current-batch-and-warnings", HanhuaGameProgressLog),
     ("hanhua-progress-formats-elapsed-and-remaining-like-video", HanhuaProgressFormatsElapsedAndRemainingLikeVideo),
     ("hanhua-progress-keeps-book-total-when-retry-batch-is-smaller", HanhuaProgressKeepsBookTotalWhenRetryBatchIsSmaller),
     ("hanhua-progress-shows-only-reported-phase-counts", HanhuaProgressShowsOnlyReportedPhaseCounts),
@@ -388,11 +367,6 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-sessions-queue-when-the-running-slot-is-full", HanhuaSessionsQueueWhenTheRunningSlotIsFull),
     ("hanhua-session-store-roundtrip", HanhuaSessionStoreRoundtrip),
     ("hanhua-session-regressions-retain-results-and-queue", HanhuaSessionRegressionTests.Run),
-    ("hanhua-play-only-the-verified-game-copy", HanhuaGameCopyTests.Run),
-    ("hanhua-progress-survives-a-shared-reader", HanhuaPersistenceTests.BriefReader),
-    ("hanhua-recovered-eligibility-survives-history-pruning", HanhuaPersistenceTests.RecoverEligibility),
-    ("hanhua-client-keeps-running-if-progress-handler-fails", HanhuaPersistenceTests.ReportConsumerErrors),
-    ("hanhua-locked-history-never-overwrites-previous-jobs", HanhuaPersistenceTests.ProtectHistory),
     ("hanhua-single-image-to-saved-copy", HanhuaImageFileTests.SingleImageRoundTrip),
     ("hanhua-vision-only-on-local-selection", HanhuaVisionTests.ReviewUsesSelectedLocalVisionOnly),
     ("chat-delivery-preserves-failed-submission-without-overwriting-newer-draft", ChatDeliveryRegressionTests.Run),
@@ -6398,94 +6372,6 @@ static void HanhuaProgressCounterOnlyLog()
     Equal(true, HanhuaProgressStatus.IsCounterOnlyLog("  192 / 725 "), "structured progress counter");
     Equal(false, HanhuaProgressStatus.IsCounterOnlyLog("第 192/725 句写入失败"), "keep errors with counters");
     Equal(false, HanhuaProgressStatus.IsCounterOnlyLog("progress 192/725 翻译完成"), "keep meaningful phase details");
-}
-
-static void HanhuaGameProgressLog()
-{
-    const string final = "已处理 32/32，有效 1，待复核 0，同形短词 31";
-    var job = SampleHanhuaJob(HanhuaPhase.Translate, 32, 32) with
-    {
-        Kind = HanhuaKind.Game, Message = final + "，预计剩余 0 秒"
-    };
-    var elapsed = TimeSpan.FromSeconds(4);
-    var detail = HanhuaProgressStatus.FromJob(job, elapsed).DetailText;
-    Equal(final + "  已用时 00:00:04", detail, "translation is done, other stages still run");
-    var early = job with { Done = 16, Message = "已处理 16/32，有效 1，待复核 0，同形短词 15，预计剩余 14 秒" };
-    Equal(true, HanhuaProgressStatus.FromJob(early, elapsed).DetailText.Contains("翻译预计剩余 14 秒"),
-        "keep useful translation estimate");
-
-    List<string> lines = [];
-    void Show(string text) => HanhuaProgressStatus.AppendVisibleLog(lines, text, HanhuaKind.Game);
-    const string raw = "done filled=1 attention=31 total=743";
-    Show("已处理 8/32，有效 1，待复核 0，同形短词 7");
-    Show(early.Message!);
-    Show(job.Message!);
-    Show(raw);
-    Show("正在写回游戏文件…");
-    Show("正在写回游戏文件");
-    Equal(final + "|正在写回游戏文件", string.Join('|', lines), "one batch and one write phase");
-
-    lines.Clear();
-    Show("已处理 8/24，有效 8，待复核 0");
-    Show("第 9 句变量缺失");
-    Show("已处理 16/24，有效 15，待复核 1");
-    Show("已处理 24/24，有效 22，待复核 2，预计剩余 0 秒");
-    Show("done filled=22 attention=2 total=24");
-    Equal("已处理 8/24，有效 8，待复核 0|第 9 句变量缺失|已处理 24/24，有效 22，待复核 2",
-        string.Join('|', lines), "retain real warning and cumulative count");
-    Show("done filled=21 attention=3 total=24");
-    Equal(4, lines.Count, "mismatched summary is not redundant");
-    Show("已处理 1/5，有效 0，待复核 1");
-    Show("已处理 2/5，有效 2，待复核 0");
-    Show("已处理 1/5，有效 1，待复核 0");
-    Show("已处理 2/6，有效 2，待复核 0");
-    Show("已处理 3/6，有效 2，待复核 1，预计剩余 0 秒，缺少变量");
-    Equal(9, lines.Count, "keep restart, change of total, change of result and custom messages");
-    Show("正在本机识别第 1 张游戏贴图");
-    Show("正在本机识别第 2 张游戏贴图");
-    Show("正在本机识别第 3 张游戏贴图，文件读取失败");
-    Equal(11, lines.Count, "texture error stays next to last counter");
-    Equal("正在本机识别第 2 张游戏贴图", lines[^2], "only latest texture index");
-    lines.Clear();
-    foreach (var text in new[] { early.Message!, job.Message!, raw })
-        HanhuaProgressStatus.AppendVisibleLog(lines, text, HanhuaKind.Image);
-    Equal(3, lines.Count, "do not apply game log rules to image tasks");
-    Equal(job.Message, lines[1], "image text unchanged");
-    var scan = job with { Phase = HanhuaPhase.Inject, GameReady = true, Done = 0, Total = 0, Message = "正在本机识别第 1 张游戏贴图" };
-    var scanDetail = HanhuaProgressStatus.FromJob(scan, TimeSpan.FromSeconds(8)).DetailText;
-    Equal("已用时 00:00:08", scanDetail, "scan duration is not inferred by counting the previous stages");
-    var copy = scan with { GameReady = null, Phase = HanhuaPhase.Extract, Done = 0, Total = 0 };
-    Equal("已用时 00:00:08", HanhuaProgressStatus.FromJob(copy, TimeSpan.FromSeconds(8)).DetailText,
-        "extraction speed cannot predict the length of translation");
-    HanhuaLaunch Worker(params string[] args) => new("python", args, ".", new Dictionary<string, string>());
-    Equal(true, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "tools/one_click_rm.py", "--local", "--progress-jsonl", "dir")), "paired local worker");
-    Equal(true, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "one_click_rm.py", "--progress-jsonl", "dir")), "paired cloud worker");
-    Equal(false, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "one_click_rm.py", "dir")), "plain worker");
-    Equal(false, HanhuaProgressStatus.UsesRpgProgress(Worker("-u", "one_click_game_text.py", "--progress-jsonl", "one_click_rm.py")), "other game worker");
-    foreach (var text in new[] { new string('=', 60), "data: data", @"data: www\data", "复制完成。", "正在抽文本…",
-        "联接媒体目录: img", "联接媒体目录: Audio", "翻译走填字口 127.0.0.1:7770。先开 Local AI，不要同时开 MiniMax H3。",
-        "开始翻译 456 句，可以去干别的，别关这个窗口。", "translate 456/743 empty keys engine=local model=sakura-galtransl-7b-v3-7",
-        $"中文副本: {Path.GetFullPath("My Game-cn")}" })
-        Equal(true, HanhuaProgressStatus.RpgWorkerMessage(text) is null, "console only: " + text);
-    foreach (var text in new[] { "联接失败，改为复制 img: access denied", "复制完成。请检查未写入的文件。",
-        "原版: 路径无效", "translate 456/743 empty keys engine=local model=foo failed", "联接媒体目录: audio 文件读取失败",
-        "batch failed, trying one by one: Timeout", "未能生成复核入口：权限不足" })
-        Equal(text, HanhuaProgressStatus.RpgWorkerMessage(text), "retain diagnostics");
-    Equal("批量回复的句数不符，正在逐条重试。", HanhuaProgressStatus.RpgWorkerMessage(
-        "batch failed, trying one by one: GaltranslLineCountError: unexpected galtransl reply length"), "explain known retry");
-    lines.Clear();
-    const string receipt = "已写入 714 条译文，覆盖游戏中 919 处。";
-    const string index = @"贴图复核页：D:\work\demo\ui-review\0ea6995543fb429c9ec3cfef0bbc2c4b\index.html";
-    const string link = "扫描贴图 23 张，候选 8 张。可在中文副本中双击「复核游戏贴图」校对或撤销。";
-    Show(index);
-    Show("未能生成复核入口：权限不足");
-    Equal(index, lines[0], "keep path when a link is unavailable");
-    lines.Clear();
-    Show(index);
-    Show(receipt);
-    Show(link);
-    Show(receipt);
-    Equal(link + "|" + receipt, string.Join('|', lines), "cross-stream receipt and successful shortcut");
 }
 
 static void HanhuaProgressFormatsElapsedAndRemainingLikeVideo()

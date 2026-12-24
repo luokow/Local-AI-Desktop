@@ -68,15 +68,12 @@ public sealed class MarkdownPresenter : Grid
         SizeChanged += (_, _) => FitTableViewports();
     }
 
-    internal event Action<MarkdownPresenter, RichTextBlock>? PassageChanged;
-
     private void WatchSelection(RichTextBlock block)
     {
         block.SelectionChanged += (_, _) =>
         {
-            if (DataContext is not TranscriptEntry entry || entry.Text != Text) return;
-            entry.SelectedExcerpt = string.IsNullOrWhiteSpace(block.SelectedText) ? null : block.SelectedText;
-            PassageChanged?.Invoke(this, block);
+            if (DataContext is TranscriptEntry entry && entry.Text == Text)
+                entry.SelectedExcerpt = string.IsNullOrWhiteSpace(block.SelectedText) ? null : block.SelectedText;
         };
     }
 

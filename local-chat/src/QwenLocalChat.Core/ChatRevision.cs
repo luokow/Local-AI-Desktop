@@ -145,34 +145,18 @@ public sealed partial class ConversationSessionWorkspace
     }
 
     public bool UndoRevision(ConversationSession session, string revisionId)
-        => UndoRevisions(session, [revisionId]);
-
-    // A save can update several replies. Validate the entire set before
-    // touching the first row, including changes made in another editor.
-    public bool UndoRevisions(ConversationSession session, IReadOnlyList<string> ids)
     {
-        if (ids.Count == 0 || !_sessions.Contains(session)) return false;
-        var turns = new HashSet<string>();
-        var ready = new List<(ChatRevision Edit, int History, int Transcript)>();
-        foreach (var id in ids)
-        {
-            var edit = session.Revisions.LastOrDefault(r => r.Id == id);
-            if (edit is null || !turns.Add(edit.TurnId) ||
-                session.Revisions.Last(r => r.TurnId == edit.TurnId) != edit) return false;
-            var (h,t) = Locate(session,edit.TurnId);
-            if (h < 0 || ChatRevision.Hash(session.History[h].Content) != edit.AfterHash) return false;
-            ready.Add((edit,h,t));
-        }
-        foreach (var (edit,h,t) in ready)
-        {
-            session.History[h] = session.History[h] with { Content = edit.Before };
-            session.Transcript[t] = session.Transcript[t] with { Text = edit.Before };
-            if (h == session.History.Count - 1) session.LastFinishReason = edit.Finish;
-            session.Revisions.Remove(edit);
-            // A separately corrected or re-enabled instruction has its own intent.
-            if (edit.RuleId is not null) _chatRules.RemoveAll(r => r.Id == edit.RuleId && r.Revision == 1
-                && r.SourceSession == session.Id && r.SourceTurn == edit.TurnId);
-        }
+        var edit = session.Revisions.LastOrDefault(r => r.Id == revisionId);
+        if (edit is null || !_sessions.Contains(session) || session.Revisions.Last(r => r.TurnId == edit.TurnId) != edit) return false;
+        var (h,t) = Locate(session,edit.TurnId);
+        if (h < 0 || ChatRevision.Hash(session.History[h].Content) != edit.AfterHash) return false;
+        session.History[h] = session.History[h] with { Content = edit.Before };
+        session.Transcript[t] = session.Transcript[t] with { Text = edit.Before };
+        if (h == session.History.Count - 1) session.LastFinishReason = edit.Finish;
+        session.Revisions.Remove(edit);
+        // A separately corrected or re-enabled instruction has its own intent.
+        if (edit.RuleId is not null) _chatRules.RemoveAll(r => r.Id == edit.RuleId && r.Revision == 1
+            && r.SourceSession == session.Id && r.SourceTurn == edit.TurnId);
         session.UpdatedAt = DateTimeOffset.Now;
         ApplySort();
         return true;

@@ -54,51 +54,10 @@ public sealed partial class VideoGenerationPanel
         if (change.Trimmed) parts.Add(Pick("截取片段", "Trimmed"));
         if (change.Cropped) parts.Add(Pick("裁剪画面", "Cropped"));
         if (change.Mute) parts.Add(Pick("静音", "Muted"));
-        if (change.Retimed) parts.Add($"{change.Speed:0.##}×");
-        if (change.Stabilize) parts.Add(Pick("画面防抖", "Stabilized"));
-        if (change.ReplacesAudio) parts.Add(Pick("替换原声", "Replaced audio"));
         return string.Join(" · ", parts);
     }
 
-    private async Task<(VideoClipVersion, string)> SaveSilentOutputAsync(
-        VideoSession session, VideoClipVersion source, string root, CancellationToken token)
-    {
-        // H3 may include AAC even when prompted for silence. Keep the generated
-        // file and its recipe intact, and verify a lossless video-only copy.
-        var fallback = Pick(" · 未能静音，已保留原片", " · Could not mute. Original kept.");
-        if (_sessionStore is null) return (source, fallback);
-        string? pending = null;
-        try
-        {
-            SetRunningVideoStatus(Pick("正在另存静音版…", "Saving a silent copy…"));
-            var folder = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!, "video-clips");
-            Directory.CreateDirectory(folder);
-            pending = Path.Combine(folder, $"silent-{Guid.NewGuid():N}.mp4");
-            var change = new VideoClipChanges(Mute: true);
-            var result = await new VideoClipProcessor(root).ExportAsync(source, pending, change, token);
-            if (result.HasAudio) return (source, fallback);
-            var hash = await CheckOutputAsync(pending);
-            if (_detaching || token.IsCancellationRequested || _sessions.Find(session.Id) != session) return (source, fallback);
-            var child = session.RecordEdit(source, pending, hash,
-                new(source.Id, change, result.Width, result.Height, result.DurationSeconds, false));
-            if (child is null) return (source, fallback);
-            pending = null;
-            return (child, Pick(" · 已静音，原片已保留", " · Muted. Original kept."));
-        }
-        catch (InvalidDataException ex) when (ex.Message == "no-audio")
-        {
-            return (source, Pick(" · 原片无音轨", " · No audio track."));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { return (source, fallback); }
-        finally
-        {
-            if (pending is not null)
-                try { File.Delete(pending); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-    }
-
-    private async Task OperateOnClipAsync(ClipAction action, VideoEditPlan? plan = null)
+    private async Task OperateOnClipAsync(ClipAction action)
     {
         if (_checkingVersion || _clipOperation is not null || _detaching || _preparingTake || IsActiveSessionGenerating
             || IsActiveSessionQueued || _sessionStore is null || _sessions.Sessions.Count == 0) return;
@@ -117,21 +76,19 @@ public sealed partial class VideoGenerationPanel
         {
             var player = VideoPreview.MediaPlayer;
             player?.Pause();
-            var position = plan?.ContinuationSeconds is { } seconds
-                ? TimeSpan.FromSeconds(seconds) : player?.PlaybackSession.Position ?? TimeSpan.Zero;
-            var draftAtStart = ComposerText;
+            var position = player?.PlaybackSession.Position ?? TimeSpan.Zero;
             FlushActiveDraft();
             RefreshVersionActions();
             StartVideoButton.IsEnabled = false;
-            ShowVersionMessage(plan?.IsLocalExport == true ? Pick("正在另存新版本…", "Saving a new version…") : action == ClipAction.Mute
+            ShowVersionMessage(action == ClipAction.Mute
                 ? Pick("正在另存静音版…", "Saving silent copy…")
                 : Pick("正在提取当前画面…", "Reading the current frame…"));
             var processor = new VideoClipProcessor(profile.Service.ComfyUiRoot);
             var folder = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!, "video-clips");
             Directory.CreateDirectory(folder);
             var key = Guid.NewGuid().ToString("N");
-            var change = plan?.Changes ?? new VideoClipChanges(Mute: true);
-            if (action != ClipAction.Mute && plan?.IsLocalExport != true)
+            var change = new VideoClipChanges(Mute: true);
+            if (action != ClipAction.Mute)
             {
                 pendingImage = Path.Combine(folder, $"frame-{key}.png");
                 var info = await processor.FrameAsync(version, pendingImage, position, operation.Token);
@@ -140,19 +97,16 @@ public sealed partial class VideoGenerationPanel
                 if (action == ClipAction.Continue)
                 {
                     var sha = await VideoVersionFiles.DigestAsync(pendingImage, operation.Token);
-                    if (!Current() || ComposerText != draftAtStart) return;
+                    if (!Current()) return;
                     FlushActiveDraft();
                     var frame = new VideoContinuation(pendingImage, sha, info.FrameSeconds, info.FrameIndex);
                     if (!session.ContinueFrom(version, frame)) return;
-                    if (plan?.RegenerationPrompt is { Length: > 0 } next) session.DraftPrompt = next;
                     pendingImage = null;
                     PersistSessions();
                     await ApplySessionToUiAsync(session, preservePreview: true);
                     if (!Current()) return;
                     var take = TakeLabel(session.Versions.ToList().IndexOf(version) + 1);
-                    ShowVersionMessage(plan?.RegenerationPrompt is { Length: > 0 }
-                        ? Pick($"已从{take} {info.FrameSeconds:0.###} 秒准备接拍，点生成即可。原片保留。", $"Ready to continue {take} from {info.FrameSeconds:0.###} s. Generate when ready. Original kept.")
-                        : IsEnglish
+                    ShowVersionMessage(IsEnglish
                         ? $"Next shot starts at {info.FrameSeconds:0.###} s of {take}. Describe what happens next."
                         : $"已取{take} {info.FrameSeconds:0.###} 秒的画面作首帧。写下接下来要拍什么。");
                     VideoPromptInput.Focus(FocusState.Programmatic);
@@ -171,7 +125,7 @@ public sealed partial class VideoGenerationPanel
                 ShowVersionMessage(Pick("正在另存剪辑版…", "Saving edited copy…"));
             }
 
-            pendingClip = Path.Combine(folder, $"{(change.Mute && !change.Trimmed && !change.Cropped && !change.Retimed ? "silent" : "edit")}-{key}.mp4");
+            pendingClip = Path.Combine(folder, $"{(change.Trimmed || change.Cropped ? "edit" : "silent")}-{key}.mp4");
             var result = await processor.ExportAsync(version, pendingClip, change, operation.Token);
             var hash = await CheckOutputAsync(pendingClip);
             operation.Token.ThrowIfCancellationRequested();
@@ -204,7 +158,6 @@ public sealed partial class VideoGenerationPanel
                 "source-changed" => Pick("成片与原记录不符。请先找回原片。", "The clip has changed. Restore the original first."),
                 "no-audio" => Pick("这版已经没有声音，无需另存。", "This clip has no audio track. No copy needed."),
                 "bad-range" => Pick("所选时段没有完整画面，请扩大范围。", "No frame in this interval. Extend the selection."),
-                "no-motion" or "no-stabilization" or "unstable-reference" => Pick("没找到可靠的背景参照，已保留原片。", "No reliable background reference. Original kept."),
                 "no-runtime" => Pick("请检查视频模型目录中的 Python 和 PyAV。原片已保留。", "Check Python and PyAV in the video model folder. Original kept."),
                 _ => Pick("未完成处理，原片已保留。", "Could not finish. Original kept. ") + error.Message,
             });

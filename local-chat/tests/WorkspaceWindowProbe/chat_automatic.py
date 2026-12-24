@@ -284,15 +284,15 @@ def only_ambiguous(exe):
                 named("C","送达时间",right,"已记下。"), named("D","送达时间",wrong,"好。")]
     with fixture(exe,configure) as (c,root,doc,req):
         c.click("SendButton")
-        from chat_everyday import two_options
-        two_options(c,[right,wrong])
-        assert not req.exists()
+        assert read(c,"ChatReferenceQuery")=="送达时间"
+        assert not req.exists() and not c.req("dialog-primary-enabled")["enabled"]
         choose(c,"cancel")
         assert read(c,"MessageInput")==prompt and not find(run.get(doc)).get("draftReference")
         c.click("SendButton")
-        option=two_options(c,[right,wrong])
+        c.select("ChatReferenceMatches","C:0")
+        read(c,"ChatReferenceText",right)
         (root/"reply-to-chat").touch()
-        c.click(option)
+        choose(c)
         heard=no_question(c,req)[-1]["content"]
         assert all(s in heard for s in (right,sample,"只借写法","采用结论")) and wrong not in heard
         wait_json(doc,lambda d:len(find(d)["history"])==2)
@@ -363,11 +363,6 @@ def plain(exe):
 
 CASES = dict(tentative_change=tentative_change,ambiguous_next=ambiguous_next,natural=natural,edit_source=edit_source,only_ambiguous=only_ambiguous,conflict_only=conflict_only,
              plain=plain,local_links=local_links, manuscript=manuscript, combined=combined, single=single, passage=passage, typo=typo, resume=resume)
-
-from chat_everyday import CASES as EVERYDAY_CASES
-CASES.update(EVERYDAY_CASES)
-from chat_general import CASES as GENERAL_CASES
-CASES.update(GENERAL_CASES)
 
 if __name__=="__main__":
     run_cases(CASES)

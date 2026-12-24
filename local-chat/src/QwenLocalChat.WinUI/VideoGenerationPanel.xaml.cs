@@ -386,37 +386,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         await StartNextQueuedAsync();
     }
 
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _historyRetry;
-    private int _historyRetryStep;
-
     private void PersistSessions()
     {
-        _historyRetry?.Stop();
-        _historyRetryStep = 0;
-        SaveCurrentHistory();
-    }
-
-    private void SaveCurrentHistory()
-    {
         try { _sessionStore?.Save(_sessions); }
-        catch (Exception error) when (!_detaching && _historyRetryStep < 3 &&
-            error is IOException or UnauthorizedAccessException && (error.HResult & 0xffff) is 5 or 32 or 33)
-        {
-            // Another reader can briefly prevent Windows from replacing the file.
-            // Retry only sharing/access errors, on the UI queue and from live data.
-            // A newer change supersedes the pending write. Never restore an old snapshot.
-            if (_historyRetry is null)
-            {
-                _historyRetry = DispatcherQueue.CreateTimer();
-                _historyRetry.IsRepeating = false;
-                _historyRetry.Tick += (_, _) => { if (!_detaching) SaveCurrentHistory(); };
-            }
-            _historyRetry.Interval = TimeSpan.FromMilliseconds(_historyRetryStep++ switch
-            {
-                0 => 150, 1 => 450, _ => 1000
-            });
-            _historyRetry.Start();
-        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             // The output may still be on disk. Don't misreport a history write failure as failed inference.
@@ -430,7 +402,6 @@ public sealed partial class VideoGenerationPanel : UserControl
         UpdatePromptLayout();
         UpdateMentionPopup();
         if (_applyingSession) return;
-        RememberComposerChange();
         ScheduleDraftPersist();
     }
 
@@ -480,13 +451,6 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (_sessions.Sessions.Count > 0 && session.Id != _sessions.Active.Id)
             return;
 
-        // A request about the playing take must never replace an independent creation draft.
-        if (DescribeEdit(ComposerText) is not null)
-        {
-            session.DraftPrompt = TextBeforeEdit(session);
-            return;
-        }
-
         var viewingRunning = _runningSessionId == session.Id;
         RememberShotSources();
         session.PromptTagSources = new(_shotSources, StringComparer.Ordinal);
@@ -524,7 +488,6 @@ public sealed partial class VideoGenerationPanel : UserControl
         try
         {
         VideoPromptInput.Text = session.DraftPrompt ?? string.Empty;
-        ResetComposerHistory(session);
         _appliedTemplate = session.DraftTemplate;
         _appliedTemplateTitle = CanonicalTemplateTitle(session.DraftTemplateTitle);
         _assembledOverride = session.AssembledOverride;
@@ -686,12 +649,6 @@ public sealed partial class VideoGenerationPanel : UserControl
             ? GetResumableCheckpointForActiveSession()
             : null;
         var resuming = resumeCheckpoint is { CanResume: true };
-        if (_preparingTake || _checkingVersion || _clipOperation is not null || _detaching || _resolvingShot) return;
-        if (!resuming && DescribeEdit(ComposerText) is { } edit)
-        {
-            await ExecuteEditAsync(edit);
-            return;
-        }
         if (!resuming)
         {
             RefreshAudioSources();
@@ -700,18 +657,8 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (!resuming)
         {
             var sessionId = ActiveSession.Id;
-            var input = AuthoredTags;
-            var inputs = InspectionKey(CreationPaths());
-            _resolvingShot = true;
-            StartVideoButton.IsEnabled = false;
-            try { await UpdateAutomaticParametersAsync(); }
-            finally
-            {
-                _resolvingShot = false;
-                if (!_detaching) StartVideoButton.IsEnabled = _clipOperation is null && !_preparingTake;
-            }
-            if (_detaching || !IsViewingSession(sessionId) || input != AuthoredTags || _clipOperation != null
-                || inputs != InspectionKey(CreationPaths()) || DescribeEdit(ComposerText) is not null) return;
+            await UpdateAutomaticParametersAsync();
+            if (!IsViewingSession(sessionId) || _detaching) return;
         }
         var shot = resuming ? null : DescribeShot();
         var prompt = shot?.Prompt ?? resumeCheckpoint!.Prompt;
@@ -827,7 +774,6 @@ public sealed partial class VideoGenerationPanel : UserControl
             if (_prepareForVideoAsync is not null) await _prepareForVideoAsync(_jobCts!.Token);
 
             EnsureClients();
-            var processorRoot = CurrentProfile.Service.ComfyUiRoot;
             if (attachPromptId is null && request.Origin is { } queued &&
                 (queued.ProfileId != CurrentProfile.Id || (queued.WorkflowSha256 is { } sha &&
                 !string.Equals(sha, VideoGenerationCheckpointStore.ComputeWorkflowSha256(_client!.WorkflowPath), StringComparison.OrdinalIgnoreCase))))
@@ -866,21 +812,11 @@ public sealed partial class VideoGenerationPanel : UserControl
                 var digest = await CheckOutputAsync(output);
                 _jobCts.Token.ThrowIfCancellationRequested();
                 if (_sessions.Find(jobSessionId) is not { } owner) return;
-                var firstCompletion = owner.Versions.All(v => v.PromptId != _job.PromptId);
                 var clip = owner.RecordOutput(_runningRequest ?? request, _job.PromptId, output, digest);
-                var audioNote = "";
-                if (firstCompletion && VideoPromptComposer.Inspect(request.Prompt).RequiresSilentOutput)
-                {
-                    PersistSessions();
-                    (clip, audioNote) = await SaveSilentOutputAsync(owner, clip, processorRoot, _jobCts.Token);
-                    if (_detaching || _sessions.Find(jobSessionId) != owner) return;
-                    output = clip.OutputPath;
-                }
                 viewing = IsViewingSession(jobSessionId);
                 var status = UiLanguage.IsEnglish
                     ? $"Generation complete  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}"
                     : $"生成完成  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}";
-                status += audioNote;
                 BindJobResult(jobSessionId, owner.LastOutputPath, status, null, request.Prompt);
                 if (viewing && owner.SelectedVersionId == clip.Id)
                 {
@@ -996,13 +932,13 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         if (!_drainQueue || !VideoJobSlotPolicy.CanStart(HasRunningJob ? 1 : 0)) return;
         var next = _queue.Dequeue();
-        // Keep the queued job on disk until ExecuteJobAsync records it as running.
-        // Even a UI refresh must not persist the gap between these two states.
-        ApplyQueueStatuses(persistRuntime: next is null);
-        if (next is not null) await ExecuteJobAsync(next);
+        ApplyQueueStatuses();
+        PersistRuntime();
+        if (next is null) return;
+        await ExecuteJobAsync(next);
     }
 
-    private void ApplyQueueStatuses(bool persistRuntime = true)
+    private void ApplyQueueStatuses()
     {
         foreach (var item in _queue.Items)
         {
@@ -1019,7 +955,7 @@ public sealed partial class VideoGenerationPanel : UserControl
                 VideoJobStatus.Text = status;
         }
         PersistSessions();
-        if (persistRuntime) PersistRuntime();
+        PersistRuntime();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
         RefreshGeneratingUi();
     }
@@ -1730,8 +1666,6 @@ public sealed partial class VideoGenerationPanel : UserControl
         CancelTrackProbe();
         _trackKey = "";
         _shotTimer?.Stop();
-        _historyRetry?.Stop();
-        StopCreationInspection();
         FlushActiveDraft();
         if (detachRunningWork)
             PersistRuntime(clearPromptId: stopModel);
@@ -1841,7 +1775,6 @@ public sealed partial class VideoGenerationPanel : UserControl
             QualityMode = _qualityMode,
             Workflow = _activeWorkflow,
             AutomaticMedia = _automaticMedia ? true : null,
-            AutomaticDuration = _automaticDuration,
             Width = SettingsNumberInput.Whole(VideoJobWidthBox.Text, VideoJobWidthBox.Value),
             Height = SettingsNumberInput.Whole(VideoJobHeightBox.Text, VideoJobHeightBox.Value),
             DurationSeconds = SettingsNumberInput.Whole(VideoJobDurationBox.Text, VideoJobDurationBox.Value),
@@ -1966,7 +1899,6 @@ public sealed partial class VideoGenerationPanel : UserControl
     private void VideoJobParameter_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
         if (_populatingJobParameters) return;
-        if (sender == VideoJobDurationBox) _automaticDuration = false;
         if (sender == VideoJobWidthBox || sender == VideoJobHeightBox || sender == VideoJobStepsBox) _qualityMode = VideoQuality.Manual;
         MarkJobParametersEdited();
     }
@@ -1999,7 +1931,6 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (_sessions.Sessions.Count == 0 || _applyingSession) return;
         CaptureIntoSession(ActiveSession);
         PersistSessions();
-        ScheduleShotPreview();
     }
 
     private void UpdateExtremeRealismLoraUi()
@@ -2288,14 +2219,11 @@ public sealed partial class VideoGenerationPanel : UserControl
             throw new InvalidDataException(InvalidOutput);
         _mediaWidth = properties.Width;
         _mediaHeight = properties.Height;
-        _clipSeconds = properties.Duration.TotalSeconds;
         UpdateVideoPreviewLayout();
         VideoPreview.Source = MediaSource.CreateFromStorageFile(file);
         VideoPreviewFrame.Visibility = Visibility.Visible;
         VideoPreview.Visibility = Visibility.Visible;
         _previewOutputPath = output;
-        UpdatePromptModeHints();
-        ScheduleShotPreview();
         UpdateVideoResultPresentation();
         UpdateVideoIntroductionVisibility();
         UpdateOpenOutputButtonState();
@@ -2324,7 +2252,6 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoPreviewFrame.Visibility = Visibility.Collapsed;
         VideoResultSummary.Visibility = Visibility.Collapsed;
         _previewOutputPath = null;
-        _clipSeconds = 0;
         _mediaWidth = 0;
         _mediaHeight = 0;
         UpdateVideoIntroductionVisibility();
@@ -2746,9 +2673,7 @@ public sealed partial class VideoGenerationPanel : UserControl
 
     private void UpdatePromptModeHints()
     {
-        VideoPromptInput.PlaceholderText = _previewOutputPath is not null
-            ? UiLanguage.Pick("描述新镜头，或直接说怎么改这版，例如「只保留前三秒」", "Describe a new shot or edit this take, e.g. “Keep the first 3 seconds”.")
-            : PromptPlaceholder(_conditioningMode);
+        VideoPromptInput.PlaceholderText = PromptPlaceholder(_conditioningMode);
         var tagHint = VideoMediaCapabilities.IsReferenceFamily(_conditioningMode)
             ? CurrentReferenceHint()
             : PromptTagHint(_conditioningMode);

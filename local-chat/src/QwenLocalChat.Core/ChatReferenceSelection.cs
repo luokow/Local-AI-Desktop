@@ -33,7 +33,7 @@ public static partial class ChatReferenceSearch
     public static ChatReference? ForRequest(ChatReference? draft,string request)
     {
         if (draft is not { Count:1, InferPurpose:true }) return draft;
-        var purpose = RequestedUse(Purpose(request),request,null);
+        var purpose = Purpose(request);
         return purpose is null ? draft : draft with { Purpose=purpose };
     }
 
@@ -59,17 +59,20 @@ public static partial class ChatReferenceSearch
         return ChatReference.Combine(saved.Parts().Where(Keep));
     }
 
-    // Recognition may use a partial topic, but selection always requires a unique
-    // eligible chat and unambiguous visible evidence, independent of result order.
+    /// <summary>Only auto-select an explicitly named, unique local conversation.
+    /// Title fragments and body matches are useful in the picker, never an identity.
+    /// A tie, a stale answer or a possible omission is a reason to show that source.</summary>
     public static ChatReference? Automatic(ConversationSession owner, IEnumerable<ConversationSession> sessions,
         ChatReferenceIntent intent)
     {
-        var candidates = SourceSessions(owner,sessions,intent).Take(2).ToArray();
+        var candidates = sessions.Where(s => s.Id != owner.Id && !s.IsDefaultTitle
+            && s.Title.Trim().Equals(intent.Query,StringComparison.OrdinalIgnoreCase)
+            && s.Project.Equals(owner.Project,StringComparison.OrdinalIgnoreCase)
+            && s.Transcript.Any(t=>TranscriptPresentationPolicy.CanCopy(t.Label))).Take(2).ToArray();
         if (candidates.Length!=1) return null;
         var chat=candidates[0];
         var rows=chat.Transcript.Select((t,i)=>(Turn:t,Row:i,Text:t.Text.Trim()))
-            .Where(r => (intent.RelevantRows is null || intent.RelevantRows.Contains((chat.Id,r.Row))) &&
-                TranscriptPresentationPolicy.CanCopy(r.Turn.Label) && r.Text.Length>0
+            .Where(r => TranscriptPresentationPolicy.CanCopy(r.Turn.Label) && r.Text.Length>0
                 && !Acknowledgement.IsMatch(r.Text)).ToArray();
         var authors=rows.Where(r=>TranscriptPresentationPolicy.CanEdit(r.Turn.Label) && !IsRequest(r.Text)).ToArray();
         var replies=rows.Where(r=>TranscriptPresentationPolicy.IsAssistant(r.Turn.Label)).ToArray();
@@ -134,47 +137,6 @@ public static partial class ChatReferenceSearch
             return null;
         var excerpt=ChatReference.From(chat,found.Row,found.Text,intent.Purpose) with { MatchedQuery=intent.Query };
         return excerpt;
-    }
-
-    // Keep the initial choices and the no-result check on the same boundary
-    // as automatic resolution. A manually edited query is handled separately.
-    public static IReadOnlyList<ChatReferenceHit> Choices(ConversationSession owner,
-        IEnumerable<ConversationSession> sessions, ChatReferenceIntent intent)
-    {
-        var scope = Eligible(owner, sessions);
-        var query = intent.Query;
-        if (intent.CandidateIds is { } ids)
-        {
-            scope = scope.Where(s => ids.Contains(s.Id));
-            query = "";
-        }
-        var hits = Find(scope, query, intent.Purpose);
-        return hits.Where(hit => !Acknowledgement.IsMatch(hit.Turn.Text.Trim()) &&
-            (intent.RelevantRows is null || intent.RelevantRows.Contains((hit.Session.Id,hit.Row)))).ToArray();
-    }
-
-    private static IEnumerable<ConversationSession> SourceSessions(ConversationSession owner,
-        IEnumerable<ConversationSession> sessions, ChatReferenceIntent intent)
-        => Eligible(owner, sessions).Where(s => intent.CandidateIds is { } ids
-            ? ids.Contains(s.Id) : s.Title.Trim().Equals(intent.Query,StringComparison.OrdinalIgnoreCase))
-            .Where(s=>s.Transcript.Any(t=>TranscriptPresentationPolicy.CanCopy(t.Label)));
-
-    // Only the identity of the chat is uncertain. An option must be safe,
-    // short and complete enough to select as printed, without a hidden tail.
-    public static IReadOnlyList<ChatReference> ShortChoices(ConversationSession owner,
-        IEnumerable<ConversationSession> sessions, ChatReferenceIntent intent)
-    {
-        var candidates = SourceSessions(owner,sessions,intent).Take(3).ToArray();
-        if (candidates.Length != 2) return [];
-        var options = new List<ChatReference>();
-        foreach (var chat in candidates)
-        {
-            var item = Automatic(owner,[chat],intent);
-            if (item is not { Count:1, Retained:null } || item.Excerpt.Length > 132 ||
-                item.Excerpt.Count(ch=>ch=='\n') > 2 || NeedsReview(item,[chat],"")) return [];
-            options.Add(item);
-        }
-        return options[0].Excerpt == options[1].Excerpt ? [] : options;
     }
 
     public static IReadOnlySet<int> ReviewIndices(ChatReference reference, IEnumerable<ConversationSession> sessions,

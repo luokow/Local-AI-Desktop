@@ -74,14 +74,6 @@ class ImageWindow:
         canvas.bind("<ButtonPress-2>",lambda e:canvas.scan_mark(e.x,e.y))
         canvas.bind("<B2-Motion>",lambda e:canvas.scan_dragto(e.x,e.y,gain=1))
         ttk.Label(left,textvariable=self.detail,width=1,foreground=c["muted"]).grid(row=3,column=0,sticky="ew",pady=(5,0))
-        actions=ttk.Frame(left)
-        actions.grid(row=4,column=0,columnspan=2,sticky="ew",pady=(5,0))
-        self.region_button=ttk.Button(actions,text="补文字框",command=self.region)
-        self.adjust_button=ttk.Button(actions,text="调整手框",command=lambda:self.region(adjust=True))
-        self.style_button=ttk.Button(actions,text="样式复用",command=self.styles)
-        self.quality_button=ttk.Button(actions,text="批量质检",command=self.inspect_quality)
-        for button in (self.region_button,self.adjust_button,self.style_button,self.quality_button):
-            button.pack(side="left",padx=(0,5))
         right=ttk.Frame(body)
         right.grid(row=1,column=1,sticky="nsew")
         right.columnconfigure(0,weight=1)
@@ -90,7 +82,7 @@ class ImageWindow:
         list_area=ttk.Frame(right)
         list_area.grid(row=1,column=0,sticky="nsew")
         self.tree=tree=ttk.Treeview(list_area,columns=("idx","src","dst","status"),height=3,show="headings",selectmode="browse")
-        for key,title,width in [("idx","#",46),("src","原文",108),("dst","译文",108),("status","状态",87)]:
+        for key,title,width in [("idx","#",32),("src","原文",115),("dst","译文",115),("status","状态",87)]:
             tree.heading(key,text=title,anchor="w")
             tree.column(key,width=width,minwidth=28,stretch=key in ("src","dst"))
         sb=ttk.Scrollbar(list_area,orient="vertical",command=tree.yview)
@@ -149,7 +141,7 @@ class ImageWindow:
             self.groups[row["file"]].append(row)
         pending={p for p in self.groups if self.state.pending(p)}
         problems={p for p,rows in self.groups.items() if self.state.pages[p]["problems"] or any(r["warnings"] for r in rows)}
-        changed={p for p,rows in self.groups.items() if any(r["locked"] or r.get("style") or r.get("manual") for r in rows)}
+        changed={p for p,rows in self.groups.items() if any(r["locked"] for r in rows)}
         show={"有疑点":problems, "未写入":pending, "已改译":changed}.get(self.mode.get(),self.groups)
         self.visible=[p for p in self.groups if p in show]
         self.pages.configure(values=self.visible)
@@ -182,8 +174,6 @@ class ImageWindow:
         for r in self.displayed.values():
             label=("留原文" if r["status"]=="kept" else r["warnings"][0] if r["warnings"] else
                    "已锁定" if r["locked"] else "语境初译" if r.get("contextual") else "已翻译")
-            if r.get("kind")=="repair":label=r["source"]
-            elif r.get("style") and not r["warnings"] and not r["locked"]:label="已调样式"
             if r["id"] in self.drafts:label="编辑中"
             elif r["pinned"]:label="保留现译"
             number=r["box_number"] if r["box_number"] is not None else "—"
@@ -204,8 +194,7 @@ class ImageWindow:
         row=self.displayed.get(next(iter(self.tree.selection()),""))
         self.editor.delete("1.0","end")
         self.note.set("")
-        self.context.set("本页没有定位框。点左下角“补文字框”，可从旧记录选择原文或用本机找框。"
-                         if self.page.get() else "请切换页面筛选条件。")
+        self.context.set("本页没有可定位的文字。")
         if row:
             parts=["原文  "+compact(row["source"])]
             if row.get("ocr_record"):
@@ -217,12 +206,6 @@ class ImageWindow:
             self.editor.insert("1.0",value)
             self.note.set(note)
             self.editing=row
-        if row and row.get("kind")=="repair":
-            self.context.set(row["source"]+"  ·  只处理标记范围，可调整手框或撤回此处。")
-        self.region_button.state(["!disabled" if not self.busy and self.page.get() else "disabled"])
-        self.adjust_button.state(["!disabled" if row and row.get("manual") and not row["pinned"] and (row["status"]!="kept" or row["kind"]=="repair") and not self.busy else "disabled"])
-        self.style_button.state(["!disabled" if self.page.get() and not self.busy else "disabled"])
-        self.quality_button.state(["disabled" if self.busy else "!disabled"])
         self.retry_button.state(["disabled" if self.busy or not row or row["locked"] or row["ambiguous"] else "!disabled"])
         self.editor.edit_reset()
         self.mark()
@@ -282,7 +265,7 @@ class ImageWindow:
                 b*self.scale+self.oy,tags="mark",**options)
         page=self.state.pages.get(self.page.get())
         if page:
-            for item in page.get("pending_extra",page["extra"]):
+            for item in page["extra"]:
                 if len(item.get("xyxy",[]))==4:box(item["xyxy"],outline="#D08837",width=2,dash=(4,5))
         for r in self.displayed.values():
             active=r==self.editing
@@ -297,40 +280,13 @@ class ImageWindow:
                 self.tree.selection_set(key)
                 self.tree.see(key)
                 return
-        for item in self.state.pages.get(self.page.get(),{}).get("pending_extra",[]):
+        for item in self.state.pages.get(self.page.get(),{}).get("extra",[]):
             coords=item.get("xyxy")
             if isinstance(coords,list) and len(coords)==4 and all(type(c) is int for c in coords):
                 l,t,r,b=coords
                 if l<=x<=r and t<=y<=b:
                     self.vision(coords)
                     return
-
-    def inspect_quality(self):
-        from quality_window import open_quality
-        return open_quality(self,images=True)
-
-    def region(self,hint=None,*,adjust=False):
-        from image_region_window import RegionWindow
-        name=self.page.get()
-        if self.busy or not name:return
-        self.select()
-        row=self.editing if adjust else None
-        if adjust and (not row or not row.get("manual") or row["pinned"] or row["id"] in self.drafts):
-            self.status.set("请先确认编辑内容，再调整未保护的手动框。")
-            return
-        try:
-            self.state._check_page(name)
-            self.region_dialog=RegionWindow(self,name,hint=hint,row=row)
-            return self.region_dialog
-        except (ValueError,OSError) as exc:
-            self.status.set(str(exc))
-
-    def styles(self):
-        from image_style_window import StyleWindow
-        if self.busy or not self.page.get():return
-        self.select()
-        self.style_dialog=StyleWindow(self,self.editing)
-        return self.style_dialog
 
     def vision(self,extra=None):
         from vision_window import open_image
@@ -382,8 +338,7 @@ class ImageWindow:
         key=self.editing["id"]
         self.busy=True
         self.started=time.monotonic()
-        for item in [self.render_button,self.save_button,self.filter,self.pages,self.retry_button,
-                     self.region_button,self.adjust_button,self.style_button,self.quality_button]:item.state(["disabled"])
+        for item in [self.render_button,self.save_button,self.filter,self.pages,self.retry_button]:item.state(["disabled"])
         def run():
             try:self.results.put((key,self.state.retry(key)))
             except Exception as exc:self.results.put((key,None,str(exc)))
@@ -422,8 +377,7 @@ class ImageWindow:
         name=self.page.get()
         self.busy=True
         self.started=time.monotonic()
-        for item in [self.render_button,self.save_button,self.filter,self.pages,self.retry_button,
-                     self.region_button,self.adjust_button,self.style_button,self.quality_button]:item.state(["disabled"])
+        for item in [self.render_button,self.save_button,self.filter,self.pages,self.retry_button]:item.state(["disabled"])
         def run():
             try:self.results.put(self.state.preview(name))
             except Exception as exc:self.results.put(str(exc))
@@ -441,9 +395,6 @@ class ImageWindow:
         self.select()
         if isinstance(result,str):
             self.status.set(result)
-            return
-        if result.name!=self.page.get() or result.revision!=self.state._revision:
-            self.status.set("页面或复核记录已切换，请重新预览。")
             return
         self.preview=result
         self.view.set("预览")
@@ -465,9 +416,6 @@ class ImageWindow:
 
     def commit(self):
         if self.busy or not self.preview:return
-        if self.preview.name!=self.page.get():
-            self.status.set("预览所属页面已切换，请重新预览。")
-            return
         self.select()
         if self.drafts:
             self.status.set("还有未确认的编辑，请确认后重新预览。")

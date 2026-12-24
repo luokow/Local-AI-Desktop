@@ -452,9 +452,7 @@ def translate_lines(session, lines, scope, *, context=None, game=False, single_r
     glossary = os.getenv("HANHUA_GLOSSARY", "")
     if glossary:
         import local_qwen
-        terms = local_qwen.local_terms(glossary)
-        matched = {t["source"] for s in lines for t in local_qwen.matched_terms(s, terms)}
-        relevant = [t for t in terms if t["source"] in matched]
+        relevant = [t for t in local_qwen.glossary_terms(glossary) if any(t["source"] in s for s in lines)]
         if relevant:
             prompt += "参考本作术语：" + json.dumps(relevant[:18],ensure_ascii=False)[:700]
     prompt += "原文数据为 " + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -560,7 +558,7 @@ def comic_targets(state, page):
     info = state.pages[page]
     targets = []
     for r in state.rows():
-        if r["file"] != page or r.get("kind") == "repair":
+        if r["file"] != page:
             continue
         number = r["box_number"]
         label = _box_label(number, r)
@@ -570,7 +568,7 @@ def comic_targets(state, page):
         if len(r["source"].splitlines()) > 1:
             reasons.append("多行")
         targets.append(Target(page, number, label, r["source"], r["box"], r, reasons))
-    for i, item in enumerate(info.get("pending_extra", info["extra"]), 1):
+    for i, item in enumerate(info["extra"], 1):
         box = item.get("xyxy")
         w,h = info["size"]
         if not (isinstance(box,list) and len(box)==4 and all(type(v) is int for v in box)
@@ -578,7 +576,7 @@ def comic_targets(state, page):
             box = None
         targets.append(Target(page, None, f"补检 {i}", str(item.get("text") or ""), box,
                               reasons=["未确认补检框"]))
-    for item in info.get("pending_unlocated", info["unlocated"]):
+    for item in info["unlocated"]:
         number = item["number"]
         reasons = ["缺坐标"]
         if item.get("ocr_record"):

@@ -21,20 +21,21 @@ public sealed class HanhuaSessionStore
     };
 
     private readonly string _path;
-    private bool _unreadable;
 
     public HanhuaSessionStore(string path) => _path = path;
 
     public void Save(HanhuaSessionWorkspace workspace, IReadOnlyList<HanhuaQueuedStart> queue)
     {
         if (workspace.Sessions.Count == 0) return;
-        if (_unreadable) throw new IOException("Reload the existing translation sessions before saving.");
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var document = new Document(
             1,
             workspace.Active.Id,
             workspace.Sessions.ToArray(),
             queue.Where(item => workspace.Sessions.Any(session => session.Id == item.SessionId)).ToArray());
-        HanhuaStateFile.Write(_path, JsonSerializer.Serialize(document, JsonOptions));
+        var temp = _path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(document, JsonOptions));
+        File.Move(temp, _path, overwrite: true);
     }
 
     public HanhuaSessionState Load(
@@ -46,13 +47,11 @@ public sealed class HanhuaSessionStore
         var unconfirmed = new List<HanhuaJob>();
         var hasQueueRecord = false;
         var hasSavedSessions = false;
-        _unreadable = false;
         if (File.Exists(_path))
         {
             try
             {
-                var json = HanhuaStateFile.Read(_path);
-                var document = json is null ? null : JsonSerializer.Deserialize<Document>(json, JsonOptions);
+                var document = JsonSerializer.Deserialize<Document>(File.ReadAllText(_path), JsonOptions);
                 if (document?.Sessions is { Length: > 0 })
                 {
                     workspace.ReplaceAll(document.Sessions, document.ActiveId ?? "");
@@ -72,9 +71,6 @@ public sealed class HanhuaSessionStore
             }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
             {
-                // The jobs-only fallback has no private drafts or glossary. Never
-                // replace an unreadable session file with that partial view.
-                _unreadable = true;
                 workspace = HanhuaSessionWorkspace.FromJobs(jobs, defaultEngine);
             }
         }
@@ -118,7 +114,6 @@ public sealed class HanhuaSessionStore
                 JobId = restored.JobId,
                 UpdatedAt = restored.UpdatedAt,
                 ResultOutputPath = restored.ResultOutputPath,
-                ResultGameReady = restored.ResultGameReady,
                 ResultStatus = restored.ResultStatus,
                 ResultMessage = restored.ResultMessage,
             });

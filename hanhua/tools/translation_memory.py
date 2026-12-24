@@ -22,29 +22,6 @@ def file_revision(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
-_COUNT_DIGITS = str.maketrans("一二两三四五六七八九", "1223456789")
-_COUNT_PREFIX = r"(?<![零〇一二两三四五六七八九十百千万亿\d.])"
-_JP_COUNT = re.compile(_COUNT_PREFIX + r"([1-9])\s*(ターン|回(?!復)|本)")
-_ZH_COUNT = re.compile(_COUNT_PREFIX + r"([1-9一二两三四五六七八九])\s*(回合|次|根)")
-_COUNT_UNITS = {"ターン":"回合", "回":"次", "本":"根"}
-_JP_LEVEL_UP = re.compile(r"レベルを\s*([1-9])\s*上げ")
-_ZH_LEVEL_UP = re.compile(r"(?:提升|上升|提高|升)\s*([1-9一二两三四五六七八九])\s*级")
-
-
-def _same_counts(src, dst):
-    """Normalize one-digit counters only when both quantity and unit agree."""
-    levels = sorted(_JP_LEVEL_UP.findall(src))
-    if levels != sorted(n.translate(_COUNT_DIGITS) for n in _ZH_LEVEL_UP.findall(dst)):
-        return False
-    src, dst = _JP_LEVEL_UP.sub(" ", src), _ZH_LEVEL_UP.sub(" ", dst)
-    counts = sorted((n, _COUNT_UNITS[u]) for n,u in _JP_COUNT.findall(src))
-    values = sorted((n.translate(_COUNT_DIGITS),u) for n,u in _ZH_COUNT.findall(dst))
-    if not (counts or levels) or counts != values:
-        return False
-    return sorted(re.findall(r"\d+(?:\.\d+)?", _JP_COUNT.sub(" ", src))) == sorted(
-        re.findall(r"\d+(?:\.\d+)?", _ZH_COUNT.sub(" ", dst)))
-
-
 def warnings(source, translated):
     if not translated or source == translated:
         return ["待翻译"]
@@ -53,7 +30,7 @@ def warnings(source, translated):
     if re.search(r"[ぁ-んァ-ヺ]", dst):
         problems.append("残留假名")
     numbers = lambda s: sorted(re.findall(r"\d+(?:\.\d+)?", s))
-    if numbers(src) != numbers(dst) and not _same_counts(src, dst):
+    if numbers(src) != numbers(dst):
         problems.append("数字变化")
     if (re.search(r"(?:できない|できません|しない|しません|ませんでした|なかった|いけない|ならない|禁止|不可|無効)", src)
             and not re.search(r"不|没|無|无|未|勿|禁止|别|莫|难以|不得|禁用|失效|拒绝", dst)):

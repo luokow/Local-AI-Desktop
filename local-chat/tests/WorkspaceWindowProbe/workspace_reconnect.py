@@ -25,7 +25,7 @@ def check(exe, out):
     report = {"status": "FAIL", "checks": []}
     try:
         with tempfile.TemporaryDirectory(prefix="localai-relocate-workspace-", ignore_cleanup_errors=True) as temp:
-            root = run.picker_root(temp)
+            root = Path(temp)
             user = root / "installed-user"
             user.mkdir()
             control = root / "control"

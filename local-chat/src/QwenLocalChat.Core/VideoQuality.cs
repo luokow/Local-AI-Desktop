@@ -81,9 +81,6 @@ public static class VideoWorkflowRoute
         if (kinds.Any(e => e is ".wav" or ".ogg" or ".mp3" or ".aac" or ".flac" or ".m4a")) return VideoConditioningMode.ReferenceAudio;
         if (files.Count > 2 || Wants(request, @"参考图|参考这些|(?:作为|仅作|用作|只作|当作).{0,6}参考|只参考|\breference (?:image|photo|only)"))
             return VideoConditioningMode.SingleReferenceImage;
-        if (files.Count == 2 && !Wants(request, @"首帧|尾帧|首尾|开始画面|结束画面|\b(?:first|last|opening|end) frame\b")
-            && Wants(request, @"(?:图\s*[一二12]|<Picture [12]>|另一张|第二张).{0,8}(?:背景|主体|人物|场景)|(?:用作|当作|作为|作|做)背景|(?:人物照|人像).{0,12}背景|\b(?:as the background|as a backdrop)\b"))
-            return VideoConditioningMode.SingleReferenceImage;
         if (files.Count == 2) return VideoConditioningMode.FirstLastFrame;
         return Wants(request, @"尾帧|结束画面|最后一帧|\b(?:last|end|closing) frame\b")
             ? VideoConditioningMode.LastFrame : VideoConditioningMode.FirstFrame;

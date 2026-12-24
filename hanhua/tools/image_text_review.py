@@ -16,7 +16,6 @@ from PIL import Image, ImageChops
 
 import bubble_recall_local as bubbles
 import local_qwen
-from image_regions import RegionMixin, overlaps, valid_box
 import position_translation
 from rm_text_review import _atomic_json, _read_json
 import translation_memory as tm
@@ -104,15 +103,9 @@ def _page_blocks(work, page):
     return unlocated
 
 
-def _output_groups(work):
-    result = {}
-    for path in local_qwen.list_image_files(work / "out"):
-        result.setdefault(path.stem.casefold(), []).append(path)
-    return result
-
-
 def _outputs(work):
-    return {stem: paths[0] for stem, paths in _output_groups(work).items() if len(paths) == 1}
+    files = local_qwen.list_image_files(work / "out")
+    return {p.stem.casefold(): p for p in files}
 
 
 def _guard(work, path, *, write=False):
@@ -139,15 +132,10 @@ def protected_pages(work):
     manifest = dict(_read_json(work / MANIFEST, {}))
     manifest.update(state.get("baseline", {}))
     protected = set()
-    groups = _output_groups(work)
-    out = {stem: paths[0] for stem, paths in groups.items() if len(paths) == 1}
+    out = _outputs(work)
     active = {r["evidence"]["page"] for r in state.get("overrides", {}).values()}
-    active.update(r["location"]["page"] for r in state.get("manual_regions", {}).values())
     for p in local_qwen.list_image_files(work / "typeset_in"):
         old = manifest.get(p.name)
-        if len(groups.get(p.stem.casefold(), [])) > 1:
-            protected.add(p.name)
-            continue
         if not old and not active:
             continue
         identity = tm.file_revision(p)
@@ -251,13 +239,11 @@ class Preview:
     positions: list
     evidence: list
     copy_only: bool = False
-    areas: dict | None = None
 
 
-class ImageReview(RegionMixin, tm.WorkMemory):
+class ImageReview(tm.WorkMemory):
     def __init__(self, work):
         self.work = Path(work).resolve()
-        self._preview_cache = None
         self.review_path = self.work / REVIEW
         self._revision = tm.file_revision(self.review_path)
         self.state = _read_json(self.review_path, {"version": 1, "work": str(self.work), "overrides": {},
@@ -273,13 +259,12 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             raise ValueError("找不到此任务的图片原件副本。")
         hashes = {p: tm.file_revision(_guard(self.work, p)) for p in paths}
         counts, stems = Counter(hashes.values()), Counter(p.stem.casefold() for p in paths)
-        outputs = _output_groups(self.work)
+        outputs = _outputs(self.work)
         manifest = _read_json(self.work / MANIFEST, {})
         recall = _read_json(self.work / "bubble_recall.json", {})
         for p in paths:
             digest = hashes[p]
-            targets = outputs.get(p.stem.casefold(), [])
-            dest = targets[0] if len(targets) == 1 else None
+            dest = outputs.get(p.stem.casefold())
             if dest:
                 _guard(self.work, dest, write=True)
             with Image.open(p) as img:
@@ -296,11 +281,9 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                 old = prior[0] if len(prior) == 1 else {"input": digest, "output": _hash_target(dest)}
             self.state["baseline"][p.name] = old
             target_hash = _hash_target(dest)
-            duplicate = counts[digest] > 1 or stems[p.stem.casefold()] > 1 or len(targets)>1
+            duplicate = counts[digest] > 1 or stems[p.stem.casefold()] > 1
             problems = []
-            if len(targets)>1:
-                problems.append("同一页面有多个成品")
-            elif not dest:
+            if not dest:
                 problems.append("尚未出图")
             if old["input"] != digest:
                 problems.append("原图已改变")
@@ -331,7 +314,6 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                                        "ocr_record": record.get("ocr_record"),
                                        "location": loc, "box": loc["box"],
                                        "before": loc["before"], "after": loc["after"], "ambiguous": duplicate}
-        self._restore_regions()
         self.unmatched = {k: v for k, v in self.state["overrides"].items()
                           if k not in self.locations or self.locations[k]["ambiguous"]
                           or v.get("evidence") != self.locations[k]["location"]}
@@ -374,16 +356,12 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         self.check_current()
         _atomic_json(self.review_path, self.state)
         self._revision = tm.file_revision(self.review_path)
-        self._preview_cache = None
 
     def rows(self, *, problems_only=False):
         out = []
         for key, original in self.locations.items():
             src = original["source"]
             base = self.translations.get(src) or self.translations.get(local_qwen.repair_ocr_bang(src)) or ""
-            if original.get("manual"):
-                # A dictionary hit is a suggestion, not evidence that this place was typeset.
-                base = ""
             edit = {} if key in self.unmatched else self.state["overrides"].get(key, {})
             first = self.state.get("initial_context", {}).get(key, {})
             if (edit or original["ambiguous"] or original.get("ocr_record") or first.get("base") != base
@@ -393,7 +371,7 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             applied = bool(first.get("translation") and first["translation"] == match)
             shown = edit.get("translation", first["translation"] if applied else base)
             keep = edit.get("keep", False)
-            problems = [] if keep or original["kind"] == "repair" else tm.warnings(src, shown)
+            problems = [] if keep else tm.warnings(src, shown)
             if first and not applied:
                 problems.append(first.get("warning") or "语境初译尚未确认出图，位置待核")
             if original.get("ocr_record"):
@@ -404,21 +382,14 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                 out.append(dict(original, translation=shown, global_translation=base, contextual=applied,
                                 locked=bool(edit.get("locked")), pinned=bool(edit.get("pinned")),
                                 note=edit.get("note", ""), warnings=problems,
-                                style=edit.get("style") or original.get("region_style"),
                                 status="kept" if keep else "needs_review" if problems else "translated"))
         return out
-
-    def make_edit(self, row, text, *, note="", lock=True, keep=False):
-        result = super().make_edit(row, text, note=note, lock=lock, keep=keep)
-        if row.get("style") and not keep:
-            result["style"] = row["style"].copy()
-        return result
 
     def edit(self, key, translation, *, note="", keep=False):
         self.check_current()
         row = self._current_rows().get(key)
-        if not row or row["ambiguous"] or row["kind"] == "repair" or key in self.unmatched:
-            raise ValueError("请选择一个位置明确的文字框。修图区域可用“撤回此处”移除。")
+        if not row or row["ambiguous"]:
+            raise ValueError("找不到唯一的气泡，未修改。")
         self.state["overrides"][key] = self.make_edit(row, row["source"] if keep else translation,
                                                      note=note, keep=keep)
         self.save()
@@ -458,9 +429,6 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         self.check_current()
         if key not in self.locations:
             raise ValueError("气泡位置已变化。")
-        if self.locations[key].get("manual"):
-            self._remove_region(key)
-            return
         self.state["overrides"].pop(key, None)
         self.save()
 
@@ -468,8 +436,7 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         digest = self.pages[page]["hash"]
         current = {k: v["decision"] for k, v in self.state["overrides"].items()
                    if v["evidence"]["page"] == digest and k not in self.unmatched
-                   and not (v.get("pinned") and not v.get("style") and not v["evidence"].get("manual")
-                            and self.translations.get(v["source"]) == v["translation"])}
+                   and not (v.get("pinned") and self.translations.get(v["source"]) == v["translation"])}
         return current != self.state["published"].get(digest, {})
 
     def check_visual_input(self, name):
@@ -488,26 +455,18 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         self.check_current()
         page = self.pages[name]
         baseline = self.state["baseline"][name]
-        if (page["ambiguous"] or self._lost_on_page(page["hash"])
-                or any(v["evidence"]["page"] == page["hash"] for v in self.unmatched.values())):
+        if page["ambiguous"] or any(v["evidence"]["page"] == page["hash"] for v in self.unmatched.values()):
             raise ValueError("页面或气泡已变化，旧决定不能安全放回，已保留现有成品。")
         if page["dest"] is None:
             raise ValueError("该页还没有译图。")
-        current = _output_groups(self.work).get(page["path"].stem.casefold(), [])
-        if current != [page["dest"]]:
-            raise ValueError("成品位置已变化或有多个同名成品，未覆盖。")
         _guard(self.work, page["dest"], write=True)
         if baseline["input"] != tm.file_revision(page["path"]) or page["hash"] != baseline["input"]:
             raise ValueError("原图已改变，请重新核对。")
         if baseline["output"] != tm.file_revision(page["dest"]):
             raise ValueError("译图有外部修改，未覆盖。请保留手改后再处理。")
-        old_boxes = [_position(r) for r in self.locations.values() if r["file"] == name and not r.get("manual")]
+        old_boxes = [{"source": r["source"], "box": r["box"]} for r in self.locations.values() if r["file"] == name]
         blocks = _page_blocks(self.work, page["path"])
-        if any(r["file"] == name and (r.get("manual") or self.state["overrides"].get(k, {}).get("style"))
-               for k,r in self.locations.items()):
-            self.check_visual_input(name)
-        if old_boxes != [_position(r) for r in self._ordered_boxes(blocks, page["hash"])
-                         if valid_box(r["box"], page["size"])]:
+        if old_boxes != [_position(r) for r in self._ordered_boxes(blocks, page["hash"])]:
             raise ValueError("气泡识别结果变动，未覆盖。")
         return page
 
@@ -533,41 +492,25 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                 raise ValueError("找不到最初的译图备份，已停止。")
             if tm.file_revision(base) != expected:
                 raise ValueError("备份有外部修改，已停止。")
-        cached = self._preview_cache
-        if (cached and cached.name == name and cached.revision == revision and cached.original == digest
-                and cached.dest == baseline["output"] and cached.copy_only == copy_only):
-            return cached
         rows = [r for r in self.rows() if r["file"] == name]
         edits = [r for r in rows if r["id"] in self.state["overrides"]
-                 and not (r.get("pinned") and not _precise(r) and r["translation"] == r["global_translation"])]
-        published = self.state["published"].get(digest, {})
-        unchanged = {r["id"] for r in edits
-                     if published.get(r["id"]) == self.state["overrides"][r["id"]]["decision"]}
-        fresh = [r for r in edits if r["id"] not in unchanged and r["status"] != "kept"]
-        render = [r for r in fresh if not _precise(r) and r["translation"] != r["global_translation"]]
-        manual = [r for r in fresh if _precise(r)]
-        matches, areas = [], {}
+                 and not (r.get("pinned") and r["translation"] == r["global_translation"])]
+        render = [r for r in edits if r["status"] != "kept" and r["translation"] != r["global_translation"]]
+        matches = []
         with tempfile.TemporaryDirectory(dir=self.work, prefix=".preview-") as tmp:
             tmp = Path(tmp)
-            rendered = exact = None
+            rendered = None
             if render:
                 rendered, matches = self._render(tmp, page, render)
-            if manual:
-                exact, evidence = self._render_regions(tmp, base, manual)
-                matches.extend(evidence)
             if edits or copy_only:
-                data = _compose(tmp, page, base, rows, edits, rendered, as_png=copy_only,
-                                exact=exact, unchanged=unchanged, areas=areas,
-                                previous=self.state.get("published_areas", {}).get(digest, {}))
+                data = _compose(tmp, page, base, rows, edits, rendered, as_png=copy_only)
             else:
                 data = base.read_bytes()
         self._check_page(name)
         if revision != self._revision:
             raise ValueError("重绘期间有新决定，请再次预览。")
-        preview = Preview(name, data, revision, digest, baseline["output"], [r["id"] for r in edits],
-                          matches, copy_only, areas)
-        self._preview_cache = preview
-        return preview
+        return Preview(name, data, revision, digest, baseline["output"], [r["id"] for r in edits],
+                       matches, copy_only)
 
     def _render(self, tmp, page, render):
         import typeset_ocr_local as typeset
@@ -620,10 +563,8 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         try:
             if preview.positions:
                 self.state["published"][digest] = {k: self.state["overrides"][k]["decision"] for k in preview.positions}
-                self.state.setdefault("published_areas", {})[digest] = preview.areas or {}
             else:
                 self.state["published"].pop(digest, None)
-                self.state.get("published_areas", {}).pop(digest, None)
             self.state["baseline"][preview.name]["output"] = tm.file_revision(target)
             self.save()
         except Exception:
@@ -676,77 +617,38 @@ def _export_png(work, target, data):
     raise ValueError("同名导出已过多，请整理复核导出目录。")
 
 
-def _precise(row):
-    return bool(row.get("manual") or row.get("style"))
-
-
-def _compose(tmp, page, base, rows, edits, rendered, *, as_png=False, exact=None, unchanged=(),
-             areas=None, previous=None):
+def _compose(tmp, page, base, rows, edits, rendered, *, as_png=False):
     """Composite only pixels from the MIT render or original artwork, never draw text here."""
     import crop_mit_local as crop
     with Image.open(base) as image, Image.open(page["path"]) as source:
         fmt = "PNG" if as_png else image.format
         if fmt not in {"PNG", "WEBP", "BMP"}:
             raise ValueError("当前只支持无损重绘 PNG、WebP 和 BMP 成品。")
-        mode = "RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
+        mode = "RGBA" if "A" in image.getbands() else "RGB"
         out, art = image.convert(mode), source.convert(mode)
     if out.size != art.size:
         raise ValueError("原图与成品尺寸不同。")
-    def load(path):
-        if not path:
-            return None
-        with Image.open(path) as image:
+    result = None
+    if rendered:
+        with Image.open(rendered) as image:
             if image.size != out.size:
                 raise ValueError("重绘尺寸已改变。")
-            return image.convert(mode)
-
-    result, patches = load(rendered), load(exact)
-    current = load(page["dest"]) if unchanged else None
+            result = image.convert(mode)
     boxes = [r["box"] for r in rows]
-    detector_boxes = [r["box"] for r in rows if not r.get("manual")]
-    previous = previous or {}
-    protected = []
-    # Work from the original output. Reuse the whole previously approved ink, including
-    # strokes beyond the detected bounds. New neighbours must not trim these strokes.
-    for row in sorted(edits, key=lambda r: r["id"] not in unchanged):
-        key, box = row["id"], row["box"]
-        precise = _precise(row)
-        if not precise and row["status"] != "kept" and row["translation"] == row["global_translation"]:
+    for row in edits:
+        box = row["box"]
+        replacement = art if row["status"] == "kept" else result
+        if row["status"] != "kept" and row["translation"] == row["global_translation"]:
             continue
-        if any(other["id"] != key and overlaps(other["box"], box) for other in rows):
+        if any(other["id"] != row["id"] and bubbles.iou(other["box"], box) > 0 for other in rows):
             raise ValueError("相邻气泡重叠，已保留原有译图。")
-        if key in unchanged:
-            replacement = current
-            if key in previous:
-                region = previous[key]
-                if region is None:
-                    if areas is not None:
-                        areas[key] = None
-                    continue
-                if not valid_box(region, out.size):
-                    raise ValueError("原有改图范围已变化，未覆盖。")
-            else:
-                # An older job had no manual rectangles. Reconstruct its original padding.
-                region = box if precise else crop.padded_box_away_from_neighbors(box, detector_boxes, *out.size, pad=26)
-        else:
-            if any(overlaps(zone, box) for zone in protected):
-                raise ValueError("选区碰到了先前确认的笔画，请缩小范围。")
-            replacement = art if row["status"] == "kept" else patches if precise else result
-            region = box if precise else crop.padded_box_away_from_neighbors(box, boxes+protected, *out.size, pad=26)
+        region = crop.padded_box_away_from_neighbors(box, boxes, *out.size, pad=26)
         patch = replacement.crop(region)
         if replacement is result and ImageChops.difference(patch.convert("RGB"), art.crop(region).convert("RGB")).getbbox() is None:
             raise ValueError("嵌字没有改变所选区域，已保留原译图。")
-        changed = ImageChops.difference(patch, out.crop(region)).getbbox(alpha_only=False)
-        extent = None
-        if changed:
-            extent = [region[0]+changed[0], region[1]+changed[1], region[0]+changed[2], region[1]+changed[3]]
-            out.paste(patch.crop(changed), extent)
-            if key in unchanged:
-                protected.append(extent)
-        if areas is not None:
-            areas[key] = extent
+        out.paste(patch, region)
     path = tmp / "preview.image"
-    out.save(path, format=fmt, lossless=True, exact=True)
+    out.save(path, format=fmt, lossless=True)
     return path.read_bytes()
 
 

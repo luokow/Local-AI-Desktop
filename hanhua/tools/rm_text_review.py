@@ -18,59 +18,16 @@ import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from unicodedata import normalize
 
 import rm_embed
-import local_qwen
 import rm_choice_review
 import position_translation
 import translation_memory as tm
 
-_CONTROL = re.compile(local_qwen._RPG_ORDERED_RE.pattern + r"|<[^>]+>")
+_CONTROL = re.compile(r"\\[VvNnIiPpGg]\[\d+]|\\[{}]|<[^>]+>")
 _REVIEW = "正文复核.json"
 _RETRY = "待重译正文.json"
 _RETRY_RESULTS = "待重译正文结果.json"
-
-
-def _catalog_name(location: dict[str, Any]) -> bool:
-    return (location.get("kind") == "db" and location.get("field") == "name"
-            and location.get("file") in {"Skills.json", "Items.json", "Weapons.json", "Armors.json"})
-
-
-def _latin_label(source: str, text: str) -> bool:
-    """Spot Japanese catalog names rendered entirely in Latin letters. Never auto-replace them."""
-    if not re.fullmatch(r"[ァ-ヺー・]{3,}[Ⅰ-Ⅹ０-９0-9]*", source):
-        return False
-    value = normalize("NFKC", text or "").strip()
-    return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9 .'-]*", value) and len(re.findall(r"[A-Za-z]", value)) >= 4)
-
-
-_RANKS = {normalize("NFKC", c): n for n, c in enumerate("ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ", 1)}
-_RANKS.update({str(n): n for n in range(1, 11)})
-
-
-def _review_series(rows: list[dict[str, Any]]) -> None:
-    """Only compare explicit ranks on otherwise identical names within one database."""
-    groups = {}
-    for row in rows:
-        src = re.fullmatch(r"([ァ-ヺー・]{3,})\s*([Ⅰ-Ⅹ]|[１-９1-9]|１０|10)", row["source"])
-        if not src:
-            continue
-        label = normalize("NFKC", row["translation"] or "").strip()
-        dst = re.fullmatch(r"([\u3400-\u9fff·]+)\s*([IVX]+|[0-9]+)", label)
-        if not dst or dst[2] not in _RANKS:
-            continue
-        rank = _RANKS[normalize("NFKC", src[2])]
-        if rank != _RANKS[dst[2]]:
-            row["warnings"].append("名称等级不符")
-            row["status"] = "needs_review"
-            continue
-        groups.setdefault((row["file"], src[1]), []).append((row, rank, dst[1]))
-    for group in groups.values():
-        if len({rank for _, rank, _ in group}) > 1 and len({stem for _, _, stem in group}) > 1:
-            for row, _, _ in group:
-                row["warnings"].append("同系列译名不一致")
-                row["status"] = "needs_review"
 
 
 def _atomic_json(path: Path, value: Any) -> None:
@@ -101,16 +58,12 @@ def _controls(text: str) -> list[str]:
     return _CONTROL.findall(text)
 
 
-def preserves_controls(source: str, translation: str) -> bool:
-    from translate_direct import _ENGINE_PLACEHOLDER_RE
-    return (_controls(source) == _controls(translation)
-            and sorted(_ENGINE_PLACEHOLDER_RE.findall(source)) == sorted(_ENGINE_PLACEHOLDER_RE.findall(translation)))
-
-
 def validate_translation(source: str, translation: str) -> None:
     if not isinstance(translation, str) or not translation.strip():
         raise ValueError("译文不能为空。")
-    if not preserves_controls(source, translation):
+    from translate_direct import _ENGINE_PLACEHOLDER_RE
+    if (_controls(source) != _controls(translation)
+            or sorted(_ENGINE_PLACEHOLDER_RE.findall(source)) != sorted(_ENGINE_PLACEHOLDER_RE.findall(translation))):
         raise ValueError("译文改变了控制码，未写入。")
 
 
@@ -264,21 +217,16 @@ class TextReview(tm.WorkMemory):
 
     def _initial(self, source, loc):
         saved = self.state.get("initial_context")
-        if (not saved or source in self.state["global_locks"]
+        if (not saved or loc.get("kind") != "message" or source in self.state["global_locks"]
                 or source in self.state["global_previous"] or source in self.state["kept"]):
             return {}
         result = saved.get(position_translation.game_key(source, loc), {})
-        if loc.get("kind") != "message" and result.get("origin") != "rm_template":
-            return {}
         if result.get("base") != self.translations.get(source):
             return {}
         return result
 
-    def rows(self, *, problems_only: bool = False, terms=None) -> list[dict[str, Any]]:
-        if terms is None:
-            terms = local_qwen.local_terms(os.getenv("HANHUA_GLOSSARY", ""))
+    def rows(self, *, problems_only: bool = False) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
-        catalog = []
         global_locks = set(self.state["global_locks"])
         kept = set(self.state["kept"])
         for source in sorted(self.locations):
@@ -292,13 +240,7 @@ class TextReview(tm.WorkMemory):
                                                   else initial.get("translation", translation))
                 status = "translated"
                 action, reason = self.actions.get(id(location), ("", ""))
-                label, term = rm_choice_review.action_wording(action, location.get("before"), terms)
-                warnings = [] if keep else tm.warnings(source, effective) + rm_choice_review.check_action(action, effective or "", terms)
-                check_name = (effective and not keep and not override and source not in global_locks
-                              and source not in self.state.get("global_previous", {}) and _catalog_name(location)
-                              and not any(t["target"] in effective for t in local_qwen.matched_terms(source, terms)))
-                if check_name and _latin_label(source, effective):
-                    warnings.append("名称疑为英文")
+                warnings = [] if keep else tm.warnings(source, effective) + rm_choice_review.check_action(action, effective or "")
                 if initial.get("warning"):
                     warnings.append(initial["warning"])
                 if keep:
@@ -309,16 +251,12 @@ class TextReview(tm.WorkMemory):
                     "note": (override or {}).get("note", ""), "warnings": warnings, "action": action,
                     "contextual": "translation" in initial, "following": location.get("following", []),
                     "pinned": bool(override and override.get("pinned")), "action_key": location.get("branch"),
-                    "action_label": label, "action_term": term,
                     "action_reason": reason, "global_locked": source in global_locks, "global_kept": source in kept,
                     "id": key, "ordinal": ordinal, "source": source, "translation": effective, "global_translation": translation,
                     "locked": bool(isinstance(override, dict) and override.get("locked")), "status": status,
                     "file": location.get("file"), "kind": location.get("kind"), "speaker": location.get("speaker"),
                     "before": location.get("before", []), "after": location.get("after", []), "location": location,
                 })
-                if check_name:
-                    catalog.append(result[-1])
-        _review_series(catalog)
         return [row for row in result if not problems_only or row["status"] not in ("translated", "kept")]
 
     def _row(self, source: str, location: int) -> tuple[str, dict[str, Any]]:
@@ -346,8 +284,7 @@ class TextReview(tm.WorkMemory):
         return actual == saved
 
     def checks(self, row, text):
-        terms = local_qwen.local_terms(os.getenv("HANHUA_GLOSSARY", ""))
-        return tm.warnings(row["source"], text) + rm_choice_review.check_action(row["action"], text, terms)
+        return tm.warnings(row["source"], text) + rm_choice_review.check_action(row["action"], text)
 
     def _local_decision(self, source, location, text, *, lock=True, note="", keep=False):
         self.check_current()
@@ -688,16 +625,10 @@ class TextReview(tm.WorkMemory):
         self.assert_destination_pristine()
         if self._source_revision != {p.name: tm.file_revision(p) for p in self.source_data.glob("*.json")}:
             raise ValueError("打开后原游戏数据有变化，未覆盖中文副本。请重新提取并核对修改。")
-        # Older jobs can contain a control sequence that pre-dates validation.
-        # Validate the effective entries before backing up or touching the copy.
-        for row in self.rows():
-            if row["status"] != "kept" and row["translation"] and row["translation"] != row["source"]:
-                validate_translation(row["source"], row["translation"])
         kept = set(self.state.get("kept", []))
         mapping = {
             source: value for source, value in self.translations.items()
             if source not in kept and isinstance(value, str) and value and value != source
-            and preserves_controls(source, value)
         }
         edits = self.state["overrides"].copy()
         if self.state.get("initial_context"):
@@ -750,7 +681,6 @@ class TextReview(tm.WorkMemory):
             for saved in backup.glob("*.json"):
                 shutil.copy2(saved, self._safe_destination_file(saved.name))
             raise
-        rm_embed.sync_window_titles(self.source, self.dest, backup)
         self.refresh_destination_baseline()
         originals = {_sentinel(key): source for key, _, source, _, _ in overrides}
         return {"changed_keys": len({originals.get(key, key) for key in receipt.keys}), "changed_locations": receipt.locations}

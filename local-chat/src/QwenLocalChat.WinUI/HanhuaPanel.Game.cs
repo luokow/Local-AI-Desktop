@@ -44,16 +44,14 @@ public sealed partial class HanhuaPanel
             ? HanhuaCommand.ResolveUnityRoot(SourcePath) : null;
         var installed = root != null && File.Exists(Path.Combine(root, ".localai-unity-managed.json"));
         var playing = root != null && _launchedUnityGames.Contains(root);
-        var hasOutput = !busy && displayed is { Kind: HanhuaKind.Game, OutputPath.Length: > 0 }
-            && (displayed.Status == HanhuaJobStatus.Succeeded || displayed.GameReady == true);
+        var hasOutput = !busy && displayed is { Kind: HanhuaKind.Game, Status: HanhuaJobStatus.Succeeded, OutputPath.Length: > 0 };
         var output = displayed?.OutputPath ?? "";
         var review = hasOutput && root is null && _settings is not null && HasReview(_settings(), output);
         var report = hasOutput && File.Exists(Path.Combine(output, QualityReportName));
         var trace = root != null && (play || installed || File.Exists(Path.Combine(root, "hanhua_unity.txt")));
         var image = !busy && ReviewAlbum(displayed) is not null;
         HanhuaReviewButton.Visibility = trace || review || report || image ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaReviewButton.IsEnabled = !_managingGame && !_reviewRendering && !_openReviews.Contains(output)
-            && !_playingCopies.ContainsKey(output);
+        HanhuaReviewButton.IsEnabled = !_managingGame && !_reviewRendering && !_openReviews.Contains(output);
         var title = image ? UiLanguage.Pick("复核图片", "Review images") : trace ? UiLanguage.Pick("查漏译", "Trace text")
             : review ? UiLanguage.Pick("复核正文", "Review text") : UiLanguage.Pick("查看清单", "View report");
         HanhuaReviewButton.Content = title;
@@ -68,8 +66,7 @@ public sealed partial class HanhuaPanel
             SetItem(HanhuaScreenshotItem, UiLanguage.Pick("截图查漏译", "Check screenshot"),
                 SelectedKind == HanhuaKind.Game && _settings is not null
                     && File.Exists(Path.Combine(_settings().HanhuaPackRoot, "tools", "vision_window.py")),
-                !busy && !_reviewRendering && !_openReviews.Contains(review ? output : ScreenshotReview)
-                && !_playingCopies.ContainsKey(output));
+                !busy && !_reviewRendering && !_openReviews.Contains(review ? output : ScreenshotReview));
         SetItem(HanhuaUnityInspectItem, UiLanguage.Pick("检查游戏与插件", "Check game and plug-ins"), root != null);
         SetItem(HanhuaUnityCatchUpItem, UiLanguage.Pick("补翻译", "Fill missing text"), play && CatchUpTarget() != null, !playing);
         SetItem(HanhuaUnityTermsItem, UiLanguage.Pick("查看术语影响", "Check glossary changes"), trace);
@@ -229,19 +226,12 @@ public sealed partial class HanhuaPanel
         var job = DisplayedJob();
         var album = ReviewAlbum(job);
         var settings = _settings();
-        var hasResult = job is { OutputPath.Length: > 0 }
-            && (job.Status == HanhuaJobStatus.Succeeded || job.GameReady == true)
+        var hasResult = job is { Status: HanhuaJobStatus.Succeeded, OutputPath.Length: > 0 }
             && job.Kind == SelectedKind && MatchesGameSelection(job);
         var resultPath = hasResult ? job!.OutputPath! : "";
         var standalone = screenshot && (!hasResult || !HasReview(settings, resultPath));
         if (!standalone && (!hasResult || SelectedKind == HanhuaKind.Image && album is null)) return;
         var output = standalone ? ScreenshotReview : resultPath;
-        if (!standalone && ObserveCopy(PlayableCopy(job), refresh: true))
-        {
-            UpdateButtons();
-            SetIdleStatus(UiLanguage.Pick("请先退出游戏，再复核此副本。", "Close the game before reviewing this copy."));
-            return;
-        }
         if (!_openReviews.Add(output)) return;
         var session = _sessions.Active.Id;
         UpdateButtons();

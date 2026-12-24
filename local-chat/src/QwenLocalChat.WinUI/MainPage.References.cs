@@ -222,7 +222,6 @@ public sealed partial class MainPage
     private void SetReferenceDraft(ChatReference? reference)
     {
         var session = _sessions.Active;
-        if (_missingRequest is not null) SetNotice("", MutedText);
         session.DraftReference = reference;
         session.UpdatedAt = DateTimeOffset.Now;
         CaptureActiveSession();
@@ -238,15 +237,8 @@ public sealed partial class MainPage
         var label = quote.Count==1 ? ReferencePurposeLabel(quote.Purpose) + "  " + quote.Title
             : UiLanguage.Pick($"引用 {quote.Count} 段  ", $"{quote.Count} quotes  ")
                 + string.Join(" · ",quote.Parts().Select(r=>ReferencePurposeLabel(r.Purpose)).Distinct());
-        var excerpt = quote.Count == 1 ? ConversationSession.ShortTitle(quote.Excerpt, 90) : label;
         var preview = MaterialAction(label, "ReviewChatReference");
-        var snippet = new TextBlock { Text = excerpt, MaxWidth = 284, TextTrimming = TextTrimming.CharacterEllipsis };
-        if (quote.Count == 1)
-        {
-            AutomationProperties.SetAutomationId(snippet, "ChatReferenceExcerptPreview");
-            AutomationProperties.SetName(preview, label + "  " + excerpt);
-        }
-        preview.Content = snippet;
+        preview.Content = new TextBlock { Text = label, MaxWidth = 212, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTipService.SetToolTip(preview, label + "\n" + ConversationSession.ShortTitle(quote.Excerpt, 160));
         preview.Click += async (_, _) => await EditReferenceAsync(quote, newChat: false);
         if (quote.Count>1)
@@ -282,57 +274,14 @@ public sealed partial class MainPage
         if (sender is Button { Tag: TranscriptEntry { IsEditing:true } entry }) entry.SetEditQuote(null);
     }
 
-    // Reuse the picker dialog for the common two-way decision. Full search
-    // remains available on demand in this same dialog.
-    private static void ShowSourceChoices(ContentDialog dialog, StackPanel body, IReadOnlyList<ChatReference> options,
-        bool sending, Action<ChatReference> use, Action openSearch)
-    {
-        var details = body.Children.ToArray();
-        foreach (var child in details) child.Visibility = Visibility.Collapsed;
-        var heading = dialog.Title;
-        var primary = dialog.PrimaryButtonText;
-        dialog.Title = UiLanguage.Pick("你指的是哪一条？", "Which one did you mean?");
-        dialog.IsPrimaryButtonEnabled = false;
-        dialog.PrimaryButtonText = "";
-        var panel = new StackPanel { Spacing = 10 };
-        body.Children.Add(panel);
-        panel.Children.Add(ChatNote(sending ? UiLanguage.Pick("选中一条原文即可发送。", "Select a passage to send.")
-            : UiLanguage.Pick("选好后继续发送，其他引用保持不变。", "Continue sending with your choice and keep the other sources.")));
-        for (int i = 0; i < options.Count; ++i)
-        {
-            var quote = options[i];
-            var button = MaterialAction(quote.Title + "  " + quote.Excerpt, $"ChatReferenceChoice_{i}");
-            button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            button.Padding = new Thickness(12, 9, 12, 9);
-            var title = new TextBlock { Text = quote.Title, Opacity=.78, TextWrapping=TextWrapping.Wrap };
-            var text = Identify(new TextBlock { Text=quote.Excerpt, TextWrapping=TextWrapping.Wrap },
-                $"ChatReferenceChoicePreview_{i}");
-            button.Content = new StackPanel { Spacing = 4, MaxWidth = 360, IsHitTestVisible = false,
-                Children = { title, text } };
-            button.Click += (_, _) => { use(quote); dialog.Hide(); };
-            panel.Children.Add(button);
-        }
-        var more = MaterialAction(UiLanguage.Pick("查找其他原文…", "Find another passage…"), "ChatReferenceMore");
-        panel.Children.Add(more);
-        more.Click += (_, _) =>
-        {
-            panel.Visibility = Visibility.Collapsed;
-            dialog.Title = heading;
-            dialog.PrimaryButtonText = primary;
-            foreach (var child in details) child.Visibility = Visibility.Visible;
-            openSearch();
-        };
-    }
-
     private async Task<(ContentDialogResult Result, ChatReference? Choice)> PickReferenceAsync(
         ChatReference? initial, bool newChat, ChatReferenceIntent? intent = null, bool sending = false,
         string? restrictTo = null, TranscriptEntry? editing = null, string? step = null, bool projectOnly = false, bool manuscript = false)
     {
         var owner = _sessions.Active;
         var sessions = _sessions.Sessions.Where(s => restrictTo is not null ? s.Id == restrictTo
-            : (!sending && !projectOnly) || intent is null
-                || (s.Id != owner.Id && string.Equals(s.Project,owner.Project,StringComparison.OrdinalIgnoreCase))).ToArray();
+            : (!sending && !projectOnly) || intent is null || owner.Project.Length == 0
+                || string.Equals(s.Project,owner.Project,StringComparison.OrdinalIgnoreCase)).ToArray();
         var source = initial?.Resolve(sessions);
         var missing = initial is not null && source is null;
         var canReselect = missing && sessions.Any(s => s.Id == initial!.SessionId && s.Transcript.Count > 0);
@@ -432,9 +381,7 @@ public sealed partial class MainPage
         }
         void Search()
         {
-            hits = projectOnly && intent is not null && query.Text == intent.Query
-                ? ChatReferenceSearch.Choices(owner, sessions, intent with { Purpose = ChoiceKey(purpose) })
-                : ChatReferenceSearch.Find(sessions, query.Text, ChoiceKey(purpose));
+            hits = ChatReferenceSearch.Find(sessions, query.Text, ChoiceKey(purpose));
             matches.Items.Clear();
             foreach (var hit in hits)
             {
@@ -463,18 +410,8 @@ public sealed partial class MainPage
         }
         else if (initial is not null) Preview(initial, source?.Text, $"《{initial.Title}》  {initial.Speaker}");
 
-        ChatReference? quickChoice = null;
-        var options = projectOnly && intent is not null && restrictTo is null && initial is null
-            ? ChatReferenceSearch.ShortChoices(owner,sessions,intent) : [];
-        if (options.Count > 0)
-            ShowSourceChoices(dialog,body,options,sending,selected=>quickChoice=selected,() =>
-            {
-                Search();
-                query.Focus(FocusState.Programmatic);
-            });
         dialog.Opened += (_, _) =>
         {
-            if (options.Count > 0) return;
             if (current is not null)
             {
                 editor.Focus(FocusState.Programmatic);
@@ -485,7 +422,6 @@ public sealed partial class MainPage
         var result = await dialog.ShowAsync();
         if (_disposed || !ReferenceEquals(owner, _sessions.Active) ||
             (editing is not null && (!editing.IsEditing || !TranscriptItems.Contains(editing)))) return (ContentDialogResult.None,null);
-        if (quickChoice is not null) return (ContentDialogResult.Primary,quickChoice);
         if (result == ContentDialogResult.Secondary && canReselect)
             return await PickReferenceAsync(null, newChat, new ChatReferenceIntent("", ChoiceKey(purpose)),
                 sending, initial!.SessionId, editing, step, projectOnly);

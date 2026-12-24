@@ -258,13 +258,6 @@ public static class VideoPromptComposer
         var sound = (slots.GetValueOrDefault("overall_soundscape") ?? "").Trim();
         var music = (slots.GetValueOrDefault("non_diegetic_music") ?? "").Trim();
         var identity = (slots.GetValueOrDefault("subject_definitions") ?? "").Trim();
-        var defaults = VideoPromptTemplatePhrases.OfficialDefaults.WithDefaults();
-        // A free-form outdoor, animation, or object request has no evidence for
-        // the stock indoor room/fabric sound. Keep an explicit configured
-        // default, but make the stock fallback match the described scene.
-        var fallbackSound = string.Equals(phrases.Soundscape, defaults.Soundscape, StringComparison.Ordinal)
-            ? "Natural ambient sound consistent with the described scene and action."
-            : phrases.Soundscape;
         var nl = "\n";
         var camera = TryEnglishCameraSentence(description);
         var payload = BuildShotPayload(
@@ -281,7 +274,7 @@ public static class VideoPromptComposer
         var skeleton =
             "integrated_multimodal_description:" + nl +
             body + nl + nl +
-            "overall_soundscape: " + (sound.Length > 0 ? sound : fallbackSound) + nl +
+            "overall_soundscape: " + (sound.Length > 0 ? sound : phrases.Soundscape) + nl +
             "non_diegetic_music: " + (music.Length > 0 ? music : phrases.Music) + nl;
         return Finalize(skeleton, phrases, durationSeconds, wrapUnstructured: false);
     }

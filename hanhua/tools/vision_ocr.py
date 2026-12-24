@@ -66,87 +66,18 @@ def _paths():
     return Path(mit)/".venv/Scripts/python.exe", home/"LocalAI-UIReview/rapidocr-3.10.1"
 
 
-def _detector(mode):
+def _detect(session, image):
     python, runtime = _paths()
     if not python.is_file() or not (runtime/"rapidocr").is_dir():
         raise ValueError("未找到本机 OCR，不能定位文字框。")
-    env = dict(os.environ, PYTHONPATH=str(runtime), PIP_NO_INDEX="1", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
-               HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
-    command = [str(python), "-B", "-s", "-X", "utf8", str(Path(__file__).resolve()), mode]
-    return subprocess.Popen(command, env=env, cwd=Path(__file__).resolve().parent, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-
-
-class BatchReader:
-    """One CPU reader per explicit book scan. No listening socket or persistent image cache."""
-    def __init__(self):
-        self.process = None
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-
-    def close(self):
-        child, self.process = self.process, None
-        if child:
-            if child.poll() is None:
-                child.kill()
-            child.wait()
-            child.stdin.close()
-            child.stdout.close()
-
-    def __call__(self, session, image):
-        import threading
-        from queue import Empty, Queue
-        session.checkpoint()
-        if not self.process:
-            self.process = _detector("--batch")
-        proc = self.process
-        data, result = io.BytesIO(), Queue()
-        image.save(data, format="PNG")
-        packet = data.getvalue()
-
-        def exchange():
-            try:
-                proc.stdin.write(len(packet).to_bytes(8,"big"))
-                proc.stdin.write(packet)
-                proc.stdin.flush()
-                for line in proc.stdout:
-                    if line.startswith(b"LOCAL_OCR "):
-                        result.put(json.loads(line[10:]))
-                        return
-            except (OSError, ValueError):
-                pass
-            result.put(None)
-
-        thread = threading.Thread(target=exchange, daemon=True)
-        thread.start()
-        try:
-            end = time.monotonic() + 100
-            while True:
-                session.checkpoint()
-                try:
-                    rows = result.get(timeout=.12)
-                    if not isinstance(rows, list):
-                        raise ValueError("本机识字未完成。")
-                    return rows
-                except Empty:
-                    if time.monotonic() > end:
-                        raise ValueError("本机识字超时。")
-        except BaseException:
-            self.close()
-            thread.join(timeout=1)
-            raise
-
-
-def _detect(session, image):
     data = io.BytesIO()
     image.save(data, format="PNG")
+    env = dict(os.environ, PYTHONPATH=str(runtime), PIP_NO_INDEX="1", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
     session.checkpoint()
-    with _detector("--detect") as process:
+    command = [str(python), "-B", "-s", "-X", "utf8", str(Path(__file__).resolve()), "--detect"]
+    with subprocess.Popen(command, env=env, cwd=Path(__file__).resolve().parent, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)) as process:
         try:
             payload = data.getvalue()
             end = time.monotonic()+100
@@ -238,21 +169,10 @@ def _run_detector():
     import numpy as np
     from game_ui_review import Reader
 
-    reader = Reader()
-    if sys.argv[1:] == ["--batch"]:
-        while True:
-            header = sys.stdin.buffer.read(8)
-            if len(header) != 8:
-                return
-            packet = sys.stdin.buffer.read(int.from_bytes(header, "big"))
-            with Image.open(io.BytesIO(packet), formats=("PNG",)) as image:
-                rows = reader.read(np.asarray(image.convert("RGBA")))
-            print("LOCAL_OCR " + json.dumps(rows,ensure_ascii=True), flush=True)
-    else:
-        with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=("PNG",)) as image:
-            rows = reader.read(np.asarray(image.convert("RGBA")))
-        print(json.dumps(rows,ensure_ascii=True))
+    with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=("PNG",)) as image:
+        rows = Reader().read(np.asarray(image.convert("RGBA")))
+    print(json.dumps(rows,ensure_ascii=True))
 
 
-if __name__ == "__main__" and sys.argv[1:] in (["--detect"], ["--batch"]):
+if __name__ == "__main__" and sys.argv[1:] == ["--detect"]:
     _run_detector()

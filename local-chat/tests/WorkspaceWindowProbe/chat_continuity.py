@@ -51,7 +51,7 @@ def restart(c):
 @contextmanager
 def fixture(exe, configure):
     with tempfile.TemporaryDirectory(prefix="local-ai-chat-", ignore_cleanup_errors=True) as folder:
-        root = run.picker_root(folder)
+        root = Path(folder)
         name = "ChatContinuity" + run.uuid.uuid4().hex[:8]
         desk = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
         c = run.Client(exe, root, False, desktop=desk)

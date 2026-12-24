@@ -53,12 +53,6 @@ internal static class ChatCompositionTests
         Check(ws.UndoRevision(chat,revisions.Last().Id) && chat.Transcript[5]==original[5] &&
             chat.Transcript[1].Text.Contains("16:30"),"undo one answer independently");
         Check(ws.UndoRevision(chat,revisions.First().Id) && chat.Transcript.SequenceEqual(original),"undo edits");
-        var group=ws.ApplyThreadEdits(chat,found).Select(r=>r.Id).ToArray();
-        var later=ws.Revise(chat,"t2",chat.Transcript[5].Text,"更新的独立回答。","单独修订","once","","","");
-        var unchanged=chat.Transcript.ToArray();
-        Check(!ws.UndoRevisions(chat,group) && chat.Transcript.SequenceEqual(unchanged),"no partial undo of a stale group");
-        Check(ws.UndoRevision(chat,later.Id) && ws.UndoRevisions(chat,group)
-            && chat.Transcript.SequenceEqual(original) && !ws.UndoRevisions(chat,group),"one action restores the whole group once");
         var rescheduled=Example(("周三访谈","周三访谈 10:20 开始。"),
             ("为这次访谈提前 35 分钟提醒。","09:45 提醒大家参加访谈。"),
             ("写个例子","周二访谈 09:45 提醒。"));

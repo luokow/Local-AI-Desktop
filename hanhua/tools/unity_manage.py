@@ -198,18 +198,28 @@ def copy_game(root: Path) -> dict:
 
 
 def parse_task_terms(value: str) -> list[tuple[str, str]]:
-    import local_qwen
-    return [(r["source"], r["target"]) for r in local_qwen.local_terms(value, csv=True)]
+    terms: list[tuple[str, str]] = []
+    for line in value.replace("\r", "").split("\n"):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        for separator in ("->", "=", "，", ","):
+            if separator in line:
+                source, target = (part.strip() for part in line.split(separator, 1))
+                if source and target:
+                    terms.append((source, target))
+                break
+    return terms
 
 
 def terms_impact(root: Path) -> dict:
-    import local_qwen
-    terms = [dict(source=k, target=v) for k, v in parse_task_terms(os.environ.get("HANHUA_GLOSSARY", ""))]
+    terms = parse_task_terms(os.environ.get("HANHUA_GLOSSARY", ""))
     found: list[dict] = []
     for dictionary in unity_xuat.dictionary_paths(unity_xuat.text_dir(root)):
         for source, translation in unity_xuat.parse_xuat(dictionary).items():
-            for entry in local_qwen.matched_terms(source, terms):
-                term, wanted = entry["source"], entry["target"]
+            for term, wanted in terms:
+                if term not in source:
+                    continue
                 status = "already_matches" if wanted in translation else "review_or_retranslate"
                 found.append({"source": source, "translation": translation, "dictionary_file": dictionary.name,
                               "term": term, "wanted": wanted, "status": status})

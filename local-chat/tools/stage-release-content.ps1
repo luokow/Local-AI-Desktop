@@ -14,6 +14,8 @@ function Write-Template([string]$Name, $Value) {
     [IO.File]::WriteAllText($target, ($Value | ConvertTo-Json -Depth 64) + [Environment]::NewLine, $utf8)
 }
 Copy-Resource 'LICENSE'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/COPYING'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/SOURCE.txt'
 Copy-Resource 'runtime/workflows/minimax-h3-api.json'
 $service = Get-Content -Raw -Encoding utf8 (Join-Path $repo 'runtime/model-service.example.json') | ConvertFrom-Json
 $service.server_executable = 'Resources/llama/llama-server.exe'
@@ -35,9 +37,8 @@ foreach ($name in @('bubble_recall_local','cjk_wrap','crop_mit_local','fill_ocr_
     'godot_text','godot_catalog','godot_dialogic','godot3_dialogic','godot3_font','godot_binary_scene','godot_pck','wolf_table',
     'unreal_text','unreal_pak','unreal_ftext','unreal_iostore','unreal_iostore_fonts','unreal_iostore_version','unreal_font_glyphs','unreal_release',
     'one_click_rm','one_click_unity','rm_embed','game_texture_local','game_texture_files','translate_direct','typeset_ocr_local','unity_auto_play','unity_l10n_tables',
-    'unity_manage','rm_text_review','rm_text_window','rm_ui_appearance','rm_choice_review','rm_stock_text',
+    'unity_manage','rm_text_review','rm_text_window','rm_ui_appearance','rm_choice_review',
     'translation_memory','memory_window','image_text_review','image_text_window','mit_review_local','position_translation',
-    'image_regions','region_render','image_region_window','image_style_window','review_quality','quality_window',
     'rm_ui_autoflow','rm_ui_editor','rm_ui_redraw','rm_ui_report','rm_ui_session','rm_ui_style','ui_assets','ui_terms',
     'vision_window','vision_review','vision_service','vision_ocr','game_ui_review','ui_panel_line','ui_sprite_line','ui_text_layout',
     'unity_managed_strings','unity_nani_community','unity_nani_managed','unity_naninovel','unity_native_font',

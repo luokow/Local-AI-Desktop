@@ -79,11 +79,6 @@ public sealed record HanhuaJob(
     [property: JsonPropertyName("started_utc")] DateTimeOffset StartedUtc,
     [property: JsonPropertyName("updated_utc")] DateTimeOffset UpdatedUtc)
 {
-    // True survives a stopped preview scan. False explicitly blocks direct launch.
-    // Null keeps legacy and other engines' own completion checks.
-    [JsonPropertyName("game_ready"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool? GameReady { get; init; }
-
     public bool IsActive => Status is HanhuaJobStatus.Queued or HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling;
 
     public bool CanResume => Status is HanhuaJobStatus.Running or HanhuaJobStatus.Interrupted or HanhuaJobStatus.Cancelling;

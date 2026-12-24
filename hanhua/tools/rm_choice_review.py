@@ -4,7 +4,6 @@ from pathlib import Path
 import re
 
 import rm_embed
-import local_qwen
 from translation_memory import fingerprint
 
 _LABELS = {351: "打开菜单", 352: "打开存档", 354: "返回标题", 201: "移动到另一地点",
@@ -128,57 +127,6 @@ def inspect_choices(data_dir, locations):
     return result
 
 
-# Branch identity stays canonical for memory and inheritance. A task term may change
-# the noun on a suggested button, only with matching evidence in the preceding question.
-_OBJECTS = {
-    "打开技能树": ("技能树", {"スキルツリー", "技能树", "技能樹", "Skill Tree"}),
-    "打开菜单": ("菜单", {"メニュー", "菜单", "選單", "Menu"}),
-    "打开存档": ("存档", {"セーブ", "セーブ画面", "存档", "存檔", "Save"}),
-    "返回标题": ("标题", {"タイトル", "タイトル画面", "标题", "標題", "Title"}),
-    "进入商店": ("商店", {"ショップ", "商店", "Shop"}),
-    "选择角色": ("角色", {"キャラクター", "キャラ", "角色", "Character"}),
-    "选择物品": ("物品", {"アイテム", "物品", "道具", "Item"}),
-    "输入名字": ("名字", {"名前", "名字", "Name"}),
-}
-_TERM_ACTION = {name: (action, noun) for action, (noun, names) in _OBJECTS.items() for name in names}
-_ACTIONS = set(_LABELS.values()) | {"选择角色", "继续选择", "打开技能树", "确认强化", "立即重置", "重置技能"}
-
-
-def _named_actions(terms):
-    for term in terms:
-        name, word = term["source"], term["target"]
-        if name not in _TERM_ACTION or not isinstance(word, str):
-            continue
-        canonical, noun = _TERM_ACTION[name]
-        if (word == noun or word.startswith(("打开", "进入", "返回", "选择", "输入"))
-                or not re.fullmatch(r"[^\W_][\w ·・-]{0,19}", word)):
-            continue
-        label = canonical.removesuffix(noun) + word
-        if label not in _ACTIONS:
-            yield canonical, label, (name, word)
-
-
-def action_wording(action, before, terms):
-    if not terms or action not in _OBJECTS or not before or not isinstance(before[-1], str):
-        return action, None
-    candidates = {(label, pair) for canonical, label, pair in _named_actions(terms) if canonical == action}
-    if not candidates:
-        return action, None
-    matched = {v["source"] for v in local_qwen.matched_terms(before[-1], terms)}
-    relevant = [(label, pair) for label, pair in candidates if pair[0] in matched and (
-        not pair[0].isascii() or re.search(r"(?<![a-zA-Z0-9_])" + re.escape(pair[0]) + r"(?![a-zA-Z0-9_])", before[-1]))]
-    return relevant[0] if len(relevant) == 1 else (action, None)
-
-
-def check_action(action, text, terms=()):
-    if not action:
-        return []
-    value = text.strip(" 。！!…")
-    if value in _ACTIONS:
-        wrong = value != action
-    elif value.startswith(("打开", "输入", "进入", "选择", "返回")):
-        matches = {canonical for canonical, named, _ in _named_actions(terms) if named == value}
-        wrong = len(matches) == 1 and action not in matches
-    else:
-        wrong = False
-    return ["操作不符"] if wrong else []
+def check_action(action, text):
+    labels = set(_LABELS.values()) | {"选择角色", "继续选择", "打开技能树", "确认强化", "立即重置", "重置技能"}
+    return ["操作不符"] if action and text.strip(" 。！!…") in labels - {action} else []

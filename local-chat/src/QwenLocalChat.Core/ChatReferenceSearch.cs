@@ -2,12 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace QwenLocalChat.Core;
 
-public sealed record ChatReferenceIntent(string Query, string Purpose)
-{
-    // Request-local constraints only. Persist the selected excerpt and its own ID, never the search results.
-    public IReadOnlyList<string>? CandidateIds { get; init; }
-    internal IReadOnlySet<(string Chat, int Row)>? RelevantRows { get; init; }
-}
+public sealed record ChatReferenceIntent(string Query, string Purpose);
 public sealed record ChatReferenceHit(ConversationSession Session, int Row, ConversationTurn Turn, int Rank, string Cue)
 {
     public string Id => $"{Session.Id}:{Row}";
@@ -23,6 +18,40 @@ public static partial class ChatReferenceSearch
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex Mention = new(@"(?:^|[\s，,、；;])@(?<title>[\p{L}\p{N}_-]{1,100})(?=$|[\s，。，,:：；;、])",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
+
+    private static readonly Regex NamedSource = new(
+        @"(?:参考|引用|借用|借鉴|参照|沿用|模仿|采用|根据|按照|照着|按|用|和|与|、|以及)\s*(?:(?:上次|以前|之前|上回|刚才|前面|昨天|那次)(?:聊过|聊|说过|提到)?的?)?(?:那[个段次])?(?:旧对话|对话|会话|聊天记录|聊天)?\s*",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    // Treat a known full title immediately after a reference verb as a name.
+    // Only this temporary parse buffer receives delimiters. The sent message,
+    // draft, history and the text used to search never acquire extra punctuation.
+    public static IReadOnlyList<ChatReferenceIntent> ParseFor(string text, ConversationSession owner,
+        IEnumerable<ConversationSession> sessions)
+    {
+        if (string.IsNullOrWhiteSpace(text) || !NamedSource.IsMatch(text)) return ParseAll(text);
+        var names=sessions.Where(s=>s.Id!=owner.Id && !s.IsDefaultTitle
+            && owner.Project.Equals(s.Project,StringComparison.OrdinalIgnoreCase))
+            .Select(s=>s.Title.Trim()).Where(t=>t.Length is >=2 and <=160 && t.IndexOfAny(['《','》','“','”','「','」','『','』','"', '\n','\r'])<0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(t=>t.Length).ToArray();
+        if (names.Length==0) return ParseAll(text);
+        var buffer=new System.Text.StringBuilder();
+        int from=0;
+        foreach (Match lead in NamedSource.Matches(text))
+        {
+            int index=lead.Index+lead.Length;
+            if (lead.Index<from || index==text.Length || "《“「『\"".Contains(text[index])) continue;
+            var name=names.FirstOrDefault(n=>text.AsSpan(index).StartsWith(n,StringComparison.OrdinalIgnoreCase));
+            if (name is null) continue;
+            var end=index+name.Length;
+            if (end<text.Length && !"的里中上所提和与、，,。！？；; \t\n".Contains(text[end])) continue;
+            if ((lead.Value is "用" or "按" || lead.Value.StartsWith("根据")) &&
+                Purpose(text[end..].Split(['，',',','。','；',';','\n'])[0]) is null) continue;
+            buffer.Append(text,from,index-from).Append('《').Append(text,index,name.Length).Append('》');
+            from=end;
+        }
+        return ParseAll(from==0 ? text : buffer.Append(text,from,text.Length-from).ToString());
+    }
 
     public static ChatReferenceIntent? Parse(string text) => ParseAll(text).FirstOrDefault();
 
@@ -62,11 +91,11 @@ public static partial class ChatReferenceSearch
                 prefix.LastIndexOf('‘')>prefix.LastIndexOf('’') ||
                 prefix.Count('"')%2!=0 || prefix.Count('`')%2!=0) continue;
             var key = m.Groups["key"].Value;
-            var leading = YesNoQuestion.Replace(text[end..m.Index]," ").TrimEnd();
+            var leading = text[end..m.Index].TrimEnd();
             end = m.Index + m.Length;
             var query = m.Groups["title"].Value.Trim();
             if (query.Length == 0 || new[] { "不", "别", "无需", "不用", "不要", "禁止", "无须", "请勿",
-                "不再", "并非", "不要再", "无需再", "不用再", "别再", "不必", "不必再", "不能", "不需要", "不应", "不准", "不许", "我没让你", "没让你", "don't", "do not" }.Any(s => leading.EndsWith(s, StringComparison.OrdinalIgnoreCase))) continue;
+                "不再", "并非", "不要再", "无需再", "不用再", "别再", "不必", "不必再", "不能", "不需要", "不应", "不准", "没让你", "don't", "do not" }.Any(s => leading.EndsWith(s, StringComparison.OrdinalIgnoreCase))) continue;
             var joint = key is "和" or "与" or "、" or "及" or "以及";
             if (joint && (result.Count == 0 || (leading.Length != 0 && Purpose(leading) is null)
                 || leading.IndexOfAny(['。','！','？','\n'])>=0)) continue;
@@ -92,9 +121,9 @@ public static partial class ChatReferenceSearch
     private static string? Purpose(string s)
     {
         s = s.ToLowerInvariant();
-        return Has(s,"口吻","语气","口气","语感","调调","风格","文风","写法","句式","措辞","语调","那样写","那么写","style","tone") ? "style"
-            : Has(s,"思路","方法","做法","办法","流程","步骤","经验","套路","处理方式","怎么做的","怎么弄的","method","approach") ? "method"
-            : Has(s,"结论","决定","确认","确定","规则","定的","定下","约定","安排","定好","定稿","时间","地点","金额","价格","数量","事实","原计划","约在","什么地方","碰头","集合","位置","数据","结果","敲定","说好","拍板","谈好","哪天","几点","几号","日期","在哪","哪儿","多少","地址","名额","单价","报价","约好","decision"," time ","price","location","agreed") ? "decision"
+        return Has(s,"口吻","语气","风格","文风","写法","句式","措辞","语调","style","tone") ? "style"
+            : Has(s,"思路","方法","做法","办法","流程","步骤","经验","method","approach") ? "method"
+            : Has(s,"结论","决定","确认","确定","规则","定的","定下","约定","安排","定好","定稿","时间","地点","金额","价格","数量","事实","数据","结果","decision") ? "decision"
             : Has(s,"原文","原话","逐字") ? "raw" : null;
     }
 

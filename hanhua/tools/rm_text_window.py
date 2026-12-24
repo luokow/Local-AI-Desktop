@@ -10,7 +10,6 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import local_qwen
-from review_quality import row_missing_terms, glossary
 from memory_window import MemoryWindow, place, configure_style
 from rm_ui_appearance import read_theme
 
@@ -32,7 +31,7 @@ class ReviewWindow:
         self.editing = None
         self.mode, self.search = tk.StringVar(value="全部"), tk.StringVar()
         self.status, self.info, self.count = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        self.terms = glossary()
+        self.terms = local_qwen.glossary_terms(os.environ.get("HANHUA_GLOSSARY", ""))
         self.quality = {}
         self.unmatched = {}
         for edit in state.state.get("unmatched", {}).values():
@@ -115,8 +114,6 @@ class ReviewWindow:
         ttk.Button(footer,text="整句留原文",command=lambda:self.change("keep_all")).pack(side="left")
         self.vision_button=ttk.Button(footer,text="截图查漏译",command=self.vision)
         self.vision_button.pack(side="left",padx=(5,0))
-        self.quality_button = ttk.Button(footer, text="批量质检", command=self.inspect_quality)
-        self.quality_button.pack(side="left", padx=(5, 0))
         ttk.Label(footer, textvariable=self.status, width=1, foreground=c["muted"]).pack(side="left", fill="x",expand=True,padx=6)
         self.status.set("修改会存到复核记录。点“写回中文副本”后才会在游戏中生效。")
         self.filter_after = None
@@ -129,10 +126,6 @@ class ReviewWindow:
         self.refresh()
         if os.getenv("HANHUA_PICK_SCREENSHOT") == "1":
             root.after_idle(self.vision)
-
-    def inspect_quality(self):
-        from quality_window import open_quality
-        return open_quality(self)
 
     def vision(self):
         from vision_window import open_game
@@ -170,9 +163,9 @@ class ReviewWindow:
         for row in rows:
             source, text, key = row["source"], row["translation"], row["id"]
             location = row["location"]
-            where = row["action_label"] or place(row)
+            where = row["action"] or place(row)
             kept = row["status"] == "kept"
-            mismatch = not kept and bool(row_missing_terms(row, text, self.terms))
+            mismatch = not kept and any(t["source"] in source and t["target"] not in text for t in self.terms)
             pending = not kept and (row["status"] == "needs_review" or mismatch
                                     or (source in self.unmatched and not row["locked"]))
             fixed = row["locked"] or source in locked
@@ -217,9 +210,7 @@ class ReviewWindow:
             key=row["id"]
             summary = [place(row), row["speaker"] or "无说话人", f"已选 {len(selected)} 处"]
             if row["action"]:
-                summary.extend([row["action_label"], row["action_reason"]])
-                if row.get("action_term"):
-                    summary.append("本作术语  " + " → ".join(row["action_term"]))
+                summary.extend([row["action"], row["action_reason"]])
                 if len(selected)==1 and not row["locked"] and row["status"]!="kept" and not row["global_locked"]:
                     self.action_button.state(["!disabled"])
             summary += row["warnings"]
@@ -263,7 +254,7 @@ class ReviewWindow:
     def suggest_action(self):
         selected=self.selected()
         if len(selected)==1 and selected[0]["action"]:
-            self.fill_example(selected[0]["action_label"])
+            self.fill_example(selected[0]["action"])
 
     def change(self, action):
         selected=self.selected()

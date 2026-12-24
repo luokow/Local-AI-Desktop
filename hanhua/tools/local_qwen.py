@@ -642,7 +642,7 @@ def dest_too_long_for_source(src: str, dst: str) -> bool:
     return False
 
 
-def translation_ok(src: str, dst: str, *, structured_game_text: bool = False) -> bool:
+def translation_ok(src: str, dst: str) -> bool:
     value = "" if dst is None else str(dst)
     if not value.strip():
         return False
@@ -653,10 +653,7 @@ def translation_ok(src: str, dst: str, *, structured_game_text: bool = False) ->
     if re.search(r"<\|[^|<>]{1,80}\|>|\[/?INST\]|<\|(?:assistant|user|system)\|>", value, re.I):
         return False
     source = str(src or "")
-    if not same_game_controls(source, value):
-        return False
-    # The matching RPG slot in e.g. "获得了%1！" is not an OCR error for "！".
-    if has_ocr_digit_artifact(_RPG_SLOT_RE.sub("\ufffc", value)):
+    if has_ocr_digit_artifact(value):
         return False
     if is_repetition_hallucination(value, source):
         return False
@@ -669,12 +666,7 @@ def translation_ok(src: str, dst: str, *, structured_game_text: bool = False) ->
         if has_ocr_digit_artifact(source):
             return False
         return _short_sfx(source) or _latin_or_digit(source) or _cjk_name_or_sign(source)
-    # A short database label like 暗黒の魔法 -> 暗黑魔法 legitimately retains
-    # its characters. Do not apply this exception to OCR, prose or pure kanji.
-    exact_label = (structured_game_text and len(source) <= 40 and _HIRA_RE.search(source)
-                   and not re.search(r"[、。，\r\n]", source) and _HAN_RE.search(value)
-                   and not re.search(r"[ぁ-んァ-ヺ]", value))
-    if not exact_label and is_kanji_transliteration(cleaned_src, value):
+    if is_kanji_transliteration(cleaned_src, value):
         return False
     if dest_too_long_for_source(cleaned_src, value):
         return False
@@ -967,18 +959,7 @@ GUARD = (
 )
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-# RPG Maker commands are executed from left to right. In contrast, numbered message
-# arguments may move with the translated grammar. Keep them protected separately.
-_RPG_ORDERED_RE = re.compile(
-    r"\\(?:(?i:[cnivpg]|msgev|fs|px|py)\[[^\]\r\n]*\]|[Gg](?![a-zA-Z])|[{}.$|!<>^])"
-)
-_RPG_SLOT_RE = re.compile(r"(?<!%)%[1-9]\d*(?![\d$])")
-_CODE_RE = re.compile(_RPG_ORDERED_RE.pattern + "|" + _RPG_SLOT_RE.pattern)
-
-
-def same_game_controls(source: str, translated: str) -> bool:
-    return (_RPG_ORDERED_RE.findall(source) == _RPG_ORDERED_RE.findall(translated)
-            and sorted(_RPG_SLOT_RE.findall(source)) == sorted(_RPG_SLOT_RE.findall(translated)))
+_CODE_RE = re.compile(r"\\(?:[cCnNiIvV]|msgev)\[[^\]]*\]")
 
 
 def is_qwen_mt(model: str) -> bool:
@@ -1136,44 +1117,6 @@ def merge_glossaries(*values: str) -> str:
     return "\n".join(str(value or "").strip() for value in values if str(value or "").strip())
 
 
-def local_terms(glossary: str, *, csv=False) -> list[dict[str, str]]:
-    """Review uses the same last explicit entry as Sakura. Notes are context, never literal text."""
-    entries = {}
-    for line in str(glossary or "").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        for sep in (("->", "=", "，", ",") if csv else ("->", "=")):
-            if sep not in line:
-                continue
-            source, target = (part.strip() for part in line.split(sep, 1))
-            if source and target:
-                # A trailing # can be literal (C#). Only a # with following content starts a note.
-                target = re.split(r"#(?=.)", target, maxsplit=1)[0].strip()
-                if target:
-                    entries[source] = target
-            break
-    return [{"source": key, "target": entries[key]} for key in sorted(entries, key=len, reverse=True)]
-
-
-def matched_terms(source: str, terms: list[dict[str, str]]):
-    """Prefer longest named entries at overlapping positions. Also check shorter standalone uses."""
-    used = set()
-    for item in terms:
-        word = item["source"]
-        if not word or word not in source:
-            continue
-        start = 0
-        matched = False
-        while (i := source.find(word, start)) >= 0:
-            start = i + len(word)
-            if not any(pos in used for pos in range(i, start)):
-                used.update(range(i, start))
-                matched = True
-        if matched:
-            yield item
-
-
 def glossary_terms(glossary: str) -> list[dict[str, str]]:
     """Convert the editor's `source = target` lines to Qwen-MT terms."""
     terms: list[dict[str, str]] = []
@@ -1285,10 +1228,6 @@ def message_text(data: dict[str, Any]) -> str:
     return str(reasoning or "").strip()
 
 
-class GaltranslLineCountError(RuntimeError):
-    """The server replied, but its lines cannot be aligned to the request."""
-
-
 def parse_galtransl_reply(content: str, expected: int) -> list[str]:
     try:
         return parse_reply(content, expected)
@@ -1303,7 +1242,7 @@ def parse_galtransl_reply(content: str, expected: int) -> list[str]:
         return filled
     if expected == 1 and text:
         return [text]
-    raise GaltranslLineCountError("unexpected galtransl reply length")
+    raise RuntimeError("unexpected galtransl reply length")
 
 
 def parse_reply(content: str, expected: int) -> list[str]:
@@ -1352,33 +1291,6 @@ def protect_batch(texts: list[str]) -> tuple[list[str], list[list[str]]]:
 
 def restore_batch(texts: list[str], helds: list[list[str]]) -> list[str]:
     return [str(_restore_codes(text, held)) for text, held in zip(texts, helds)]
-
-
-_FULLWIDTH_DIGITS = str.maketrans("０１２３４５６７８９", "0123456789")
-_GAL_GAME_MARK = re.compile(
-    r"(?<![a-zA-Z0-9_@＠])[@＠]{0,4}[RＲ][PＰ][GＧ]([0-9０-９]{1,4})[@＠]{0,4}(?![a-zA-Z0-9_@＠])"
-)
-_GAL_GAME_ID = re.compile(r"[RＲ][PＰ][GＧ][0-9０-９]+")
-
-
-def _restore_game_line(source: str, value: str, held: list[str]) -> str:
-    """Sakura may change the width or count of @ signs. Never guess a missing index."""
-    strict = _restore_codes(value, held)
-    if not held or _GAL_GAME_ID.search(source) or not _GAL_GAME_ID.search(value):
-        return strict
-    if not _GAL_GAME_ID.search(strict) and not re.search("[@＠]",strict):
-        return strict
-    # Match every marker in the *original reply*, including its correctly formed
-    # neighbours. Mixed raw controls and generated markers cannot be reconciled.
-    matches = list(_GAL_GAME_MARK.finditer(value))
-    indices = [m[1].translate(_FULLWIDTH_DIGITS) for m in matches]
-    if (len(indices) != len(held) or set(indices) != {str(i) for i in range(len(held))}
-            or _CODE_RE.search(value)):
-        return ""
-    restored = _GAL_GAME_MARK.sub(lambda m: held[int(m[1])], value)
-    if _GAL_GAME_ID.search(restored) or not same_game_controls(source, restored):
-        return ""
-    return restored
 
 
 def _restore_codes(value: Any, held: list[str]) -> Any:
@@ -1488,10 +1400,7 @@ def translate_chat(
         if is_galtransl_model(model)
         else parse_reply(raw, len(texts))
     )
-    if is_galtransl_model(model) and system in (GALTRANSL_SYSTEM, game_source_prompt(GAME_SYSTEM, source_language)):
-        results = [_restore_game_line(src, value, held) for src, value, held in zip(texts, parsed, helds)]
-    else:
-        results = restore_batch(parsed, helds)
+    results = restore_batch(parsed, helds)
     task = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
     if not (task and glossary and is_galtransl_model(model)
             and system in (GALTRANSL_SYSTEM, game_source_prompt(GAME_SYSTEM, source_language))):
@@ -1499,8 +1408,8 @@ def translate_chat(
     # Only user-specified Japanese names are mandatory. Inferred dictionary
     # hints can include context-sensitive common words. Never rewrite an old
     # dictionary entry or replace an ambiguous Chinese substring after the fact.
-    explicit = {t["source"]: t["target"]
-                for t in local_terms(task) if re.fullmatch(r"[ァ-ヴー・]{2,}", t["source"])}
+    explicit = {t["source"]: t["target"].split("#", 1)[0].strip()
+                for t in glossary_terms(task) if re.fullmatch(r"[ァ-ヴー・]{2,}", t["source"])}
     if not explicit:
         return results
     pattern = re.compile(r"(?<![ァ-ヴー])(?:" + "|".join(map(re.escape, sorted(explicit, key=len, reverse=True))) + r")(?![ァ-ヴー])")

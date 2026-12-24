@@ -5,12 +5,10 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import html
 import json
 import re
 import shutil
 import sys
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -257,78 +255,6 @@ def extract_system(path: Path, items: dict[str, str], locations: dict[str, list[
                 add_item(items, locations, val, {
                     "file": path.name, "kind": "termMessage", "key": k,
                 })
-
-
-def _window_title(data: bytes, manifest: bool, original: str, title: str) -> bytes | None:
-    """Replace one plain RPG Maker title, preserving encodings, launch flags and save identity."""
-    text = data.decode("utf-8-sig")
-    if manifest:
-        package = json.loads(text)
-        window = package.get("window") if isinstance(package, dict) else None
-        if not isinstance(window, dict) or window.get("title") != original:
-            return None
-        matches = list(re.finditer(r'"title"\s*:\s*("(?:[^"\\]|\\.)*")', text))
-        if len(matches) != 1 or json.loads(matches[0][1]) != original:
-            return None
-        replacement = json.dumps(title, ensure_ascii=False)
-    else:
-        matches = list(re.finditer(r"<title>([^<]*)</title>", text, re.I))
-        if len(matches) != 1 or html.unescape(matches[0][1]) != original:
-            return None
-        prefix = text[:matches[0].start()].lower()
-        if "<head>" not in prefix or any(t in prefix for t in ("<script", "</head", "<!--", "<body")):
-            return None
-        replacement = html.escape(title, quote=False)
-    if original == title:
-        return data
-    start, end = matches[0].span(1)
-    updated = text[:start] + replacement + text[end:]
-    if manifest:
-        window["title"] = title
-        if json.loads(updated) != package:
-            return None
-    return updated.encode("utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf8")
-
-
-def sync_window_titles(source: Path, dest: Path, previous_data: Path | None = None) -> None:
-    """Only touch a copy identical to the original or our exact previous title edit."""
-    source, dest = source.resolve(), dest.resolve()
-    if dest.is_relative_to(source) or source.is_relative_to(dest):
-        return
-    def read_title(folder):
-        return json.loads((folder / "System.json").read_text(encoding="utf-8-sig")).get("gameTitle")
-    try:
-        src_data, dst_data = find_data_dir(source), find_data_dir(dest)
-        if not src_data or not dst_data or not dst_data.resolve().is_relative_to(dest):
-            return
-        original, current = read_title(src_data), read_title(dst_data)
-        previous = read_title(previous_data) if previous_data else original
-        if not all(isinstance(v, str) and v.strip() and len(v) <= 512 and v.isprintable()
-                   for v in (original, current, previous)):
-            return
-        index = src_data.parent.relative_to(source) / "index.html"
-    except (OSError, ValueError, AttributeError):
-        return
-    for relative in (Path("package.json"), index):
-        src, dst = source / relative, dest / relative
-        try:
-            if not all(p.is_file() and p.resolve() == p and p.stat().st_size <= 512 * 1024 for p in (src, dst)):
-                continue
-            raw, existing = src.read_bytes(), dst.read_bytes()
-            manifest = relative.name == "package.json"
-            if existing != raw and existing != _window_title(raw, manifest, original, previous):
-                continue
-            updated = _window_title(raw, manifest, original, current)
-            if not updated or updated == existing:
-                continue
-            with tempfile.TemporaryDirectory(dir=dst.parent) as temp:
-                pending = Path(temp) / dst.name
-                pending.write_bytes(updated)
-                if dst.resolve() == dst and dst.read_bytes() == existing:
-                    pending.replace(dst)
-        except (OSError, ValueError):
-            # A customized or unreadable window caption never invalidates translated data.
-            continue
 
 
 def find_data_dir(game: Path) -> Path | None:

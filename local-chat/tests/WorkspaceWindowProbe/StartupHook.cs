@@ -353,8 +353,6 @@ public static class StartupHook
                             .First(b => b.IsTextSelectionEnabled && b.ActualHeight > 0 && b.ActualWidth > 0
                                 && b.Blocks.OfType<Paragraph>().Any(p => p.Inlines.OfType<Run>()
                                     .Any(r => r.Text.Contains(value, StringComparison.Ordinal))));
-                        if (target == "focus")
-                            await Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(rich, FocusState.Programmatic);
                         var run = rich.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Run>())
                             .First(r => r.Text.Contains(value, StringComparison.Ordinal));
                         var index = run.Text.IndexOf(value, StringComparison.Ordinal);
@@ -452,17 +450,14 @@ public static class StartupHook
                         var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
                             .Where(popup => popup.Child is not null).SelectMany(popup => Enumerate(popup.Child))
                             .Concat(visible).OfType<Microsoft.UI.Xaml.Controls.ContentDialog>();
-                        // A choice of two passages is made in the dialog body. There
-                        // is no default primary action, but Cancel must still work.
-                        string LabelFor(Microsoft.UI.Xaml.Controls.ContentDialog d) => target switch {
-                            "primary" => d.PrimaryButtonText,
-                            "secondary" => d.SecondaryButtonText,
-                            "cancel" => d.CloseButtonText,
+                        var dialog = dialogs.FirstOrDefault(d => !string.IsNullOrEmpty(d.PrimaryButtonText))
+                            ?? throw new InvalidOperationException("Expected a visible confirmation dialog.");
+                        var label = target switch {
+                            "primary" => dialog.PrimaryButtonText,
+                            "secondary" => dialog.SecondaryButtonText,
+                            "cancel" => dialog.CloseButtonText,
                             _ => throw new ArgumentException(target)
                         };
-                        var dialog = dialogs.FirstOrDefault(d => !string.IsNullOrEmpty(LabelFor(d)))
-                            ?? throw new InvalidOperationException("Expected a dialog with the requested action.");
-                        var label = LabelFor(dialog);
                         var button = Enumerate(dialog).OfType<Microsoft.UI.Xaml.Controls.Button>()
                             .First(b => b.Content?.ToString() == label);
                         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button);
@@ -978,9 +973,6 @@ public static class StartupHook
                             assembled = CallVideo("CurrentAssembledPrompt"),
                             choices = choices.Cast<object>().Select(item => item.GetType().GetProperty("Display")?.GetValue(item)?.ToString()).ToArray(),
                             preview = TextOf("VideoShotSummary"), expanded = TextOf("ExpandedShotSummary"),
-                            editLabel = TextOf("VideoShotLabel"), files = TextOf("ExpandedShotFiles"),
-                            primary = visible.OfType<Microsoft.UI.Xaml.Controls.Button>().FirstOrDefault(e => Id(e) == "StartVideoButton")?.Content?.ToString(),
-                            expandedAction = visible.OfType<Microsoft.UI.Xaml.Controls.Button>().FirstOrDefault(e => Id(e) == "ExpandedEditorActionButton")?.Content?.ToString(),
                             actual = TextOf("ExpandedShotActual"), warning = TextOf("ExpandedShotWarning"),
                         });
                     }
@@ -1193,9 +1185,6 @@ public static class StartupHook
                         // This routes through the actual MediaPlayer used by the UI. It
                         // deliberately avoids trying to copy DComp video into the XAML
                         // screenshot, which RenderTargetBitmap cannot observe.
-                        // The test instance lives on a private desktop but shares the system audio device.
-                        player.IsMuted = true;
-                        if (!player.IsMuted) throw new InvalidOperationException("Could not mute probe playback");
                         player.Play();
                         await Task.Delay(650);
                         var after = session.Position;
@@ -1208,7 +1197,6 @@ public static class StartupHook
                             positionBeforeMilliseconds = before.TotalMilliseconds,
                             positionAfterMilliseconds = after.TotalMilliseconds,
                             positionRestoredMilliseconds = session.Position.TotalMilliseconds,
-                            muted = player.IsMuted,
                             advanced = after > before
                         });
                     }
@@ -1218,8 +1206,7 @@ public static class StartupHook
                         FrameworkElement surface = action switch {
                             "capture-element" => FindInteractive(visible, root, target!),
                             "capture-dialog" => InteractiveElements(visible, root).OfType<ContentDialog>()
-                                .First(d => d.IsLoaded && d.ActualHeight > 0 &&
-                                    (!string.IsNullOrEmpty(d.PrimaryButtonText) || !string.IsNullOrEmpty(d.CloseButtonText))),
+                                .First(d => d.IsLoaded && d.ActualHeight > 0 && !string.IsNullOrEmpty(d.PrimaryButtonText)),
                             _ => root
                         };
                         var frame = new RenderTargetBitmap();

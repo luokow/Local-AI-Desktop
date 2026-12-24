@@ -212,7 +212,6 @@ public sealed partial class MainPage
 
     private void TranscriptViewport_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
-        PositionPassageAction();
         if (_transcriptViewport is null) return;
         // Wheel scrolling can move different rows under a stationary pointer.
         // Re-hit-test that recorded host coordinate after layout rather than
@@ -766,10 +765,7 @@ public sealed partial class MainPage
     }
 
     private void TranscriptActionGeometry_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        PositionPassageAction();
-        QueueTranscriptHoveredMessageActionPosition();
-    }
+        => QueueTranscriptHoveredMessageActionPosition();
 
     private void TranscriptHost_PointerMoved(object sender, PointerRoutedEventArgs e)
     {

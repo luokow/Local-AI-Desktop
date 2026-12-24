@@ -901,18 +901,9 @@ if ($mainPageSource -notmatch 'ComposerTextBoxLayout\.Apply\(InputBox, ActualHei
 }
 $chatTaskStatusSurface = $mainPage.SelectSingleNode("//local:WorkspaceSurface[@x:Name='ChatTaskStatusSurface']", $pageNs)
 $chatNotice = $mainPage.SelectSingleNode("//xaml:TextBlock[@x:Name='NoticeText']", $pageNs)
-$chatStatusRow = $mainPage.SelectSingleNode("//local:WorkspaceSurface[@x:Name='ChatTaskStatusSurface']/xaml:Grid", $pageNs)
-if ($null -eq $chatTaskStatusSurface -or $null -eq $chatStatusRow -or $null -eq $chatNotice -or
-    $chatNotice.ParentNode -ne $chatStatusRow -or $chatStatusRow.ParentNode -ne $chatTaskStatusSurface) {
+if ($null -eq $chatTaskStatusSurface -or $null -eq $chatNotice -or $chatNotice.ParentNode -ne $chatTaskStatusSurface) {
     throw 'Chat notices must own a dedicated status surface above the transcript.'
 }
-$chatStatusActions = $chatStatusRow.SelectSingleNode("xaml:StackPanel[@Grid.Column='1']", $pageNs)
-if ($null -eq $chatStatusActions) { throw 'Chat status actions must sit beside the notice.' }
-Require-Equal '{StaticResource WorkspaceStatusActionsStyle}' $chatStatusActions.Style 'Chat must use the shared status-actions layout.'
-$chatNoticeAction = $chatStatusActions.SelectSingleNode("xaml:Button[@x:Name='ChatNoticeAction']", $pageNs)
-if ($null -eq $chatNoticeAction -or $chatNoticeAction.Visibility -ne 'Collapsed' -or
-    $chatNoticeAction.Click -ne 'ChatNoticeAction_Click') { throw 'Chat notice action must be opt-in for the current notice.' }
-Require-Equal '{StaticResource ToolbarButtonStyle}' $chatNoticeAction.Style 'Chat notice actions must use a compact button.'
 Require-Equal '{StaticResource WorkspaceStatusSurfaceStyle}' $chatTaskStatusSurface.Style 'Chat status must use the shared workspace status surface.'
 Require-Equal '{StaticResource WorkspaceStatusSurfaceStyle}' $chatTaskStatusSurface.Style 'Chat must use the shared status height.'
 Require-Equal '{StaticResource WorkspaceStatusTextStyle}' $chatNotice.Style 'Chat status must use the same selectable display style as video and hanhua.'

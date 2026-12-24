@@ -150,3 +150,4 @@ public sealed record ChatManuscript(
         return current;
     }
 }
+

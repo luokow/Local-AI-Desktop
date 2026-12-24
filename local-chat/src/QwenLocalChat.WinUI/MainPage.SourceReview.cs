@@ -228,7 +228,7 @@ public sealed partial class MainPage
     };
 
     private async Task<ContentDialogResult> PrepareQuotesAsync(ConversationSession owner, string text,
-        TranscriptEntry? editing=null, bool skipMissing=false)
+        TranscriptEntry? editing=null)
     {
         var intents=ChatReferenceSearch.ParseFor(text,owner,_sessions.Sessions);
         var original=editing is null ? owner.DraftReference : editing.EditQuote;
@@ -263,22 +263,12 @@ public sealed partial class MainPage
         // uncertain ones have been resolved; Cancel leaves the composer intact.
         var pending=ChatReferenceSearch.Missing(intents,saved)
             .Select(intent=>(Intent:intent,Source:ChatReferenceSearch.Automatic(owner,_sessions.Sessions,intent))).ToArray();
-        var missing = pending.Where(p => p.Source is null &&
-            ChatReferenceSearch.Choices(owner, _sessions.Sessions, p.Intent).Count == 0)
-            .Select(p => p.Intent).ToHashSet();
-        if (missing.Count > 0 && !skipMissing)
-        {
-            OfferSkipMissing(owner, editing, text, missing.Select(i=>i.Query).Distinct().ToArray(),
-                saved is not null || pending.Length > missing.Count);
-            return ContentDialogResult.None;
-        }
-        var unresolved=pending.Count(p=>p.Source is null && !missing.Contains(p.Intent));
+        var unresolved=pending.Count(p=>p.Source is null);
         var index=0;
         foreach (var part in pending)
         {
             if (part.Source is not null) { selected.AddRange(part.Source.Parts()); continue; }
-            if (missing.Contains(part.Intent)) continue;
-            var single=saved is null && pending.Length-missing.Count==1;
+            var single=saved is null && pending.Length==1;
             index++;
             var title=single ? null : unresolved==1
                 ? UiLanguage.Pick("选择引用","Choose a source")
@@ -295,12 +285,7 @@ public sealed partial class MainPage
         }
 
         var ready=ChatReference.Combine(selected);
-        if (ready is null)
-        {
-            if (missing.Count == 0) return ContentDialogResult.None;
-            editing?.SetEditQuote(null);
-            return ContentDialogResult.Secondary;
-        }
+        if (ready is null) return ContentDialogResult.None;
         var reviewed=editing?.ReviewedSavedQuote==true && selected.SequenceEqual(original?.Parts() ?? []);
         if (!reviewed && ready is { Count:1, Retained:null } && ready.Resolve(_sessions.Sessions) is null)
             return await EditReferenceAsync(ready,false,sending:true,editing:editing);
@@ -318,3 +303,4 @@ public sealed partial class MainPage
         return ContentDialogResult.Primary;
     }
 }
+

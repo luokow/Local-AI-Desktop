@@ -119,33 +119,21 @@ def title(exe):
 def missing(exe):
     prompt = "参考《不存在的讨论》里的方法写周报"
     def configure(_):
-        return [session("A", []), session("B", ["旧资料", "私有内容"])]
+        return [session("A", [], draftInput=prompt), session("B", ["旧资料", "私有内容"])]
     with fixture(exe, configure) as (c, root, doc, req):
-        c.set_value("MessageInput",prompt)
         c.click("SendButton")
-        from chat_everyday import no_dialog, visible
-        read(c, "ChatWorkspaceStatus", "未找到")
-        no_dialog(c)
+        read(c, "ChatReferenceInfo", "未找到")
+        assert not c.req("dialog-primary-enabled")["enabled"]
+        choose(c, "cancel")
         assert not req.exists() and read(c, "MessageInput") == prompt
-        visible(c, "SendWithoutReference")
-        draft = find(wait_json(doc, lambda d: find(d).get("draftInput")==prompt, 4))
-        assert not draft["history"] and not draft.get("draftReference")
-        restart(c)
-        assert read(c,"MessageInput")==prompt and not req.exists()
         c.click("SendButton")
-        visible(c,"SendWithoutReference")
-        c.set_value("MessageInput","换一个问题")
-        visible(c, "SendWithoutReference",False)
-        c.set_value("MessageInput",prompt)
-        c.click("SendButton")
-        read(c, "ChatWorkspaceStatus", "未找到")
-        assert not req.exists()
+        read(c, "ChatReferenceInfo", "未找到")
         (root / "reply-to-chat").touch()
-        c.click("SendWithoutReference")
+        choose(c, "secondary")
         sent = request(req)
         assert sent[-1]["content"] == prompt and "未提供点名" in str(sent) and "私有内容" not in str(sent)
         wait_json(doc, lambda d: len(find(d)["history"]) == 2)
-        return dict(prompt=prompt, draftKept=True, modal=False, fallback=sent[0]["content"][-80:])
+        return dict(prompt=prompt, cancelledFirst=True, fallback=sent[0]["content"][-80:])
 
 
 def rich(exe):
@@ -275,10 +263,9 @@ def stop(exe):
                 session("B", ["我在白桦林等你。", "收到了。"])]
     with fixture(exe, configure) as (c, root, doc, req):
         c.click("SendButton")
-        # The unique visible sentence is sufficient even without an exact
-        # title. Check the automatic request before stopping it.
-        from chat_automatic import no_question
-        sent = no_question(c,req)
+        read(c, "ChatReferenceText", "白桦林")
+        choose(c)
+        sent = request(req)
         assert sent[0]["role"] == "system" and "不增加任何内容" in sent[0]["content"]
         wire = sent[-1]["content"]
         assert "只借写法" in wire and "我在白桦林等你。" in wire and "本轮是梅园" in wire
@@ -289,7 +276,7 @@ def stop(exe):
         (root / "reply-to-chat").touch()
         restart(c)
         c.click("ReviewChatReference")
-        assert read(c, "ChatReferenceText", "白桦林")=="我在白桦林等你。"
+        read(c, "ChatReferenceText", "白桦林")
         choose(c, "cancel")
         req.unlink(missing_ok=True)
         c.click("SendButton")

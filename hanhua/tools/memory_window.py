@@ -23,7 +23,7 @@ def place(row):
 
 
 def describe(row):
-    return "    ".join(filter(None, [row.get("speaker"), row.get("action_label") or row.get("action"),
+    return "    ".join(filter(None, [row.get("speaker"), row.get("action"), 
         "上文 " + compact(row["before"][-1]) if row.get("before") else "",
         "下文 " + compact(row["after"][0]) if row.get("after") else "", row.get("note")]))
 

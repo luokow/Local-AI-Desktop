@@ -4,7 +4,6 @@ from chat_continuity import (committed, find, fixture, menu_item, request, resta
                              session, wait_json)
 from chat_reference import choose, read, select
 from chat_revision import accept, flat, start_edit
-from footer_actions import wait_until
 
 
 def schedule(exe):
@@ -144,18 +143,12 @@ def immediate(exe):
         choose(c, "cancel")
         read(c, "ManuscriptBody", exact)
         c.click("ManuscriptClear")
-        # The draft dialog closes before the confirmation's native buttons exist.
-        # Wait for its own label and invoke just once, never retry a destructive action.
-        wait_until(c, lambda: c.req("contains", "确认清除")["contains"])
-        confirmation = choose(c)
-        assert confirmation["label"] == "确认清除" and confirmation["result"] == "Primary", confirmation
+        choose(c)
         assert not read(c, "ManuscriptBody")
         choose(c, "cancel")
         done = committed(doc, lambda s: not s.get("manuscript"))
-        assert done["history"] == state["history"] and len(done["history"]) == 2 and not req.exists()
-        assert done["draftInput"] == state["draftInput"] == read(c, "MessageInput") == "未发的提问"
-        return dict(selection=exact, confirmedConflict=True, cancelledExport=True, removedOnlyManuscript=True,
-                    confirmedClear=confirmation["label"], preservedInput=True)
+        assert len(done["history"]) == 2 and not req.exists()
+        return dict(selection=exact, confirmedConflict=True, cancelledExport=True, removedOnlyManuscript=True)
 
 
 def preparation(exe):
@@ -310,3 +303,4 @@ CASES = dict(schedule=schedule, collect=collect, immediate=immediate, linked_edi
 
 if __name__ == "__main__":
     run_cases(CASES)
+

@@ -25,12 +25,9 @@ public sealed partial class MainPage : Page
     // These titles are product defaults, not stored translations. Every other title
     // remains exactly as persisted because it may be a file name or user-provided text.
     private static string DisplayConversationTitle(ConversationSession session)
-    {
-        if (!session.IsDefaultTitle) return session.Title;
-        var title = WorkspaceHistoryPolicy.ConversationDraftPreview(session) ?? UiLanguage.Pick("新会话", "New chat");
-        return session.DraftReference is not null && session.History.Count == 0
-            ? UiLanguage.Pick("【草稿】", "[Draft] ") + title : title;
-    }
+        => session.IsDefaultTitle
+            ? WorkspaceHistoryPolicy.ConversationDraftPreview(session) ?? UiLanguage.Pick("新会话", "New chat")
+            : session.Title;
 
     private static string DisplayVideoTitle(VideoSession session)
         => session.Title == VideoSession.EmptyTitle && !WorkspaceHistoryPolicy.HasVideoWork(session)
@@ -331,7 +328,6 @@ public sealed partial class MainPage : Page
         };
         InputBox.TextChanged += (_, _) =>
         {
-            if (_missingRequest is { Editing: null }) SetNotice("", MutedText);
             if (_restoreSessions is { IsCompleted: false }) _startupInputEdited = true;
             UpdateChatComposerLayout();
             UpdateAttachmentBudgetPreview();
@@ -1865,12 +1861,11 @@ public sealed partial class MainPage : Page
         ExpandedVideoDetails.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         if (!video) return;
         var plan = VideoPanel.DescribeShot(ExpandedEditorText.Text);
-        ExpandedEditorActionButton.Content = plan.EditAction ?? (plan.CameraConflict
+        ExpandedEditorActionButton.Content = plan.CameraConflict
             ? UiLanguage.Pick("仍然生成", "Generate anyway")
-            : UiLanguage.Pick("生成视频", "Generate video"));
+            : UiLanguage.Pick("生成视频", "Generate video");
         ExpandedShotBar.Visibility = plan.Prompt.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ExpandedShotSummary.Text = (plan.EditAction != null ? UiLanguage.Pick("修改成片　", "Edit take   ")
-            : UiLanguage.Pick("拍摄要求　", "Shot plan   ")) + plan.Summary;
+        ExpandedShotSummary.Text = UiLanguage.Pick("拍摄要求　", "Shot plan   ") + plan.Summary;
         ExpandedShotFiles.Visibility = plan.Files.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpandedShotFiles.Text = plan.Files;
         ToolTipService.SetToolTip(ExpandedShotFiles, plan.Files);
@@ -2098,8 +2093,7 @@ public sealed partial class MainPage : Page
         string? regenerationDraftInput = null,
         IReadOnlyList<ChatMessage>? requestHistoryOverride = null,
         IReadOnlyList<ConversationTurn>? regenerationTranscriptBase = null,
-        ChatTurnInput? editedInput = null,
-        bool skipMissing = false)
+        ChatTurnInput? editedInput = null)
     {
         if (_modelManager is null || _chatClient is null) return false;
         if (!EnsureTextModelCanStart()) return false;
@@ -2136,15 +2130,15 @@ public sealed partial class MainPage : Page
                 || _chatQueue.Position(owner.Id) is not null) return false;
         }
         ChatProgress? temporaryProgress=null;
-        var withoutSource = skipMissing || editedInput is { Reference: null } && ChatReferenceSearch.ParseFor(editedInput.Prompt,owner,_sessions.Sessions).Count>0;
+        var withoutSource = editedInput is { Reference: null } && ChatReferenceSearch.ParseFor(editedInput.Prompt,owner,_sessions.Sessions).Count>0;
         if (!isContinuation && !isSegmentContinue && !skipAttachments)
         {
             var checkpoint=await PrepareProgressAsync(owner,InputBox.Text);
             if (!checkpoint.Proceed) return false;
             temporaryProgress=checkpoint.Temporary;
-            var preparedSources=await PrepareQuotesAsync(owner,InputBox.Text,skipMissing:skipMissing);
+            var preparedSources=await PrepareQuotesAsync(owner,InputBox.Text);
             if (preparedSources==ContentDialogResult.None) return false;
-            withoutSource |= preparedSources==ContentDialogResult.Secondary;
+            withoutSource=preparedSources==ContentDialogResult.Secondary;
         }
         if (_disposed || !ReferenceEquals(owner, _sessions.Active) || FindGeneration(owner.Id) is not null) return false;
         var reference = isContinuation || isSegmentContinue ? null
@@ -2318,9 +2312,7 @@ public sealed partial class MainPage : Page
             requestedMax,
             RestoreInputOnCancel: !isContinuation && !isSegmentContinue && forcedUserMessage is null,
             SystemInstruction: withoutSource
-                ? (instruction + (reference is null
-                    ? "\n本次未提供点名的旧对话。请明说没有看到原文，只依据本次信息作答，不得编造旧结论。"
-                    : "\n有一部分点名的旧对话没有找到。仅使用实际给出的摘录及本次信息，说明缺失的依据，不要编造旧结论。")).Trim()
+                ? (instruction + "\n本次未提供点名的旧对话。请明说没有看到原文，只依据本次信息作答，不得编造旧结论。").Trim()
                 : instruction,
             AttachmentSnapshot: attachmentSnapshot,
             UserPrompt: attachmentPrompt,
@@ -2408,17 +2400,6 @@ public sealed partial class MainPage : Page
 
         var modelManager = _modelManager ?? throw new InvalidOperationException(
             UiLanguage.Pick("文本模型尚未初始化。", "Text model is not initialized."));
-        Microsoft.UI.Dispatching.DispatcherQueueTimer? clock = null;
-        string latestVisible = "";
-        void RefreshElapsed(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
-        {
-            // The first visible token can be delayed by prompt processing or
-            // reasoning. Only refresh a notice that still belongs to this job.
-            if (_disposed || gen.Settled || sendToken.IsCancellationRequested
-                || _generations.Count != 1 || !ReferenceEquals(ActiveGeneration, gen)
-                || gen.ProgressNoticeVersion != _noticeVersion) return;
-            SetGenerationProgress(gen, FormatLiveGenerationProgress(gen, CountCjkRough(latestVisible)));
-        }
         try
         {
             if (IsViewingSession(gen.SessionId))
@@ -2568,10 +2549,6 @@ public sealed partial class MainPage : Page
                 if (!turn.IsSegmentTurn && turn.Reference is null && gen.AttachmentSnapshot is not { Count:>0 }
                     && turn.SubmittedProgress is {InUse:true} confirmed)
                     requestText=confirmed.ResumeRequest(requestText);
-                if (gen.RequestHistory.Count >= 2 && !gen.IsSegmentTurn && turn.Reference is null
-                    && gen.AttachmentSnapshot is not { Count: > 0 } && turn.SubmittedProgress is not { InUse: true }
-                    && requestText == gen.UserMessage && LongFormPlanner.TryParseTargetChars(userPrompt) is null)
-                    contextPolicy = contextPolicy with { PreferRecentHistory = true };
                 fitted = await ConversationContext.BuildAsync(
                     gen.RequestHistory, requestText, tokenCounter,
                     recalledMemory: memoryContext,
@@ -2592,14 +2569,7 @@ public sealed partial class MainPage : Page
             gen.AppliedMaxOutputTokens = maxOutputTokens;
             gen.StartedTimestamp = Stopwatch.GetTimestamp();
             if (IsViewingSession(gen.SessionId) && _generations.Count == 1)
-            {
                 SetGenerationProgress(gen, FormatLiveGenerationProgress(gen, outputChars: 0));
-                clock = DispatcherQueue.CreateTimer();
-                clock.Interval = TimeSpan.FromSeconds(1);
-                clock.IsRepeating = true;
-                clock.Tick += RefreshElapsed;
-                clock.Start();
-            }
 
             // Prefill continuation turns thinking off. A normal turn keeps the server think cap
             // separate from the answer budget.
@@ -2630,12 +2600,13 @@ public sealed partial class MainPage : Page
             ChatCompletionResult completion;
             if (_settings.StreamResponses)
             {
-                long lastUpdate = 0;
+                var lastUpdate = Stopwatch.GetTimestamp();
+                var lastProgressUpdate = Stopwatch.GetTimestamp();
                 completion = await client.CompleteStreamingAsync(requestMessages, generation, delta =>
                 {
                     gen.Accumulated.Append(delta);
-                    // Show the first fragment immediately, then batch Markdown updates.
-                    if (lastUpdate != 0 && Stopwatch.GetElapsedTime(lastUpdate) < TimeSpan.FromMilliseconds(120)) return;
+                    // Slightly longer throttle: live Markdown re-parse is heavier than plain text.
+                    if (Stopwatch.GetElapsedTime(lastUpdate) < TimeSpan.FromMilliseconds(120)) return;
                     lastUpdate = Stopwatch.GetTimestamp();
                     // Prefill streams re-emit prior text then new tokens; snapshot is the full body.
                     var snapshot = gen.IsContinuation
@@ -2643,6 +2614,10 @@ public sealed partial class MainPage : Page
                         : gen.Accumulated.ToString();
                     // Only paint tokens onto this job's bubble while its session is on screen.
                     if (!IsViewingSession(gen.SessionId)) return;
+                    var refreshProgress = Stopwatch.GetElapsedTime(lastProgressUpdate) >= TimeSpan.FromSeconds(1);
+                    if (refreshProgress)
+                        lastProgressUpdate = Stopwatch.GetTimestamp();
+                    var charsForProgress = CountCjkRough(snapshot);
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         if (!IsViewingSession(gen.SessionId) || !ReferenceEquals(ActiveGeneration, gen)) return;
@@ -2654,9 +2629,10 @@ public sealed partial class MainPage : Page
                             gen.ReplyEntry = live;
                         }
                         if (live is not { IsStreaming: true }) return;
-                        latestVisible = snapshot;
-                        live.UpdateStreamingText(snapshot);
+                        live.UpdateStreamingText(gen.IsContinuation ? AssistantContinuation.MergeResponse(previousAssistant, snapshot) : snapshot);
                         TranscriptContentChanged();
+                        if (refreshProgress && _generations.Count == 1)
+                            SetGenerationProgress(gen, FormatLiveGenerationProgress(gen, charsForProgress));
                     });
                 }, sendToken);
 
@@ -2666,7 +2642,6 @@ public sealed partial class MainPage : Page
                 completion = await client.CompleteWithDetailsAsync(requestMessages, generation, sendToken);
             }
 
-            clock?.Stop();
             var review = await ChatOutputReview.CheckAsync(contract, completion, async (instruction, token) =>
             {
                 if (IsViewingSession(gen.SessionId))
@@ -2735,11 +2710,6 @@ public sealed partial class MainPage : Page
         }
         finally
         {
-            if (clock is not null)
-            {
-                clock.Stop();
-                clock.Tick -= RefreshElapsed;
-            }
             if (_generations.TryGetValue(gen.SessionId, out var current) && ReferenceEquals(current, gen))
                 _generations.Remove(gen.SessionId);
             try { gen.Cts.Dispose(); } catch { }
@@ -3514,8 +3484,6 @@ public sealed partial class MainPage : Page
 
     private void ApplySessionToUi(ConversationSession session)
     {
-        ClearNoticeAction();
-        HidePassageAction();
         _inputHistory.Clear();
         InputBox.Text = session.DraftInput ?? string.Empty;
         if (InputBox.Text.Length > 0)
@@ -3564,10 +3532,10 @@ public sealed partial class MainPage : Page
             SessionPicker.ItemsSource = _sessions.Sessions
                 .Select(session => new SessionPickerItem<ConversationSession>(session, session.Id, DisplayConversationTitle(session)))
                 .ToList();
+            SessionPicker.DisplayMemberPath = nameof(SessionPickerItem<ConversationSession>.Title);
             var active = _sessions.Sessions.Count > 0 ? _sessions.Active : null;
             SessionPicker.SelectedItem = active is null ? null : ((IEnumerable<SessionPickerItem<ConversationSession>>)SessionPicker.ItemsSource)
                 .FirstOrDefault(item => item.Session.Id == active.Id);
-            ToolTipService.SetToolTip(SessionPicker, active is null ? null : DisplayConversationTitle(active));
             DeleteSessionButton.IsEnabled = _sessions.Sessions.Count > 1;
             var recent = _sessions.Sessions
                 .Where(session => session != active && WorkspaceHistoryPolicy.HasConversationContent(session))
@@ -3901,11 +3869,7 @@ public sealed partial class MainPage : Page
 
     private async void RegenerateUserMessageButton_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: TranscriptEntry entry }) await RegenerateEditedAsync(entry);
-    }
-
-    private async Task RegenerateEditedAsync(TranscriptEntry entry, bool skipMissing = false)
-    {
+        if (sender is not Button { Tag: TranscriptEntry entry }) return;
         if (IsActiveSessionGenerating())
         {
             SetNotice(UiLanguage.Pick("当前会话仍在生成中，请先停止或等完成后再重新生成。", "This chat is still generating. Stop it or wait for it to finish before regenerating."), WarningText);
@@ -3916,7 +3880,7 @@ public sealed partial class MainPage : Page
         // Resolve the edited question in its own context. The composer may
         // already contain a completely different draft and selected passage.
         var editingOwner=_sessions.Active;
-        if (await PrepareQuotesAsync(editingOwner,entry.EditText,entry,skipMissing)==ContentDialogResult.None ||
+        if (await PrepareQuotesAsync(editingOwner,entry.EditText,entry)==ContentDialogResult.None ||
             _disposed || !ReferenceEquals(editingOwner,_sessions.Active) || !entry.IsEditing ||
             !TranscriptItems.Contains(entry) || IsActiveSessionGenerating()) return;
         var occurrenceFromEnd = OccurrenceFromEnd(entry);
@@ -3953,7 +3917,7 @@ public sealed partial class MainPage : Page
             regenerationDraftInput: editedTextChanged ? entry.EditText.Trim() : null,
             requestHistoryOverride: prepared.History,
             regenerationTranscriptBase: prepared.Transcript,
-            editedInput: prepared.Input, skipMissing:skipMissing);
+            editedInput: prepared.Input);
         if (!accepted)
             RestoreRegenerationRollback(owner, rollback, editedTextChanged ? entry.EditText.Trim() : null);
     }
@@ -4428,17 +4392,6 @@ public sealed partial class MainPage : Page
         var maxTok = gen.AppliedMaxOutputTokens > 0
             ? gen.AppliedMaxOutputTokens
             : gen.RequestedMaxOutputTokens;
-        if (UiLanguage.IsEnglish)
-        {
-            var mode = gen.IsContinuation ? "Continuing"
-                : gen.IsSegmentTurn && gen.Session.LongFormPlan is { } plan
-                    ? $"Segment {plan.NextSegmentNumber}/{plan.TotalSegments}" : "Generating";
-            var progress = $"{mode}, {elapsed}s elapsed, limit {maxTok} tokens";
-            if (outputChars > 0) progress += $", about {outputChars} CJK characters";
-            if (gen.IsSegmentTurn && gen.Session.LongFormPlan is { } target)
-                progress += $", target about {target.TargetChars} characters";
-            return progress;
-        }
         return LongFormPlanner.FormatGenerationProgress(
             maxTok,
             elapsed,
@@ -4490,7 +4443,6 @@ public sealed partial class MainPage : Page
     private void SetNotice(string text, SolidColorBrush brush)
     {
         _noticeVersion++;
-        ClearNoticeAction();
         NoticeText.Text = text;
         NoticeText.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
         NoticeText.Foreground = brush;

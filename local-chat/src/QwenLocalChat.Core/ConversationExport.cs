@@ -43,9 +43,17 @@ public static class AssistantContinuation
             result.Insert(0, new ChatMessage("system", systemInstruction.Trim()));
             protectedPrefix = 1;
         }
+        var promptTokens = await tokens.CountAsync(result, cancellationToken);
+        while (result.Count - protectedPrefix >= 3
+               && promptTokens > ContextBudget.InputTokenBudget(policy))
+        {
+            result.RemoveRange(protectedPrefix, 2);
+            promptTokens = await tokens.CountAsync(result, cancellationToken);
+        }
+
         if (result.Count == 0 || result[^1].Role is not "assistant")
             throw new InvalidOperationException("上下文预算不足，无法保留待续写的回复，请提高上下文窗口或缩短前文。");
-        return await ConversationContext.FitRoundsAsync(result, protectedPrefix, 2, tokens, policy, cancellationToken);
+        return new FittedPrompt(result, promptTokens);
     }
 
     /// <summary>

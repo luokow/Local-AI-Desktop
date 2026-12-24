@@ -43,8 +43,6 @@ public sealed partial class MainPage
             introduction.Section = copy.Section;
             introduction.Heading = copy.Heading;
             introduction.Description = copy.Description;
-            if (workspace == "hanhua")
-                HanhuaPanel.SetGameIntroduction(copy, prefs.PageTextOverrides.ContainsKey(workspace));
             var art = prefs.ArtworkFor(workspace);
             introduction.SetArtwork(art.Placement == "header" ? Image(art.ArtworkId, 640) : null);
         }
