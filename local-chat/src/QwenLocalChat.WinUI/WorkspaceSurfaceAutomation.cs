@@ -29,7 +29,7 @@ public sealed class WorkspaceSurface : ContentControl
     protected override void OnGotFocus(RoutedEventArgs e)
     {
         base.OnGotFocus(e);
-        if (_composerFocusEdge is not null) _composerFocusEdge.Opacity = 0.22;
+        if (_composerFocusEdge is not null) _composerFocusEdge.Opacity = 0.8;
     }
 
     protected override void OnLostFocus(RoutedEventArgs e)

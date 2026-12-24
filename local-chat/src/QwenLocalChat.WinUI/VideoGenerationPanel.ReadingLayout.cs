@@ -26,7 +26,7 @@ public sealed partial class VideoGenerationPanel
         if (_readingLayout.InterfaceMotion && new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
             VideoJobParametersDetails.Transitions.Add(new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromHorizontalOffset = 18 });
         _previewActualSize = _readingLayout.VideoPreviewActualSize;
-        VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(
+        VideoSendKeyHint.Text = VideoMoreSendKeyHint.Text = ChatInteractionPolicy.EnterHint(
             _readingLayout.Workspaces.VideoCtrlEnter,
             UiLanguage.Pick("生成", "generate"),
             UiLanguage.Pick("换行", "new line"));

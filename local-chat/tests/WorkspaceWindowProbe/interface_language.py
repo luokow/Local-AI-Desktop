@@ -37,17 +37,15 @@ def verify(client, root, out):
     assert client.req("selected", picker)["id"] == "en-US"
     assert client.req("value", "SettingsPageTitle")["value"] == "Settings"
     captions = client.req("displayed-captions")
-    assert "Interface language" in captions and "Back to workspace" in captions, captions
-    assert "Same action as Save above." not in " ".join(captions)
-    assert client.info("CloseSettingsButton")["accessibleName"] == "Back to workspace"
+    assert "Interface language" in captions and "Close" in captions, captions
     labels = client.req("settings-layout")["tabLabels"]
     assert len(labels) == 7 and all(value and not re.search(r"[\u3400-\u9fff]", value) for value in labels.values()), labels
     client.shot(out / "english-general.png")
     client.click("CloseSettingsButton")
     for nav, content, expected_workspace in (
         ("ChatModeItem", "ChatComposerSurface", "Chat"),
-        ("VideoModeItem", "StudioHomePrompt", "Video creation"),
-        ("HanhuaModeItem", "SourceHint", "Game translation"),
+        ("VideoModeItem", "VideoPromptInput", "Video creation"),
+        ("HanhuaModeItem", "HanhuaComposerSurface", "Game translation"),
     ):
         client.click(nav)
         # Welcome pages no longer expose a session picker as a selectable
@@ -68,9 +66,10 @@ def verify(client, root, out):
             assert "MoreActionsButton" in compact and "SessionPicker" not in compact
         else:
             selector = nav.removesuffix("ModeItem") + "SessionPicker"
-            action = "BeginVideoStudio" if nav == "VideoModeItem" else "BeginHanhuaStudio"
-            assert action in compact and selector not in compact
-            visible_title = client.req("value", "ChapterTitle")["value"]
+            expected = "New video" if nav == "VideoModeItem" else "New translation task"
+            assert selector in compact and client.req("selected", selector)["selected"] == expected
+            title = "StudioCanvasLabel" if nav == "VideoModeItem" else "ChapterTitle"
+            visible_title = client.req("value", title)["value"]
             assert re.search(r"[A-Za-z]", visible_title) and not re.search(r"[\u3400-\u9fff]", visible_title), (nav, visible_title)
     assert general() == "Interface language"
     client.resize(500, 720)

@@ -27,15 +27,6 @@ public sealed partial class HanhuaPanel
         // names the work users will perform in the left-hand review canvas.
         HanhuaIntroduction.Section = _customLanding ? _landingCopy.Section : string.Empty;
         var image = SelectedKind == HanhuaKind.Image;
-        if (copy is null && !_customLanding && SourceReady)
-        {
-            HanhuaIntroduction.Section = WideHanhuaLayout.IsActive ? "" : UiLanguage.Pick("原文 / 译文", "Original / translation");
-            HanhuaIntroduction.Heading = UiLanguage.Pick("等待开始汉化", "Ready to translate");
-            HanhuaIntroduction.Description = UiLanguage.Pick(
-                "来源已选。开始后会在这里显示原文和译文以供校对。",
-                "A source is selected. Original and translated text will appear here after translation starts.");
-            return;
-        }
         HanhuaIntroduction.Heading = copy is null ? (_customLanding ? _landingCopy.Heading
             : image ? UiLanguage.Pick("选择图片或目录", "Choose images or folder") : UiLanguage.Pick("选择游戏目录", "Choose a game folder"))
             : running ? UiLanguage.Pick("游戏运行中", "Game running")

@@ -123,10 +123,6 @@ public sealed partial class ActivityDrawer : UserControl
 
     public void SetEntries(IEnumerable<ActivityDrawerItem> items)
     {
-        if (_view == ActivityDrawerView.Tasks)
-            ActivityEmptyLabel.Text = string.IsNullOrWhiteSpace(SearchBox.Text)
-                ? UiLanguage.Pick("暂无正在运行、排队或已有结果的任务。", "No running, queued, or saved-result tasks.")
-                : UiLanguage.Pick("没有匹配的任务，换个关键词或清空搜索。", "No matching tasks. Try another term or clear the search.");
         var next = items.ToArray();
         if (_items.Count != 0 && next.Length == _items.Count &&
             next.Zip(_items).All(pair => pair.First.SessionId == pair.Second.SessionId && pair.First.Workspace == pair.Second.Workspace

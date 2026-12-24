@@ -21,11 +21,9 @@ param(
     [switch]$ShellOnly,
     # Check the dependencies and build the probe without opening an app window.
     [switch]$PreflightOnly,
-    # One group, specialist or group.section, e.g. window-layout.landing.
     # A focused check never produces the full release receipt.
-    [ValidateNotNullOrEmpty()]
     [string]$Group,
-    # Frozen local candidate only. Read groups, sections and their impact
+    # Frozen local candidate only. Read the planned groups and their impact
     # from candidate.json. This produces scoped.json, never a release PASS.
     [switch]$Scoped,
     # Force a fresh ordered run, including when a candidate has resumable results.

@@ -157,7 +157,6 @@ internal sealed class ReviewSession : IDisposable
             bool confirm = kind is "askyesno" or "askokcancel";
             var dialog = new ContentDialog
             {
-                Tag = new FloatingPanel.Purpose("review-prompt"),
                 XamlRoot = owner.Content.XamlRoot,
                 Title = data.Str("title"),
                 Content = new ScrollViewer { MaxHeight = 420, Content = new TextBlock

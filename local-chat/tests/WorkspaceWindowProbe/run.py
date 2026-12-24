@@ -26,7 +26,7 @@ COMPOSER_TOOLS={
 COMPOSER_TOOL_ITEMS={
  'chat':('AttachChatFileButton','ExpandChatInputButton','ChatInputInfoButton'),
  'video':('VideoConditioningMode','VideoJobParametersExpander','ExpandVideoInputButton',
-          'InsertVideoPromptTemplateButton','VideoComposerMoreButton'),
+          'VideoComposerInfoButton','VideoComposerMoreButton'),
  'hanhua':('HanhuaKind','HanhuaEngine','HanhuaComposerInfoButton')}
 def put(f,obj):
     f.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf-8')
@@ -338,28 +338,6 @@ class Client:
             suffix='\n'+'\n'.join(details) if details else self.diagnostic_tail()
             raise RuntimeError(f'{action} {id}: {result["error"]}{suffix}')
         return result
-    def _input_site(self):
-        # Address only this fixture's WinUI input window. Never send system-wide keys.
-        sites = []
-        pid = proc.GetProcessId(self.process)
-        def collect(hwnd, _):
-            if gui.GetClassName(hwnd) == "InputSiteWindowClass" and proc.GetWindowThreadProcessId(hwnd)[1] == pid:
-                sites.append(hwnd)
-            return True
-        gui.EnumChildWindows(self.hwnd, collect, None)
-        if len(sites) != 1:
-            raise AssertionError(f"Expected one WinUI input site in fixture {pid}, got {len(sites)}")
-        return sites[0]
-    def window_key(self, key):
-        import win32api
-        site = self._input_site()
-        flags = 1 | (win32api.MapVirtualKey(key, 0) << 16) | (0x1000000 if 0x21 <= key <= 0x2e else 0)
-        gui.PostMessage(site, con.WM_KEYDOWN, key, flags)
-        gui.PostMessage(site, con.WM_KEYUP, key, flags | 0xC0000000)
-    def window_text(self, text):
-        site = self._input_site()
-        for char in text:
-            gui.PostMessage(site, con.WM_CHAR, ord(char), 1)
     def click(self,id):
         home_actions={'NewSessionButton':'NewChatFromComposer','DeleteSessionButton':'DeleteChatFromComposer',
                       'StartTextModelPageButton':'ModelStartFromComposer','OpenClipsButton':'ClipsFromComposer'}
@@ -566,7 +544,7 @@ def inspect(client,out,record,label,dense,baseline=False):
         panel.update(welcome=home,split=bool(split))
         required=['workspace','composer','action','primary','rail']
         if not home: required+=['toolbar']
-        if not home and not split and mode!='video': required+=['footer']
+        if not home and not split: required+=['footer']
         for key in required:
             check(panel[key] is not None,mode+' missing '+key)
         if home:
@@ -596,8 +574,6 @@ def inspect(client,out,record,label,dense,baseline=False):
             for id in COMPOSER_TOOL_ITEMS[mode]:
                 if id in b:
                     row=b.get('ChatSubmitActions') if id=='ExpandChatInputButton' else panel['inner']['tools']
-                    if mode=='video' and 'VideoStudioHeader' in b and id in ('VideoConditioningMode','VideoComposerMoreButton'):
-                        row=b['VideoStudioHeader']
                     check(row and contains(row,b[id]),mode+' narrow tool '+id+' leaves its tools row')
         check(contains(card,action),mode+' primary action clipped')
         for key in ('toolbar','composer','footer'):

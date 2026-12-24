@@ -111,7 +111,7 @@ def verify(exe, out, large_fixture=False):
             client.click("RelocateVideoOutputButton")
             assert drive_native_file_picker(client, moved) == "selected"
             wait_until(client, lambda: persisted_path(client, "video-history") == str(moved))
-            wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
+            wait_until(client, lambda: client.info("OpenVideoOutputButton")["enabled"])
             relocated_player = wait_for_playable_preview(client)
 
             # The native picker is modal, so switching sessions while it is open is
@@ -122,7 +122,7 @@ def verify(exe, out, large_fixture=False):
             client.start(preserve_settings=True)
             client.click("VideoModeItem")
             client.select("VideoSessionPicker", "video-history")
-            wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
+            wait_until(client, lambda: client.info("OpenVideoOutputButton")["enabled"])
             reopened_player = wait_for_playable_preview(client)
             assert persisted_path(client, "video-history") == str(moved)
             normal_close(client)

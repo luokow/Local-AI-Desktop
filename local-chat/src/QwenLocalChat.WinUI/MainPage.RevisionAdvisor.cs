@@ -12,22 +12,22 @@ public sealed partial class MainPage
     private async Task<ChatRevisionAdvice> RequestRevisionAdviceAsync(ChatRevisionPlan plan, string prompt,
         CancellationToken token)
     {
-        var manager = _shared.ModelManager;
-        var client = _shared.ChatClient;
-        if (manager is null || client is null || _shared.ModelConfig is null || _shared.Paths is null ||
-            _shared.ModelConfig.Validate(true,_shared.Paths.ProjectRoot).Count > 0)
+        var manager = _modelManager;
+        var client = _chatClient;
+        if (manager is null || client is null || _modelConfig is null || _paths is null ||
+            _modelConfig.Validate(true,_paths.ProjectRoot).Count > 0)
             throw new InvalidOperationException(UiLanguage.Pick("请先在设置中准备文本模型。", "Set up the text model in Settings first."));
-        if (_shared.Generations.Count != 0 || VideoPanel?.IsGenerating == true || HanhuaPanel?.IsBusy == true)
+        if (_generations.Count != 0 || VideoPanel?.IsGenerating == true || HanhuaPanel?.IsBusy == true)
             throw new InvalidOperationException(UiLanguage.Pick("另一个任务还在运行，结束后可重试。", "Another task is running. Try again later."));
-        if (_shared.Settings.EnforceTextVideoModelExclusivity && VideoPanel is not null)
+        if (_settings.EnforceTextVideoModelExclusivity && VideoPanel is not null)
             await VideoPanel.ReleaseModelAsync(token);
         await manager.EnsureAvailableAsync(token);
         token.ThrowIfCancellationRequested();
         UpdateTextModelStatus(manager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused);
-        var context = manager.EffectiveContextSize > 0 ? manager.EffectiveContextSize : _shared.ActiveModelSettings.ContextSize;
-        var output = Math.Min(720, Math.Max(128, _shared.Settings.MaxOutputTokens));
+        var context = manager.EffectiveContextSize > 0 ? manager.EffectiveContextSize : _activeModelSettings.ContextSize;
+        var output = Math.Min(720, Math.Max(128, _settings.MaxOutputTokens));
         var messages = ChatRevisionAdvisor.Messages(plan,prompt);
-        var options = ChatGenerationOptions.FromSettings(_shared.Settings, _shared.ActiveModelSettings.ModelAlias, output,
+        var options = ChatGenerationOptions.FromSettings(_settings, _activeModelSettings.ModelAlias, output,
             enableThinking:false) with
         {
             Temperature = 0.15, Stream = false, CachePrompt = false, SlotId = 0,
@@ -38,7 +38,7 @@ public sealed partial class MainPage
         if (tokens > ContextBudget.InputTokenBudget(new ContextWindowPolicy(context,output)))
             throw new InvalidOperationException(UiLanguage.Pick("两版全文超出模型窗口。可以直接核对下方预览，或增大上下文后再试。",
                 "Both drafts do not fit. Review the preview or increase context first."));
-        _shared.LastModelSessionId = null;
+        _lastModelSessionId = null;
         var result = await client.CompleteWithDetailsAsync(messages,options,token);
         token.ThrowIfCancellationRequested();
         return ChatRevisionAdvisor.Read(plan,result.Content);

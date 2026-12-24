@@ -162,7 +162,6 @@ def verify(client, root):
     # A workspace picker is editable before its Apply action. A global refresh
     # must not overwrite that pending choice just because the workspace still
     # follows the global artwork.
-    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     client.req("scroll-into-view", WORKSPACE_PICKER, "center")
     client.select(WORKSPACE_PICKER, "cinema")

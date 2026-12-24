@@ -6,7 +6,6 @@ import time
 import json
 
 import close_prompt
-from overlay_theme import enter_video_studio
 import chat_recovery_menu
 import run
 from operations import wait_for_workspace
@@ -36,7 +35,6 @@ def check_editor(exe, desktop, page, collapse):
         try:
             if video:
                 client.click("VideoModeItem")
-                enter_video_studio(client)
             client.set_value(editor, "原草稿 A")
             client.click(expand)
             client.set_value("ExpandedEditorText", final_text)

@@ -16,14 +16,11 @@ public sealed partial class HanhuaPanel
 
     private void ShowSourceSample(bool ready)
     {
+        if (_sampleFor is null || !ready) { SourceSample.Visibility = Visibility.Collapsed; return; }
         var key = (_sessions.Active.Id, SourcePath, SelectedKind);
         bool visible = ready && _sampleFor == key && SourceSampleRows.Children.Count > 0;
         SourceSample.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        SourceSampleCount.Visibility = SourceSample.Visibility;
-        if (!visible) return;
-        HanhuaIntroduction.Visibility = Visibility.Collapsed;
-        int count = SourceSampleRows.Children.Count;
-        SourceSampleCount.Text = UiLanguage.Pick($"预览 {count} 条", $"Preview · {count}");
+        if (visible) HanhuaIntroduction.Visibility = Visibility.Collapsed;
     }
 
     private async Task PreviewPickedSourceAsync()
@@ -38,15 +35,10 @@ public sealed partial class HanhuaPanel
         _sampleFor = key;
         foreach (var source in rows)
         {
-            var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(10, 16, 10, 16),
-                BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = (Brush)Application.Current.Resources["WorkspaceRuleBrush"] };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+            var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(10, 14, 10, 14),
+                BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = (Brush)Application.Current.Resources["BorderBrush"] };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var number = new TextBlock { Text = (SourceSampleRows.Children.Count + 1).ToString("00"),
-                Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"], VerticalAlignment = VerticalAlignment.Top,
-                HorizontalAlignment = HorizontalAlignment.Center };
-            ReadingTypography.SetInterfaceSize(number, 14);
             var original = new TextBlock { Text = source, TextWrapping = TextWrapping.Wrap,
                 IsTextSelectionEnabled = true, MaxLines = 5, TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = (Brush)Application.Current.Resources["TextPrimaryBrush"] };
@@ -54,12 +46,7 @@ public sealed partial class HanhuaPanel
             AutomationProperties.SetAutomationId(original, "SourceSampleRow" + SourceSampleRows.Children.Count);
             var pending = new TextBlock { Text = UiLanguage.Pick("等待处理", "Pending"),
                 Foreground = (Brush)Application.Current.Resources["TextSecondaryBrush"], TextWrapping = TextWrapping.Wrap };
-            ReadingTypography.SetInterfaceSize(pending, 14);
-            AutomationProperties.SetAutomationId(number, "SourceLineNumber" + SourceSampleRows.Children.Count);
-            AutomationProperties.SetAutomationId(pending, "SourcePendingRow" + SourceSampleRows.Children.Count);
-            Grid.SetColumn(original, 1);
-            Grid.SetColumn(pending, 2);
-            row.Children.Add(number);
+            Grid.SetColumn(pending, 1);
             row.Children.Add(original);
             row.Children.Add(pending);
             SourceSampleRows.Children.Add(row);

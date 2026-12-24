@@ -84,7 +84,7 @@ public sealed partial class MainPage
     private async Task OpenThreadChangesAsync(ConversationSession owner)
     {
         bool Ready()=>!_disposed && ReferenceEquals(owner,_sessions.Active)
-            && FindGeneration(owner.Id) is null && _shared.ChatQueue.Position(owner.Id) is null;
+            && FindGeneration(owner.Id) is null && _chatQueue.Position(owner.Id) is null;
         if (!Ready())
         {
             SetNotice(UiLanguage.Pick("请等本轮结束后再核对。","Wait for the reply to finish before reviewing."),WarningText);
@@ -121,3 +121,4 @@ public sealed partial class MainPage
         catch (InvalidOperationException ex) { SetNotice(ex.Message,WarningText); }
     }
 }
+

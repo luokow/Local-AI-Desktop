@@ -20,8 +20,8 @@
   <data name="AppearanceSettingsViewAppearanceLibraryExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Manage imported background images</value></data>
   <data name="AppearanceSettingsViewAppearanceNewStyleButton.Content" xml:space="preserve"><value>Save this combination</value></data>
   <data name="AppearanceSettingsViewAppearanceNewStyleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save current combination as a new style</value></data>
-  <data name="AppearanceSettingsViewAppearanceNoArtworkButton.Content" xml:space="preserve"><value>Clear global image</value></data>
-  <data name="AppearanceSettingsViewAppearanceNoArtworkButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Clear global image and keep workspace overrides</value></data>
+  <data name="AppearanceSettingsViewAppearanceNoArtworkButton.Content" xml:space="preserve"><value>Do not show</value></data>
+  <data name="AppearanceSettingsViewAppearanceNoArtworkButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Hide the background image</value></data>
   <data name="AppearanceSettingsViewAppearanceSaveStyleButton.Content" xml:space="preserve"><value>Save style</value></data>
   <data name="AppearanceSettingsViewAppearanceSaveStyleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save style</value></data>
   <data name="AppearanceSettingsViewResetStyleOrder.Content" xml:space="preserve"><value>Reset order</value></data>
@@ -31,7 +31,7 @@
   <data name="AppearanceSettingsViewAppearanceStylePlacementHeader.Content" xml:space="preserve"><value>Home-page artwork</value></data>
   <data name="AppearanceSettingsViewApplyWorkspaceArtwork.Content" xml:space="preserve"><value>Apply to this workspace</value></data>
   <data name="AppearanceSettingsViewArtworkPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Background image</value></data>
-  <data name="AppearanceSettingsViewGlobalPlacementTitle.Text" xml:space="preserve"><value>Placement</value></data>
+  <data name="AppearanceSettingsViewArtworkPlacementBox.Header" xml:space="preserve"><value>Placement</value></data>
   <data name="AppearanceSettingsViewArtworkPlacementBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Background image placement</value></data>
   <data name="AppearanceSettingsViewCanvasColorButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose a canvas color</value></data>
   <data name="AppearanceSettingsViewCanvasColorPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Custom canvas color</value></data>
@@ -56,15 +56,15 @@
   <data name="AppearanceSettingsViewResetPageText.Content" xml:space="preserve"><value>Restore defaults</value></data>
   <data name="AppearanceSettingsViewRestoreCustomColorsButton.Content" xml:space="preserve"><value>Restore previous custom colors</value></data>
   <data name="AppearanceSettingsViewRestoreCustomColorsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Restore previous custom colors</value></data>
-  <data name="AppearanceSettingsViewSavePageText.Content" xml:space="preserve"><value>Save home text</value></data>
-  <data name="AppearanceSettingsViewSettingsCardApplicationIconHint.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>This icon appears in the sidebar and beside AI replies. Use a theme icon or import your own.</value></data>
-  <data name="AppearanceSettingsViewSettingsCardApplicationIconTitle.Text" xml:space="preserve"><value>Application icon</value></data>
-  <data name="AppearanceSettingsViewSettingsCardGlobalBackgroundImageHint.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Default for all workspaces. Uploaded images stay on this device.</value></data>
-  <data name="AppearanceSettingsViewSettingsCardGlobalBackgroundImageTitle.Text" xml:space="preserve"><value>Global background image</value></data>
-  <data name="AppearanceSettingsViewSettingsCardHomePageTextDescription.Text" xml:space="preserve"><value>Save these changes here. Leave a field empty to hide it.</value></data>
-  <data name="AppearanceSettingsViewSettingsCardHomePageTextTitle.Text" xml:space="preserve"><value>Home-page text</value></data>
-  <data name="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackgroundDescription.Text" xml:space="preserve"><value>Each workspace uses the global background by default. Choose a different image for Chat, Video or Translation here.</value></data>
-  <data name="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackgroundTitle.Text" xml:space="preserve"><value>Workspace artwork &amp; background</value></data>
+  <data name="AppearanceSettingsViewSavePageText.Content" xml:space="preserve"><value>Save text</value></data>
+  <data name="AppearanceSettingsViewSettingsCardApplicationIcon.Description" xml:space="preserve"><value>This icon appears in the sidebar and beside AI replies. Use a theme icon or import your own.</value></data>
+  <data name="AppearanceSettingsViewSettingsCardApplicationIcon.Header" xml:space="preserve"><value>Application icon</value></data>
+  <data name="AppearanceSettingsViewSettingsCardGlobalBackgroundImage.Description" xml:space="preserve"><value>Imported images stay on this device. By default, all workspaces use the same image with any color scheme.</value></data>
+  <data name="AppearanceSettingsViewSettingsCardGlobalBackgroundImage.Header" xml:space="preserve"><value>Global background image</value></data>
+  <data name="AppearanceSettingsViewSettingsCardHomePageText.Description" xml:space="preserve"><value>Set the text for each workspace. Leave a field empty to hide it.</value></data>
+  <data name="AppearanceSettingsViewSettingsCardHomePageText.Header" xml:space="preserve"><value>Home-page text</value></data>
+  <data name="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackground.Description" xml:space="preserve"><value>Each workspace uses the global background by default. Choose a different image for Chat, Video or Translation here.</value></data>
+  <data name="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackground.Header" xml:space="preserve"><value>Workspace artwork &amp; background</value></data>
   <data name="AppearanceSettingsViewStyleAccentColorBox.Header" xml:space="preserve"><value>Accent</value></data>
   <data name="AppearanceSettingsViewStyleAccentColorBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Style accent color</value></data>
   <data name="AppearanceSettingsViewStyleArtworkPicker.Header" xml:space="preserve"><value>Background image</value></data>
@@ -91,7 +91,7 @@
   <data name="AppearanceSettingsViewTextBlockSidebar.Text" xml:space="preserve"><value>Sidebar</value></data>
   <data name="AppearanceSettingsViewTextBlockSidebarColor.Text" xml:space="preserve"><value>Sidebar color</value></data>
   <data name="AppearanceSettingsViewTextBlockThemeGlobalAssets.Text" xml:space="preserve"><value>Assets &amp; details</value></data>
-  <data name="AppearanceSettingsViewTextBlockToSaveACombinationYouCan.Text" xml:space="preserve"><value>After applying, use Save this combination to create a style.</value></data>
+  <data name="AppearanceSettingsViewTextBlockToSaveACombinationYouCan.Text" xml:space="preserve"><value>After applying your colors, choose New style at the top to save the combination.</value></data>
   <data name="AppearanceSettingsViewWorkspaceArtworkOpacity.Header" xml:space="preserve"><value>Background opacity</value></data>
   <data name="AppearanceSettingsViewWorkspaceArtworkOpacity.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Workspace background opacity (%)</value></data>
   <data name="AppearanceSettingsViewWorkspaceArtworkPicker.Header" xml:space="preserve"><value>Background image</value></data>
@@ -109,6 +109,7 @@
   <data name="CompactStarterSettingsSectionItem.Content" xml:space="preserve"><value>Shortcuts</value></data>
   <data name="CompactTextSettingsSectionItem.Content" xml:space="preserve"><value>Text models</value></data>
   <data name="CompactVideoSettingsSectionItem.Content" xml:space="preserve"><value>Video models</value></data>
+  <data name="HanhuaPanelButtonCollapse.Content" xml:space="preserve"><value>Collapse</value></data>
   <data name="HanhuaPanelCancelHanhuaButton.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="HanhuaPanelCancelHanhuaButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Cancel translation</value></data>
   <data name="HanhuaPanelCatchUpHanhuaButton.Content" xml:space="preserve"><value>Catch up</value></data>
@@ -183,6 +184,9 @@
   <data name="MainPageCancelEditUserMessageButton.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="MainPageChatAttachmentsHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Attachments, references and current work</value></data>
   <data name="MainPageChatComposerHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat input area</value></data>
+  <data name="MainPageChatComposerInstructionMenuItem.Text" xml:space="preserve"><value>Instructions for this conversation</value></data>
+  <data name="MainPageChatComposerMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More chat input tools</value></data>
+  <data name="MainPageChatComposerMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>More chat input tools</value></data>
   <data name="MainPageChatFooterHost.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat command area</value></data>
   <data name="MainPageChatInputInfoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Input parameters and shortcuts</value></data>
   <data name="MainPageChatInputInfoButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Input parameters and shortcuts</value></data>
@@ -219,6 +223,8 @@
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Delete the current translation task. At least one task is kept, and a running task must be cancelled first.</value></data>
   <data name="MainPageDeleteSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Delete current conversation</value></data>
   <data name="MainPageDeleteSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Delete the current conversation. At least one conversation is kept, and its generation will stop first.</value></data>
+  <data name="MainPageDeleteVideoSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Delete current video window</value></data>
+  <data name="MainPageDeleteVideoSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Delete the current video window. At least one window is kept, and its generation will stop first.</value></data>
   <data name="MainPageEditUserMessageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Edit and regenerate</value></data>
   <data name="MainPageEditUserMessageButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Edit this prompt and regenerate</value></data>
   <data name="MainPageEditUserMessageInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Edit prompt</value></data>
@@ -226,6 +232,7 @@
   <data name="MainPageExpandChatInputButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Expand long-text editor</value></data>
   <data name="MainPageExpandedEditorActionButton.Content" xml:space="preserve"><value>Send</value></data>
   <data name="MainPageExpandedEditorCloseButton.Content" xml:space="preserve"><value>Collapse</value></data>
+  <data name="MainPageExpandedEditorCopyButton.Content" xml:space="preserve"><value>Copy</value></data>
   <data name="MainPageExpandedEditorHint.Text" xml:space="preserve"><value>Enter to send    Shift+Enter for a new line</value></data>
   <data name="MainPageExpandedEditorTitle.Text" xml:space="preserve"><value>Expand editor</value></data>
   <data name="MainPageExpandedInsertTemplateButton.Content" xml:space="preserve"><value>Insert template</value></data>
@@ -324,6 +331,9 @@
   <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Trim repeated output</value></data>
   <data name="RuntimeSettingsPanelClientRepetitionGuardToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Off by default. When enabled, the client trims repeated paragraphs or slogans and may stop streaming early; false positives can make long text shorter and less coherent.</value></data>
+  <data name="RuntimeSettingsPanelCloseSettingsButton.Content" xml:space="preserve"><value>Close</value></data>
+  <data name="RuntimeSettingsPanelCloseSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Close settings</value></data>
+  <data name="RuntimeSettingsPanelCloseSettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Close the panel. Unsaved changes require confirmation.</value></data>
   <data name="RuntimeSettingsPanelHeaderSaveSettingsButton.Content" xml:space="preserve"><value>Save</value></data>
   <data name="RuntimeSettingsPanelHeaderSaveSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save settings</value></data>
   <data name="RuntimeSettingsPanelHeaderSaveSettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Save pending changes across settings pages</value></data>
@@ -410,7 +420,7 @@
   <data name="RuntimeSettingsPanelModelExclusivityToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelModelExclusivityToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelModelExclusivityToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Load only one workspace model at a time</value></data>
-  <data name="RuntimeSettingsPanelModelPathBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Model file for this profile</value></data>
+  <data name="RuntimeSettingsPanelModelPathBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Model file</value></data>
   <data name="RuntimeSettingsPanelOpenLogsDirectorySetting.Content" xml:space="preserve"><value>Open log folder</value></data>
   <data name="RuntimeSettingsPanelOpenLogsDirectorySetting.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open log folder</value></data>
   <data name="RuntimeSettingsPanelOpenVideoOutputDirectoryButton.Content" xml:space="preserve"><value>Open folder</value></data>
@@ -454,6 +464,8 @@
   <data name="RuntimeSettingsPanelSaveLogsToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelSaveLogsToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelSaveLogsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save chat logs</value></data>
+  <data name="RuntimeSettingsPanelSaveSettingsButton.Content" xml:space="preserve"><value>Save</value></data>
+  <data name="RuntimeSettingsPanelSaveSettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save settings</value></data>
   <data name="RuntimeSettingsPanelSegmentedLongFormToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelSegmentedLongFormToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelSegmentedLongFormToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Segment long-form writing</value></data>
@@ -486,6 +498,7 @@
   <data name="RuntimeSettingsPanelSettingsCardDefaultMode.Header" xml:space="preserve"><value>Default mode</value></data>
   <data name="RuntimeSettingsPanelSettingsCardDenoise.Header" xml:space="preserve"><value>Denoise</value></data>
   <data name="RuntimeSettingsPanelSettingsCardDimensionStep.Header" xml:space="preserve"><value>Dimension step</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardDisplayName.Header" xml:space="preserve"><value>Display name</value></data>
   <data name="RuntimeSettingsPanelSettingsCardDryAntiRepetition.Description" xml:space="preserve"><value>Default: 0. Try 0.8–1.2 for long-range repetition.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardDryAntiRepetition.Header" xml:space="preserve"><value>DRY anti-repetition</value></data>
   <data name="RuntimeSettingsPanelSettingsCardDurationSeconds.Header" xml:space="preserve"><value>Duration (seconds)</value></data>
@@ -504,6 +517,8 @@
   <data name="RuntimeSettingsPanelSettingsCardHistoryRounds.Description" xml:space="preserve"><value>Recent complete Q&amp;A turns included in context. Default: 40.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardHistoryRounds.Header" xml:space="preserve"><value>History rounds</value></data>
   <data name="RuntimeSettingsPanelSettingsCardImages.Header" xml:space="preserve"><value>Images</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Description" xml:space="preserve"><value>Importing creates a profile and switches the current model. For a split model, choose any part; the app loads the first part and verifies the set is complete.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardImportOrChangeModelFolder.Header" xml:space="preserve"><value>Import or change model file</value></data>
   <data name="RuntimeSettingsPanelSettingsCardInputFontSize.Header" xml:space="preserve"><value>Input font size</value></data>
   <data name="RuntimeSettingsPanelSettingsCardInterfaceFontSize.Header" xml:space="preserve"><value>Interface font size</value></data>
   <data name="RuntimeSettingsPanelSettingsCardJinjaTemplate.Description" xml:space="preserve"><value>Use the model's built-in chat template; recommended to keep enabled.</value></data>
@@ -534,9 +549,10 @@
   <data name="RuntimeSettingsPanelSettingsCardMinimumDurationSeconds.Header" xml:space="preserve"><value>Minimum duration (seconds)</value></data>
   <data name="RuntimeSettingsPanelSettingsCardMinimumSteps.Header" xml:space="preserve"><value>Minimum steps</value></data>
   <data name="RuntimeSettingsPanelSettingsCardModelAlias.Header" xml:space="preserve"><value>Model alias</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardModelProfile.Description" xml:space="preserve"><value>Drag cards to reorder. Saving may restart the model when switching.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelFolder.Header" xml:space="preserve"><value>Model folder</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelProfile.Description" xml:space="preserve"><value>Name, API model, and launch parameters come from this profile.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardModelProfile.Header" xml:space="preserve"><value>Model profile</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardModelProfile2.Description" xml:space="preserve"><value>Drag cards to reorder. Switching uses the selected workflow and settings.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardModelProfile2.Description" xml:space="preserve"><value>Node mapping and supported capabilities change with the model.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardModelProfile2.Header" xml:space="preserve"><value>Model profile</value></data>
   <data name="RuntimeSettingsPanelSettingsCardModelToStartWithTheApp.Header" xml:space="preserve"><value>Model to start with the app</value></data>
   <data name="RuntimeSettingsPanelSettingsCardNegativePrompt.Header" xml:space="preserve"><value>Negative prompt</value></data>
@@ -574,8 +590,8 @@
   <data name="RuntimeSettingsPanelSettingsCardSampler.Header" xml:space="preserve"><value>Sampler</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSaveChatLogs.Description" xml:space="preserve"><value>Save subsequent conversations to local Markdown logs.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSaveChatLogs.Header" xml:space="preserve"><value>Save chat logs</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardSaveSettings.Description" xml:space="preserve"><value>Review the restored values, then select Save at the top to apply them.</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardSaveSettings.Header" xml:space="preserve"><value>Defaults</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSaveSettings.Description" xml:space="preserve"><value>Restoring defaults only repopulates the form; click Save again to write them.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardSaveSettings.Header" xml:space="preserve"><value>Save settings</value></data>
   <data name="RuntimeSettingsPanelSettingsCardScheduler.Header" xml:space="preserve"><value>Scheduler</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Description" xml:space="preserve"><value>Split into multiple parts at about 2,000 Chinese characters. Off by default.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Header" xml:space="preserve"><value>Segment long-form writing</value></data>
@@ -583,8 +599,8 @@
   <data name="RuntimeSettingsPanelAutoReasoningToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Automatic reasoning by question</value></data>
   <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chooses low-effort reasoning or no reasoning for this request. Ordinary chat, writing, and translation stay fast.</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Description" xml:space="preserve"><value>Replace the GGUF or edit the path with the pencil. Relative paths start at the project root.</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Header" xml:space="preserve"><value>Model file for this profile</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Description" xml:space="preserve"><value>The model file actually used to launch the current profile; an absolute path or path relative to the project root.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Header" xml:space="preserve"><value>Service model file path</value></data>
   <data name="RuntimeSettingsPanelSettingsCardStartupWaitSeconds.Header" xml:space="preserve"><value>Startup wait (seconds)</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSteps.Header" xml:space="preserve"><value>Steps</value></data>
   <data name="RuntimeSettingsPanelSettingsCardStreamResponses.Header" xml:space="preserve"><value>Stream responses</value></data>
@@ -594,7 +610,7 @@
   <data name="RuntimeSettingsPanelSettingsCardTextReadPerFile.Description" xml:space="preserve"><value>Maximum characters sent to the model. Long text remains limited by the current context window.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextReadPerFile.Header" xml:space="preserve"><value>Text read per file</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelFile.Header" xml:space="preserve"><value>Text rendering model file</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Description" xml:space="preserve"><value>The same profile shares one file. Choose another profile for a separate file.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Description" xml:space="preserve"><value>Changing profiles and GGUF files does not affect the default chat profile.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Header" xml:space="preserve"><value>Text rendering model profile</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextToVideo.Header" xml:space="preserve"><value>Text-to-video</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTranslationToolkitRoot.Header" xml:space="preserve"><value>Translation toolkit root</value></data>
@@ -609,7 +625,7 @@
   <data name="RuntimeSettingsPanelSettingsCardWideSettingsLayout.Description" xml:space="preserve"><value>Expand the settings content column only when the window is wide enough.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardWideSettingsLayout.Header" xml:space="preserve"><value>Wide settings layout</value></data>
   <data name="RuntimeSettingsPanelSettingsCardWidth.Header" xml:space="preserve"><value>Width</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardWorkspaceVisibility.Description" xml:space="preserve"><value>Right-click a workspace to rename it. Hold and drag to reorder. If all are hidden, this page opens at startup.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardWorkspaceVisibility.Description" xml:space="preserve"><value>Choose the workspaces to show. If all are hidden, this page opens on startup to restore one.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardWorkspaceVisibility.Header" xml:space="preserve"><value>Workspace visibility</value></data>
   <data name="RuntimeSettingsPanelSettingsCardWrapCode.Header" xml:space="preserve"><value>Wrap code</value></data>
   <data name="RuntimeSettingsPanelSettingsPageTitle.Text" xml:space="preserve"><value>Settings</value></data>
@@ -656,7 +672,7 @@
   <data name="RuntimeSettingsPanelTextBlockStartsOnDemandWhenGenerationBegins.Text" xml:space="preserve"><value>Starts on demand when generation begins for the first time; you can also start it first to check the service.</value></data>
   <data name="RuntimeSettingsPanelTextBlockStartsOnDemandWhenYouFirst.Text" xml:space="preserve"><value>Starts on demand when you first send, or start it first to check the service.</value></data>
   <data name="RuntimeSettingsPanelTextBlockStopAndReopenTheModelAfter.Text" xml:space="preserve"><value>Stop and reopen the model after changing this. Use a shared context pool when concurrency is greater than 1.</value></data>
-  <data name="RuntimeSettingsPanelTextBlockTakesEffectOnTheNextMessage.Text" xml:space="preserve"><value>Applies to your next message after saving.</value></data>
+  <data name="RuntimeSettingsPanelTextBlockTakesEffectOnTheNextMessage.Text" xml:space="preserve"><value>Takes effect on the next message.</value></data>
   <data name="RuntimeSettingsPanelTextBlockTextRenderingModel.Text" xml:space="preserve"><value>Text rendering model</value></data>
   <data name="RuntimeSettingsPanelTextBlockTheFollowingFiveSettingsAffectChat.Text" xml:space="preserve"><value>The following five settings affect chat, video, and translation together.</value></data>
   <data name="RuntimeSettingsPanelTextBlockThereAreUnsavedChangesClosingWill.Text" xml:space="preserve"><value>There are unsaved changes. Closing will discard them.</value></data>
@@ -665,6 +681,8 @@
   <data name="RuntimeSettingsPanelTextBlockWorkflowParameters.Text" xml:space="preserve"><value>Workflow parameters</value></data>
   <data name="RuntimeSettingsPanelTextBlockWorkspaceVisibilityRecentItemCountAnd.Text" xml:space="preserve"><value>Workspace visibility, recent-item count, and submit shortcuts save automatically.</value></data>
   <data name="RuntimeSettingsPanelTextBlockWorkspacesActions.Text" xml:space="preserve"><value>Workspaces &amp; actions</value></data>
+  <data name="RuntimeSettingsPanelTextImportButton.Content" xml:space="preserve"><value>Choose GGUF file</value></data>
+  <data name="RuntimeSettingsPanelTextImportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose local text-model GGUF file</value></data>
   <data name="RuntimeSettingsPanelTextModelDetailsExpander.Description" xml:space="preserve"><value>View the current profile and service details.</value></data>
   <data name="RuntimeSettingsPanelTextModelDetailsExpander.Header" xml:space="preserve"><value>Profiles, model files &amp; service</value></data>
   <data name="RuntimeSettingsPanelTextModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Text model profiles and actions</value></data>
@@ -681,6 +699,8 @@
   <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OnContent" xml:space="preserve"><value>Ctrl+Enter generates</value></data>
   <data name="RuntimeSettingsPanelVideoDurationBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Duration (seconds)</value></data>
   <data name="RuntimeSettingsPanelVideoHeightBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Height</value></data>
+  <data name="RuntimeSettingsPanelVideoImportButton.Content" xml:space="preserve"><value>Choose local folder</value></data>
+  <data name="RuntimeSettingsPanelVideoImportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Select local video-model folder</value></data>
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.Description" xml:space="preserve"><value>View service information, or select and release local video models.</value></data>
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.Header" xml:space="preserve"><value>Profile &amp; model actions</value></data>
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video model profiles and actions</value></data>
@@ -693,6 +713,7 @@
   <data name="RuntimeSettingsPanelVideoProfileDefaultModeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Default mode</value></data>
   <data name="RuntimeSettingsPanelVideoProfileDenoiseBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Denoise</value></data>
   <data name="RuntimeSettingsPanelVideoProfileDimensionStepBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Dimension step</value></data>
+  <data name="RuntimeSettingsPanelVideoProfileDisplayNameBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Display name</value></data>
   <data name="RuntimeSettingsPanelVideoProfileFirstFrameToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelVideoProfileFirstFrameToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelVideoProfileFirstFrameToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>First-frame image-to-video</value></data>
@@ -779,14 +800,16 @@
   <data name="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat.Text" xml:space="preserve"><value>Remove this shortcut from the chat home page?</value></data>
   <data name="StarterSettingsViewTextBlockSelectAShortcutInChatTo.Text" xml:space="preserve"><value>Select a shortcut in chat to insert its saved prompt. Save or discard your edits before switching shortcuts.</value></data>
   <data name="VideoGenerationPanelAssembledOverrideHint.Text" xml:space="preserve"><value>The assembled prompt was edited manually. Editing the four fields will rebuild it.</value></data>
+  <data name="VideoGenerationPanelButtonExpandVideoPrompt.Content" xml:space="preserve"><value>Expand video prompt</value></data>
   <data name="VideoGenerationPanelCancelVideoButton.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="VideoGenerationPanelCancelVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Cancel video generation</value></data>
   <data name="VideoGenerationPanelClearAppliedTemplateButton.Content" xml:space="preserve"><value>Clear template</value></data>
   <data name="VideoGenerationPanelClearAppliedTemplateButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Clear applied template</value></data>
   <data name="VideoGenerationPanelClearFirstFrameButton.Content" xml:space="preserve"><value>Clear</value></data>
   <data name="VideoGenerationPanelClearLastFrameButton.Content" xml:space="preserve"><value>Clear</value></data>
-  <data name="VideoGenerationPanelCloseVideoJobParametersButton.Content" xml:space="preserve"><value>Back to draft</value></data>
-  <data name="VideoGenerationPanelCloseVideoJobParametersButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Back to draft</value></data>
+  <data name="VideoGenerationPanelClearVideoSessionButton.Text" xml:space="preserve"><value>Clear current session</value></data>
+  <data name="VideoGenerationPanelCloseVideoJobParametersButton.Content" xml:space="preserve"><value>Close</value></data>
+  <data name="VideoGenerationPanelCloseVideoJobParametersButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Close generation parameters</value></data>
   <data name="VideoGenerationPanelDeleteVideoGenerationPresetButton.Content" xml:space="preserve"><value>Delete</value></data>
   <data name="VideoGenerationPanelDeleteVideoGenerationPresetButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Delete selected video parameter preset</value></data>
   <data name="VideoGenerationPanelExpandVideoInputButton.Content" xml:space="preserve"><value>Expand</value></data>
@@ -810,8 +833,6 @@
   <data name="VideoGenerationPanelOpenVideoOutputButton.Content" xml:space="preserve"><value>File location</value></data>
   <data name="VideoGenerationPanelOpenVideoOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Locate current session output</value></data>
   <data name="VideoGenerationPanelOpenVideoOutputButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Select current session output in File Explorer</value></data>
-  <data name="VideoGenerationPanelParameterPageHint.Text" xml:space="preserve"><value>Changes stay with the current draft</value></data>
-  <data name="VideoGenerationPanelParameterPageTitle.Text" xml:space="preserve"><value>Generation settings</value></data>
   <data name="VideoGenerationPanelPickFirstFrameButton.Content" xml:space="preserve"><value>Choose</value></data>
   <data name="VideoGenerationPanelPickFirstFrameButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose first frame image</value></data>
   <data name="VideoGenerationPanelPickLastFrameButton.Content" xml:space="preserve"><value>Choose</value></data>
@@ -827,13 +848,16 @@
   <data name="VideoGenerationPanelSaveVideoGenerationPresetButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Save current video parameters as preset</value></data>
   <data name="VideoGenerationPanelStartVideoButton.Content" xml:space="preserve"><value>Generate video</value></data>
   <data name="VideoGenerationPanelStartVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Generate video</value></data>
-  <data name="VideoGenerationPanelStudioCanvasLabel.Text" xml:space="preserve"><value>Composition</value></data>
-  <data name="VideoGenerationPanelStudioMentionHelp.Text" xml:space="preserve"><value>Type @ to insert a reference. In a template, write after each field name.</value></data>
+  <data name="VideoGenerationPanelTextBlockBrowseInputHistory.Text" xml:space="preserve"><value>↑ / ↓ browse input history</value></data>
   <data name="VideoGenerationPanelTextBlockBrowseInputHistory2.Text" xml:space="preserve"><value>↑ / ↓ browse input history</value></data>
   <data name="VideoGenerationPanelTextBlockFirstFrame.Text" xml:space="preserve"><value>First frame</value></data>
+  <data name="VideoGenerationPanelTextBlockForThisGenerationOnly.Text" xml:space="preserve"><value>Parameters submit with the current draft</value></data>
+  <data name="VideoGenerationPanelTextBlockGenerationParameters.Text" xml:space="preserve"><value>Shot settings</value></data>
   <data name="VideoGenerationPanelTextBlockLastFrame.Text" xml:space="preserve"><value>Last frame</value></data>
   <data name="VideoGenerationPanelTextBlockParameters.Text" xml:space="preserve"><value>Parameters</value></data>
+  <data name="VideoGenerationPanelTextBlockTypeToInsertAReferenceTag.Text" xml:space="preserve"><value>Type @ to insert a reference tag. After inserting a template, fill in the prefix fields and submit to merge them.</value></data>
   <data name="VideoGenerationPanelVideoCommandSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video commands</value></data>
+  <data name="VideoGenerationPanelVideoComposerInfoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video prompt help and shortcuts</value></data>
   <data name="VideoGenerationPanelVideoComposerMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More video input actions</value></data>
   <data name="VideoGenerationPanelVideoComposerSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video input area</value></data>
   <data name="VideoGenerationPanelVideoConditioningModeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video generation mode</value></data>
@@ -869,7 +893,11 @@
   <data name="VideoGenerationPanelVideoJobStepsBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video steps</value></data>
   <data name="VideoGenerationPanelVideoJobWidthBox.Header" xml:space="preserve"><value>Width</value></data>
   <data name="VideoGenerationPanelVideoJobWidthBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video width</value></data>
+  <data name="VideoGenerationPanelVideoMentionHintText.Text" xml:space="preserve"><value>Type @ to insert a reference tag. After inserting a template, fill in the prefix fields and submit to merge them.</value></data>
   <data name="VideoGenerationPanelVideoMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Insert reference tag</value></data>
+  <data name="VideoGenerationPanelVideoMoreButton.Content" xml:space="preserve"><value>Video actions</value></data>
+  <data name="VideoGenerationPanelVideoMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video actions</value></data>
+  <data name="VideoGenerationPanelVideoMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Clear current workspace</value></data>
   <data name="VideoGenerationPanelVideoMoreSendKeyHint.Text" xml:space="preserve"><value>Enter generates  Shift+Enter inserts a line break</value></data>
   <data name="VideoVersionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Select a finished version</value></data>
   <data name="MuteVideoClipButton.Content" xml:space="preserve"><value>Mute copy</value></data>
@@ -890,6 +918,7 @@
   <data name="VideoGenerationPanelVideoPreviewSizeButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Actual-size preview</value></data>
   <data name="VideoGenerationPanelVideoPromptInput.PlaceholderText" xml:space="preserve"><value>Describe the scene, camera, and sound</value></data>
   <data name="VideoGenerationPanelVideoPromptInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video prompt</value></data>
+  <data name="VideoGenerationPanelVideoSendKeyHint.Text" xml:space="preserve"><value>Enter generates  Shift+Enter inserts a line break</value></data>
   <data name="VideoGenerationPanelVideoTaskStatusSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video status area</value></data>
   <data name="VideoPromptTemplatePickerButtonCancel.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="VideoPromptTemplatePickerConfirmVideoTemplateButton.Content" xml:space="preserve"><value>Insert template</value></data>
@@ -993,24 +1022,25 @@
   <data name="HanhuaPanelHanhuaCompareButton.Content" xml:space="preserve"><value>Compare source and translation</value></data>
   <data name="HanhuaPanelHanhuaCompareButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>View the source and translated images side by side; select a translated-image bubble to edit it directly</value></data>
   <data name="HanhuaPanelHanhuaInlineReviewButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Review the current translation result</value></data>
+  <data name="VideoGenerationPanelVideoPreviewTitle.Text" xml:space="preserve"><value>Frame preview</value></data>
+  <data name="VideoGenerationPanelVideoPreviewMetricText.Text" xml:space="preserve"><value>Waiting for output</value></data>
   <data name="VideoGenerationPanelVideoPreviewTimeline.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video preview progress</value></data>
   <data name="MainPageSendReplyToVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Start a video draft from this text</value></data>
   <data name="MainPageSendReplyToVideoButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Start a video draft from this text</value></data>
-  <data name="AppearanceSettingsViewAppearanceArtworkVisibilityCard.Header" xml:space="preserve"><value>Show artwork in all workspaces</value></data>
-  <data name="AppearanceSettingsViewAppearanceArtworkVisibilityCard.Description" xml:space="preserve"><value>Turning this off keeps global and workspace selections.</value></data>
+  <data name="AppearanceSettingsViewAppearanceArtworkVisibilityCard.Header" xml:space="preserve"><value>Show artwork</value></data>
+  <data name="AppearanceSettingsViewAppearanceArtworkVisibilityCard.Description" xml:space="preserve"><value>Show the selected artwork in new chats and tasks.</value></data>
   <data name="AppearanceSettingsViewAppearanceArtworkToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="AppearanceSettingsViewAppearanceArtworkToggle.OffContent" xml:space="preserve"><value>Off</value></data>
-  <data name="AppearanceSettingsViewAppearanceArtworkToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Show artwork in all workspaces</value></data>
-  <data name="AppearanceSettingsViewAppearanceMotionCard.Header" xml:space="preserve"><value>Interface motion</value></data>
-  <data name="AppearanceSettingsViewAppearanceMotionCard.Description" xml:space="preserve"><value>Shared with Reading &amp; layout and respects system animations.</value></data>
+  <data name="AppearanceSettingsViewAppearanceArtworkToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Show artwork</value></data>
+  <data name="AppearanceSettingsViewAppearanceMotionCard.Header" xml:space="preserve"><value>Motion</value></data>
+  <data name="AppearanceSettingsViewAppearanceMotionCard.Description" xml:space="preserve"><value>Transitions for pages, artwork, and task feedback.</value></data>
   <data name="AppearanceSettingsViewAppearanceMotionToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="AppearanceSettingsViewAppearanceMotionToggle.OffContent" xml:space="preserve"><value>Off</value></data>
-  <data name="AppearanceSettingsViewAppearanceMotionToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Interface motion</value></data>
+  <data name="AppearanceSettingsViewAppearanceMotionToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Motion</value></data>
   <data name="AppearanceSettingsViewMoreThemesExpander.Header" xml:space="preserve"><value>More themes</value></data>
   <data name="AppearanceSettingsViewMoreThemesExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Show more themes</value></data>
   <data name="HanhuaPanelHanhuaIntroduction.Section" xml:space="preserve"><value>Source / Translation</value></data>
-  <data name="HanhuaPanelSourceOriginalHeader.Text" xml:space="preserve"><value>Original</value></data>
-  <data name="HanhuaPanelSourceTranslationHeader.Text" xml:space="preserve"><value>Translation</value></data>
+  <data name="HanhuaPanelHanhuaReviewColumnsLabel.Text" xml:space="preserve"><value>Source / Translation</value></data>
   <data name="HanhuaPanelInspectorTitle.Text" xml:space="preserve"><value>Translation settings</value></data>
   <data name="HanhuaPanelHanhuaFolderCaption.Text" xml:space="preserve"><value>Source folder</value></data>
   <data name="HanhuaPanelInspectorKindLabel.Text" xml:space="preserve"><value>Content</value></data>
@@ -1050,4 +1080,5 @@
   <data name="VideoGenerationPanelVideoStudioDuration10.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video duration 10 seconds</value></data>
   <data name="VideoGenerationPanelVideoStudioDuration15.Content" xml:space="preserve"><value>15 s</value></data>
   <data name="VideoGenerationPanelVideoStudioDuration15.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video duration 15 seconds</value></data>
+  <data name="VideoGenerationPanelStudioClearAction.Content" xml:space="preserve"><value>Clear current session</value></data>
 </root>

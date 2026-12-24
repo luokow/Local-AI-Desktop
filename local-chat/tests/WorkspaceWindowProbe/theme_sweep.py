@@ -165,18 +165,9 @@ def prepare_history_with_media(root: Path) -> Path:
 
 
 def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
-    # A fresh video or translation session remains on the common landing card
-    # until the user begins its actual task.  The generated-workspace controls
-    # are intentionally absent here, so do not use ``run.MODES`` as a source
-    # of landing IDs.
-    landing_controls = {
-        "chat": ("ChatComposerSurface", "SendButton", "MessageInput"),
-        "video": ("StudioHomeCard", "BeginVideoStudio", "StudioHomePrompt"),
-        "hanhua": ("StudioHomeCard", "BeginHanhuaStudio", "HomeGameKind"),
-    }
     pages: dict[str, dict] = {}
     frames = {}
-    for mode, (mode_item, *_) in run.MODES.items():
+    for mode, (mode_item, *identifiers) in run.MODES.items():
         client.click(mode_item)
         # The indicator takes 235 ms after layout begins, not after input
         # dispatch. Measure the resting state; motion has a separate probe.
@@ -190,24 +181,39 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
             if time.monotonic() >= deadline:
                 raise AssertionError((theme_id, mode, "indicator did not settle", indicator, bounds[mode_item]))
             time.sleep(.04)
-        composer_id, action_id, content_id = landing_controls[mode]
-        missing = [identifier for identifier in (composer_id, action_id, content_id)
-                   if identifier not in bounds]
-        if missing:
-            raise AssertionError(f"{theme_id}: {mode} landing is missing {missing}")
+        status, primary, composer, footer, action = identifiers
+        content_id, action_id = run.COMPOSER_INNER[mode]
         panel = {
             "workspace": bounds.get("WorkspaceLayoutHost"),
-            "composer": bounds.get(composer_id),
-            "action": bounds.get(action_id),
+            "toolbar": bounds.get("WorkspaceModeToolbar"),
+            "status": bounds.get(status),
+            "primary": bounds.get(primary),
+            "composer": bounds.get(composer),
+            "footer": bounds.get(footer),
+            "action": bounds.get(action),
             "title": bounds.get("ChapterTitle"),
             "label": bounds.get("SectionLabel"),
             "art": bounds.get("ChapterArtwork"),
+            # Chat's empty state deliberately removes its document toolbar;
+            # media workspaces deliberately use their content/settings split.
+            "welcome": mode == "chat" and "ChatEmptyState" in bounds,
+            "split": mode in ("video", "hanhua") and bounds.get(primary) is not None
+                     and bounds.get(composer) is not None,
             "inner": {
                 "content": bounds.get(content_id),
                 "action": bounds.get(action_id),
-                "tools": bounds.get("ChatComposerTools") if mode == "chat" else None,
+                "tools": bounds.get(run.COMPOSER_TOOLS[mode]),
+                "outerScroller": "HanhuaComposerScrollViewer" in bounds if mode == "hanhua" else False,
             },
         }
+        if mode == "hanhua":
+            panel["directoryPicker"] = {
+                "picker": client.info("HanhuaPickFolderSurface"),
+                "label": client.req("value", "HanhuaPickFolderLabel").get("value"),
+                "start": client.info("HanhuaComposerStartButton"),
+            }
+        if mode == "video":
+            assert client.info("StartVideoModelPageButton")["label"] == "启动模型", "Expected the idle video workspace"
         pages[mode] = panel
         frames[mode] = {"restored": frame}
         screenshot = out / f"theme-{theme_id}-{mode}.png"
@@ -224,12 +230,26 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
                 assert accent_pixels > action_pixels.width * action_pixels.height * .15, (
                     f"{mode}: {theme_id} action lost its expected fill {expected}")
 
-    errors = []
+    state = {"pages": pages}
+    errors = run.geometry.state_errors(state)
+    # The three cards have different purposes and may have different heights;
+    # retain per-card clipping/action checks without restoring a false column.
+    errors.extend(run.geometry.composer_errors(pages, common_vertical=False))
     for mode, state_frame in frames.items():
         errors.extend(landing_continuity._landing_errors(state_frame["restored"], mode))
     errors.extend(landing_continuity._cross_page_errors(run, frames, "wide"))
-    if pages["chat"]["composer"] and pages["chat"]["composer"]["w"] > 843:
-        errors.append("chat landing composer exceeds the 840-DIP cap")
+    if pages["chat"]["composer"] and pages["chat"]["composer"]["w"] > 733:
+        errors.append("chat landing composer exceeds the 730-DIP cap")
+    directory = pages["hanhua"]["directoryPicker"]
+    picker = directory["picker"]
+    if picker.get("control") != "Button" or not picker.get("enabled"):
+        errors.append("hanhua directory selection is not an enabled button")
+    if "选择" not in (picker.get("accessibleName") or "") or "目录" not in (picker.get("accessibleName") or ""):
+        errors.append("hanhua directory button does not identify a directory-selection action")
+    if directory["label"] != "选择游戏目录":
+        errors.append("hanhua empty directory action does not say which directory to choose")
+    if directory["start"].get("enabled"):
+        errors.append("hanhua start action is enabled before directory selection")
     record["themes"].append({
         "id": theme_id,
         "window": {"width": frame["width"], "height": frame["height"], "dpi": client.dpi},
@@ -242,7 +262,7 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
 def check_player_fit(client, record: dict, label: str) -> dict:
     """The fitting rectangle excludes all chrome, including the always available timeline."""
     keys = ("VideoPreviewSurface", "VideoPreviewViewport", "VideoPreview", "VideoPreviewSizeButton",
-            "VideoPreviewTimelineSurface", "VideoVersionActions", "VideoPlayPauseButton", "VideoPreviewTimeline", "VideoEditDraft")
+            "VideoPreviewTimelineSurface", "VideoResultSummary", "VideoComposerSurface")
     bounds = wait_for_bounds(client, keys)
     player, viewport = bounds["VideoPreview"], bounds["VideoPreviewViewport"]
     record.setdefault("playerLayouts", {})[label] = {k: bounds[k] for k in keys}
@@ -251,56 +271,40 @@ def check_player_fit(client, record: dict, label: str) -> dict:
     timeline, size = bounds["VideoPreviewTimelineSurface"], bounds["VideoPreviewSizeButton"]
     assert all(run.contains(bounds["VideoPreviewSurface"], r) for r in (timeline, size))
     assert not run.geometry.intersects(timeline, size), (label, timeline, size)
-    for key in ("VideoPreviewCaption", "VideoPreviewSizeButton", "VideoPreviewTimelineSurface", "VideoVersionActions"):
+    for key in ("VideoPreviewCaption", "VideoPreviewSizeButton", "VideoPreviewTimelineSurface", "VideoResultSummary"):
         if key in bounds:
             assert not run.geometry.intersects(player, bounds[key]), (label, key, player, bounds[key])
-    assert not run.geometry.intersects(bounds["VideoEditDraft"], bounds["VideoVersionActions"])
-    assert "StartVideoButton" not in bounds and "VideoComposerSurface" not in bounds
-    assert run.contains(timeline, bounds["VideoPlayPauseButton"]) and run.contains(timeline, bounds["VideoPreviewTimeline"])
-    assert not client.req("video-position", "VideoPreview")["nativeBar"]
+    assert not run.geometry.intersects(bounds["VideoComposerSurface"], bounds["VideoResultSummary"])
     return bounds
 
 
 def inspect_video_result(client, out: Path, record: dict, clip: Path) -> None:
     client.click("VideoModeItem")
-    # Selecting the workspace first lands on the shared card. Entering it is
-    # the normal transition that exposes a real session picker.
-    if "VideoSessionPicker" not in client.req("rects")["bounds"]:
-        client.click("BeginVideoStudio")
-        wait_for_bounds(client, ("VideoSessionPicker", "VideoComposerSurface"))
     client.select("VideoSessionPicker", "video-history")
-    required = ("VideoPreview", "VideoVersionActions", "ClipMenuButton", "VideoEditDraft", "VideoPreviewOpenOutputButton")
-    def clip_metadata():
-        client.click("ClipMenuButton")
-        try:
-            return (client.req("value", "VideoResultNameText")["value"],
-                    client.req("value", "VideoResultDetailText")["value"])
-        finally:
-            client.req("close-flyout", "ClipMenuButton")
-            time.sleep(.24)
+    required = ("VideoPreview", "VideoResultSummary", "VideoResultNameText", "VideoResultDetailText",
+                "VideoPreviewOpenOutputButton")
     bounds = wait_for_bounds(client, required)
-    name, detail = clip_metadata()
-    status = client.req("value", "VideoPreviewMetric")["value"]
+    name = client.req("value", "VideoResultNameText").get("value")
+    detail = client.req("value", "VideoResultDetailText").get("value")
+    status = client.req("value", "VideoJobStatus").get("value")
     open_action = client.info("VideoPreviewOpenOutputButton")
     errors = []
     if name != clip.name:
         errors.append(f"video result name does not match selected record: {name!r}")
-    if MEDIA_FIXTURE_DIMENSIONS not in status or "本版" not in status or "VideoTaskStatusSurface" in bounds:
-        errors.append(f"Current clip needs a single concise version and size label: {status!r}")
+    if "生成完成" not in status or clip.name not in status:
+        errors.append(f"video status does not belong to the seeded completed result: {status!r}")
     if detail != MEDIA_FIXTURE_DIMENSIONS:
         errors.append(f"video result does not report the fixture's exact dimensions: {detail!r}")
     if not open_action.get("enabled"):
         errors.append("video result has no enabled file-location action")
     if not run.contains(bounds["VideoPreviewSurface"], bounds["VideoPreview"]):
         errors.append("video preview is outside its content surface")
-    if run.geometry.intersects(bounds["VideoPreview"], bounds["VideoVersionActions"]):
+    if run.geometry.intersects(bounds["VideoPreview"], bounds["VideoResultSummary"]):
         errors.append("video result summary overlays the playable preview")
-    actions = bounds["VideoVersionActions"]
-    if not (run.bottom(actions) <= bounds["VideoPreview"]["y"] + 1
-            or actions["y"] >= run.bottom(bounds["VideoPreviewTimelineSurface"]) - 1):
-        errors.append("result actions must sit above the clip or below the playback strip")
-    if run.geometry.intersects(bounds["VideoVersionActions"], bounds["VideoEditDraft"]):
-        errors.append("clip commands overlap next-draft actions")
+    if bounds["VideoResultSummary"]["y"] < run.bottom(bounds["VideoPreviewSurface"]) + 6:
+        errors.append("video result summary did not move into its separate row")
+    if run.bottom(bounds["VideoResultSummary"]) > bounds["VideoComposerSurface"]["y"] + 1:
+        errors.append("video result summary overlaps the input card")
     client.shot(out / "video-result-history.png")
     compact = check_player_fit(client, record, "compact")
     client.click("VideoPreviewSizeButton")
@@ -318,13 +322,12 @@ def inspect_video_result(client, out: Path, record: dict, clip: Path) -> None:
 
     client.select("VideoSessionPicker", "video-same-title")
     other_bounds = client.req("rects")["bounds"]
-    if "VideoVersionActions" in other_bounds:
+    if "VideoResultSummary" in other_bounds:
         errors.append("video result leaked into another same-title history record")
     client.select("VideoSessionPicker", "video-history")
     wait_for_bounds(client, required)
-    restored, restored_dimensions = clip_metadata()
-    assert restored_dimensions == detail, restored_dimensions
-    restored_status = client.req("value", "VideoPreviewMetric")["value"]
+    restored = client.req("value", "VideoResultNameText").get("value")
+    restored_status = client.req("value", "VideoJobStatus").get("value")
     selected_id = client.req("selected", "VideoSessionPicker")["id"]
     sessions = run.get(client.dir / "local-chat" / "data" / "video-sessions.json")["sessions"]
     saved = next(item for item in sessions if item["id"] == "video-history")
@@ -336,12 +339,6 @@ def inspect_video_result(client, out: Path, record: dict, clip: Path) -> None:
         errors.append("selected video record did not restore its own file and task status")
     check_player_fit(client, record, "restored")
     client.shot(out / "video-result-restored.png")
-    client.click("VideoEditDraft")
-    edit = wait_for_bounds(client, ("VideoPreview", "VideoVersionActions", "VideoComposerSurface", "VideoPromptInput"))
-    assert not run.geometry.intersects(edit["VideoVersionActions"], edit["VideoComposerSurface"])
-    assert not run.geometry.intersects(edit["VideoPreview"], edit["VideoComposerSurface"])
-    client.click("VideoWatchClip")
-    wait_for_bounds(client, required)
     playback = inspect_playback(client)
     if playback.get("naturalVideoWidth") != 640 or playback.get("naturalVideoHeight") != 360:
         errors.append(f"video player did not report the fixture dimensions: {playback}")
@@ -353,7 +350,7 @@ def inspect_video_result(client, out: Path, record: dict, clip: Path) -> None:
                                  selectedId=selected_id, restoredStatus=restored_status,
                                  storedStatus=saved["lastStatus"], storedPath=saved["lastOutputPath"],
                                  playback=playback,
-                                 preview=bounds["VideoPreview"], summary=bounds["VideoVersionActions"], errors=errors)
+                                 preview=bounds["VideoPreview"], summary=bounds["VideoResultSummary"], errors=errors)
     record["errors"].extend("video: " + error for error in errors)
 
 
@@ -373,20 +370,20 @@ def inspect_directory_selection(client, out: Path, record: dict, root: Path) -> 
     client.click("HanhuaModeItem")
     selected_dir = root / "汉化目录选择验收"
     selected_dir.mkdir(exist_ok=True)
-    client.click("BeginHanhuaStudio")
+    client.click("HanhuaPickFolderSurface")
     selected = run.drive_native_folder_picker(client, selected_dir)
-    wait_for_bounds(client, ("HanhuaSourcePath", "HanhuaSourceNameText"))
+    wait_for_bounds(client, ("HanhuaSourcePath", "HanhuaPickFolderLabel"))
     value = run.wait_value(client, "HanhuaSourcePath", str(selected_dir))
     client.click("HanhuaPickFolderSurface")
     cancelled = run.drive_native_folder_picker(client)
     after_cancel = run.wait_value(client, "HanhuaSourcePath", value)
-    label = client.req("value", "HanhuaSourceNameText").get("value")
+    label = client.req("value", "HanhuaPickFolderLabel").get("value")
     picker = client.info("HanhuaPickFolderSurface")
     client.shot(out / "hanhua-directory-selected.png")
     errors = []
     if selected != "selected" or cancelled != "cancelled" or after_cancel != str(selected_dir):
         errors.append("hanhua directory selection was not retained after native picker cancellation")
-    if label != selected_dir.name or "更换" not in (picker.get("accessibleName") or ""):
+    if label != "更换游戏目录":
         errors.append(f"hanhua selected directory action has an unclear label: {label!r}")
     if str(selected_dir) not in (picker.get("accessibleName") or ""):
         errors.append("hanhua selected directory is absent from the accessible action name")
@@ -427,7 +424,7 @@ def inspect(exe: Path, out: Path, record: dict, root: Path) -> None:
         inspect_directory_selection(client, out, record, root)
     finally:
         client.stop()
-        run.close_desktop(desktop)
+        desktop.CloseDesktop()
 
 
 def main() -> int:

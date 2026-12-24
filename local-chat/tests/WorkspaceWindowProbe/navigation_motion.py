@@ -299,7 +299,7 @@ def capture(exe, out):
                     client.toggle("AppearanceMotionToggle")
                 if client.toggle_state("AppearanceMotionToggle")["isOn"] != enabled:
                     raise AssertionError("AppearanceMotionToggle did not retain requested state")
-                client.click("CloseSettingsButton")
+                client.click("ReturnToWorkspace")
                 client.select("SessionPicker", "chat-history")
                 client.click("VideoModeItem")
                 client.click("ChatModeItem")

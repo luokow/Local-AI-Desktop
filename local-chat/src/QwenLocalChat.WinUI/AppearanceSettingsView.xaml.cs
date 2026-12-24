@@ -9,7 +9,7 @@ using Windows.UI;
 
 namespace QwenLocalChat_WinUI;
 
-public sealed record ThemeCard(string Name, string Description, ImageBrush Artwork, Brush RailBrush, Brush CanvasBrush, Brush AccentBrush, Visibility SelectionMark);
+public sealed record ThemeCard(string Name, string Description, ImageBrush Artwork, Brush RailBrush, Brush CanvasBrush, Brush AccentBrush);
 
 public sealed partial class AppearanceSettingsView : UserControl
 {
@@ -43,19 +43,6 @@ public sealed partial class AppearanceSettingsView : UserControl
     public AppearanceSettingsView()
     {
         InitializeComponent();
-        // The closed disclosure reads as a caption below the four presets.
-        // Open the native expander to the full gallery width, including on keyboard activation.
-        MoreThemesExpander.RegisterPropertyChangedCallback(Expander.IsExpandedProperty, (_, _) =>
-        {
-            MoreThemesExpander.HorizontalAlignment = MoreThemesExpander.IsExpanded
-                ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
-            if (MoreThemesExpander.IsExpanded)
-                DispatcherQueue.TryEnqueue(ShowActivePreset);
-        });
-        WorkspaceArtworkBackgroundExpander.Expanding += (_, _) => PreviewWorkspace(_workspaceArtworkWorkspace);
-        HomePageTextExpander.Expanding += (_, _) => PreviewWorkspace(_pageTextWorkspace);
-        AppearanceHero.SizeChanged += (_, _) => PositionPreview();
-        AppearanceFeedbackHost.SizeChanged += (_, _) => PositionPreview();
         foreach (var field in new[] { StyleNameBox, StyleRailColorBox, StyleCanvasColorBox, StyleAccentColorBox })
             field.TextChanged += (_, _) => StyleEditorHint.Text = string.Empty;
         StyleEditorHint.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -66,9 +53,6 @@ public sealed partial class AppearanceSettingsView : UserControl
         AppearanceFeedbackText.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
         {
             ToolTipService.SetToolTip(AppearanceFeedbackText, AppearanceFeedbackText.Text);
-            AppearanceFeedbackHost.Visibility = string.IsNullOrWhiteSpace(AppearanceFeedbackText.Text)
-                ? Visibility.Collapsed
-                : Visibility.Visible;
         });
         Loaded += AppearanceSettingsView_Loaded;
         Unloaded += AppearanceSettingsView_Unloaded;
@@ -77,18 +61,11 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void AppearanceSettingsView_Loaded(object sender, RoutedEventArgs e)
     {
         AppearanceController.Changed += Controller_Changed;
-        AppearanceController.ImageReadFailed += ShowImageWarning;
         Refresh();
     }
 
     private void AppearanceSettingsView_Unloaded(object sender, RoutedEventArgs e)
-    {
-        AppearanceController.Changed -= Controller_Changed;
-        AppearanceController.ImageReadFailed -= ShowImageWarning;
-    }
-
-    private void ShowImageWarning()
-        => _briefFeedback.Update(AppearanceFeedbackText, null, AppearanceController.Warning);
+        => AppearanceController.Changed -= Controller_Changed;
 
     /// <summary>Uses the shared layout preference, then defers to Windows' reduced-motion setting.</summary>
     public void SetInterfaceMotion(bool enabled)
@@ -169,12 +146,12 @@ public sealed partial class AppearanceSettingsView : UserControl
             CurrentRailSwatch.Background = Brush(preferences.Colors.Rail);
             CurrentCanvasSwatch.Background = Brush(preferences.Colors.Canvas);
             CurrentAccentSwatch.Background = Brush(preferences.Colors.Accent);
-            // Fixed examples never read the user's conversation or draft.
-            PreviewQuestionText.Text = UiLanguage.Pick("雨停了，我们一起去江边书店吧。", "The rain stopped. Shall we walk to the bookshop?");
-            PreviewReplyText.Text = UiLanguage.Pick("她把伞搁在门边。玻璃窗上还挂着水珠，推门时，铜铃轻轻响了一声。", "She left her umbrella by the door. A brass bell rang softly as she stepped inside.");
             CurrentAppearanceText.Text = UiStyleNames.Palette(preferences);
             CurrentStyleDescription.Text = preferences.ManageableAppearances.FirstOrDefault(
                 option => option.Id == preferences.PaletteId) is { } chosen ? UiStyleNames.Description(chosen) : "";
+            HeroArtwork.Background = string.Equals(preferences.ArtworkId, "none", StringComparison.Ordinal)
+                ? null
+                : new ImageBrush { ImageSource = AppearanceController.ArtworkBitmap(preferences.ArtworkId, 840), Stretch = Stretch.Uniform };
             ApplyPresentationLanguage();
             SyncArtworkToggle(preferences);
             SyncMotionToggle();
@@ -188,7 +165,6 @@ public sealed partial class AppearanceSettingsView : UserControl
             PopulateManagedStyles(preferences);
             PopulateArtworkPicker(preferences);
             PopulateWorkspaceArtwork(preferences);
-            UpdatePreviewCopy(preferences);
             PopulateIconPicker(preferences);
             SelectPlacement(preferences.Placement);
             PopulateImportedArtwork(preferences);
@@ -209,13 +185,11 @@ public sealed partial class AppearanceSettingsView : UserControl
         PresetGrid.Children.Clear();
         MorePresetGrid.Children.Clear();
         var styles = AppearanceController.GalleryStyles(preferences);
-        MoreThemesExpander.Header = UiLanguage.Pick($"更多主题（{Math.Max(0, styles.Count - 4)}）", $"More themes ({Math.Max(0, styles.Count - 4)})");
         MoreThemesExpander.Visibility = styles.Count > 4 ? Visibility.Visible : Visibility.Collapsed;
         ResetStyleOrderButton.IsEnabled = preferences.StyleOrder.Length > 0;
         for (int index = 0; index < styles.Count; index++)
         {
             var preset = styles[index];
-            bool selected = preferences.PaletteId == preset.Id;
             var preview = new ImageBrush
             {
                 ImageSource = AppearanceController.ArtworkBitmap(preset.ArtworkId, 360),
@@ -226,13 +200,12 @@ public sealed partial class AppearanceSettingsView : UserControl
                 Tag = preset.Id,
                 Style = (Style)Resources["AppearancePresetCardStyle"],
                 ContentTemplate = (DataTemplate)Resources["ThemeCardTemplate"],
-                Content = new ThemeCard(UiStyleNames.Name(preset), UiStyleNames.Description(preset), preview, Brush(preset.Colors.Rail), Brush(preset.Colors.Canvas), Brush(preset.Colors.Accent), selected ? Visibility.Visible : Visibility.Collapsed),
-                BorderBrush = (Brush)Application.Current.Resources[selected ? "AccentBrush" : "TransparentBrush"],
-                BorderThickness = new Thickness(2)
+                Content = new ThemeCard(UiStyleNames.Name(preset), UiStyleNames.Description(preset), preview, Brush(preset.Colors.Rail), Brush(preset.Colors.Canvas), Brush(preset.Colors.Accent)),
+                BorderBrush = new SolidColorBrush(ColorFromHex(preferences.Colors.Accent)) { Opacity = preferences.PaletteId == preset.Id ? 1 : 0.34 },
+                BorderThickness = new Thickness(preferences.PaletteId == preset.Id ? 2 : 1)
             };
             AutomationProperties.SetAutomationId(button, "AppearancePreset" + char.ToUpperInvariant(preset.Id[0]) + preset.Id[1..]);
             AutomationProperties.SetName(button, UiLanguage.Pick($"应用{preset.Name}外观", $"Apply {UiStyleNames.Name(preset)} appearance"));
-            if (selected) AutomationProperties.SetItemStatus(button, UiLanguage.Pick("已选中", "Selected"));
             button.Click += PresetButton_Click;
             var menu = StyleActions(styles, index);
             button.ContextFlyout = menu;
@@ -307,7 +280,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             AutomationProperties.SetName(picker, label);
             AutomationProperties.SetAutomationId(picker, AutomationProperties.GetAutomationId(button) + "Picker");
             picker.ColorChanged += (_, args) => field.Text = Hex(args.NewColor);
-            new Flyout { Content = FloatingPanel.WithHeader(picker, label, button.Name) }.ShowAt(button);
+            new Flyout { Content = picker }.ShowAt(button);
         };
     }
 
@@ -379,159 +352,55 @@ public sealed partial class AppearanceSettingsView : UserControl
         }
     }
 
-    private double _previewViewportHeight;
-    private double _scrollOffset;
-    private bool _splitPreview;
-    private bool _expandedPreview;
-    private string _previewWorkspace = "chat";
-
-    private void ShowActivePreset()
-    {
-        if (!MoreThemesExpander.IsExpanded) return;
-        var active = AppearanceController.Current.PaletteId;
-        foreach (var tile in MorePresetGrid.Children.OfType<Grid>())
-        {
-            if (tile.Children[0] is not Button button || !Equals(button.Tag, active)) continue;
-            MorePresetGrid.UpdateLayout();
-            button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
-            break;
-        }
-    }
-
-    public void SetScrollOffset(double offset)
-    {
-        _scrollOffset = offset;
-        PositionPreview();
-    }
-
-    private void PositionPreview()
-    {
-        // One scroll owner keeps keyboard navigation and the scrollbar coherent.
-        // A tall preview must scroll normally so that its bottom stays reachable.
-        var notice = AppearanceFeedbackHost.Visibility == Visibility.Visible ? AppearanceFeedbackHost.ActualHeight + AppearanceRoot.Spacing : 0;
-        var fits = _splitPreview && AppearanceHero.ActualHeight + notice + 24 <= _previewViewportHeight;
-        PreviewScrollOffset.Y = fits ? Math.Max(0, _scrollOffset - notice) : 0;
-    }
-
-    private void TogglePreview_Click(object sender, RoutedEventArgs e)
-    {
-        _expandedPreview = !_expandedPreview;
-        UpdateAppearanceLayout(AppearanceRoot.ActualWidth);
-    }
-
-
-    public void SetViewportHeight(double height)
-    {
-        _previewViewportHeight = height;
-        UpdateAppearanceLayout(AppearanceRoot.ActualWidth);
-    }
-
     private void UpdateAppearanceLayout(double availableWidth)
     {
         if (availableWidth <= 0) return;
 
-        // The selected theme has a dedicated, practical preview at working
-        // widths. At narrow widths controls follow it without horizontal scroll.
-        bool splitPreview = _splitPreview = availableWidth >= 860;
+        // The selected theme has a dedicated preview column at working widths.
+        // At narrow widths the options follow it so that every existing control
+        // remains reachable without a horizontal scroll.
+        bool splitPreview = availableWidth >= 860;
         AppearanceWorkspace.ColumnSpacing = splitPreview ? 24 : 0;
         AppearancePreviewColumn.Width = splitPreview
-            ? new GridLength(Math.Clamp(availableWidth * .325, 278, 445))
+            ? new GridLength(Math.Clamp(availableWidth * .30, 278, 410))
             : new GridLength(1, GridUnitType.Star);
         AppearanceOptionsColumn.Width = splitPreview ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumn(AppearanceHero, 0);
         Grid.SetRow(AppearanceHero, 0);
         Grid.SetColumn(AppearanceOptionsPanel, splitPreview ? 1 : 0);
         Grid.SetRow(AppearanceOptionsPanel, splitPreview ? 0 : 1);
+        AppearanceOptionsPanel.Margin = splitPreview ? new Thickness(0, 80, 0, 0) : new Thickness(0);
 
         var optionWidth = splitPreview ? availableWidth - AppearancePreviewColumn.Width.Value - 24 : availableWidth;
         // The first gallery uses four equal tracks at normal desktop widths;
         // compact windows progressively reduce tracks without horizontal scroll.
-        var themeColumns = splitPreview || optionWidth >= 640 ? 4 : optionWidth >= 480 ? 3 : optionWidth >= 320 ? 2 : 1;
-        bool stackLabel = optionWidth < (UiLanguage.IsEnglish ? 570 : 400);
-        Grid.SetColumn(ActiveThemeStatus, stackLabel ? 0 : 1);
-        Grid.SetRow(ActiveThemeStatus, stackLabel ? 1 : 0);
-        Grid.SetColumnSpan(ActiveThemeStatus, stackLabel ? 2 : 1);
-        bool spacious = splitPreview && optionWidth >= 740 && _previewViewportHeight >= 780
-            && HeroArtwork.Visibility == Visibility.Visible;
-        LayoutThemeCards(PresetGrid, themeColumns, spacious);
-        LayoutThemeCards(MorePresetGrid, themeColumns, spacious);
-        AppearanceOptionsPanel.Padding = new Thickness(0, spacious ? 12 : 0, 0, 0);
-        AppearanceOptionsPanel.Spacing = spacious ? 8 : 6;
+        var themeColumns = splitPreview ? 4 : optionWidth >= 560 ? 3 : optionWidth >= 360 ? 2 : 1;
+        LayoutThemeCards(PresetGrid, themeColumns);
+        LayoutThemeCards(MorePresetGrid, themeColumns);
         bool wide = optionWidth >= 610;
-        bool inlineAssets = optionWidth >= (UiLanguage.IsEnglish ? 845 : 715);
-        var fieldsWidth = Math.Clamp(optionWidth * .60, 438, 560);
-        ArrangeAssetRow(GlobalArtLabels, GlobalArtFields, inlineAssets, fieldsWidth);
-        ArrangeAssetRow(PlacementCaption, ArtworkPlacementBox, inlineAssets, fieldsWidth);
-        ArrangeAssetRow(GlobalIconLabels, GlobalIconFields, inlineAssets, fieldsWidth);
         ArtworkSample.Visibility = wide && ArtworkSample.Background != null ? Visibility.Visible : Visibility.Collapsed;
-        ArtworkSample.Width = inlineAssets ? 82 : Math.Clamp(optionWidth * .24, 120, 188);
+        ArtworkSample.Width = Math.Clamp(optionWidth * 0.42, 150, 330);
         ArtworkSample.Height = ArtworkSample.Width * 0.52;
-        bool inline = wide && (inlineAssets || ArtworkSample.Visibility != Visibility.Visible);
-        Grid.SetColumn(ArtworkActions, inline ? 1 : 0);
-        Grid.SetRow(ArtworkActions, inline ? 0 : 1);
-        Grid.SetColumnSpan(ArtworkActions, inline ? 1 : 2);
-        Grid.SetColumnSpan(ArtworkPicker, inline ? 1 : 2);
-        Grid.SetColumn(IconActions, wide ? 1 : 0);
-        Grid.SetRow(IconActions, wide ? 0 : 1);
-        Grid.SetColumnSpan(IconActions, wide ? 1 : 2);
-        Grid.SetColumnSpan(IconPicker, wide ? 1 : 2);
-        Grid.SetColumn(WorkspaceArtworkPicker, wide ? 1 : 0);
-        Grid.SetRow(WorkspaceArtworkPicker, wide ? 0 : 1);
-        Grid.SetColumnSpan(WorkspaceArtworkPicker, wide ? 1 : 2);
-        Grid.SetColumnSpan(WorkspaceArtworkWorkspacePicker, wide ? 1 : 2);
 
-        // The two placements are alternatives. On a working-width settings
-        // page they need to be compared side by side; a narrow column keeps
-        // the same native options in a vertical reading order.
-        ArtworkPlacementBox.MaxColumns = wide ? 2 : 1;
-        WorkspaceArtworkPlacement.MaxColumns = wide ? 2 : 1;
-        StylePlacementBox.MaxColumns = wide ? 2 : 1;
-
-        // Keep the live sample and the first theme action together on shorter screens.
-        // Compact the sample itself, without scaling or clipping interactive controls.
-        var compact = !splitPreview || _previewViewportHeight is > 0 and < 700;
-        AppearanceHero.Padding = new Thickness(compact ? 12 : 20);
-        AppearanceHeroLayout.Spacing = compact ? 8 : spacious ? 24 : 16;
-        PreviewCanvas.Padding = compact ? new Thickness(10, 8, 10, 8) : new Thickness(16, 18, 16, 18);
-        bool summary = !splitPreview && !_expandedPreview;
-        bool sideBySide = summary && availableWidth >= 480;
-        PreviewSizeButton.Visibility = splitPreview ? Visibility.Collapsed : Visibility.Visible;
-        PreviewSizeLabel.Text = _expandedPreview ? UiLanguage.Pick("收起预览", "Collapse") : UiLanguage.Pick("完整预览", "Full preview");
-        PreviewSizeChevron.Glyph = _expandedPreview ? "\uE70E" : "\uE70D";
-        AutomationProperties.SetName(PreviewSizeButton, PreviewSizeLabel.Text);
-        PreviewSwatches.Visibility = summary ? Visibility.Collapsed : Visibility.Visible;
-        PreviewQuestion.Visibility = AppearancePreviewReply.Visibility =
-            !summary && _previewWorkspace == "chat" ? Visibility.Visible : Visibility.Collapsed;
-        PreviewCanvas.ColumnSpacing = sideBySide ? 18 : 0;
-        PreviewComposerColumn.Width = sideBySide ? new GridLength(1.65, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumn(AppearancePreviewComposer, sideBySide ? 1 : 0);
-        Grid.SetRow(AppearancePreviewComposer, sideBySide ? 0 : 1);
-        PreviewCanvas.RowSpacing = sideBySide ? 0 : compact ? 6 : spacious ? 16 : 12;
-        PreviewCover.Spacing = compact ? 6 : spacious ? 16 : 12;
-        HeroArtwork.Height = !compact ? 136 : splitPreview ? 74 : 52;
-        PreviewHeading.FontSize = compact ? 17 : 21;
-        AppearancePreviewComposer.Padding = compact ? new Thickness(10, 6, 10, 6) : new Thickness(14, 12, 14, 12);
-        PreviewComposerContent.Spacing = compact ? 6 : spacious ? 36 : 22;
-        PreviewQuestion.Padding = compact ? new Thickness(10, 6, 10, 6) : new Thickness(14, 10, 14, 10);
-        // Let the swatches end the tall sample with a quiet margin, without
-        // reserving empty space when the viewport is short or the artwork is off.
-        AppearancePreviewReply.Margin = new Thickness(2, 0, 0, compact ? 0 :
-            spacious ? 88 : 16);
-        AppearancePreviewReply.Spacing = compact ? 4 : 8;
+        // In the left preview column, put the real artwork above the current
+        // palette details, matching the selected wide-window composition.
+        bool stackHero = splitPreview || AppearanceHero.ActualWidth < 560;
+        AppearanceHeroLayout.ColumnSpacing = stackHero ? 0 : 18;
+        AppearanceHeroLayout.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+        AppearanceHeroLayout.ColumnDefinitions[1].Width = stackHero ? new GridLength(0) : new GridLength(Math.Clamp(availableWidth * .43, 248, 450));
+        Grid.SetColumn(AppearanceHeroDetails, 0);
+        Grid.SetRow(AppearanceHeroDetails, stackHero ? 1 : 0);
+        Grid.SetColumn(AppearanceHeroPreview, stackHero ? 0 : 1);
+        Grid.SetRow(AppearanceHeroPreview, 0);
+        Grid.SetRowSpan(AppearanceHeroPreview, stackHero ? 1 : 3);
+        Grid.SetRow(AppearanceHeroHint, 2);
+        AppearanceHeroPreview.Height = stackHero ? (splitPreview ? 220 : 128) : 198;
+        AppearanceHero.MinHeight = splitPreview ? 470 : 0;
+        AppearanceHero.Height = splitPreview ? Math.Clamp((XamlRoot?.Size.Height ?? 752) - 106, 470, 860) : double.NaN;
         ThemePickerHint.Visibility = Visibility.Collapsed;
-        PositionPreview();
     }
 
-    private static void ArrangeAssetRow(FrameworkElement label, FrameworkElement fields, bool inline, double width)
-    {
-        Grid.SetColumnSpan(label, inline ? 1 : 2);
-        Grid.SetColumnSpan(fields, inline ? 1 : 2);
-        Grid.SetColumn(fields, inline ? 1 : 0);
-        Grid.SetRow(fields, inline ? 0 : 1);
-        fields.Width = inline ? width : double.NaN;
-    }
-
-    private static void LayoutThemeCards(Grid gallery, int columns, bool spacious)
+    private static void LayoutThemeCards(Grid gallery, int columns)
     {
         gallery.ColumnDefinitions.Clear();
         gallery.RowDefinitions.Clear();
@@ -547,7 +416,6 @@ public sealed partial class AppearanceSettingsView : UserControl
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Width = double.NaN;
             button.MaxWidth = double.PositiveInfinity;
-            button.Padding = spacious ? new Thickness(10, 14, 10, 14) : new Thickness(8);
             Grid.SetColumn(card, index % columns);
             Grid.SetRow(card, index / columns);
         }
@@ -571,19 +439,17 @@ public sealed partial class AppearanceSettingsView : UserControl
         AutomationProperties.SetName(SaveCurrentAppearanceButton, UiLanguage.Pick("保存当前搭配为新风格", "Save current combination as a new style"));
         ThemePickerTitle.Text = UiLanguage.Pick("换主题", "Change theme");
         ThemePickerHint.Text = UiLanguage.Pick("点卡片立即预览并应用", "Choose a card to preview and apply");
-        AppearanceMotionCard.Header = UiLanguage.Pick("界面动效", "Interface motion");
-        AppearanceMotionCard.Description = UiLanguage.Pick("与「阅读与布局」同步，遵循系统动画设置。", "Shared with Reading & layout and respects system animations.");
+        AppearanceMotionCard.Header = UiLanguage.Pick("动态效果", "Motion");
+        AppearanceMotionCard.Description = UiLanguage.Pick("切页、题图和任务反馈的过渡效果。", "Transitions for pages, artwork, and task feedback.");
         AppearanceMotionToggle.OnContent = UiLanguage.Pick("开", "On");
         AppearanceMotionToggle.OffContent = UiLanguage.Pick("关", "Off");
-        AutomationProperties.SetName(AppearanceMotionToggle, UiLanguage.Pick("界面动效", "Interface motion"));
-        AppearanceArtworkVisibilityCard.Header = UiLanguage.Pick("显示所有工作区题图", "Show artwork in all workspaces");
-        AppearanceArtworkVisibilityCard.Description = UiLanguage.Pick("关闭时保留全局和各工作区的选图。", "Turning this off keeps global and workspace selections.");
+        AutomationProperties.SetName(AppearanceMotionToggle, UiLanguage.Pick("动态效果", "Motion"));
+        AppearanceArtworkVisibilityCard.Header = UiLanguage.Pick("显示题图", "Show artwork");
+        AppearanceArtworkVisibilityCard.Description = UiLanguage.Pick("在新会话和新任务中显示已选题图。", "Show the selected artwork in new chats and tasks.");
         AppearanceArtworkToggle.OnContent = UiLanguage.Pick("开", "On");
         AppearanceArtworkToggle.OffContent = UiLanguage.Pick("关", "Off");
-        AutomationProperties.SetName(AppearanceArtworkToggle, UiLanguage.Pick("显示所有工作区题图", "Show artwork in all workspaces"));
-        ActiveThemeLabel.Text = UiLanguage.Pick($"当前使用 · {CurrentAppearanceText.Text}", $"In use · {CurrentAppearanceText.Text}");
-        ToolTipService.SetToolTip(ActiveThemeLabel, ActiveThemeLabel.Text);
-        WorkspaceAppearanceTitle.Text = UiLanguage.Pick("分工作区设置", "Workspace overrides");
+        AutomationProperties.SetName(AppearanceArtworkToggle, UiLanguage.Pick("显示题图", "Show artwork"));
+        MoreThemesExpander.Header = UiLanguage.Pick("更多主题", "More themes");
     }
 
     private void PopulateArtworkPicker(AppearancePreferences preferences)
@@ -699,7 +565,6 @@ public sealed partial class AppearanceSettingsView : UserControl
         {
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
             Title = title,
-            Tag = new FloatingPanel.Purpose("style-reset"),
             Content = message,
             PrimaryButtonText = confirmLabel,
             CloseButtonText = UiLanguage.Pick("取消", "Cancel"),
@@ -800,7 +665,7 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     private void UpdateIconPresentation(AppearancePreferences preferences)
     {
-        PreviewAssistantIcon.Source = IconPreview.Source = AppearanceController.IconBitmap(preferences.IconId, 128);
+        IconPreview.Source = AppearanceController.IconBitmap(preferences.IconId, 128);
         IconStatusText.Text = string.IsNullOrWhiteSpace(preferences.IconFile)
             ? UiLanguage.Pick($"当前标识：{IconName(preferences, preferences.IconId)}", $"Current icon: {IconName(preferences, preferences.IconId)}")
             : UiLanguage.Pick("当前标识：已导入本地图片（保持原始比例与透明区域）。", "Current icon: imported local image, preserving aspect ratio and transparency.");
@@ -863,7 +728,7 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         // This control changes the global image selection. The master switch
         // above it independently suspends all artwork, including page overrides.
-        TryApply(() => AppearanceController.SelectArtwork("none"), UiLanguage.Pick("已清除全局选图，保留各工作区独立设置。", "Global selection cleared. Workspace overrides are unchanged."));
+        TryApply(() => AppearanceController.SelectArtwork("none"), UiLanguage.Pick("已隐藏全局背景图片。", "Global background image hidden."));
     }
 
     private void ArtworkPlacementBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -883,76 +748,13 @@ public sealed partial class AppearanceSettingsView : UserControl
             }, RestoreArtworkSelection);
     }
 
-    private static string WorkspaceName(string id) => id switch
-    {
-        "video" => UiLanguage.Pick("视频", "Video"),
-        "hanhua" => UiLanguage.Pick("汉化", "Translation"),
-        _ => UiLanguage.Pick("对话", "Chat")
-    };
-
-    private void UpdatePreviewCopy(AppearancePreferences preferences)
-    {
-        var source = _workspaceArtworkDrafts.ContainsKey(_workspaceArtworkWorkspace)
-            ? UiLanguage.Pick("待应用", "Draft")
-            : preferences.WorkspaceArtworkOverrides.ContainsKey(_workspaceArtworkWorkspace)
-                ? UiLanguage.Pick("单独设置", "Override") : UiLanguage.Pick("跟随全局", "Follows global");
-        WorkspaceArtworkBackgroundSummary.Text = $"{WorkspaceName(_workspaceArtworkWorkspace)} · {source}";
-        var state = _pageTextDrafts.ContainsKey(_pageTextWorkspace)
-            ? UiLanguage.Pick("待保存", "Draft")
-            : preferences.PageTextOverrides.ContainsKey(_pageTextWorkspace)
-                ? UiLanguage.Pick("已自定义", "Custom") : UiLanguage.Pick("默认文字", "Default");
-        HomePageTextSummary.Text = $"{WorkspaceName(_pageTextWorkspace)} · {state}";
-        if (_workspaceArtworkDrafts.ContainsKey(_workspaceArtworkWorkspace))
-            WorkspaceArtworkStatusText.Text = UiLanguage.Pick("待应用，仅影响这个工作区。", "Apply to update just this workspace.");
-        else
-            WorkspaceArtworkStatusText.Text = preferences.WorkspaceArtworkOverrides.ContainsKey(_workspaceArtworkWorkspace)
-                ? UiLanguage.Pick("已单独设置。", "Using an override.") : UiLanguage.Pick("此工作区跟随全局设置。", "Following the global selection.");
-        var draft = _pageTextDrafts.GetValueOrDefault(_previewWorkspace);
-        var text = draft ?? UiWorkspaceText.For(preferences, _previewWorkspace);
-        var title = _previewWorkspace switch
-        {
-            "video" => UiLanguage.Pick("视频预览", "Video preview"),
-            "hanhua" => UiLanguage.Pick("汉化预览", "Translation preview"),
-            _ => UiLanguage.Pick("对话预览", "Chat preview")
-        };
-        PreviewCaption.Text = draft is not null || _workspaceArtworkDrafts.ContainsKey(_previewWorkspace)
-            ? title + UiLanguage.Pick(" · 草稿", " · Draft") : title;
-        PreviewHeading.Text = text.Heading;
-        PreviewInputText.Text = _previewWorkspace == "chat" ? UiLanguage.Pick("写下你的问题…", "Ask a question…") : text.Description;
-        PreviewSendText.Text = _previewWorkspace switch
-        {
-            "video" => UiLanguage.Pick("生成", "Create"),
-            "hanhua" => UiLanguage.Pick("选择目录", "Choose folder"),
-            _ => UiLanguage.Pick("发送  ↑", "Send  ↑")
-        };
-    }
-
-    private void PreviewWorkspace(string workspace, bool artworkChanged = false)
-    {
-        if (_refreshing) return;
-        bool changed = workspace != _previewWorkspace;
-        _previewWorkspace = workspace;
-        var preferences = AppearanceController.Current;
-        UpdatePreviewCopy(preferences);
-        if (changed || artworkChanged) UpdateArtworkPresentation(preferences);
-    }
-
     private void UpdateArtworkPresentation(AppearancePreferences preferences)
     {
-        var art = preferences.ArtworkFor(_previewWorkspace);
-        if (preferences.ShowArtwork && _workspaceArtworkDrafts.TryGetValue(_previewWorkspace, out var draft))
-            art = new WorkspaceArtwork(draft.ArtworkId ?? art.ArtworkId, draft.Placement ?? art.Placement, draft.Opacity / 100d ?? art.Opacity);
-        var bitmap = art.ArtworkId == "none" ? null : AppearanceController.ArtworkBitmap(art.ArtworkId, 840);
-        var image = bitmap is null ? null : new ImageBrush { ImageSource = bitmap, Stretch = Stretch.Uniform };
-        HeroArtwork.Background = art.Placement == "header" ? image : null;
-        HeroArtwork.Visibility = HeroArtwork.Background is null ? Visibility.Collapsed : Visibility.Visible;
-        PreviewBackdrop.Background = art.Placement == "background" ? image : null;
-        PreviewBackdrop.Opacity = art.Opacity;
-        var global = preferences.ArtworkId;
-        var currentImage = global == "none" || (global == art.ArtworkId && art.Placement == "header" && bitmap is not null)
-            ? null : AppearanceController.ArtworkBitmap(global, 480);
+        var currentImage = AppearanceController.ArtworkBitmap(preferences.ArtworkId, 480);
         ArtworkSample.Background = currentImage is null ? null :
             new ImageBrush { ImageSource = currentImage, Stretch = Stretch.Uniform };
+        HeroArtwork.Background = currentImage is null ? null :
+            new ImageBrush { ImageSource = AppearanceController.ArtworkBitmap(preferences.ArtworkId, 840), Stretch = Stretch.Uniform };
         SyncArtworkToggle(preferences);
         UpdateAppearanceLayout(AppearanceRoot.ActualWidth);
         ArtworkStatusText.Text = string.IsNullOrWhiteSpace(preferences.ImageFile)
@@ -1059,6 +861,11 @@ public sealed partial class AppearanceSettingsView : UserControl
             .FirstOrDefault(item => string.Equals(item.Tag as string, placement, StringComparison.Ordinal));
         WorkspaceArtworkOpacity.Value = opacity;
         WorkspaceArtworkOpacityText.Text = $"{opacity:0}%";
+        WorkspaceArtworkStatusText.Text = draft is not null
+            ? UiLanguage.Pick("此工作区有尚未应用的图片设置。", "This workspace has unapplied image settings.")
+            : AppearanceController.Current.WorkspaceArtworkOverrides.ContainsKey(workspace)
+                ? UiLanguage.Pick("此工作区正在使用单独的图片设置。", "This workspace uses its own image settings.")
+                : UiLanguage.Pick("此工作区跟随全局背景。", "This workspace follows the global background.");
     }
 
     private string PageTextWorkspaceId => (PageTextWorkspace.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
@@ -1097,13 +904,11 @@ public sealed partial class AppearanceSettingsView : UserControl
     private void WorkspaceArtworkDraft_Changed(object sender, SelectionChangedEventArgs e)
     {
         StoreWorkspaceArtworkDraft();
-        PreviewWorkspace(_workspaceArtworkWorkspace, artworkChanged: true);
     }
 
     private void PageTextDraft_Changed(object sender, TextChangedEventArgs e)
     {
         StorePageTextDraft();
-        PreviewWorkspace(_pageTextWorkspace);
     }
 
     private void PageTextWorkspace_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1119,7 +924,6 @@ public sealed partial class AppearanceSettingsView : UserControl
         {
             _refreshing = false;
         }
-        PreviewWorkspace(_pageTextWorkspace);
     }
 
     private void SavePageText_Click(object sender, RoutedEventArgs e)
@@ -1152,7 +956,6 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         if (_refreshing) return;
         StoreWorkspaceArtworkDraft();
-        _previewWorkspace = (WorkspaceArtworkWorkspacePicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
         Refresh();
     }
 
@@ -1163,7 +966,6 @@ public sealed partial class AppearanceSettingsView : UserControl
         if (_refreshing) return;
         WorkspaceArtworkOpacityText.Text = $"{args.NewValue:0}%";
         StoreWorkspaceArtworkDraft();
-        PreviewWorkspace(_workspaceArtworkWorkspace, artworkChanged: true);
     }
 
     private void SaveWorkspaceArtwork()

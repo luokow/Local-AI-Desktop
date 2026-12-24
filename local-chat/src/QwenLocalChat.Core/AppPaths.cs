@@ -29,31 +29,6 @@ public sealed record AppPaths(
     /// Discovers paths for an application launched from <paramref name="applicationBaseDirectory"/>.
     /// </summary>
     public static AppPaths Discover(string applicationBaseDirectory)
-        => Discover(applicationBaseDirectory, initialize: true);
-
-    // Resolve the exact same workspace as startup without copying templates or touching
-    // settings before AppInstance has chosen a single owner.
-    public static string? InstanceKey(string applicationBaseDirectory)
-    {
-        string root;
-        try { root = Discover(applicationBaseDirectory, initialize: false).LocalChatRoot; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-        {
-            // A recovery screen has no data stores to own. Registering an interim
-            // AppInstance key and changing it after reconnect breaks reactivation.
-            return null;
-        }
-        return InstanceKeyForRoot(root);
-    }
-
-    public static string InstanceKeyForRoot(string localChatRoot)
-    {
-        var canonical = Path.TrimEndingDirectorySeparator(localChatRoot).Replace('/', Path.DirectorySeparatorChar).ToUpperInvariant();
-        var bytes = System.Text.Encoding.UTF8.GetBytes(canonical);
-        return "QwenLocalChat.MainWindow." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-    }
-
-    private static AppPaths Discover(string applicationBaseDirectory, bool initialize)
     {
         var overrideRoot = Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT");
         if (!string.IsNullOrWhiteSpace(overrideRoot))
@@ -93,7 +68,7 @@ public sealed record AppPaths(
         var userRoot = string.IsNullOrWhiteSpace(userRootOverride)
             ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Local AI")
             : System.IO.Path.GetFullPath(userRootOverride);
-        return DiscoverInstalled(applicationRoot, userRoot, initialize);
+        return DiscoverInstalled(applicationRoot, userRoot);
     }
 
     /// <summary>
@@ -102,9 +77,6 @@ public sealed record AppPaths(
     /// live below <paramref name="userRoot"/>.
     /// </summary>
     public static AppPaths DiscoverInstalled(string applicationRoot, string userRoot)
-        => DiscoverInstalled(applicationRoot, userRoot, initialize: true);
-
-    private static AppPaths DiscoverInstalled(string applicationRoot, string userRoot, bool initialize)
     {
         applicationRoot = System.IO.Path.GetFullPath(applicationRoot);
         userRoot = System.IO.Path.GetFullPath(userRoot);
@@ -125,14 +97,11 @@ public sealed record AppPaths(
                 System.IO.Path.Combine(legacyProjectRoot, "runtime"),
                 System.IO.Path.Combine(legacyProjectRoot, "scripts", "mcp-server.mjs"));
         }
-        if (initialize)
-        {
-            Directory.CreateDirectory(localChatRoot);
-            Directory.CreateDirectory(runtimeRoot);
-            SeedRuntimeDefaults(packagedRuntime, runtimeRoot, userRoot);
-            SeedInstalledSettings(localChatRoot, applicationRoot);
-            Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, System.IO.Path.Combine(userRoot, "hanhua-work"));
-        }
+        Directory.CreateDirectory(localChatRoot);
+        Directory.CreateDirectory(runtimeRoot);
+        SeedRuntimeDefaults(packagedRuntime, runtimeRoot, userRoot);
+        SeedInstalledSettings(localChatRoot, applicationRoot);
+        Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, System.IO.Path.Combine(userRoot, "hanhua-work"));
         return Create(
             localChatRoot,
             applicationRoot,

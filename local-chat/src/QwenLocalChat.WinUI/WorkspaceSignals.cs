@@ -140,8 +140,8 @@ public sealed partial class MainPage
     private void RefreshModelSignal()
     {
         if (WorkspaceSignal is null || BrandIconImage is null) return;
-        var state = SelectedWorkspace == VideoModeItem ? _shared.VideoModelState :
-            SelectedWorkspace == HanhuaModeItem ? IsCloudGameHanhua() ? default : _shared.HanhuaFillModelState : _shared.ChatModelState;
+        var state = SelectedWorkspace == VideoModeItem ? _videoModelState :
+            SelectedWorkspace == HanhuaModeItem ? IsCloudGameHanhua() ? default : _hanhuaFillModelState : _chatModelState;
         WorkspaceSignal.Display(state, BrandIconImage.Source, _reading.ShowStatusBadges && ActualWidth >= 940);
     }
 }

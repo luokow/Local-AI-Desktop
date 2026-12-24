@@ -27,10 +27,9 @@ public sealed partial class MainPage
         var canvas = ((SolidColorBrush)Application.Current.Resources["WindowBackgroundBrush"]).Color;
         var accent = ((SolidColorBrush)Application.Current.Resources["AccentBrush"]).Color;
         var dark = canvas.R + canvas.G + canvas.B < 380;
-        // Keep dark paper neutral across the reading area. Only the far edge picks up the accent.
-        PaperLight.Color = Windows.UI.Color.FromArgb((byte)(dark ? 0 : 132), 255, 255, 255);
-        PaperMiddle.Color = Windows.UI.Color.FromArgb((byte)(dark ? 0 : 34), 255, 255, 255);
-        PaperTint.Color = Windows.UI.Color.FromArgb((byte)(dark ? 4 : 8), accent.R, accent.G, accent.B);
+        PaperLight.Color = Windows.UI.Color.FromArgb((byte)(dark ? 5 : 132), 255, 255, 255);
+        PaperMiddle.Color = Windows.UI.Color.FromArgb((byte)(dark ? 4 : 34), 255, 255, 255);
+        PaperTint.Color = Windows.UI.Color.FromArgb((byte)(dark ? 15 : 8), accent.R, accent.G, accent.B);
         var selectedArtwork = prefs.ArtworkFor(CurrentWorkspaceKey ?? "chat");
         var backdrop = selectedArtwork.Placement == "background";
         WorkspaceBackdrop.Source = backdrop ? Image(selectedArtwork.ArtworkId, 1920) : null;
@@ -86,7 +85,7 @@ public sealed partial class MainPage
     {
         var chatIdle = UiWorkspaceText.For(prefs, "chat").Idle;
         var previousStartupNotice = StartupModelPlan.ChatNoticeForTextServiceAvailability(false);
-        if (_shared.Generations.Count == 0
+        if (_generations.Count == 0
             && (string.IsNullOrWhiteSpace(NoticeText.Text)
                 || string.Equals(NoticeText.Text, previousStartupNotice, StringComparison.Ordinal)
                 || string.Equals(NoticeText.Text, _displayedChatIdle, StringComparison.Ordinal)

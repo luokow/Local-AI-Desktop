@@ -34,20 +34,8 @@ def configure(root, mode):
 
 
 def toggle_terms(c):
-    bounds = c.req("rects")["bounds"]
-    if "HanhuaGlossaryText" in bounds:
-        c.click("HanhuaGlossaryClose")
-        queue.wait_until(lambda: "HanhuaGlossaryText" not in c.req("rects")["bounds"])
-    else:
-        if "HanhuaMoreButton" in bounds:
-            c.click("HanhuaMoreButton")
-            c.click("HanhuaMoreGlossaryItem")
-        elif "HanhuaComposerMoreButton" in bounds:
-            c.click("HanhuaComposerMoreButton")
-            c.click("HanhuaComposerGlossaryMenuItem")
-        else:
-            c.click("HanhuaGlossaryQuickButton")
-        queue.wait_until(lambda: "HanhuaGlossaryText" in c.req("rects")["bounds"])
+    c.click("HanhuaMoreButton")
+    c.click("HanhuaMoreGlossaryItem")
 
 
 def terms(c, text):

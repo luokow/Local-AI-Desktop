@@ -1,5 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Text;
@@ -14,13 +13,13 @@ public sealed partial class VideoGenerationPanel
     // parameters become visible. Keep the split only where both sides have a
     // real working width; below this threshold the existing vertical editor is
     // retained rather than squeezing either the player or the prompt controls.
-    private bool IsVideoStudioSplitLayout => !WatchingClip && VideoLayoutRoot.ActualWidth >= 860
+    private bool IsVideoStudioSplitLayout => VideoLayoutRoot.ActualWidth >= 860
         && VideoLayoutRoot.ActualHeight >= 420;
 
     // On a narrow window keep the live preview above the same real controls.
     // Short windows, advanced parameter popovers and resumed jobs retain the
     // compact transport rather than letting a card cover the results.
-    private bool StackedStudio => !WatchingClip && !IsVideoStudioSplitLayout && VideoLayoutRoot.ActualHeight >= 470
+    private bool StackedStudio => !IsVideoStudioSplitLayout && VideoLayoutRoot.ActualHeight >= 470
         && VideoLayoutRoot.ActualWidth >= 320 && VideoIntroduction.Visibility == Visibility.Visible
         && VideoJobParametersDetails.Visibility != Visibility.Visible
         && VideoPreviewFrame.Visibility != Visibility.Visible && !HasAppliedTemplate;
@@ -122,52 +121,39 @@ public sealed partial class VideoGenerationPanel
             };
         }
         StudioArtwork.Source = _openingFrame ?? _themePreview;
-        // Artwork is an idle cue, never a substitute for the selected output
-        // frame. Keep it small in the real output-ratio frame, while a user
-        // supplied opening frame keeps its useful native area.
-        StudioArtwork.MaxWidth = _openingFrame is null ? 346 : double.PositiveInfinity;
-        StudioArtwork.MaxHeight = _openingFrame is null ? 173 : double.PositiveInfinity;
         StudioArtwork.Margin = _openingFrame is not null ? new Thickness(2)
             : StackedStudio ? new Thickness(8) : new Thickness(36,24,36,42);
-        StudioPlanCaption.Text = _openingFrame is not null ? L("首帧预演", "First frame") : L("题图预演", "Preview");
         StudioHint.Text = _openingFrame is not null
-            ? L("首帧示意，尚未生成成片", "Opening frame  No clip yet")
-            : _themePreview is null ? L("尚未生成成片", "No clip yet")
-            : L("题图示意，尚未生成成片", "Artwork only  No clip yet");
+            ? UiLanguage.Pick("首帧预览 · 拖动时间轴可预演时长", "Opening frame · Scrub to check the duration")
+            : _themePreview is null
+            ? UiLanguage.Pick("拖动时间轴可预演时长", "Scrub to check the duration")
+            : UiLanguage.Pick("题图预览 · 拖动时间轴可预演时长", "Artwork only · Scrub to check the duration");
         StudioArtwork.Opacity = _openingFrame is null ? .9 : 1;
     }
 
     private void ApplyVideoStudioLayout()
     {
         var split = IsVideoStudioSplitLayout;
-        // Give native pickers and labels their full working width in a wide
-        // editor. The shared metric shrinks only at the common inspector break.
-        var inspectorWidth = WorkspaceLayoutMetrics.InspectorWidth(VideoLayoutRoot.ActualWidth);
         VideoStudioPreviewColumn.Width = new GridLength(1, GridUnitType.Star);
-        VideoStudioControlsColumn.Width = split ? new GridLength(inspectorWidth) : new GridLength(0);
+        VideoStudioControlsColumn.Width = split ? new GridLength(360) : new GridLength(0);
 
         Grid.SetColumn(VideoContentHost, 0);
         Grid.SetColumnSpan(VideoContentHost, split ? 1 : 2);
-        // Reserve the inter-pane air from the preview column. This keeps the
-        // editor's actual inspector width at 386 instead of subtracting its
-        // left margin from the native controls.
-        VideoContentHost.Margin = new Thickness(0, 0,
-            split ? WorkspaceLayoutMetrics.InspectorGap(VideoLayoutRoot.ActualWidth) : 0, 0);
         Grid.SetRow(VideoComposerSurface, split ? 0 : 2);
         Grid.SetColumn(VideoComposerSurface, split ? 1 : 0);
         Grid.SetColumnSpan(VideoComposerSurface, split ? 1 : 2);
         VideoInputResizeBar.Visibility = StudioControls ? Visibility.Collapsed : Visibility.Visible;
-        VideoComposerSurface.Margin = new Thickness(0, StackedStudio ? 12 : 0, 0, 0);
-        VideoStudioHeader.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
-        ApplyStudioSpacing();
-        StudioSettingsLabel.Text = HasClip ? L("下一版草稿", "Next draft") : L("镜头草稿", "Shot draft");
+        VideoComposerSurface.Margin = new Thickness(split ? 16 : 0, StackedStudio ? 12 : 0, 0, 0);
+        VideoStudioHeader.Visibility = StudioClearAction.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        VideoComposerGrid.RowSpacing = split ? 11 : 0;
+        StudioSettingsLabel.Text = UiLanguage.Pick("镜头设置", "Shot settings");
         StudioDescriptionLabel.Text = UiLanguage.Pick("画面描述", "Description");
+        StudioOverflowExpand.Visibility = split ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(StudioExpandPrompt, UiLanguage.Pick("展开视频提示词", "Expand prompt"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioExpandPrompt, UiLanguage.Pick("展开视频提示词", "Expand prompt"));
-        var insertTemplate = UiLanguage.Pick("＋  插入模板", "+ Insert template");
-        AutomationProperties.SetName(StudioTemplate, insertTemplate);
-        ToolTipService.SetToolTip(StudioTemplate, insertTemplate);
-        StudioAspectLabel.Text = L("画幅", "Aspect");
+        StudioTemplate.Content = UiLanguage.Pick("＋  插入模板", "+ Insert template");
+        StudioClearAction.Content = UiLanguage.Pick("清空当前会话", "Clear this session");
+        StudioAspectLabel.Text = UiLanguage.Pick("画面比例", "Aspect ratio");
         StudioDurationLabel.Text = UiLanguage.Pick("时长", "Duration");
 
         VideoPromptInput.BorderThickness = new Thickness(StudioControls ? 1 : 0);
@@ -182,30 +168,10 @@ public sealed partial class VideoGenerationPanel
         // In the editor layout the preview and controls share the available
         // work area. In the compact layout restore the former landing tail,
         // including its persisted input-height behavior.
-        VideoLandingTailRow.Height = split || WatchingClip || EditingParameters
+        VideoLandingTailRow.Height = split
             ? new GridLength(0)
             : new GridLength(0.65, GridUnitType.Star);
         UpdatePreviewMetric();
-        ArrangeVideoJobParameters();
-        UpdateVideoResultLayout();
-    }
-
-    private void ApplyStudioSpacing()
-    {
-        // Distribute spare height across groups. Keep the editor flexible on
-        // short windows and when media, advanced settings or large type need room.
-        var split = IsVideoStudioSplitLayout;
-        var stacked = StackedStudio;
-        var space = split ? Math.Clamp((VideoLayoutRoot.ActualHeight - 744) / 96, 0, 1) : 0;
-        // Enlarge the labels without letting the right-hand command paint over
-        // the prompt heading. Keep the full accessible name and tooltip.
-        StudioTemplate.Content = VideoTemplatePicker?.Visibility == Visibility.Visible ? L("收起模板", "Hide templates")
-            : HasAppliedTemplate ? L("更换模板", "Change") : L("插入模板", _readingLayout.UiFontSize >= 18 ? "Template" : "Insert template");
-        var compact = stacked && WorkspaceLayoutMetrics.CompactStudioCaptions(VideoLayoutRoot.ActualHeight);
-        StudioAspectLabel.Visibility = StudioDurationLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        VideoStudioHeader.Spacing = stacked ? 3 : 9 + 5 * space;
-        VideoComposerGrid.RowSpacing = stacked ? 4 : split ? 9 + 7 * space : 0;
-        VideoStudioQuickSettings.RowSpacing = stacked ? 2 : 6 + 4 * space;
     }
 
     private void UpdateStudioPreviewPresentation()
@@ -213,20 +179,16 @@ public sealed partial class VideoGenerationPanel
         var split = StudioControls;
         bool stacked = StackedStudio;
         VideoStudioHeader.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
-        ApplyStudioSpacing();
+        VideoStudioHeader.Spacing = stacked ? 3 : 10;
+        VideoStudioQuickSettings.Spacing = stacked ? 2 : 7;
         StudioHint.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
-        VideoStudioCompositionHost.Margin = stacked ? new Thickness(8,4,8,4) : new Thickness(28,42,28,18);
-        var small = stacked || VideoLayoutRoot.ActualHeight < 460;
-        // The right column starts inside a 1 DIP border and a 16 DIP inset.
-        // Match that baseline on an open canvas, independent of font size.
-        var top = IsVideoStudioSplitLayout ? 17 : small ? 5 : 10;
-        VideoPreviewRegion.Padding = HasClip ? new Thickness(0, IsVideoStudioSplitLayout ? top : 0, 0, 0)
-            : small ? new Thickness(8,top,8,3) : new Thickness(10,top,10,7);
-        VideoPreviewCaption.Padding = small ? new Thickness(0,0,0,4) : new Thickness(0,0,0,10);
-        // Both headings share the 32 DIP tools row, including when the left row has no clip buttons.
-        VideoPreviewCaption.MinHeight = IsVideoStudioSplitLayout ? 32 + VideoPreviewCaption.Padding.Bottom : 0;
+        VideoStudioCompositionHost.Margin = stacked ? new Thickness(8,4,8,4) : new Thickness(38,58,38,46);
+        VideoPreviewRegion.Padding = stacked ? new Thickness(10,7,10,3) : new Thickness(16);
+        VideoPreviewCaption.Padding = new Thickness(0,0,0,stacked ? 4 : 12);
         VideoPreviewTimelineSurface.Margin = new Thickness(0,stacked ? 2 : 8,0,0);
-        VideoComposerSurface.Padding = stacked ? new Thickness(12,8,12,10) : new Thickness(20,16,20,16);
+        VideoComposerSurface.Padding = stacked ? new Thickness(12,8,12,10) : new Thickness(16);
+        VideoComposerGrid.RowSpacing = stacked ? 4 : IsVideoStudioSplitLayout ? 11 : 0;
+        StudioOverflowExpand.Visibility = split ? Visibility.Collapsed : Visibility.Visible;
         if (stacked) VideoLandingTailRow.Height = new GridLength(0);
         // Use the actual workspace artwork and placement. A custom text or
         // disabled header must survive a theme switch and a resize.
@@ -254,10 +216,12 @@ public sealed partial class VideoGenerationPanel
                 finally { _updatingPreviewTimeline = false; }
             }
         }
-        var commands = RetryVideoButton.Visibility == Visibility.Visible || ResumeVideoButton.Visibility == Visibility.Visible
-            || CancelVideoButton.Visibility == Visibility.Visible || OpenVideoOutputButton.Visibility == Visibility.Visible;
-        VideoLayoutRoot.RowDefinitions[4].Height = new GridLength(commands ? WorkspaceLayoutMetrics.CommandAreaHeight : 0);
-        VideoCommandSurface.Visibility = commands ? Visibility.Visible : Visibility.Collapsed;
+        var inlineActions = split && idle && !hasPlayableClip
+            && RetryVideoButton.Visibility != Visibility.Visible && ResumeVideoButton.Visibility != Visibility.Visible
+            && CancelVideoButton.Visibility != Visibility.Visible && OpenVideoOutputButton.Visibility != Visibility.Visible;
+        VideoLayoutRoot.RowDefinitions[4].Height = new GridLength(inlineActions ? 0 : WorkspaceLayoutMetrics.CommandAreaHeight);
+        VideoCommandSurface.Visibility = inlineActions ? Visibility.Collapsed : Visibility.Visible;
+        StudioClearAction.Visibility = inlineActions ? Visibility.Visible : Visibility.Collapsed;
         UpdateStudioModeButtons();
     }
 
@@ -287,9 +251,8 @@ public sealed partial class VideoGenerationPanel
 
         var oldWidth = VideoStudioAspectFrame.Width;
         var oldHeight = VideoStudioAspectFrame.Height;
-        // Clamping the axes independently turned narrow portraits into squares.
-        VideoStudioAspectFrame.Width = width;
-        VideoStudioAspectFrame.Height = height;
+        VideoStudioAspectFrame.Width = Math.Max(48, width);
+        VideoStudioAspectFrame.Height = Math.Max(48, height);
         if (!_readingLayout.InterfaceMotion || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled
             || double.IsNaN(oldWidth) || double.IsNaN(oldHeight) || oldWidth <= 0 || oldHeight <= 0)
         {
@@ -345,18 +308,10 @@ public sealed partial class VideoGenerationPanel
             .Any(item => item.Tag is VideoMode.Text);
         MarkChoice(VideoStudioTextModeButton, !image);
         MarkChoice(VideoStudioImageModeButton, image);
-        VideoStudioQuickSettings.Visibility = StudioControls && !HasClip && !image && !HasAppliedTemplate
+        VideoStudioQuickSettings.Visibility = StudioControls && !image && !HasAppliedTemplate
             && VideoTemplatePicker?.Visibility != Visibility.Visible && (StackedStudio || VideoLayoutRoot.ActualHeight >= 488)
             ? Visibility.Visible : Visibility.Collapsed;
-        StudioCompactChoices.Visibility = HasClip && IsVideoStudioSplitLayout && !HasAppliedTemplate
-            && VideoTemplatePicker?.Visibility != Visibility.Visible && VideoLayoutRoot.ActualHeight >= 450
-            ? Visibility.Visible : Visibility.Collapsed;
-        StudioTemplate.Visibility = StudioControls && CanInsertPromptTemplate ? Visibility.Visible : Visibility.Collapsed;
-        if (InsertVideoPromptTemplateButton is not null)
-            InsertVideoPromptTemplateButton.Visibility = !StudioControls && CanInsertPromptTemplate ? Visibility.Visible : Visibility.Collapsed;
-        ApplyStudioSpacing();
-        if (VideoActionRow.ActualWidth > 0) ArrangeVideoComposerActions();
-        SyncDraftChoices();
+        StudioTemplate.Visibility = CanInsertPromptTemplate ? Visibility.Visible : Visibility.Collapsed;
         if (_profileProvider is null || VideoJobWidthBox is null || VideoJobDurationBox is null) return;
         var caps = CurrentProfile.Capabilities;
         var aspect = VideoJobWidthBox.Value / Math.Max(1, VideoJobHeightBox.Value);
@@ -377,12 +332,12 @@ public sealed partial class VideoGenerationPanel
     private static void MarkChoice(Button button, bool selected)
     {
         var brushes = Application.Current.Resources;
-        button.Background = (Brush)brushes[selected ? "ChoiceSelectedBrush" : "TransparentBrush"];
-        // Mode, ratio and duration selections are quiet editor state. Reserve
-        // the warm accent for the generation command and the timeline position.
-        button.Foreground = (Brush)brushes[selected ? "TextPrimaryBrush" : "TextSecondaryBrush"];
-        button.BorderThickness = new Thickness(0);
-        button.BorderBrush = (Brush)brushes["TransparentBrush"];
+        button.Background = (Brush)brushes[selected ? "RaisedBrush" : "TransparentBrush"];
+        // Keep the selected state readable at a glance in both themes; this is
+        // cosmetic only and does not replace the button's semantic state.
+        button.Foreground = (Brush)brushes[selected ? "ChapterRuleBrush" : "TextSecondaryBrush"];
+        button.BorderThickness = new Thickness(1);
+        button.BorderBrush = (Brush)brushes[selected ? "ChapterRuleBrush" : "TransparentBrush"];
         button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
         button.CornerRadius = new CornerRadius(9);
     }

@@ -14,7 +14,6 @@ internal static class AppearanceController
 {
     private static AppearanceStore? _store;
     private static string? _loadedRoot;
-    internal static string? CurrentRoot => _loadedRoot;
     private static AppearanceStore Store => _store ?? throw new InvalidOperationException(UiLanguage.Pick("外观设置尚未加载。", "Appearance settings have not loaded."));
 
     public static AppearancePreferences Current { get; private set; } = new();
@@ -136,44 +135,50 @@ internal static class AppearanceController
             ? Stretch.Uniform
             : Stretch.UniformToFill;
 
+    // Decode local files from a stream so a packaged app can show its own copy outside ms-appx.
     public static BitmapImage? ArtworkBitmap(string id, int decodeWidth)
-        => CreateBitmap(ArtworkUri(id), decodeWidth, isIcon: false);
-
-    public static BitmapImage? IconBitmap(string id, int decodeWidth)
-        => CreateBitmap(IconUri(id), decodeWidth, isIcon: true);
-
-    internal static event Action? ImageReadFailed;
-
-    private static BitmapImage? CreateBitmap(Uri? uri, int decodeWidth, bool isIcon)
     {
-        if (uri is null) return null;
+        if (ArtworkUri(id) is not { } uri) return null;
         var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth };
-        if (uri.IsFile)
-            _ = DecodeLocalAsync(bitmap, uri.LocalPath, isIcon, Current);
-        else
+        if (!uri.IsFile)
+        {
             bitmap.UriSource = uri;
-        return bitmap;
-    }
-
-    private static async Task DecodeLocalAsync(BitmapImage bitmap, string path, bool isIcon, AppearancePreferences selection)
-    {
-        // SetSource can pump a nested XAML layout while the gallery is loading.
-        // Each request owns its bitmap, so a late completion can't replace a newer selection.
+            return bitmap;
+        }
         try
         {
-            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var file = File.OpenRead(uri.LocalPath);
             using var source = file.AsRandomAccessStream();
-            await bitmap.SetSourceAsync(source);
+            bitmap.SetSource(source);
+            return bitmap;
         }
-        catch (OperationCanceledException) { }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-            or System.Runtime.InteropServices.COMException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            if (!ReferenceEquals(Current, selection)) return;
-            Warning = isIcon
-                ? UiLanguage.Pick("标识无法读取，请重新上传。", "Could not read the icon. Import it again.")
-                : UiLanguage.Pick("图片无法读取，请重新上传。", "Could not read the image. Import it again.");
-            ImageReadFailed?.Invoke();
+            Warning = UiLanguage.Pick("图片无法读取，请重新上传。", "Could not read the image. Import it again.");
+            return null;
+        }
+    }
+
+    public static BitmapImage? IconBitmap(string id, int decodeWidth)
+    {
+        if (IconUri(id) is not { } uri) return null;
+        var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth };
+        if (!uri.IsFile)
+        {
+            bitmap.UriSource = uri;
+            return bitmap;
+        }
+        try
+        {
+            using var file = File.OpenRead(uri.LocalPath);
+            using var source = file.AsRandomAccessStream();
+            bitmap.SetSource(source);
+            return bitmap;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            Warning = UiLanguage.Pick("标识无法读取，请重新上传。", "Could not read the icon. Import it again.");
+            return null;
         }
     }
 

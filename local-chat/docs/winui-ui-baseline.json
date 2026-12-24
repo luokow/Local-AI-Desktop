@@ -1,13 +1,6 @@
 {
   "schemaVersion": 1,
   "workspaceVisuals": {
-    "landingMaximumDip": 840,
-    "wideHomeSourceKindsDip": [240, 260],
-    "textVideoPromptReference": {"clientPx": [2560, 1528], "scale": 1.5, "heightDip": [340, 360]},
-    "studioTitle": {"style": "StudioSectionTitleStyle", "sizeDip": 18, "weight": "SemiBold"},
-    "wideInspectorDip": 386,
-    "wideInspectorGapDip": 20,
-    "emptyVideoArtworkMaxDip": [346, 173],
     "artworkControl": "WorkspaceIntroduction",
     "emptyRail": "RailLandscape",
     "modelSignal": "WorkspaceSignal",
@@ -16,15 +9,7 @@
     "videoActivity": "VideoJobActivityRing",
     "translationActivity": "HanhuaJobActivityRing",
     "readingPreview": "ReadingLayoutPreview",
-    "profileCards": "TextModelProfileCardsHost",
-    "settings": {
-      "currentTheme": "ActiveThemeLabel",
-      "compactPreview": "AppearancePreviewSize",
-      "profilePicker": "TextModelPathPickButton",
-      "videoProfile": "VideoProfileParametersExpander",
-      "saveFeedback": "SaveScopeHint",
-      "compactPreviewWindowDip": [800, 732]
-    }
+    "profileCards": "TextModelProfileCardsHost"
   },
   "acceptanceTarget": {
     "displayName": "Local AI",
@@ -103,7 +88,7 @@
     "taskStatusLayout": "Each page owns its own status. Chat hides its default idle status on the empty home and preserves ChatTaskStatusSurface for active notices and the transcript. video uses VideoTaskStatusSurface above the preview, and hanhua uses HanhuaTaskProgressSurface above the log. All three status messages use the selectable display WorkspaceStatusTextStyle: Microsoft YaHei UI 13 DIP, 20-DIP line height, wrapping, two lines with character ellipsis, vertically centered, and secondary foreground by default; chat retains its per-notice color override. Video and hanhua progress percentages reuse that typography but are non-selectable, single-line labels. Video and hanhua share WorkspaceStatusActionsStyle for progress, percent, and failure details, so hiding progress leaves no reserved action column. Status surfaces can wrap long summaries and keep failure details adjacent to the summary.",
     "composerMetadata": "Keep model identity in the top toolbar. Each card puts content above tools and the primary action. Use the same default body height, padding, tools spacing and primary action width. Chat and video offer text editors and an expand action. Video keeps mode and parameter controls with compact summaries as space allows. Translation uses one whole-row directory button, with kind and engine on the tool row. Contextual hints live in information flyouts.",
     "workspaceDivider": "Keep pointer drag and arrow keys on the centered grip; show the right-edge reset icon when there is content or a manual height to restore. A drag updates the shared composer height and reset restores automatic height for all three workspaces.",
-    "composerSizing": "All three composer cards inherit ComposerSurfaceStyle padding and share their outside edges. Empty workspaces share a centered column up to 840 DIP wide, shrinking to fit narrow windows. Manual input height preserves alignment. A real job, result or log can activate the task layout. Chat readable line length alone is owned by the named ChatTranscriptReadingColumn and ChatInputReadingColumn ColumnDefinitions, each initially capped at 1040 DIP; the session bar, editor and footer follow the chosen reading width. The three default cards share a 40-DIP minimum body above a tools and primary action row. Chat and video keep editable text that grows and scrolls within the editor. The translation card offers one directory action with a folder icon and a path summary. A previous selection remains intact when the picker is cancelled. Conditional attachments, media, and duplicate confirmation can extend only their owning workspace. Expanded video parameters cap the prompt at four lines and remain inside the preview content row with internal scrolling.",
+    "composerSizing": "All three composer cards inherit ComposerSurfaceStyle padding and share their outside edges. Empty workspaces share a centered 730 DIP column, shrinking to fit narrow windows. Manual input height preserves alignment. A real job, result or log can activate the task layout. Chat readable line length alone is owned by the named ChatTranscriptReadingColumn and ChatInputReadingColumn ColumnDefinitions, each initially capped at 1040 DIP; wide reading changes only those two columns. The three default cards share a 40-DIP minimum body above a tools and primary action row. Chat and video keep editable text that grows and scrolls within the editor. The translation card offers one directory action with a folder icon and a path summary. A previous selection remains intact when the picker is cancelled. Conditional attachments, media, and duplicate confirmation can extend only their owning workspace. Expanded video parameters cap the prompt at four lines and remain inside the preview content row with internal scrolling.",
     "chatComposerLayout": {
       "hostPadding": "ComposerSurfaceStyle",
       "inputMinHeight": 40,
@@ -115,15 +100,13 @@
     },
     "navigationDock": { "default": "top", "positions": ["top", "bottom", "left", "right"], "pinHistoryAtWidth": 900, "sharedModeSelection": true },
     "emptyState": "Each empty workspace uses a centered responsive landing composition with a complete hand-drawn header above the title, a symmetric optional kicker and a short instruction. The edit action appears at the edge on hover or keyboard focus, and is also reachable by context menu. On chat home, transcript navigation stays hidden and the two recent actions share the available width. The real composer remains the sole entry point. A new chat session keeps the named title 今天想聊些什么？ and contains no duplicate write-message or attach-file call to action. Video opens parameters on demand. Idle pages hide unused preview, default status and output controls. Confirmations expire independently from progress and errors. Hanhua keeps directory selection in the composer rather than duplicating it in the log. A substantive transcript, completed clip, or translation log restores its normal full-width task surface and preserves selectable output. Per-workspace history never appears as a chat-only continuation on another page. Real system errors and messages remain transcript entries.",
-    "videoJobOverrides": "New jobs use the global defaults. Each draft retains its own overrides. Closing the inspector keeps local edits.",
-    "windowOwnership": "One writer per workspace, separate active chats per window. Reuse the existing owner for a chat, media task or settings page. Keep independent test roots separate.",
-    "modelProfiles": "Keep edits by profile ID while switching. Save additions, renames, order and removals together. Never delete model files or leave unresolved references.",
-    "expandedEditor": "Chat and video share a movable centered overlay up to 780 by 650 DIP with 22 DIP margins. Keep focus inside the active layer. Preserve the draft, caret and selection on dismissal.",
-    "videoPreview": "A completed clip opens in viewing mode with one responsive player and a separate next-draft strip. Editing adds the draft beside or below the preview. Generation settings take the draft area. Without a clip the artwork and planning timeline are labelled as a preview.",
-    "commandSurface": "Keep page actions beside their target. Show recovery commands when relevant. Keep session management in the session menu and settings on the dock.",
+    "videoJobOverrides": "Each new job starts from persistent video defaults. Composer overrides apply to one request in memory and never write back to persistent settings.",
+    "expandedEditor": "Chat and video share one centered application-owned overlay. It has no fixed width: a 720-DIP maximum width, 28-DIP margin, and Stretch alignment let it contract inside narrow windows. It never uses an edge-constrained Flyout or a horizontal scrollbar; only the text surface scrolls vertically.",
+    "videoPreview": "Preview uses a rounded surface, fits the media aspect ratio when the window changes, and shows transport controls only while hovered or keyboard focused. Its temporary parameter inspector uses the same control instance in a wide side pane or a narrow, preview-bounded drawer and never covers the composer header or bottom action area.",
+    "commandSurface": "Chat, video, and hanhua use the shared transparent CommandSurfaceStyle with an upper divider. Page-specific recovery and output actions occupy the left side. More belongs to the current workspace. Settings stays on the navigation dock.",
     "videoOutputReveal": {
       "actionLabel": "文件位置",
-      "rule": "Reveal the active clip by its actual file, independently of the selected profile's shared output directory. Hide the action when unavailable."
+      "rule": "The footer selects the current session's existing output file in Explorer. Its button is hidden when that file is unavailable. The selected profile's shared output folder opens from video settings."
     },
     "modelResidency": "Text-video model exclusivity defaults on. Turning it off keeps both services resident when switching features but does not allow a second generation while one is already active.",
     "startupModel": "The client defaults to starting the selected text profile. Settings may choose the selected text profile, selected video profile, or no automatic startup. Each mode exposes its own start action on the main surface.",
@@ -134,7 +117,7 @@
       "rule": "The inline rounded prompt appears before any model health probe and always offers keep services, close services, and cancel choices."
     },
   "wholeMessageCopy": {
-    "rule": "Show a compact copy icon for the question and labelled copy and video draft commands for the reply. When that footer is out of view, entering any visible prose, Markdown, or code area in the same long message temporarily exposes one compact whole-message copy icon; leaving the message hides it. The action must not reserve a persistent left text gutter, cover selectable prose, or depend on finding a fixed hotspot. Readers can copy a code block independently. Copy the user's displayed source verbatim and assistant Markdown as readable text. System notices have no copy action."
+    "rule": "Show a compact copy icon at the footer of user and assistant messages. When that footer is out of view, entering any visible prose, Markdown, or code area in the same long message temporarily exposes one compact whole-message copy icon; leaving the message hides it. The action must not reserve a persistent left text gutter, cover selectable prose, or depend on finding a fixed hotspot. Readers can copy a code block independently. Copy the user's displayed source verbatim and assistant Markdown as readable text. System notices have no copy action."
   },
     "toggleHover": {
       "mode": "platform-default",

@@ -154,12 +154,7 @@ def copy_and_check(client, button_id, expected, copied_label, accessible_name, t
     assert info["isTabStop"], info
     assert info["textArgument"] is not None, info
     presentation = client.req("copy-presentation", button_id)
-    if button_id == "AssistantMessageCopyAction":
-        # The text-labelled footer is distinct from the compact rail, code and user icons.
-        assert presentation["hasIcon"] and presentation["visibleText"] == ["复制"], presentation
-        assert all(label["fullyVisible"] for label in presentation["labels"]), presentation
-    else:
-        assert_icon_copy_presentation(presentation)
+    assert_icon_copy_presentation(presentation)
     if require_focus:
         focused = client.focus(button_id)
         assert focused["focused"] and focused["id"] == button_id, focused

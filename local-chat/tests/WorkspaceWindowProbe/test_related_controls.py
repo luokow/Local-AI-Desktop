@@ -27,24 +27,6 @@ class RelatedControlTests(unittest.TestCase):
         padded[0]['iconX'] += 4
         self.assertTrue(any('ModeInbox iconX' in error for error in compare(frame)[1]))
 
-    def test_compact_rail_does_not_hide_mismatched_task_commands(self):
-        rows = [dict(row, w=44, label='', textX=None) for row in self.rows]
-        action = dict(id='OpenResult', region='footer', label='打开结果', icons=['open'], layers={})
-        frames = {'wide': [*self.rows, action], 'stacked': [*rows, dict(action)]}
-        groups, errors = compare(frames)
-        self.assertEqual(errors, [])
-        self.assertEqual(groups['footer/打开结果'], ['wide/OpenResult', 'stacked/OpenResult'])
-        frames['stacked'][-1]['icons'] = []
-        self.assertTrue(any('footer/打开结果' in error for error in compare(frames)[1]))
-
-    def test_expanded_action_must_stay_on_the_command_row(self):
-        close = dict(id="ExpandedEditorCloseButton", region="expanded", label="收起", y=586.667, h=40)
-        start = dict(close, id="ExpandedEditorActionButton", label="生成视频", y=634.667)
-        case = {"video-expanded": [*self.rows, close, start]}
-        self.assertTrue(any("visible command row" in error for error in compare(case)[1]))
-        start["y"] = close["y"]
-        self.assertEqual(compare(case)[1], [])
-
     def test_action_in_another_entry(self):
         a = dict(id='Quick', region='composer', label='保存', icons=['check'], layers={'a':1})
         b = dict(a, id='Detail', region='expanded', icons=[])

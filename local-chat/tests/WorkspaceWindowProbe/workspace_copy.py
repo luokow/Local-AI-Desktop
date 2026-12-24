@@ -63,14 +63,11 @@ def verify(client, root):
     original_chat = read(client, "PageTextHeading")
     draft_heading = "尚未保存的对话标题 "
     client.set_value("PageTextHeading", draft_heading)
-    client.expand("WorkspaceArtworkBackgroundExpander")
     client.select("WorkspaceArtworkWorkspacePicker", "video")
     assert read(client, "PageTextHeading") == draft_heading, "Changing artwork target discarded the text draft"
     client.select("WorkspaceArtworkPicker", "cinema")
     client.select("WorkspaceArtworkWorkspacePicker", "chat")
     client.select("PageTextWorkspace", "hanhua")
-    if "AppearancePresetCoast" not in client.req("rects")["bounds"]:
-        client.expand("AppearanceMoreThemesExpander")
     client.click("AppearancePresetCoast")
     assert client.req("selected", "WorkspaceArtworkPicker")["id"] == "coast", "A visited but unedited workspace stopped following the theme"
     client.set_value("WorkspaceArtworkOpacity", "32")
@@ -114,11 +111,6 @@ def verify(client, root):
             if "SectionLabel" in bounds:
                 assert read(client, "SectionLabel") == key.upper()
             stale = [item for item in EMPTY_TASK_CHROME[key] if item in bounds]
-            # A user-authored idle line is a real homepage setting. It must
-            # survive reopening, unlike the generic Ready row and task controls.
-            if key == "chat" and "ChatTaskStatusSurface" in stale:
-                assert read(client, "ChatWorkspaceStatus") == "当前空闲 chat"
-                stale.remove("ChatTaskStatusSurface")
             assert not stale, (key, "empty homepage exposed task chrome", stale)
         return {"homepage": True}
 

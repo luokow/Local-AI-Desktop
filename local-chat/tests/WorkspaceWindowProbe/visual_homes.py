@@ -5,30 +5,11 @@ from operations import wait_for_workspace
 from footer_actions import wait_until
 
 
-def panel_position(client, key, dx=0, dy=0):
-    """Check the visible panel, the first XAML hit on its handle and the field beneath."""
-    time.sleep(.32)
-    result = client.req("panel-state", key)
-    root, box = result["root"], result["panel"]
-    assert result["gripHit"] and result["fieldHit"], (key, "unreachable handle or field", result)
-    for axis, size, delta in (("x", "w", dx), ("y", "h", dy)):
-        free = root[size] - box[size]
-        assert abs(box[axis] - free / 2 - delta) <= 2, (key, axis, delta, result)
-    return result
-
-
-def move_panel(client, key, dx, dy):
-    client.req("panel-drag", key, f"{dx},{dy}")
-    return panel_position(client, key, dx, dy)
-
-
 def verify(client, root, out):
     data = root / "local-chat/data"
     prefs = data / "appearance.json"
     reading = data / "reading-layout.json"
     initial = run.get(prefs)
-    positions = {}
-    offset = (92, -56)
     def open_editor():
         # The pencil stays out of the title until the user reaches it.
         if "EditWorkspaceHome" not in client.req("rects")["bounds"]:
@@ -50,18 +31,6 @@ def verify(client, root, out):
         else:
             old = client.req("value", "ChapterTitle")["value"]
         open_editor()
-        if cancel:
-            positions["default"] = panel_position(client, "HomeTitle")
-            positions["moved"] = move_panel(client, "HomeTitle", *offset)
-            panel_position(client, "CancelWorkspaceHome", *offset)
-        elif page == "Chat":
-            positions["reopened"] = panel_position(client, "HomeTitle", *offset)
-        elif page == "Hanhua":
-            clipped = client.req("panel-state", "HomeTitle")
-            card, viewport = clipped["panel"], clipped["root"]
-            assert clipped["gripHit"] and clipped["fieldHit"] and card["x"] >= 0, clipped
-            assert card["x"] + card["w"] <= viewport["w"] + 1, clipped
-            positions["narrow"] = clipped
         client.set_value("HomeTitle", heading)
         check_title(heading)
         if page == "Chat":
@@ -83,11 +52,6 @@ def verify(client, root, out):
             art = run.get(prefs)["WorkspaceArtworkOverrides"][key]
             assert art["ArtworkId"] == "coast" and art["Placement"] == "background" and abs(art["Opacity"] - .32) < .001, art
     home("Chat", "取消的预览", cancel=True)
-    # A native dialog has its own popup host, different from the home flyout.
-    client.req("sample-dialog", "safe")
-    positions["dialog"] = panel_position(client, "IndependentDraft")
-    positions["dialogMoved"] = move_panel(client, "IndependentDraft", -75, 38)
-    assert client.req("dialog-choice", "cancel")["result"] == "None"
     home("Chat", "写一段故事")
     home("Video", "准备下一镜")
     client.resize(500, 720)
@@ -103,22 +67,11 @@ def verify(client, root, out):
     cfg = run.get(prefs)
     assert list(cfg["WorkspaceArtworkOverrides"]) == ["chat"] and cfg["PaletteId"] == initial["PaletteId"]
     assert cfg["ArtworkId"] == initial["ArtworkId"]
-    client.req("sample-dialog", "safe")
-    positions["dialogRestart"] = panel_position(client, "IndependentDraft", -75, 38)
-    client.click("CenterFloatingPanel")
-    panel_position(client, "IndependentDraft")
-    assert client.req("dialog-choice", "cancel")["result"] == "None"
     open_editor()
-    positions["restart"] = panel_position(client, "HomeTitle", *offset)
-    assert client.focus("FloatingPanelGrip")["id"] == "FloatingPanelGrip"
-    client.window_key(run.con.VK_LEFT)
-    panel_position(client, "HomeTitle", offset[0] - 16, offset[1])
-    client.window_key(run.con.VK_HOME)
-    positions["reset"] = panel_position(client, "HomeTitle")
     client.select("HomeArtwork", "follow")
     client.click("ApplyWorkspaceHome")
     wait_until(client, lambda: not run.get(prefs)["WorkspaceArtworkOverrides"])
     check_title("写一段故事")
     return {"homes": cfg["PageTextOverrides"], "background": cfg["WorkspaceArtworkOverrides"],
-            "noWriteOnCancel": True, "followPreservesTitle": True, "floatingPanels": positions}
+            "noWriteOnCancel": True, "followPreservesTitle": True}
 

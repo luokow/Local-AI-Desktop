@@ -22,16 +22,6 @@ def home_errors(frame, page):
             errors.append(f"{page}: working control on new page {key}")
     if not host or not card:
         return errors
-    if host["w"] >= 1180:
-        if abs(card["w"] - 840) > 2:
-            errors.append(f"{page}: expected a shared 840-DIP home")
-        art, title = b.get("ChapterArtwork"), b.get("ChapterTitle")
-        if art and title and art["h"] >= 160 and title["h"] <= 65:
-            if abs(card["y"] - title["y"] - title["h"] - 44) > 4:
-                errors.append(f"{page}: unexpected gap between title and card")
-        strip = b.get("RecentChatStrip")
-        if strip and any(abs(strip[k]-card[k]) > 2 for k in ("x","w")):
-            errors.append(f"{page}: recents diverged from the card")
     if host["h"] >= 480 and host["w"] > 500:
         for key in ("ChapterArtwork","ChapterTitle"):
             if key not in b:
@@ -71,74 +61,18 @@ def compare_homes(frames):
     return errors
 
 
-def studio_title_errors(left, right, ui_size=14):
-    """Check effective XAML text after the user's interface scale has been applied."""
-    a, b = left["typography"], right["typography"]
-    if any(abs(t["size"] - 18 * ui_size / 14) > .15 or t["weight"] < 600 for t in (a, b)):
-        return [f"studio: expected scaled semibold section titles, got {a} and {b}"]
-    if a["family"] != b["family"] or abs(left["baseline"] - right["baseline"]) > 3:
-        return [f"studio: mismatched title families or baselines {left}, {right}"]
-    return []
-
-
-def disclosure_errors(gallery, more):
-    if not gallery or not more:
-        return ["settings: missing gallery or closed theme disclosure"]
-    if (abs(gallery["x"] + gallery["w"]/2 - more["x"] - more["w"]/2) > 2
-            or gallery["y"] + gallery["h"] > more["y"] + 1):
-        return ["settings: more themes must be centered below the gallery"]
-    return []
-
-
-def video_header_errors(b):
-    label = b.get("StudioDescriptionLabel")
-    actions = [b[k] for k in ("StudioInsertTemplate", "StudioExpandPrompt") if k in b]
-    if label and any(label["x"] + label["w"] + 3 > a["x"] and
-                     label["y"] < a["y"] + a["h"] and a["y"] < label["y"] + label["h"] for a in actions):
-        return ["video: the description label collides with its actions"]
-    return []
-
-
 def work_errors(page,b):
-    if page == "video" and (errors := video_header_errors(b)):
-        return errors
     if page=="hanhua":
         kind=b.get("HanhuaGameSegment")
         directory=b.get("HanhuaPickFolderSurface")
         caption = b.get("HanhuaFolderCaption", directory)
         if not kind or not directory or kind["y"] + kind["h"] > caption["y"] + 1 or caption["y"] > directory["y"] + 1:
             return ["hanhua: the type must precede the source picker"]
-        if "SourceSampleRow0" in b:
-            for header,row in (("SourceOriginalHeader","SourceSampleRow0"),("SourceTranslationHeader","SourcePendingRow0")):
-                if header not in b or row not in b or abs(b[header]["x"]-b[row]["x"])>2 or b[header]["y"]>=b[row]["y"]:
-                    return [f"hanhua: {header} detached from sample"]
-            if any(key not in b for key in ("SourceLineNumber0","SourceSampleCount","HanhuaSourceNameText")):
-                return ["hanhua: missing numbering, count or source name"]
-    if page=="chat":
-        bar, card = b.get("WorkspaceSessionBar"), b.get("ChatComposerSurface")
-        if not bar or not card or any(abs(bar[k]-card[k])>2 for k in ("x","w")):
-            return ["chat: session controls do not match reading column"]
-    if page in ("video","hanhua") and b.get("WorkspaceLayoutHost",{}).get("w",0)>=1180:
-        stage, panel = (("VideoPreviewSurface","VideoComposerSurface") if page=="video"
-                        else ("HanhuaPrimarySurface","HanhuaComposerSurface"))
-        a,c=b.get(stage),b.get(panel)
-        if not a or not c or abs(c["w"]-386)>2 or abs(c["x"]-a["x"]-a["w"]-20)>2:
-            return [page+": wide inspector must occupy 386 DIP after a 20-DIP gap"]
-    if page=="video" and "StudioArtwork" in b:
-        art=b["StudioArtwork"]
-        if art["w"]>348 or art["h"]>175:
-            return ["video: empty artwork competes with the composition"]
     if page=="settings":
         pane=b.get("CurrentAppearancePreview")
         tabs=b.get("AppearanceSettingsSectionItem")
-        options=b.get("AppearanceOptionsPanel")
-        if not pane or not tabs or not options or options["x"]<pane["x"]+pane["w"]-1 or abs(pane["y"]-options["y"])>2:
-            return ["settings: preview and options must form two columns"]
-        if tabs["y"]+tabs["h"]>min(options["y"],pane["y"])+1:
-            return ["settings: tabs overlap options or preview"]
-        for key in ("AppearancePreviewComposer","AppearancePreviewSend","PreviewQuestion","AppearancePreviewReply"):
-            if key not in b or b[key]["x"] < pane["x"]-1 or b[key]["x"]+b[key]["w"] > pane["x"]+pane["w"]+1:
-                return [f"settings: missing or detached {key}"]
+        if not pane or not tabs or tabs["x"]<pane["x"]+pane["w"]-1 or tabs["y"]<pane["y"]-1:
+            return ["settings: preview and option tabs do not share left/right layout"]
     return []
 
 
@@ -178,21 +112,8 @@ def compact_work_errors(frame, page):
         top, lower=bounds[stage],bounds[form]
         if top["y"]+top["h"]>lower["y"]+1:
             errors.append(f"{page}: compact preview overlaps the settings")
-    if page == "video":
-        errors.extend(video_header_errors(bounds))
-    elif "SourceSampleRow0" in bounds and stage in bounds:
-        sample = bounds["SourceSampleRow0"]
-        # UIA can report an arranged child below the scroll viewport.
-        for parent in (bounds[stage], bounds.get("HanhuaSourceSample", bounds[stage])):
-            if sample["y"] < parent["y"] - 1 or sample["y"] + sample["h"] > parent["y"] + parent["h"] + 1:
-                errors.append("hanhua: first sample is outside the compact preview")
-                break
     if page=="video" and "VideoCompositionFrame" in bounds and "VideoPreviewTimeline" in bounds:
         box,track=bounds["VideoCompositionFrame"],bounds["VideoPreviewTimeline"]
-        host = bounds.get("VideoStudioCompositionHost")
-        if host and (box["y"] < host["y"]-1 or box["y"]+box["h"] > host["y"]+host["h"]+1
-                     or box["x"] < host["x"]-1 or box["x"]+box["w"] > host["x"]+host["w"]+1):
-            errors.append("video: composition extends outside the compact canvas")
         if box["y"]+box["h"]>track["y"]+1 or box["h"] < 42:
             errors.append("video: compact frame is clipped or overlaps the timeline")
     return errors

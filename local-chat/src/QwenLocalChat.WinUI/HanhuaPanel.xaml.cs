@@ -178,6 +178,7 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaComposerHost.Padding = WorkspaceLayoutMetrics.ComposerPadding(value.CompactDensity);
         ArrangeHanhuaActions(HanhuaComposerHost.ActualWidth);
         UpdateButtons();
+        JobLogHeader.Margin = value.CompactDensity ? new Thickness(4, 0, 4, 4) : new Thickness(4, 0, 4, 8);
         ApplyInputRatio();
         UpdateLogFollowChrome();
     }
@@ -186,10 +187,7 @@ public sealed partial class HanhuaPanel : UserControl
 
     private bool StackedInspector => !WideHanhuaLayout.IsActive && HanhuaLayoutRoot.ActualHeight >= 470
         && HanhuaLayoutRoot.ActualWidth >= 320 && DuplicateConfirmBar.Visibility != Visibility.Visible
-        && SourceReady;
-
-    private bool SourceReady => !IsEmptyHanhuaWorkspace() && !ViewingRunning && WaitingSubmission is null
-        && !HasTaskOrReceiptForActiveSession() && _log.Count == 0 && !string.IsNullOrWhiteSpace(SourcePath);
+        && !ViewingRunning && WaitingSubmission is null && _log.Count == 0 && !string.IsNullOrWhiteSpace(SourcePath);
 
     private void ArrangeHanhuaActions(double width)
     {
@@ -198,30 +196,13 @@ public sealed partial class HanhuaPanel : UserControl
         var stacked = StackedInspector;
         var tall = stacked || inspector && HanhuaLayoutRoot.ActualHeight >= 505
             && DuplicateConfirmBar.Visibility != Visibility.Visible;
-        var tight = WorkspaceLayoutMetrics.CompactStudioCaptions(HanhuaLayoutRoot.ActualHeight);
-        var shortJob = !tall && HanhuaLayoutRoot.ActualHeight < 610
-            && HanhuaLayoutRoot.ActualWidth >= 320 && !IsEmptyHanhuaWorkspace();
-        Grid.SetRow(CompactHanhuaEngineOptions, shortJob ? 1 : 3);
-        CompactHanhuaEngineOptions.Margin = shortJob ? new Thickness(KindBox.ActualWidth > 0
-            ? KindBox.ActualWidth + 10 : 122, 0, 0, 0) : new Thickness(0);
-        CompactHanhuaEngineOptions.HorizontalAlignment = HorizontalAlignment.Left;
-        CompactHanhuaOptions.HorizontalAlignment = HorizontalAlignment.Left;
-        bool labels = !stacked || !tight;
-        // The selected folder, both segmented controls and the glossary button
-        // already carry their names. In a short stack reserve the first source row.
-        HanhuaInspectorHeader.Visibility = HanhuaInspectorChoices.Visibility = HanhuaInspectorAdvancedChoices.Visibility = tall ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaFolderCaption.Visibility = tall && labels ? Visibility.Visible : Visibility.Collapsed;
-        InspectorKindLabel.Visibility = InspectorEngineLabel.Visibility = InspectorGlossaryLabel.Visibility =
-            labels ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaReviewSurface.Padding = stacked || shortJob ? new Thickness(12, 8, 12, 8) : new Thickness(20, 18, 20, 20);
-        JobLogHeader.Margin = new Thickness(0, 0, 0, stacked || shortJob || _compactDensity ? 4 : 16);
+        HanhuaInspectorHeader.Visibility = HanhuaFolderCaption.Visibility = HanhuaInspectorChoices.Visibility = HanhuaInspectorAdvancedChoices.Visibility = tall ? Visibility.Visible : Visibility.Collapsed;
         CompactHanhuaOptions.Visibility = CompactHanhuaEngineOptions.Visibility = tall ? Visibility.Collapsed : Visibility.Visible;
-        var spacious = inspector && !_compactDensity && HanhuaLayoutRoot.ActualHeight >= 720;
-        HanhuaFields.RowSpacing = shortJob ? 4 : stacked ? 6 : spacious ? 20 : tight ? 8 : 12;
-        HanhuaInspectorChoices.Spacing = HanhuaInspectorAdvancedChoices.Spacing = stacked ? 3 : spacious ? 12 : tight ? 5 : 9;
-        HanhuaPickFolderSurface.MinHeight = tall && !stacked && !tight ? 82 : 40;
-        HanhuaPickFolderSurface.Padding = tall && !stacked && !tight ? new Thickness(14, 10, 14, 10) : new Thickness(7, 2, 7, 2);
-        HanhuaComposerHost.Padding = shortJob || stacked ? new Thickness(12,9,12,10) : spacious ? new Thickness(20,18,20,18) : tall ? new Thickness(18) : WorkspaceLayoutMetrics.ComposerPadding(_compactDensity);
+        HanhuaFields.RowSpacing = stacked ? 6 : 12;
+        HanhuaInspectorChoices.Spacing = HanhuaInspectorAdvancedChoices.Spacing = stacked ? 3 : 9;
+        HanhuaPickFolderSurface.MinHeight = tall && !stacked ? 82 : 40;
+        HanhuaPickFolderSurface.Padding = tall && !stacked ? new Thickness(14, 10, 14, 10) : new Thickness(7, 2, 7, 2);
+        HanhuaComposerHost.Padding = stacked ? new Thickness(12,9,12,10) : tall ? new Thickness(18) : WorkspaceLayoutMetrics.ComposerPadding(_compactDensity);
         HanhuaComposerHost.Margin = stacked ? new Thickness(0,12,0,0) : new Thickness(0);
         RefreshSegmentedSelectors();
         HanhuaComposerHost.MinHeight = inspector ? 170 : 0;
@@ -254,23 +235,6 @@ public sealed partial class HanhuaPanel : UserControl
         ApplyInputRatio();
     }
 
-    // The desktop workbench keeps its evidence column flexible and its task
-    // controls readable.  One shared metric keeps video and Hanhua in step
-    // while retaining the compact, stacked workbench below the breakpoint.
-    private void ArrangeWorkbenchColumns()
-    {
-        if (WideHanhuaLayout.IsActive)
-        {
-            var availableWidth = HanhuaLayoutRoot.ActualWidth;
-            HanhuaSettingsColumn.Width = new GridLength(WorkspaceLayoutMetrics.InspectorWidth(availableWidth));
-            HanhuaResultColumn.Margin = new Thickness(0, 0, WorkspaceLayoutMetrics.InspectorGap(availableWidth), 0);
-            return;
-        }
-
-        HanhuaSettingsColumn.Width = new GridLength(0);
-        HanhuaResultColumn.Margin = new Thickness(0);
-    }
-
     private void ArrangeProgressSummary(double availableWidth)
     {
         if (HanhuaProgressSummary is null || HanhuaProgressLine is null) return;
@@ -287,7 +251,7 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (HanhuaIntroduction is null || SourcePathText is null) return;
         var path = SourcePathText.Text.Trim();
-        if (!_customLanding && !SourceReady) HanhuaIntroduction.Description = path.Length > 0 ? path
+        if (!_customLanding) HanhuaIntroduction.Description = path.Length > 0 ? path
             : UiLanguage.Pick("选好后在这里浏览原文，翻译完成即可逐句校对。",
                 "Choose a source to review the original and completed translation here.");
         UpdateDirectoryPickerChrome();
@@ -337,22 +301,9 @@ public sealed partial class HanhuaPanel : UserControl
 
     private static void ApplySegmentChrome(Button button, bool selected)
     {
-        button.Background = (Brush)Application.Current.Resources[selected ? "ChoiceSelectedBrush" : "TransparentBrush"];
+        button.Background = (Brush)Application.Current.Resources[selected ? "RaisedBrush" : "TransparentBrush"];
         button.BorderBrush = (Brush)Application.Current.Resources[selected ? "ReadingEdgeBrush" : "TransparentBrush"];
         button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-    }
-
-    private void SourcePathSizeChanged(object sender, SizeChangedEventArgs args)
-    {
-        // Wait for the new extent after binding a path or resizing the inspector.
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!IsLoaded || SourcePathViewport.ActualWidth <= 0) return;
-            var available = SourcePathViewport.ActualWidth + SourcePathEllipsis.ActualWidth;
-            SourcePathEllipsis.Visibility = SourcePathText.ActualWidth > available + 1
-                ? Visibility.Visible : Visibility.Collapsed;
-            SourcePathViewport.ChangeView(SourcePathViewport.ScrollableWidth, null, null, true);
-        });
     }
 
     private string SourcePath => SourcePathText.Text.Trim();
@@ -381,7 +332,7 @@ public sealed partial class HanhuaPanel : UserControl
         bool brief = pickerWidth is > 0 and < 245
             || hasSource && (WorkspaceLayoutMetrics.StackComposerActions(pickerWidth)
                 || WorkspaceLayoutMetrics.NeedsShortComposerLabels(pickerWidth));
-        HanhuaPickFolderLabel.Visibility = hasSource || HanhuaPickFolderSurface.ActualWidth is > 0 and < 128
+        HanhuaPickFolderLabel.Visibility = HanhuaPickFolderSurface.ActualWidth is > 0 and < 128
             ? Visibility.Collapsed : Visibility.Visible;
         HanhuaPickFolderLabel.Text = brief
             ? single ? UiLanguage.Pick("图片", "Image") : UiLanguage.Pick("目录", "Folder")
@@ -396,11 +347,7 @@ public sealed partial class HanhuaPanel : UserControl
             : alternate;
         AutomationProperties.SetName(HanhuaAlternateImageSource, alternate);
         ToolTipService.SetToolTip(HanhuaAlternateImageSource, alternate);
-        HanhuaSourceDetails.Visibility = hasSource ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaSourceNameText.Text = hasSource
-            ? Path.GetFileName(SourcePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-            : string.Empty;
-        if (hasSource && string.IsNullOrWhiteSpace(HanhuaSourceNameText.Text)) HanhuaSourceNameText.Text = SourcePath;
+        SourcePathText.Visibility = hasSource ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(SourcePathText, UiLanguage.Pick("汉化来源", "Translation source"));
         AutomationProperties.SetName(HanhuaPickFolderSurface,
             hasSource ? $"{action}  {SourcePath}" : action);
@@ -470,16 +417,8 @@ public sealed partial class HanhuaPanel : UserControl
         // controls on the right remain immediately actionable.
         WideHanhuaLayout.IsActive = HanhuaLayoutRoot.ActualWidth >= 860
             && HanhuaLayoutRoot.ActualHeight >= 440;
-        ArrangeWorkbenchColumns();
-        // Switching sessions can change the content without a window resize.
-        // Do not leave the previous session's tall inspector over a job log.
-        if (HanhuaInspectorHeader.Visibility == Visibility.Visible && !WideHanhuaLayout.IsActive && !StackedInspector
-            || HanhuaInspectorHeader.Visibility != Visibility.Visible && StackedInspector)
-        {
-            ArrangeHanhuaActions(HanhuaComposerHost.ActualWidth);
-            ApplyInputRatio();
-        }
-        var sourceReady = SourceReady;
+        var sourceReady = !landing && !ViewingRunning && WaitingSubmission is null
+            && !HasTaskOrReceiptForActiveSession() && _log.Count == 0 && !string.IsNullOrWhiteSpace(SourcePath);
         HanhuaTaskProgressSurface.Visibility = !sourceReady && (!landing || !IsIdleStatusText(HanhuaStatusBox.Text))
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -491,6 +430,7 @@ public sealed partial class HanhuaPanel : UserControl
             HanhuaCommandSurface.Visibility == Visibility.Collapsed ? 0 : WorkspaceLayoutMetrics.CommandAreaHeight);
         JobLogTitle.Text = landing || sourceReady ? UiLanguage.Pick("原译文校对", "Review translation") : UiLanguage.Pick("译文日志", "Translation log");
         JobLogHeader.Visibility = !WideHanhuaLayout.IsActive && !StackedInspector && (landing || sourceReady) ? Visibility.Collapsed : Visibility.Visible;
+        HanhuaReviewColumnsLabel.Visibility = landing || sourceReady ? Visibility.Visible : Visibility.Collapsed;
         HanhuaResultHeaderActions.Visibility = landing || sourceReady ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -498,9 +438,22 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (HanhuaComposerHost is null) return;
         bool landing = IsEmptyHanhuaWorkspace();
-        var sourceReady = SourceReady;
+        var sourceReady = !landing && !ViewingRunning && WaitingSubmission is null
+            && !HasTaskOrReceiptForActiveSession() && _log.Count == 0 && !string.IsNullOrWhiteSpace(SourcePath);
         HanhuaIntroduction.Visibility = landing || sourceReady ? Visibility.Visible : Visibility.Collapsed;
-        if (landing || sourceReady) RefreshGameIntroduction();
+        if (sourceReady && !_customLanding)
+        {
+            HanhuaIntroduction.Section = WideHanhuaLayout.IsActive ? "" : UiLanguage.Pick("原译文校对", "Original / translation");
+            HanhuaIntroduction.Heading = UiLanguage.Pick("等待开始汉化", "Ready to translate");
+            HanhuaIntroduction.Description = UiLanguage.Pick(
+                "来源已选。开始后会在这里显示原文和译文以供校对。",
+                "A source is selected. Original and translated text will appear here after translation starts.");
+        }
+        else if (landing && !_customLanding)
+        {
+            HanhuaIntroduction.Section = UiLanguage.Pick("原文 / 译文", "Original / translation");
+            HanhuaIntroduction.Heading = UiLanguage.Pick("选择游戏目录", "Choose a game folder");
+        }
         ShowSourceSample(sourceReady);
         HanhuaInputResizeBar.ShowReset(!landing || _sharedComposerHeight.HasValue);
         var columnWidth = WorkspaceLayoutMetrics.LandingColumnWidth(HanhuaLayoutRoot.ActualWidth);
@@ -817,47 +770,15 @@ public sealed partial class HanhuaPanel : UserControl
                 : $"术语表最多 {MaxGlossaryCharacters:N0} 个字符，避免超过 Windows 进程环境限制。请拆分后再导入。");
     }
 
-    private Button? _glossaryReturn;
-
     private void HanhuaGlossaryButton_Click(object sender, RoutedEventArgs e)
     {
+        HanhuaGlossaryEditor.Visibility = HanhuaGlossaryEditor.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible;
         if (HanhuaGlossaryEditor.Visibility == Visibility.Visible)
         {
-            DismissGlossary();
-            return;
+            RefreshGlossaryEntries();
+            HanhuaGlossaryBox.Focus(FocusState.Keyboard);
         }
-        _glossaryReturn = ReferenceEquals(sender, HanhuaMoreGlossaryItem) ? HanhuaMoreButton
-            : ReferenceEquals(sender, HanhuaGlossaryQuickButton) ? HanhuaGlossaryQuickButton : HanhuaComposerMoreButton;
-        GlossaryBackdrop.Visibility = HanhuaGlossaryEditor.Visibility = Visibility.Visible;
-        RefreshGlossaryEntries();
-        // The native menu restores focus to its anchor when it closes.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-        {
-            if (HanhuaGlossaryEditor.Visibility == Visibility.Visible)
-                HanhuaGlossarySearchBox.Focus(FocusState.Programmatic);
-        });
-    }
-
-    private void Glossary_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
-    {
-        if (e.Handled || e.Key != Windows.System.VirtualKey.Escape) return;
-        e.Handled = true;
-        DismissGlossary();
-    }
-
-    private void GlossaryBackdrop_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
-    {
-        e.Handled = true;
-        DismissGlossary();
-    }
-
-    private void DismissGlossary()
-    {
-        GlossaryBackdrop.Visibility = HanhuaGlossaryEditor.Visibility = Visibility.Collapsed;
-        if (_glossaryReturn?.Focus(FocusState.Programmatic) != true
-            && !HanhuaGlossaryQuickButton.Focus(FocusState.Programmatic))
-            HanhuaComposerMoreButton.Focus(FocusState.Programmatic);
-        _glossaryReturn = null;
     }
 
     private void ShowHanhuaComposerInfoFromMore_Click(object sender, RoutedEventArgs e)
@@ -2042,6 +1963,7 @@ public sealed partial class HanhuaPanel : UserControl
         JobLogTitle.Visibility = Visibility.Visible;
         JobLogTitleAccent.Visibility = Visibility.Visible;
         JobLogEmptyLabel.Visibility = Visibility.Collapsed;
+        HanhuaReviewColumnsLabel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
         HanhuaResultHeaderActions.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
         FollowJobLog();
         RefreshLandingChrome();
@@ -2216,8 +2138,6 @@ public sealed partial class HanhuaPanel : UserControl
                     ? UiLanguage.Pick("加入队列", "Add to queue")
             : UiLanguage.Pick("开始汉化", "Start translation");
         var shortLabels = WorkspaceLayoutMetrics.NeedsShortComposerLabels(HanhuaComposerHost.ActualWidth);
-        ComposerStartButton.ContentTemplate = busy || queued || IsBusy || shortLabels
-            ? null : (DataTemplate)ComposerStartButton.Resources["TranslateAction"];
         ComposerStartButton.Content = shortLabels && !busy
             ? queued ? "Update" : IsBusy ? "Queue" : "Translate"
             : primaryAction;

@@ -41,7 +41,7 @@ def verify(args):
         def prepare_fixture(self,configure=None,*,preserve_settings=False):
             env=dict(os.environ,LOCAL_AI_FRAME_TEST=str(self.dir),LOCAL_AI_RELEASE_TEST="1",DOTNET_STARTUP_HOOKS=str(run.HOOK))
             for key in ('QWEN_LOCAL_CHAT_ROOT','LOCAL_AI_USER_ROOT','LOCAL_AI_VIDEO_TOOLS'):env.pop(key,None)
-            env['LOCAL_AI_USER_ROOT']=str(user.resolve())
+            if args.user:env['LOCAL_AI_USER_ROOT']=str(user)
             return env
     control=args.out/'controller'
     control.mkdir()

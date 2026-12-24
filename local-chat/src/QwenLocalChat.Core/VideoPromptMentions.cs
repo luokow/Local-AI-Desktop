@@ -90,10 +90,7 @@ public static class VideoPromptMentions
             var ch = text[i];
             if (ch == '@')
             {
-                // "画面参考@图" and "镜头，@" are normal Chinese input.
-                // Preserve ordinary email addresses and handles inside words.
-                if (i > 0 && (char.IsAsciiLetterOrDigit(text[i - 1])
-                    || text[i - 1] is '_' or '.' or '-' or '+' or '@')) return false;
+                if (i > 0 && !char.IsWhiteSpace(text[i - 1])) return false;
                 query = text[(i + 1)..caret];
                 if (query.Length > 0 && query.Any(char.IsWhiteSpace)) return false;
                 atIndex = i;

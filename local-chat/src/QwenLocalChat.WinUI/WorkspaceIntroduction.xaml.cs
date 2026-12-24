@@ -146,12 +146,7 @@ public sealed partial class WorkspaceIntroduction : UserControl
         var art = ChapterImage.Source != null && width >= 268 && height >= 132;
         ChapterArtwork.Visibility = art ? Visibility.Visible : Visibility.Collapsed;
         ChapterSpread.RowSpacing = art ? (height >= 252 ? 11 : 5) : 0;
-        // Anchor a complete spread to the grip on roomy homes. For a short
-        // window give all available height to the existing fit checks.
-        bool anchor = SimpleChatHome && height >= 265;
-        ChapterSpread.VerticalAlignment = anchor ? VerticalAlignment.Bottom : VerticalAlignment.Center;
-        ChapterSpread.Margin = new Thickness(0, 0, 0, anchor ? 22 : 0);
-        var artBudget = SimpleChatHome ? Math.Clamp(height - 77, 40, 165) : Math.Min(166, Math.Max(0, height - (height >= 245 ? 128 : 85)));
+        var artBudget = SimpleChatHome ? Math.Clamp(height - 77, 40, 151) : Math.Min(166, Math.Max(0, height - (height >= 245 ? 128 : 85)));
         ChapterArtwork.Width = art ? Math.Min(width * .76, artBudget * 2) : 0;
         ChapterArtwork.Height = art ? ChapterArtwork.Width / 2 : 0;
         ChapterSpread.Padding = new Thickness(0);
@@ -163,7 +158,7 @@ public sealed partial class WorkspaceIntroduction : UserControl
         if (_homeEditButton is not null) Grid.SetRow(_homeEditButton, editByArt ? 0 : 1);
         Copy.MaxWidth = Math.Max(1, Math.Min(620, width - (_homeEditButton is null || editByArt ? 24 : 84)));
         Copy.Spacing = height >= 245 ? 8 : 4;
-        ChapterTitle.FontSize = SimpleChatHome && wide ? 38 : wide ? 32 : roomy ? 28 : height > 64 && width >= 217 ? 26 : 20;
+        ChapterTitle.FontSize = SimpleChatHome && wide ? 41 : wide ? 32 : roomy ? 28 : height > 64 && width >= 217 ? 26 : 20;
         ChapterTitle.Padding = PunctuationInset(ChapterTitle);
         ChapterSubtitle.Padding = PunctuationInset(ChapterSubtitle);
         ChapterTitle.Visibility = string.IsNullOrEmpty(Heading) ? Visibility.Collapsed : Visibility.Visible;

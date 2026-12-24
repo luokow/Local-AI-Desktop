@@ -27,28 +27,20 @@ def verify(client, root):
     """
     del root  # the UI writes into the client's isolated root
     client.click("HanhuaModeItem")
-    client.select("HanhuaSessionPicker", "hanhua-same-title")
-    client.click("HanhuaGlossaryQuickButton")
+    client.select("HanhuaSessionPicker", "hanhua-empty")
+    client.click("HanhuaMoreButton")
+    client.click("HanhuaMoreGlossaryItem")
     first = "アリス = 爱丽丝\n剣 = 圣剑"
     client.set_value("HanhuaGlossaryText", first)
     _wait_value(client, "HanhuaGlossaryText", first)
 
-    panel = client.req("panel-state", "HanhuaGlossaryClose")
-    assert panel["gripHit"] and panel["fieldHit"], panel
-    client.focus("HanhuaGlossaryText")
-    client.window_key(27)
-    time.sleep(.38)
-    assert "HanhuaGlossaryText" not in client.req("rects")["bounds"], "Esc left the glossary over the translation"
-    assert client.req("focused")["id"] == "HanhuaGlossaryQuickButton"
-    client.click("HanhuaGlossaryQuickButton")
-    _wait_value(client, "HanhuaGlossaryText", first)
     client.select("HanhuaSessionPicker", "hanhua-history")
     second = "王 = 国王"
     _wait_value(client, "HanhuaGlossaryText", "")
     client.set_value("HanhuaGlossaryText", second)
     _wait_value(client, "HanhuaGlossaryText", second)
 
-    client.select("HanhuaSessionPicker", "hanhua-same-title")
+    client.select("HanhuaSessionPicker", "hanhua-empty")
     _wait_value(client, "HanhuaGlossaryText", first)
     client.select("HanhuaSessionPicker", "hanhua-history")
     _wait_value(client, "HanhuaGlossaryText", second)
@@ -58,7 +50,8 @@ def verify(client, root):
     client.start(preserve_settings=True)
     wait_for_workspace(client)
     client.click("HanhuaModeItem")
-    client.select("HanhuaSessionPicker", "hanhua-same-title")
-    client.click("HanhuaGlossaryQuickButton")
+    client.select("HanhuaSessionPicker", "hanhua-empty")
+    client.click("HanhuaMoreButton")
+    client.click("HanhuaMoreGlossaryItem")
     _wait_value(client, "HanhuaGlossaryText", first)
     return {"firstTask": first, "secondTask": second, "isolated": True, "restart": True}

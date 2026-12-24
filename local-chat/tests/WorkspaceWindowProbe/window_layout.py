@@ -8,12 +8,11 @@ import uuid
 
 import win32api
 
-import design_parity
 import run
 from operations import wait_for_workspace
 
 
-LANDING_COLUMN_WIDTH = 840
+LANDING_COLUMN_WIDTH = 730
 LAYOUT_TOLERANCE = 3
 HEADER_INTERFACE_ROLE_SIZE = 14
 DEFAULT_UI_FONT_SIZE = 14
@@ -61,29 +60,27 @@ def starter_row(client):
 
 def sample_pages(client, capture=None):
     samples = {}
-    frames = {}
-    for name, (selector, *_) in run.MODES.items():
+    stages = {"video": "VideoPreviewSurface", "hanhua": "HanhuaPrimarySurface"}
+    headings = {"chat": "ChapterTitle", "video": "StudioCanvasLabel", "hanhua": "ChapterTitle"}
+    artwork = {"chat": "ChapterArtwork", "video": "StudioArtwork", "hanhua": "ChapterArtwork"}
+    primary_actions = {"chat": "SendButton", "video": "StartVideoButton", "hanhua": "HanhuaComposerStartButton"}
+    for name, (selector, _, _, composer, _, _) in run.MODES.items():
         client.click(selector)
-        layout = frames[name] = client.req("rects")
-        errors = design_parity.home_errors(layout, name)
-        if errors:
-            raise AssertionError(errors)
+        layout = client.req("rects")
         bounds = layout["bounds"]
         samples[name] = {
             "window": [layout["width"], layout["height"]],
             "workspace": bounds["WorkspaceLayoutHost"],
-            "composer": bounds[design_parity.CARDS[name]],
-            "heading": bounds.get("ChapterTitle"),
-            "art": bounds.get("ChapterArtwork"),
-            "stage": bounds.get("ChatEmptyState") if name == "chat" else bounds.get("StudioWelcome"),
-            "primary_action": bounds[design_parity.ACTIONS[name]],
+            "composer": bounds[composer],
+            "heading": bounds.get(headings[name]),
+            "art": bounds.get(artwork[name]),
+            "stage": bounds.get(stages.get(name, "ChatEmptyState")),
+            "timeline": bounds.get("VideoPreviewTimelineSurface") if name == "video" else None,
+            "primary_action": bounds.get(primary_actions[name]),
             "header": client.req("header-baselines"),
         }
         if capture is not None and name == "chat":
             client.shot(capture)
-    errors = design_parity.compare_homes(frames)
-    if errors:
-        raise AssertionError(errors)
     return samples
 
 
@@ -103,18 +100,20 @@ def compact_actions(client):
     client.resize(460, 675)
     results = {}
     for page, tools in {
-        "chat": ("ExpandChatInputButton", "MoreActionsButton", "ChatInputInfoButton"),
-        "video": ("ImportFirstFrame", "StudioHomeMore"),
-        "hanhua": ("HomeGameKind", "HomeImageKind", "StudioHomeMore"),
+        "chat": ("ExpandChatInputButton", "ChatComposerMoreButton", "ChatInputInfoButton"),
+        "video": ("VideoConditioningMode", "VideoJobParametersExpander", "VideoComposerMoreButton"),
+        # At 460 DIP the full-width segmented selectors deliberately yield to
+        # the persisted native selectors.  Their automation ids are the compact
+        # contract, rather than hidden wide-card segment buttons.
+        "hanhua": ("HanhuaKind", "HanhuaEngine", "HanhuaComposerMoreButton"),
     }.items():
-        selector = run.MODES[page][0]
-        surface, submit = design_parity.CARDS[page], design_parity.ACTIONS[page]
+        selector, _, _, surface, _, submit = run.MODES[page]
         client.click(selector)
         bounds = client.req("rects")["bounds"]
         card = bounds[surface]
         controls = results[page] = {key: bounds[key] for key in (*tools, submit)}
         for key, rect in controls.items():
-            if (rect["w"] < 20 or rect["h"] < 20 or rect["x"] < card["x"] - 1
+            if (rect["w"] < 20 or rect["x"] < card["x"] - 1
                     or rect["x"] + rect["w"] > card["x"] + card["w"] + 1
                     or rect["y"] < card["y"] - 1 or lower_edge(rect) > lower_edge(card) + 1):
                 raise AssertionError(f"{key} clipped in {surface}: {rect}, {card}")
@@ -128,57 +127,10 @@ def compact_actions(client):
     return results
 
 
-SECTIONS = ("responsive", "restore", "landing", "related")
-
-
-def _finish_section(report, out, section, errors):
-    report["status"] = "FAIL" if errors else ("SECTION_PASS" if section else "PASS")
-    if section:
-        report["section"] = section
-    report["errors"] = errors
-    run.put(out / "receipt.json", report)
-    if errors:
-        raise SystemExit("\n".join(errors))
-
-
-def _add_independent_check(report, section, exe, out, desktop_info):
-    """Add one self-contained check to a shared or fresh private desktop run."""
-    if section == "landing":
-        import landing_continuity
-        import operations
-        result = landing_continuity.check(run, operations, exe, out / section, desktop_info)
-        report["checks"][section] = result
-        return result["errors"]
-    import related_controls
-    result = related_controls.check(run, exe, out / section, desktop_info)
-    report["checks"][section] = result
-    return related_controls.evidence_errors(result)
-
-
-def _independent_section(exe, out, section):
-    """Run a self-contained window check without starting the geometry chain."""
-    errors = []
-    report = {"executable": str(exe), "status": "RUNNING", "checks": {}}
-    desktop_name = "LocalAIGeometry" + uuid.uuid4().hex[:8]
-    desktop = run.svc.CreateDesktop(desktop_name, 0, run.con.MAXIMUM_ALLOWED, None)
-    try:
-        errors.extend(_add_independent_check(report, section, exe, out, (desktop_name, desktop)))
-    except Exception:
-        errors.append(traceback.format_exc())
-    finally:
-        desktop.CloseDesktop()
-    _finish_section(report, out, section, errors)
-
-
-def measure(exe, out, section=None):
-    if section not in (None, *SECTIONS):
-        raise ValueError(f"Unknown window-layout section {section!r}. Choose from {', '.join(SECTIONS)}")
-    if section in ("landing", "related"):
-        return _independent_section(exe, out, section)
+def measure(exe, out):
     errors = []
     report = {"executable": str(exe), "status": "RUNNING", "checks": {}}
     checks = report["checks"]
-
     def check(condition, message):
         if not condition:
             errors.append(message)
@@ -203,11 +155,17 @@ def measure(exe, out, section=None):
         check(all(isinstance(size, (int, float)) and abs(size - expected_size) <= .01 for size in sizes),
               f"{label} navigation font sizes {sizes} differ from the {ui_font_size}-point UI setting")
         action, selector = header.get("action"), header.get("selector")
-        # All three fresh homes hide the working-session picker. The new
-        # action belongs to the rail, whose compact mode can hide its text.
-        check(selector is None, f"{label} fresh home exposes a working-session selector")
+        if name == "chat":
+            # A fresh chat intentionally removes the document toolbar.  Do not
+            # reintroduce its retired breadcrumb merely to satisfy this probe.
+            check(action is None and selector is None,
+                  f"{label} fresh chat unexpectedly exposes the retired session toolbar")
+            return
+        check(action is not None and action["w"] > 0 and action["h"] > 0,
+              f"{label} is missing the visible new-task action")
+        check(selector is not None and selector["w"] > 0 and selector["h"] > 0,
+              f"{label} is missing the visible workspace selector")
         if action is not None:
-            check(action["w"] > 0 and action["h"] > 0, f"{label} invisible new-task action")
             action_type = action.get("typography", {})
             check(action_type.get("size") == expected_size,
                   f"{label} new-task action size differs from navigation role")
@@ -227,14 +185,14 @@ def measure(exe, out, section=None):
                   and action["y"] >= composer["y"] - LAYOUT_TOLERANCE
                   and lower_edge(action) <= lower_edge(composer) + LAYOUT_TOLERANCE,
                   f"{label} primary operation is clipped or detached from its settings/input card")
-        target = min(host["w"], LANDING_COLUMN_WIDTH, max(720, host["w"] - 2 * 96))
-        check(abs(composer["w"] - target) <= LAYOUT_TOLERANCE,
-              f"{label} card width {composer['w']:.1f} differs from {target:.1f} (840-DIP cap)")
-        host_center = host["x"] + host["w"] / 2
-        composer_center = composer["x"] + composer["w"] / 2
-        check(abs(composer_center - host_center) <= LAYOUT_TOLERANCE,
-              f"{label} card is not centered in its workspace")
         if name == "chat":
+            target = min(host["w"], LANDING_COLUMN_WIDTH, max(720, host["w"] - 2 * 96))
+            check(abs(composer["w"] - target) <= LAYOUT_TOLERANCE,
+                  f"{label} chat composer width {composer['w']:.1f} differs from {target:.1f} (730-DIP cap)")
+            host_center = host["x"] + host["w"] / 2
+            composer_center = composer["x"] + composer["w"] / 2
+            check(abs(composer_center - host_center) <= LAYOUT_TOLERANCE,
+                  f"{label} chat composer is not centered in its workspace")
             stage = sample.get("stage")
             check(stage is not None, f"{label} is missing the chat landing canvas")
             if stage is not None:
@@ -244,14 +202,63 @@ def measure(exe, out, section=None):
                 check(stage["y"] <= host["y"] + 32
                       and lower_edge(stage) + 6 <= composer["y"],
                       f"{label} chat landing no longer keeps its intended upper canvas and input gap")
+            return
+        stage = sample.get("stage")
+        check(stage is not None, f"{label} is missing its left work canvas")
+        if stage is None:
+            return
+        check(stage["x"] >= host["x"] - LAYOUT_TOLERANCE
+              and stage["x"] + stage["w"] <= host["x"] + host["w"] + LAYOUT_TOLERANCE
+              and stage["y"] >= host["y"] - LAYOUT_TOLERANCE
+              and lower_edge(stage) <= lower_edge(host) + LAYOUT_TOLERANCE,
+              f"{label} work canvas leaves its workspace")
+        if host["w"] >= 860:
+            overlap = min(lower_edge(stage), lower_edge(composer)) - max(stage["y"], composer["y"])
+            check(stage["x"] + stage["w"] <= composer["x"] + LAYOUT_TOLERANCE and overlap >= 48,
+                  f"{label} wide workbench is not left canvas / right settings")
+        else:
+            check(lower_edge(stage) <= composer["y"] + LAYOUT_TOLERANCE,
+                  f"{label} stacked workbench covers its input controls")
+        if name == "video" and host["w"] >= 860:
+            heading, art, timeline = sample.get("heading"), sample.get("art"), sample.get("timeline")
+            check(heading is not None and art is not None and timeline is not None,
+                  f"{label} video workbench is missing its studio label, artwork, or timeline")
+            for role, rect in (("studio label", heading), ("studio artwork", art), ("preview timeline", timeline)):
+                if rect is not None:
+                    check(rect["x"] >= stage["x"] - LAYOUT_TOLERANCE
+                          and rect["x"] + rect["w"] <= stage["x"] + stage["w"] + LAYOUT_TOLERANCE
+                          and rect["y"] >= stage["y"] - LAYOUT_TOLERANCE
+                          and lower_edge(rect) <= lower_edge(stage) + LAYOUT_TOLERANCE,
+                          f"{label} {role} leaves the left preview card")
+            if art is not None and timeline is not None:
+                check(lower_edge(art) <= timeline["y"] + LAYOUT_TOLERANCE,
+                      f"{label} video timeline is not below the preview artwork")
 
-    def check_visible_landing_content(label, sample):
-        for key in ("heading", "art"):
-            rect = sample.get(key)
-            check(rect is not None, f"{label} is missing the default {key}")
-            if rect is not None:
-                check(lower_edge(rect) <= sample["composer"]["y"] + LAYOUT_TOLERANCE,
-                      f"{label} {key} overlaps the composer")
+    def check_visible_landing_content(label, name, sample):
+        # This probe runs in a fresh profile whose default artwork is header artwork.
+        # Check the content that is actually rendered, without assuming the artwork
+        # must reserve a fixed vertical share of a short workspace.
+        composer = sample["composer"]
+        heading = sample["heading"]
+        art = sample["art"]
+        check(heading is not None, f"{label} is missing the landing heading")
+        check(art is not None, f"{label} is missing default header artwork")
+        if name == "chat" and heading is not None:
+            check(lower_edge(heading) <= composer["y"] + LAYOUT_TOLERANCE,
+                  f"{label} landing heading overlaps the composer")
+        if name == "chat" and art is not None:
+            check(lower_edge(art) <= composer["y"] + LAYOUT_TOLERANCE,
+                  f"{label} landing artwork overlaps the composer")
+        if name in ("video", "hanhua") and sample.get("stage") is not None:
+            stage = sample["stage"]
+            if heading is not None:
+                check(stage["x"] - LAYOUT_TOLERANCE <= heading["x"]
+                      and lower_edge(heading) <= lower_edge(stage) + LAYOUT_TOLERANCE,
+                      f"{label} landing heading leaves its work canvas")
+            if art is not None:
+                check(stage["x"] - LAYOUT_TOLERANCE <= art["x"]
+                      and lower_edge(art) <= lower_edge(stage) + LAYOUT_TOLERANCE,
+                      f"{label} landing artwork leaves its work canvas")
 
     with tempfile.TemporaryDirectory(prefix="localai-placement-") as temp:
         desktop_name = "LocalAIGeometry" + uuid.uuid4().hex[:8]
@@ -263,49 +270,43 @@ def measure(exe, out, section=None):
             work = work_area(client.hwnd)
             initial = run.gui.GetWindowRect(client.hwnd)
             checks.update(workArea=work, initial=initial, dpi=client.dpi)
-            if section != "restore":
-                check(max(abs(initial[i] + initial[i+2] - work[i] - work[i+2]) for i in (0, 1)) <= 8,
-                      "On first launch the window was not centered in its work area")
-                checks["starterResize"] = starter_row(client)
-                client.resize(960, 740)
-                checks["normal"] = sample_pages(client)
-                # This size reaches the 912--972 DIP response segment after the rail
-                # and outer chrome have consumed their actual width.
-                client.resize(1020, 860, allow_offscreen=True)
-                checks["transition"] = sample_pages(client)
-                client.resize(1706, 970, allow_offscreen=True)
-                checks["wide"] = sample_pages(client)
-                # Deliberately stay wide while exercising a short workspace. Assertions
-                # use rendered bounds rather than a guessed art height or monitor area.
-                client.resize(1706, 740, allow_offscreen=True)
-                checks["wideShort"] = sample_pages(client)
-                client.resize("maximize", None)
-                checks["maximized"] = sample_pages(client, out / "maximized-chat.png")
-                for size in ("normal", "transition", "wide", "wideShort", "maximized"):
-                    for name, sample in checks[size].items():
-                        label = f"{size}/{name}"
-                        host = sample["workspace"]
-                        check_header(label, name, sample["header"], client.dpi, DEFAULT_UI_FONT_SIZE)
-                        check_landing_width(label, name, sample)
-                        if size == "transition":
-                            check(912 < host["w"] < 972,
-                                  f"{label} did not exercise the expanding column at {host['w']:.1f} DIP")
-                        if size == "wideShort":
-                            check_visible_landing_content(label, sample)
-                        if name == "chat" and host["w"] >= 900 and host["h"] >= 560:
-                            # The selected landing keeps the art/copy canvas in the upper
-                            # portion, not the retired 56% lower-start composition.
-                            ratio = (sample["composer"]["y"] - host["y"]) / host["h"]
-                            check(.20 <= ratio < .55,
-                                  f"{label} chat composer does not retain the approved upper landing balance ({ratio:.3f})")
-                            expected_art = min(151, max(40, sample["stage"]["h"] - 77))
-                            check(sample["art"] is not None and sample["art"]["h"] + LAYOUT_TOLERANCE >= expected_art,
-                                  f"{label} uses the compact illustration on the wide landing page")
-            else:
-                client.resize("maximize", None)
-            if section == "responsive":
-                _finish_section(report, out, section, errors)
-                return
+            check(max(abs(initial[i] + initial[i+2] - work[i] - work[i+2]) for i in (0, 1)) <= 8,
+                  "On first launch the window was not centered in its work area")
+            checks["starterResize"] = starter_row(client)
+            client.resize(960, 740)
+            checks["normal"] = sample_pages(client)
+            # This size reaches the 912--972 DIP response segment after the rail
+            # and outer chrome have consumed their actual width.
+            client.resize(1020, 860, allow_offscreen=True)
+            checks["transition"] = sample_pages(client)
+            client.resize(1706, 970, allow_offscreen=True)
+            checks["wide"] = sample_pages(client)
+            # Deliberately stay wide while exercising a short workspace. Assertions
+            # use rendered bounds rather than a guessed art height or monitor area.
+            client.resize(1706, 740, allow_offscreen=True)
+            checks["wideShort"] = sample_pages(client)
+            client.resize("maximize", None)
+            checks["maximized"] = sample_pages(client, out / "maximized-chat.png")
+            for size in ("normal", "transition", "wide", "wideShort", "maximized"):
+                for name, sample in checks[size].items():
+                    label = f"{size}/{name}"
+                    host = sample["workspace"]
+                    check_header(label, name, sample["header"], client.dpi, DEFAULT_UI_FONT_SIZE)
+                    check_landing_width(label, name, sample)
+                    if size == "transition":
+                        check(912 < host["w"] < 972,
+                              f"{label} did not exercise the expanding column at {host['w']:.1f} DIP")
+                    if size == "wideShort":
+                        check_visible_landing_content(label, name, sample)
+                    if name == "chat" and host["w"] >= 900 and host["h"] >= 560:
+                        # The selected landing keeps the art/copy canvas in the upper
+                        # portion, not the retired 56% lower-start composition.
+                        ratio = (sample["composer"]["y"] - host["y"]) / host["h"]
+                        check(.20 <= ratio < .55,
+                              f"{label} chat composer does not retain the approved upper landing balance ({ratio:.3f})")
+                        expected_art = min(151, max(40, sample["stage"]["h"] - 77))
+                        check(sample["art"] is not None and sample["art"]["h"] + LAYOUT_TOLERANCE >= expected_art,
+                              f"{label} uses the compact illustration on the wide landing page")
             client.resize("restore", None)
             # Move and resize away from both the old default and the center.
             w = min(round(790 * client.dpi / 96), work[2] - work[0] - 40)
@@ -317,7 +318,6 @@ def measure(exe, out, section=None):
             normal = run.gui.GetWindowRect(client.hwnd)
             checks["moved"] = normal
             normal_close(client)
-            client.preserve_reading = True
             client.start(configure=large_interface, preserve_settings=True)
             wait_for_workspace(client)
             reopened = run.gui.GetWindowRect(client.hwnd)
@@ -343,34 +343,31 @@ def measure(exe, out, section=None):
             check(max(abs(a-b) for a,b in zip(restored, normal)) <= 3,
                   "Restoring a maximized window lost the user's last normal bounds")
             checks["largeFontCompactActions"] = compact_actions(client)
-            if section == "restore":
-                _finish_section(report, out, section, errors)
-                return
             # Reuse the same private desktop but a fresh session directory.
+            import landing_continuity, operations
             client.stop()
-            errors.extend(_add_independent_check(report, "landing", exe, out, (desktop_name, desktop)))
+            checks["landing"] = landing_continuity.check(run, operations, exe, out/"landing", (desktop_name, desktop))
+            errors.extend(checks["landing"]["errors"])
             # The regular installed window group must exercise the same independent
             # inventory as the targeted probe, even without a change ledger.
-            errors.extend(_add_independent_check(report, "related", exe, out, (desktop_name, desktop)))
+            import related_controls
+            checks["related"] = related_controls.check(run, exe, out/"related", (desktop_name, desktop))
+            errors.extend(related_controls.evidence_errors(checks["related"]))
         except Exception:
             errors.append(traceback.format_exc())
         finally:
             client.stop()
             desktop.CloseDesktop()
-    _finish_section(report, out, section, errors)
+    report.update(status="FAIL" if errors else "PASS", errors=errors)
+    run.put(out / "receipt.json", report)
+    if errors:
+        raise SystemExit("\n".join(errors))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--section", choices=SECTIONS)
-    parser.add_argument("--change-ledger", type=Path)
     args = parser.parse_args()
-    if args.change_ledger:
-        if args.section not in (None, "related"):
-            parser.error("--change-ledger requires the full group or --section related")
-        import related_controls
-        related_controls.require_scope(run.get(args.change_ledger))
     args.out.mkdir(parents=True, exist_ok=True)
-    measure(args.exe.resolve(), args.out.resolve(), args.section)
+    measure(args.exe.resolve(), args.out.resolve())

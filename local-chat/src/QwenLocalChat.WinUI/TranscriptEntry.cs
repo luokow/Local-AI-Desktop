@@ -69,8 +69,6 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public Thickness MessagePadding => CanEdit ? new Thickness(19, 11, 19, 12) : new Thickness(0);
     public CornerRadius MessageCornerRadius => CanEdit ? new CornerRadius(18, 4, 18, 18) : new CornerRadius(0);
     public string ProseRole => IsAssistant ? "reply" : CanEdit ? "question" : "";
-    public bool CompactCopy => !IsAssistant;
-    public string VideoCaption => UiLanguage.Pick("转视频", "To video");
     public bool IsAssistant => TranscriptPresentationPolicy.IsAssistant(Label);
     public Visibility AssistantVisibility => IsAssistant ? Visibility.Visible : Visibility.Collapsed;
     public Visibility CopyVisibility => !_isEditing && TranscriptPresentationPolicy.CanCopy(Label)

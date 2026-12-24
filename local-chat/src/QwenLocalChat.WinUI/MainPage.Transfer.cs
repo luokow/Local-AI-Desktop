@@ -38,18 +38,6 @@ public sealed partial class MainPage
             ShowBriefNotice(UiLanguage.Pick("视频工作区当前已隐藏。", "The video workspace is currently hidden."));
             return false;
         }
-        if (!IsStudio)
-        {
-            BringStudioForward();
-            if (_studio.SettingsPanel.IsHitTestVisible || _studio.ExpandedEditorOverlay.IsHitTestVisible) return false;
-            _studio.AcceptVideoDraft(source, exactPrompt);
-            return true;
-        }
-        return AcceptVideoDraft(source, exactPrompt);
-    }
-
-    private bool AcceptVideoDraft(ChatReference source, string exactPrompt)
-    {
         EnsureVideoPanel();
         VideoPanel.CreateChatDraft(source, exactPrompt);
         ModeSelector.SelectedItem = VideoModeItem;

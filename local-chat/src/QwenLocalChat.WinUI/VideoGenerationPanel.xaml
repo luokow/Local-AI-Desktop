@@ -29,10 +29,10 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Grid x:Name="VideoLayoutRoot" Background="Transparent" AllowDrop="True" DragOver="VideoWorkflow_DragOver" Drop="VideoWorkflow_Drop" SizeChanged="VideoLayoutRoot_SizeChanged">
+    <Grid x:Name="VideoLayoutRoot" AllowDrop="True" DragOver="VideoWorkflow_DragOver" Drop="VideoWorkflow_Drop" SizeChanged="VideoLayoutRoot_SizeChanged">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="VideoStudioPreviewColumn" Width="*" />
-            <ColumnDefinition x:Name="VideoStudioControlsColumn" Width="386" />
+            <ColumnDefinition x:Name="VideoStudioControlsColumn" Width="360" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -80,7 +80,7 @@
                     </StackPanel>
                 </Grid>
             </local:WorkspaceSurface>
-            <local:WorkspaceSurface x:Uid="VideoGenerationPanelVideoPreviewRegion" x:Name="VideoPreviewRegion" AutomationProperties.AutomationId="VideoPreviewSurface" AutomationProperties.Name="视频预览区域" Grid.Row="1" SizeChanged="VideoPreviewRegion_SizeChanged" HorizontalAlignment="Stretch" Padding="16" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="0" Style="{StaticResource WorkspaceSurfaceBaseStyle}">
+            <local:WorkspaceSurface x:Uid="VideoGenerationPanelVideoPreviewRegion" x:Name="VideoPreviewRegion" AutomationProperties.AutomationId="VideoPreviewSurface" AutomationProperties.Name="视频预览区域" Grid.Row="1" SizeChanged="VideoPreviewRegion_SizeChanged" HorizontalAlignment="Stretch" Padding="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="16" Style="{StaticResource WorkspaceSurfaceBaseStyle}">
                 <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -91,39 +91,25 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Grid x:Name="VideoPreviewCaption" Grid.ColumnSpan="2" AutomationProperties.AutomationId="VideoPreviewCaption"
-                      ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="0,0,0,10">
-                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                        <TextBlock x:Uid="VideoGenerationPanelStudioCanvasLabel" x:Name="StudioCanvasLabel" VerticalAlignment="Center" Text="构图预览" Style="{StaticResource StudioSectionTitleStyle}" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock x:Name="VersionCaption" AutomationProperties.AutomationId="VersionCaption" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" Visibility="Collapsed" />
-                        <ComboBox x:Uid="VideoVersionPicker" x:Name="VideoVersionPicker"
-                                      AutomationProperties.AutomationId="VideoVersionPicker"
-                                      AutomationProperties.Name="选择成片版本" MinWidth="0" Width="98" Visibility="Collapsed"
-                                      SelectionChanged="VideoVersionPicker_SelectionChanged" />
-                    </StackPanel>
-                    <TextBlock x:Name="VideoPreviewMetricText" Grid.Column="1" AutomationProperties.AutomationId="VideoPreviewMetric" TextTrimming="CharacterEllipsis" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                    <Grid x:Name="ClipHeaderActions" Grid.Column="2">
-                        <Button x:Name="VideoWatchClip" AutomationProperties.AutomationId="VideoWatchClip" Click="VideoWatchClip_Click" Visibility="Collapsed" Style="{StaticResource QuietToolbarButtonStyle}" Padding="7,0">
-                            <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE740;" FontSize="13" /><TextBlock x:Name="WatchClipLabel" VerticalAlignment="Center" /></StackPanel>
-                        </Button>
+                <Border x:Name="VideoPreviewCaption" Grid.ColumnSpan="2" AutomationProperties.AutomationId="VideoPreviewCaption" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="0" Padding="0,0,0,12"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="0"
+                        IsHitTestVisible="False">
+                    <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE714;" FontSize="16" Foreground="{StaticResource ChapterKickerBrush}" /><TextBlock x:Uid="VideoGenerationPanelVideoPreviewTitle" x:Name="StudioCanvasLabel" Text="画幅预览" FontSize="17" FontWeight="SemiBold" Style="{StaticResource WorkspaceStatusTextStyle}" Foreground="{StaticResource TextPrimaryBrush}" /></StackPanel>
+                        <TextBlock x:Uid="VideoGenerationPanelVideoPreviewMetricText" x:Name="VideoPreviewMetricText" Grid.Column="1" AutomationProperties.AutomationId="VideoPreviewMetric" Text="等待成片" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
                     </Grid>
-                </Grid>
+                </Border>
                 <!-- The idle studio keeps a parameter-bound picture plane.  Actual media
                      remains in VideoPreviewFrame so its native dimensions are untouched. -->
                 <Border x:Name="VideoCanvasFrame" Grid.Row="1" Grid.ColumnSpan="2" Background="Transparent" BorderBrush="Transparent"
                         BorderThickness="0" CornerRadius="12" IsHitTestVisible="False" />
-                <Border x:Name="VideoStudioEmptyPreview" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed" Background="{StaticResource PreviewMatBrush}" BorderBrush="{StaticResource ReadingEdgeBrush}" BorderThickness="1" CornerRadius="12" IsHitTestVisible="False">
+                <Border x:Name="VideoStudioEmptyPreview" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource ReadingEdgeBrush}" BorderThickness="1" CornerRadius="12" IsHitTestVisible="False">
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Border Grid.RowSpan="2" Background="{StaticResource ModalScrimBrush}" Opacity="0.10" />
                         <!-- A restrained dashed paper edge gives the idle canvas depth without
                              being part of the actual output geometry. -->
-                        <shapes:Rectangle Grid.RowSpan="2" Margin="12" Stroke="{StaticResource ReadingEdgeBrush}" StrokeThickness="1"
-                                          StrokeDashArray="1,24" Opacity="0.10" />
-                        <Viewbox Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0.07" Stretch="UniformToFill">
+                        <shapes:Rectangle Margin="12" Stroke="{StaticResource ReadingEdgeBrush}" StrokeThickness="1"
+                                          StrokeDashArray="1,7" Opacity="0.24" />
+                        <Viewbox IsHitTestVisible="False" Opacity="0.28" Stretch="UniformToFill">
                             <Canvas Width="240" Height="160">
                                 <Ellipse Canvas.Left="8" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="28" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="48" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="68" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="88" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="108" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="128" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="148" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="168" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="188" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="208" Canvas.Top="10" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/>
                                 <Ellipse Canvas.Left="8" Canvas.Top="36" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="48" Canvas.Top="36" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="88" Canvas.Top="36" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="128" Canvas.Top="36" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="168" Canvas.Top="36" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="208" Canvas.Top="36" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/>
@@ -133,11 +119,11 @@
                                 <Ellipse Canvas.Left="8" Canvas.Top="140" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="48" Canvas.Top="140" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="88" Canvas.Top="140" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="128" Canvas.Top="140" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="168" Canvas.Top="140" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/><Ellipse Canvas.Left="208" Canvas.Top="140" Width="1.4" Height="1.4" Fill="{StaticResource ReadingEdgeBrush}"/>
                             </Canvas>
                         </Viewbox>
-                        <Border x:Name="VideoStudioCompositionHost" Grid.Row="0" Margin="28,42,28,18" Background="Transparent"
+                        <Border x:Name="VideoStudioCompositionHost" Margin="38,58,38,46" Background="Transparent"
                                 SizeChanged="VideoStudioCompositionHost_SizeChanged">
                             <Border x:Name="VideoStudioAspectFrame" AutomationProperties.AutomationId="VideoCompositionFrame"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource WindowBackgroundBrush}"
-                                    BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="1" CornerRadius="2"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource SurfaceBrush}"
+                                    BorderBrush="{StaticResource ReadingEdgeBrush}" BorderThickness="1" CornerRadius="12"
                                     RenderTransformOrigin="0.5,0.5" Visibility="Collapsed">
                                 <Border.RenderTransform><ScaleTransform x:Name="VideoStudioAspectScale" /></Border.RenderTransform>
                                 <Grid>
@@ -152,41 +138,38 @@
                                 </Grid>
                             </Border>
                         </Border>
-                        <TextBlock x:Uid="VideoGenerationPanelStudioHint" x:Name="StudioHint" Grid.Row="1" local:ReadingTypography.InterfaceSize="12" Text="题图预览 · 可拖动时间轴预演时长" HorizontalAlignment="Center" Margin="0,8,0,8" Style="{StaticResource ComposerHintTextStyle}" />
+                        <TextBlock x:Uid="VideoGenerationPanelStudioHint" x:Name="StudioHint" Text="题图预览 · 可拖动时间轴预演时长" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,12" Style="{StaticResource ComposerHintTextStyle}" />
                     </Grid>
                 </Border>
                 <ScrollViewer x:Name="VideoPreviewViewport" Grid.Row="1" Grid.ColumnSpan="2" SizeChanged="VideoPreviewViewport_SizeChanged" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                    <Border x:Name="VideoPreviewFrame" Visibility="Collapsed" Background="Black" CornerRadius="7" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <MediaPlayerElement x:Name="VideoPreview" AutomationProperties.AutomationId="VideoPreview" AreTransportControlsEnabled="False" AutoPlay="False" Stretch="Uniform" Visibility="Collapsed" Tapped="VideoPreview_Tapped" />
+                    <Border x:Name="VideoPreviewFrame" Visibility="Collapsed" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <MediaPlayerElement x:Name="VideoPreview" AutomationProperties.AutomationId="VideoPreview" AreTransportControlsEnabled="False" Stretch="Uniform" Visibility="Collapsed" PointerEntered="VideoPreview_PointerEntered" PointerExited="VideoPreview_PointerExited" GotFocus="VideoPreview_GotFocus" LostFocus="VideoPreview_LostFocus">
+                            <MediaPlayerElement.TransportControls>
+                                <MediaTransportControls IsCompact="True" />
+                            </MediaPlayerElement.TransportControls>
+                        </MediaPlayerElement>
                     </Border>
                 </ScrollViewer>
                 <Button x:Uid="VideoGenerationPanelVideoPreviewSizeButton" x:Name="VideoPreviewSizeButton" Grid.Row="2" Grid.Column="1" AutomationProperties.AutomationId="VideoPreviewSizeButton" AutomationProperties.Name="原始大小预览" Click="VideoPreviewSizeButton_Click" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,8,0,0" Width="32" Height="32" MinWidth="0" Padding="0" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="原始大小预览">
                     <FontIcon x:Name="VideoPreviewSizeGlyph" Glyph="&#xE740;" />
                 </Button>
-                <Grid x:Name="VideoPreviewTimelineSurface" Grid.Row="2" AutomationProperties.AutomationId="VideoPreviewTimelineSurface"
-                      Visibility="Collapsed" Margin="0,8,0,0" ColumnSpacing="10" ColumnDefinitions="Auto,*,Auto,Auto">
-                    <TextBlock x:Name="StudioPlanCaption" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
-                    <Button x:Name="VideoPlayPauseButton" AutomationProperties.AutomationId="VideoPlayPauseButton"
-                            Width="36" Height="36" MinWidth="0" MinHeight="0" CornerRadius="18" Padding="0" Visibility="Collapsed"
-                            Style="{StaticResource CompactPrimaryButtonStyle}" Click="VideoPlayPauseButton_Click">
-                        <FontIcon x:Name="VideoPlayPauseIcon" Glyph="&#xE768;" FontSize="15" />
-                    </Button>
-                    <Slider x:Uid="VideoGenerationPanelVideoPreviewTimeline" x:Name="VideoPreviewTimeline" Grid.Column="1" AutomationProperties.AutomationId="VideoPreviewTimeline"
-                            AutomationProperties.Name="视频预览进度" Minimum="0" Maximum="1" SmallChange="0.1" StepFrequency="0.01" MinWidth="24" VerticalAlignment="Center" ValueChanged="VideoPreviewTimeline_ValueChanged" />
-                    <TextBlock x:Name="VideoPreviewTimelineText" Grid.Column="2" AutomationProperties.AutomationId="VideoPreviewTimelineText"
-                               Text="0:00 / 0:00" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
-                    <Button x:Name="VideoSoundButton" Grid.Column="3" AutomationProperties.AutomationId="VideoSoundButton" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Height="32" MinWidth="0" Padding="0" Visibility="Collapsed">
-                        <FontIcon x:Name="VideoVolumeIcon" Glyph="&#xE995;" FontSize="16" />
-                        <Button.Flyout>
-                            <Flyout>
-                                <StackPanel Spacing="6">
-                                    <Button x:Name="TogglePlaybackMute" AutomationProperties.AutomationId="TogglePlaybackMute" Click="TogglePlaybackMute_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
-                                    <Slider x:Name="PlaybackVolume" AutomationProperties.AutomationId="PlaybackVolume" Width="160" Minimum="0" Maximum="100" ValueChanged="PlaybackVolume_ValueChanged" />
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                </Grid>
+                <Border x:Name="VideoPreviewTimelineSurface" Grid.Row="2" AutomationProperties.AutomationId="VideoPreviewTimelineSurface"
+                        Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="0,8,0,0" Padding="8,3"
+                        Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="0">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE768;" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource ChapterKickerBrush}" />
+                        <Viewbox Grid.Column="1" IsHitTestVisible="False" Height="16" Stretch="Fill" Opacity="0.58">
+                            <Canvas Width="200" Height="16">
+                                <shapes:Path Stroke="{StaticResource TextSecondaryBrush}" StrokeThickness=".65" Data="M0,1 L0,15 M4,3 L4,13 M8,3 L8,13 M12,3 L12,13 M16,3 L16,13 M20,1 L20,15 M24,3 L24,13 M28,3 L28,13 M32,3 L32,13 M36,3 L36,13 M40,1 L40,15 M44,3 L44,13 M48,3 L48,13 M52,3 L52,13 M56,3 L56,13 M60,1 L60,15 M64,3 L64,13 M68,3 L68,13 M72,3 L72,13 M76,3 L76,13 M80,1 L80,15 M84,3 L84,13 M88,3 L88,13 M92,3 L92,13 M96,3 L96,13 M100,1 L100,15 M104,3 L104,13 M108,3 L108,13 M112,3 L112,13 M116,3 L116,13 M120,1 L120,15 M124,3 L124,13 M128,3 L128,13 M132,3 L132,13 M136,3 L136,13 M140,1 L140,15 M144,3 L144,13 M148,3 L148,13 M152,3 L152,13 M156,3 L156,13 M160,1 L160,15 M164,3 L164,13 M168,3 L168,13 M172,3 L172,13 M176,3 L176,13 M180,1 L180,15 M184,3 L184,13 M188,3 L188,13 M192,3 L192,13 M196,3 L196,13 M200,1 L200,15"/>
+                            </Canvas>
+                        </Viewbox>
+                        <Slider x:Uid="VideoGenerationPanelVideoPreviewTimeline" x:Name="VideoPreviewTimeline" Grid.Column="1" AutomationProperties.AutomationId="VideoPreviewTimeline"
+                                AutomationProperties.Name="视频预览进度" Minimum="0" Maximum="1" SmallChange="0.1" ValueChanged="VideoPreviewTimeline_ValueChanged" />
+                        <TextBlock x:Name="VideoPreviewTimelineText" Grid.Column="2" AutomationProperties.AutomationId="VideoPreviewTimelineText"
+                                   Text="0:00 / 0:00" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
                 <local:WorkspaceIntroduction x:Uid="VideoGenerationPanelVideoIntroduction" x:Name="VideoIntroduction" Grid.Row="1" Grid.ColumnSpan="2" Section="VIDEO" Heading="想拍怎样的画面？"
                     Description="描述画面、镜头与声音，成片会在这里播放。" />
                 <Button x:Uid="VideoGenerationPanelRelocateVideoOutputButton" x:Name="RelocateVideoOutputButton" Grid.Row="1" Grid.ColumnSpan="2"
@@ -196,29 +179,18 @@
                         Visibility="Collapsed" Style="{StaticResource WorkspacePrimaryButtonStyle}" />
                 </Grid>
             </local:WorkspaceSurface>
-            <Grid x:Name="VideoResultSummary" AutomationProperties.AutomationId="VideoResultSummary" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
-                  Padding="0,7,0,0" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0">
-                <StackPanel x:Name="VideoVersionActions" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-                            <Button x:Uid="VideoGenerationPanelVideoPreviewOpenOutputButton" x:Name="VideoPreviewOpenOutputButton"
-                                    AutomationProperties.AutomationId="VideoPreviewOpenOutputButton"
-                                    AutomationProperties.Name="打开当前成片所在位置"
-                                    Click="VideoPreviewOpenOutputButton_Click" MinWidth="32" Padding="8"
-                                    VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}">
-                                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="15"/><TextBlock x:Name="ClipFolderLabel" VerticalAlignment="Center" /></StackPanel>
-                            </Button>
-                            <Button x:Uid="ReuseVideoVersionButton" x:Name="ReuseVideoVersionButton"
-                                    AutomationProperties.AutomationId="ReuseVideoVersionButton" Content="沿用这版"
-                                    ToolTipService.ToolTip="将这一版的拍摄要求、素材和参数放入草稿，确认后再生成"
-                                    Click="ReuseVideoVersionButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                    <StackPanel x:Name="ClipDirect" Orientation="Horizontal" Spacing="5" />
-                    <Button x:Name="ClipMenuButton" AutomationProperties.AutomationId="ClipMenuButton" Style="{StaticResource QuietToolbarButtonStyle}" Padding="8,0">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock x:Name="ClipMenuLabel" VerticalAlignment="Center" />
-                            <FontIcon Glyph="&#xE70D;" FontSize="11" />
-                        </StackPanel>
-                        <Button.Flyout>
-                            <Flyout Placement="Bottom">
-                                <StackPanel x:Name="VideoClipActions" Spacing="6" MaxWidth="270">
+            <Border x:Name="VideoResultSummary" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
+                    Margin="0,8,0,0" Padding="12,8" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource ReadingEdgeBrush}" BorderThickness="1" CornerRadius="8">
+                <Grid x:Name="VideoResultSummaryGrid" ColumnSpacing="16" RowSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <StackPanel x:Name="VideoResultTextStack" Spacing="2">
                         <TextBlock x:Name="VideoResultNameText" AutomationProperties.AutomationId="VideoResultNameText"
                                    Style="{StaticResource WorkspaceStatusTextStyle}" Foreground="{StaticResource TextPrimaryBrush}"
@@ -227,6 +199,40 @@
                                    Style="{StaticResource CaptionTextStyle}" MaxLines="1" TextWrapping="NoWrap"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
+                    <Grid x:Name="VideoVersionActions" Grid.Column="1" VerticalAlignment="Center" ColumnSpacing="6" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ComboBox x:Uid="VideoVersionPicker" x:Name="VideoVersionPicker"
+                                      AutomationProperties.AutomationId="VideoVersionPicker"
+                                      AutomationProperties.Name="选择成片版本" MinWidth="0" Width="106"
+                                      SelectionChanged="VideoVersionPicker_SelectionChanged" />
+                            <Button x:Uid="ReuseVideoVersionButton" x:Name="ReuseVideoVersionButton"
+                                    AutomationProperties.AutomationId="ReuseVideoVersionButton" Content="沿用这版"
+                                    ToolTipService.ToolTip="将这一版的拍摄要求、素材和参数放入草稿，确认后再生成"
+                                    Click="ReuseVideoVersionButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="VideoGenerationPanelCompareVideoVersionsButton" x:Name="CompareVideoVersionsButton" AutomationProperties.AutomationId="CompareVideoVersionsButton"
+                                    Content="关键帧对比" ToolTipService.ToolTip="并排查看当前版本与上一版的实际画面"
+                                    Click="CompareVideoVersionsButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="RestoreVideoDraftButton" x:Name="RestoreVideoDraftButton"
+                                    AutomationProperties.AutomationId="RestoreVideoDraftButton" Content="换回草稿"
+                                    ToolTipService.ToolTip="交换当前草稿和上一次保留的草稿"
+                                    Visibility="Collapsed" Click="RestoreVideoDraftButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Uid="VideoGenerationPanelVideoPreviewOpenOutputButton" x:Name="VideoPreviewOpenOutputButton"
+                                    AutomationProperties.AutomationId="VideoPreviewOpenOutputButton"
+                                    AutomationProperties.Name="打开当前成片所在位置"
+                                    Click="VideoPreviewOpenOutputButton_Click" MinWidth="32" Padding="8"
+                                    VerticalAlignment="Center" Style="{StaticResource ToolbarButtonStyle}">
+                                <FontIcon Glyph="&#xE8B7;" FontSize="16"/>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel x:Name="VideoClipActions" Grid.Column="1" Orientation="Horizontal" Spacing="6">
                             <Button x:Name="ReviewVideoButton" AutomationProperties.AutomationId="ReviewVideoButton"
                                     Click="ReviewVideoButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                             <Button x:Uid="MuteVideoClipButton" x:Name="MuteVideoClipButton" AutomationProperties.AutomationId="MuteVideoClipButton"
@@ -238,29 +244,125 @@
                             <Button x:Uid="ContinueVideoClipButton" x:Name="ContinueVideoClipButton" AutomationProperties.AutomationId="ContinueVideoClipButton"
                                     Content="从这里接拍" ToolTipService.ToolTip="取当前画面作下一镜首帧，先写入草稿"
                                     Click="ContinueVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                            <Button x:Uid="VideoGenerationPanelCompareVideoVersionsButton" x:Name="CompareVideoVersionsButton" AutomationProperties.AutomationId="CompareVideoVersionsButton"
-                                    Content="关键帧对比" ToolTipService.ToolTip="并排查看当前版本与上一版的实际画面"
-                                    Click="CompareVideoVersionsButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                            <Button x:Uid="RestoreVideoDraftButton" x:Name="RestoreVideoDraftButton"
-                                    AutomationProperties.AutomationId="RestoreVideoDraftButton" Content="换回草稿"
-                                    ToolTipService.ToolTip="交换当前草稿和上一次保留的草稿"
-                                    Visibility="Collapsed" Click="RestoreVideoDraftButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
                             <Button x:Uid="CancelVideoClipButton" x:Name="CancelVideoClipButton" AutomationProperties.AutomationId="CancelVideoClipButton"
                                     Content="取消处理" ToolTipService.ToolTip="取消本次本机处理，保留原片" Visibility="Collapsed"
                                     Click="CancelVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                </StackPanel>
-            </Grid>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+            <Border x:Uid="VideoGenerationPanelVideoJobParametersDetails" x:Name="VideoJobParametersDetails" Grid.Row="1" Visibility="Collapsed"
+                    AutomationProperties.AutomationId="VideoJobParametersPane"
+                    AutomationProperties.Name="本次生成参数" KeyDown="VideoJobParametersPane_KeyDown"
+                    HorizontalAlignment="Right" Padding="12,6"
+                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}"
+                    BorderThickness="1" CornerRadius="8">
+                <Grid RowSpacing="8" RowDefinitions="Auto,*">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Spacing="3">
+                            <TextBlock x:Uid="VideoGenerationPanelTextBlockGenerationParameters" Text="镜头设置" FontFamily="Microsoft YaHei UI" local:ReadingTypography.InterfaceSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock x:Uid="VideoGenerationPanelTextBlockForThisGenerationOnly" Text="参数会随当前草稿提交" Style="{StaticResource CaptionTextStyle}" />
+                        </StackPanel>
+                        <Button x:Uid="VideoGenerationPanelCloseVideoJobParametersButton" x:Name="CloseVideoJobParametersButton" Grid.Column="1" Content="关闭"
+                                AutomationProperties.AutomationId="CloseVideoJobParametersButton" AutomationProperties.Name="关闭生成参数"
+                                Click="CloseVideoJobParametersButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                    </Grid>
+                    <ScrollViewer x:Uid="VideoGenerationPanelVideoJobParametersScroller" x:Name="VideoJobParametersScroller" Grid.Row="1"
+                                  AutomationProperties.AutomationId="VideoJobParametersScroller"
+                                  AutomationProperties.Name="本次生成参数字段" HorizontalScrollMode="Disabled"
+                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <Grid ColumnSpacing="10" RowSpacing="10" Padding="0,0,12,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="8">
+                                <ComboBox x:Uid="VideoGenerationPanelVideoGenerationPresetPicker" x:Name="VideoGenerationPresetPicker" AutomationProperties.AutomationId="VideoGenerationPresetPicker" AutomationProperties.Name="视频参数预设" SelectionChanged="VideoGenerationPresetPicker_SelectionChanged" MinWidth="0" HorizontalAlignment="Stretch" PlaceholderText="选择参数预设" />
+                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                    <Button x:Uid="VideoGenerationPanelSaveVideoGenerationPresetButton" Content="保存为预设" Click="SaveVideoGenerationPresetButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="SaveVideoGenerationPresetButton" AutomationProperties.Name="保存当前视频参数为预设" />
+                                    <Button x:Uid="VideoGenerationPanelDeleteVideoGenerationPresetButton" x:Name="DeleteVideoGenerationPresetButton" Content="删除" Click="DeleteVideoGenerationPresetButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="DeleteVideoGenerationPresetButton" AutomationProperties.Name="删除所选视频参数预设" />
+                                </local:ChipWrapPanel>
+                                <StackPanel x:Uid="VideoGenerationPanelVideoAspectCards" x:Name="VideoAspectCards" Orientation="Horizontal" Spacing="6"
+                                            AutomationProperties.AutomationId="VideoAspectCards"
+                                            AutomationProperties.Name="画幅选择">
+                                    <Button x:Uid="VideoGenerationPanelVideoAspectLandscapeButton" x:Name="VideoAspectLandscapeButton" AutomationProperties.AutomationId="VideoAspectLandscape"
+                                            Content="横屏" Click="VideoAspectButton_Click" Tag="landscape"
+                                            Style="{StaticResource ToolbarButtonStyle}" />
+                                    <Button x:Uid="VideoGenerationPanelVideoAspectPortraitButton" x:Name="VideoAspectPortraitButton" AutomationProperties.AutomationId="VideoAspectPortrait"
+                                            Content="竖屏" Click="VideoAspectButton_Click" Tag="portrait"
+                                            Style="{StaticResource ToolbarButtonStyle}" />
+                                    <Button x:Uid="VideoGenerationPanelVideoAspectSquareButton" x:Name="VideoAspectSquareButton" AutomationProperties.AutomationId="VideoAspectSquare"
+                                            Content="方形" Click="VideoAspectButton_Click" Tag="square"
+                                            Style="{StaticResource ToolbarButtonStyle}" />
+                                    <TextBlock x:Name="VideoAspectSummaryText" AutomationProperties.AutomationId="VideoAspectSummary"
+                                               Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobWidthBox" x:Name="VideoJobWidthBox" Grid.Row="1" AutomationProperties.AutomationId="VideoJobWidthSetting" AutomationProperties.Name="视频宽度" Header="宽度" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
+                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobHeightBox" x:Name="VideoJobHeightBox" Grid.Row="1" Grid.Column="1" AutomationProperties.AutomationId="VideoJobHeightSetting" AutomationProperties.Name="视频高度" Header="高度" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
+                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobDurationBox" x:Name="VideoJobDurationBox" Grid.Row="2" AutomationProperties.AutomationId="VideoJobDurationSetting" AutomationProperties.Name="视频时长" Header="时长（秒）" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
+                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobStepsBox" x:Name="VideoJobStepsBox" Grid.Row="2" Grid.Column="1" AutomationProperties.AutomationId="VideoJobStepsSetting" AutomationProperties.Name="视频步数" Header="步数" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
+                            <local:ChipWrapPanel Grid.Row="3" Grid.ColumnSpan="2" HorizontalSpacing="8" VerticalSpacing="6">
+                                <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobSeedBox" x:Name="VideoJobSeedBox" Width="232" AutomationProperties.AutomationId="VideoJobSeedSetting" AutomationProperties.Name="视频固定种子" Header="固定种子" Style="{StaticResource ComposerParameterNumberBoxStyle}" Minimum="0" Maximum="2147483647" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
+                                <ToggleSwitch x:Uid="VideoGenerationPanelVideoJobRandomSeedToggle" x:Name="VideoJobRandomSeedToggle" MinWidth="0" AutomationProperties.AutomationId="VideoJobRandomSeedSetting" Header="随机种子" OnContent="开启" OffContent="关闭" Toggled="VideoJobRandomSeedToggle_Toggled" />
+                            </local:ChipWrapPanel>
+                            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                                <ToggleSwitch x:Uid="VideoGenerationPanelVideoJobExtremeRealismLoraToggle" x:Name="VideoJobExtremeRealismLoraToggle" MinWidth="0"
+                                              AutomationProperties.AutomationId="VideoJobExtremeRealismLoraSetting"
+                                              AutomationProperties.Name="启用 LoRA"
+                                              Header="LoRA"
+                                              OnContent="开启" OffContent="关闭"
+                                              Toggled="VideoJobExtremeRealismLoraToggle_Toggled" />
+                                <Button x:Uid="VideoLoraEdit" x:Name="VideoLoraEdit" Grid.Column="1" MinWidth="28" Padding="5"
+                                        Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="VideoLoraEdit" AutomationProperties.Name="选择 LoRA 或编辑显示名称"
+                                        ToolTipService.ToolTip="选择 LoRA 或编辑显示名称" Click="VideoLoraEdit_Click">
+                                    <FontIcon Glyph="&#xE70F;" FontSize="14" />
+                                </Button>
+                            </Grid>
+                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobExtremeRealismLoraStrengthBox" x:Name="VideoJobExtremeRealismLoraStrengthBox" Grid.Row="4" Grid.Column="1"
+                                       AutomationProperties.AutomationId="VideoJobExtremeRealismLoraStrengthSetting"
+                                       AutomationProperties.Name="LoRA 强度"
+                                       Header="强度"
+                                       Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
+                                       Style="{StaticResource ComposerParameterNumberBoxStyle}"
+                                       SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten"
+                                       ValueChanged="VideoJobExtremeRealismLoraStrengthBox_ValueChanged" />
+                            <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Spacing="8">
+                                <StackPanel x:Name="VideoLoraEditor" Visibility="Collapsed" Spacing="8">
+                                    <ComboBox x:Name="VideoLoraFiles" x:Uid="VideoLoraFiles" AutomationProperties.AutomationId="VideoLoraFiles"
+                                              Header="本地 LoRA" AutomationProperties.Name="本地 LoRA" HorizontalAlignment="Stretch"
+                                              MinWidth="0" SelectionChanged="VideoLoraFiles_SelectionChanged" />
+                                    <TextBlock x:Name="VideoLoraPath" AutomationProperties.AutomationId="VideoLoraPath" TextWrapping="Wrap"
+                                               IsTextSelectionEnabled="True" Style="{StaticResource CaptionTextStyle}" />
+                                    <TextBox x:Name="VideoLoraAlias" x:Uid="VideoLoraAlias" AutomationProperties.AutomationId="VideoLoraAlias"
+                                             AutomationProperties.Name="LoRA 显示名称" Header="显示名称" MaxLength="80" />
+                                    <TextBlock x:Name="VideoLoraFeedback" AutomationProperties.AutomationId="VideoLoraFeedback"
+                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <local:ChipWrapPanel HorizontalSpacing="6" VerticalSpacing="6">
+                                        <Button x:Name="VideoLoraSave" x:Uid="VideoLoraSave" AutomationProperties.AutomationId="VideoLoraSave"
+                                                Content="保存" Click="VideoLoraSave_Click" Style="{StaticResource VideoPrimaryButtonStyle}" />
+                                        <Button x:Name="VideoLoraAuto" x:Uid="VideoLoraAuto" AutomationProperties.AutomationId="VideoLoraAuto"
+                                                Content="恢复自动" Click="VideoLoraAuto_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                                        <Button x:Uid="VideoLoraCancel" AutomationProperties.AutomationId="VideoLoraCancel"
+                                                Content="取消" Click="VideoLoraCancel_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                                    </local:ChipWrapPanel>
+                                </StackPanel>
+                                <Button x:Uid="VideoGenerationPanelResetVideoJobParametersButton" x:Name="ResetVideoJobParametersButton" AutomationProperties.AutomationId="ResetVideoJobParametersButton" AutomationProperties.Name="恢复本次参数为全局默认值" Content="恢复默认值" HorizontalAlignment="Right" Click="ResetVideoJobParametersButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
         </Grid>
 
         <local:WorkspaceResizeBar x:Uid="VideoGenerationPanelVideoInputResizeBar" x:Name="VideoInputResizeBar" Grid.Row="1" AutomationProperties.AutomationId="VideoInputResizeBar" AutomationProperties.Name="调整视频预览与输入高度" />
 
         <!-- The composer follows chat's body-first rhythm. Task options and the primary action
              share its lower row, so the text entry starts on the same edge in every workspace. -->
-        <local:WorkspaceSurface x:Uid="VideoGenerationPanelVideoComposerSurface" x:Name="VideoComposerSurface" AutomationProperties.AutomationId="VideoComposerSurface" AutomationProperties.Name="视频输入区域" Grid.Row="0" Grid.Column="1" Margin="20,0,0,0" Padding="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource ReadingEdgeBrush}" BorderThickness="1" CornerRadius="16" Style="{StaticResource ComposerSurfaceStyle}">
+        <local:WorkspaceSurface x:Uid="VideoGenerationPanelVideoComposerSurface" x:Name="VideoComposerSurface" AutomationProperties.AutomationId="VideoComposerSurface" AutomationProperties.Name="视频输入区域" Grid.Row="0" Grid.Column="1" Margin="16,0,0,0" Padding="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="16" Style="{StaticResource ComposerSurfaceStyle}">
             <Grid x:Name="VideoComposerGrid" Style="{StaticResource WorkspaceComposerGridStyle}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -273,22 +375,19 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="VideoStudioHeader" Grid.Row="0" Grid.ColumnSpan="2" Spacing="10" Visibility="Collapsed">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock x:Uid="VideoGenerationPanelStudioSettingsLabel" x:Name="StudioSettingsLabel" VerticalAlignment="Center" TextWrapping="Wrap" Text="镜头设置" Style="{StaticResource StudioSectionTitleStyle}" AutomationProperties.HeadingLevel="Level2"/>
-                        <Grid x:Name="StudioHeaderTools" Grid.Column="1" />
+                    <Grid>
+                        <TextBlock x:Uid="VideoGenerationPanelStudioSettingsLabel" x:Name="StudioSettingsLabel" Text="镜头设置" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="VideoStudioPreviewStatus" HorizontalAlignment="Right" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
                     </Grid>
-                    <Grid x:Name="StudioModeRow" />
-                    <Grid x:Name="StudioModeChoice" Padding="3" Background="{StaticResource ChoiceTrackBrush}" CornerRadius="11" ColumnSpacing="4">
+                    <Grid Padding="3" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="11" ColumnSpacing="4">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <Button x:Uid="VideoGenerationPanelVideoStudioTextModeButton" x:Name="VideoStudioTextModeButton" Padding="6,0" ContentTemplate="{StaticResource TextModeLabelTemplate}" HorizontalAlignment="Stretch" Content="文生视频" Click="VideoStudioTextModeButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" AutomationProperties.AutomationId="VideoStudioTextMode" AutomationProperties.Name="文生视频" />
-                        <Button x:Uid="VideoGenerationPanelVideoStudioImageModeButton" x:Name="VideoStudioImageModeButton" Padding="6,0" ContentTemplate="{StaticResource ImageModeLabelTemplate}" Grid.Column="1" HorizontalAlignment="Stretch" Content="图生视频" Click="VideoStudioImageModeButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" AutomationProperties.AutomationId="VideoStudioImageMode" AutomationProperties.Name="图生视频" />
+                        <Button x:Uid="VideoGenerationPanelVideoStudioTextModeButton" x:Name="VideoStudioTextModeButton" HorizontalAlignment="Stretch" Content="文生视频" Click="VideoStudioTextModeButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" AutomationProperties.AutomationId="VideoStudioTextMode" AutomationProperties.Name="文生视频" />
+                        <Button x:Uid="VideoGenerationPanelVideoStudioImageModeButton" x:Name="VideoStudioImageModeButton" Grid.Column="1" HorizontalAlignment="Stretch" Content="图生视频" Click="VideoStudioImageModeButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" AutomationProperties.AutomationId="VideoStudioImageMode" AutomationProperties.Name="图生视频" />
                     </Grid>
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock x:Uid="VideoGenerationPanelStudioDescriptionLabel" x:Name="StudioDescriptionLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="画面描述" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" Foreground="{StaticResource TextSecondaryBrush}" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
-                            <Button x:Uid="VideoGenerationPanelStudioTemplate" x:Name="StudioTemplate" Padding="6,0" HorizontalAlignment="Right" Content="＋  插入模板" AutomationProperties.AutomationId="StudioInsertTemplate" Click="InsertVideoPromptTemplateButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
+                    <Grid>
+                        <TextBlock x:Uid="VideoGenerationPanelStudioDescriptionLabel" x:Name="StudioDescriptionLabel" VerticalAlignment="Center" Text="画面描述" Style="{StaticResource ComposerHintTextStyle}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+                            <Button x:Uid="VideoGenerationPanelStudioTemplate" x:Name="StudioTemplate" HorizontalAlignment="Right" Content="＋  插入模板" AutomationProperties.AutomationId="StudioInsertTemplate" Click="InsertVideoPromptTemplateButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
                             <Button x:Uid="VideoGenerationPanelStudioExpandPrompt" x:Name="StudioExpandPrompt" AutomationProperties.AutomationId="StudioExpandPrompt" AutomationProperties.Name="展开视频提示词" Click="ExpandVideoInputButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
                                 <FontIcon Glyph="&#xE740;" FontSize="13"/>
                             </Button>
@@ -507,28 +606,22 @@
 
                 </Grid>
 
-                <Grid x:Name="VideoStudioQuickSettings" Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="8" Visibility="Collapsed">
-                    <TextBlock x:Uid="VideoGenerationPanelStudioAspectLabel" x:Name="StudioAspectLabel" VerticalAlignment="Center" Text="画面比例" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" Foreground="{StaticResource TextSecondaryBrush}"/>
-                    <Grid x:Name="StudioAspectGroup" Grid.Column="1" ColumnSpacing="4" CornerRadius="11" Background="{StaticResource ChoiceTrackBrush}" Padding="3">
+                <StackPanel x:Name="VideoStudioQuickSettings" Grid.Row="2" Grid.ColumnSpan="2" Spacing="7" Visibility="Collapsed">
+                    <TextBlock x:Uid="VideoGenerationPanelStudioAspectLabel" x:Name="StudioAspectLabel" Text="画面比例" Style="{StaticResource ComposerHintTextStyle}"/>
+                    <Grid x:Name="StudioAspectGroup" ColumnSpacing="4" CornerRadius="11" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="3">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" HorizontalAlignment="Stretch" Content="16:9" Tag="landscape" Click="VideoAspectButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioLandscape" AutomationProperties.AutomationId="VideoStudioLandscape" AutomationProperties.Name="横屏画幅 16 比 9" Padding="3,0" />
-                        <Button Grid.Column="1" HorizontalAlignment="Stretch" Content="1:1" Tag="square" Click="VideoAspectButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioSquare" AutomationProperties.AutomationId="VideoStudioSquare" AutomationProperties.Name="方形画幅 1 比 1" Padding="3,0" />
-                        <Button Grid.Column="2" HorizontalAlignment="Stretch" Content="9:16" Tag="portrait" Click="VideoAspectButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioPortrait" AutomationProperties.AutomationId="VideoStudioPortrait" AutomationProperties.Name="竖屏画幅 9 比 16" Padding="3,0" />
+                        <Button Grid.Column="0" HorizontalAlignment="Stretch" Content="16:9" Tag="landscape" Click="VideoAspectButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioLandscape" AutomationProperties.AutomationId="VideoStudioLandscape" AutomationProperties.Name="横屏画幅 16 比 9" />
+                        <Button Grid.Column="1" HorizontalAlignment="Stretch" Content="1:1" Tag="square" Click="VideoAspectButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioSquare" AutomationProperties.AutomationId="VideoStudioSquare" AutomationProperties.Name="方形画幅 1 比 1" />
+                        <Button Grid.Column="2" HorizontalAlignment="Stretch" Content="9:16" Tag="portrait" Click="VideoAspectButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioPortrait" AutomationProperties.AutomationId="VideoStudioPortrait" AutomationProperties.Name="竖屏画幅 9 比 16" />
                     </Grid>
-                    <TextBlock x:Uid="VideoGenerationPanelStudioDurationLabel" x:Name="StudioDurationLabel" VerticalAlignment="Center" Grid.Row="1" Text="时长" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" Foreground="{StaticResource TextSecondaryBrush}"/>
-                    <Grid x:Name="StudioDurationGroup" Grid.Column="1" Grid.Row="1" ColumnSpacing="4" CornerRadius="11" Background="{StaticResource ChoiceTrackBrush}" Padding="3">
+                    <TextBlock x:Uid="VideoGenerationPanelStudioDurationLabel" x:Name="StudioDurationLabel" Text="时长" Style="{StaticResource ComposerHintTextStyle}"/>
+                    <Grid x:Name="StudioDurationGroup" ColumnSpacing="4" CornerRadius="11" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="3">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <Button Grid.Column="0" HorizontalAlignment="Stretch" Content="5 秒" Tag="5" Click="VideoDurationQuickButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioDuration5" AutomationProperties.AutomationId="VideoStudioDuration5" AutomationProperties.Name="视频时长 5 秒" />
                         <Button Grid.Column="1" HorizontalAlignment="Stretch" Content="10 秒" Tag="10" Click="VideoDurationQuickButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioDuration10" AutomationProperties.AutomationId="VideoStudioDuration10" AutomationProperties.Name="视频时长 10 秒" />
                         <Button Grid.Column="2" HorizontalAlignment="Stretch" Content="15 秒" Tag="15" Click="VideoDurationQuickButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" x:Uid="VideoGenerationPanelVideoStudioDuration15" AutomationProperties.AutomationId="VideoStudioDuration15" AutomationProperties.Name="视频时长 15 秒" />
                     </Grid>
-                </Grid>
-                <Grid x:Name="StudioCompactChoices" Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8" Visibility="Collapsed">
-                    <TextBlock x:Name="CompactAspectLabel" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
-                    <ComboBox x:Name="NextAspect" Grid.Column="1" AutomationProperties.AutomationId="NextAspect" SelectionChanged="NextAspect_SelectionChanged" MinWidth="0" HorizontalAlignment="Stretch" />
-                    <TextBlock x:Name="CompactDurationLabel" Grid.Column="2" Style="{StaticResource ComposerMetaTextStyle}" VerticalAlignment="Center" />
-                    <ComboBox x:Name="NextDuration" Grid.Column="3" AutomationProperties.AutomationId="NextDuration" SelectionChanged="NextDuration_SelectionChanged" MinWidth="0" HorizontalAlignment="Stretch" />
-                </Grid>
+                </StackPanel>
                 <Grid x:Name="VideoActionRow" Grid.Row="3" Grid.ColumnSpan="2" ColumnSpacing="12" RowSpacing="6" MinHeight="{StaticResource WorkspaceComposerBodyMinHeight}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -542,7 +635,6 @@
                             <ColumnDefinition Width="*" MaxWidth="132" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Grid x:Name="StudioInlineMode">
                         <ComboBox x:Uid="VideoGenerationPanelVideoConditioningModeBox"
                             x:Name="VideoConditioningModeBox"
                             AutomationProperties.AutomationId="VideoConditioningMode"
@@ -552,7 +644,6 @@
                             VerticalAlignment="Center"
                             SelectionChanged="VideoConditioningModeBox_SelectionChanged"
                             ToolTipService.ToolTip="文生 / 首帧 / 首尾帧 / 尾帧 / 参考图 / 参考视频 / 参考音频。数量上限在设置里调整。" />
-                        </Grid>
                         <StackPanel x:Name="VideoInlineActions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                             <Button x:Uid="VideoGenerationPanelVideoJobParametersToggle" x:Name="VideoJobParametersToggle" AutomationProperties.AutomationId="VideoJobParametersExpander" AutomationProperties.Name="展开本次生成参数" MinHeight="32" Padding="8,0" Click="VideoJobParametersToggle_Click" Style="{StaticResource QuietToolbarButtonStyle}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -572,6 +663,9 @@
                                 Style="{StaticResource ToolbarButtonStyle}"
                                 Visibility="Collapsed"
                                 VerticalAlignment="Center" />
+                            <Button x:Name="VideoWorkflowsButton" AutomationProperties.AutomationId="VideoWorkflowsButton"
+                                    MinHeight="32" Padding="8,2" VerticalAlignment="Center"
+                                    Click="VideoWorkflowsButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
                             <Button x:Uid="VideoGenerationPanelExpandVideoInputButton" x:Name="ExpandVideoInputButton" AutomationProperties.AutomationId="ExpandVideoInputButton" AutomationProperties.Name="展开视频提示词" Content="展开" Click="ExpandVideoInputButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" Padding="7,0">
                                 <Button.ContentTemplate>
                                     <DataTemplate>
@@ -582,25 +676,35 @@
                                     </DataTemplate>
                                 </Button.ContentTemplate>
                             </Button>
-                            <Button x:Uid="VideoGenerationPanelVideoComposerMoreButton" x:Name="VideoComposerMoreButton" AutomationProperties.AutomationId="VideoComposerMoreButton" AutomationProperties.Name="更多视频输入操作" Style="{StaticResource QuietToolbarButtonStyle}" MinWidth="32" Padding="6,0" Visibility="Collapsed">
-                                <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock x:Name="StudioToolsLabel" VerticalAlignment="Center" /><FontIcon x:Name="StudioToolsGlyph" Glyph="&#xE70D;" FontSize="12" /></StackPanel>
+                            <Button x:Uid="VideoGenerationPanelVideoComposerInfoButton" x:Name="VideoComposerInfoButton" AutomationProperties.AutomationId="VideoComposerInfoButton" AutomationProperties.Name="视频提示词说明和快捷键" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
+                                <FontIcon Glyph="&#xE946;" FontSize="14" />
                                 <Button.Flyout>
-                                    <Flyout Placement="Bottom">
+                                    <Flyout Placement="Top">
+                                        <StackPanel Spacing="8">
+                                            <TextBlock x:Uid="VideoGenerationPanelVideoSendKeyHint" x:Name="VideoSendKeyHint" Text="Enter 生成　　Shift+Enter 换行" Style="{StaticResource ComposerMetaTextStyle}" />
+                                            <TextBlock x:Uid="VideoGenerationPanelTextBlockBrowseInputHistory" Text="↑ / ↓ 查看输入历史" Style="{StaticResource ComposerMetaTextStyle}" />
+                                            <TextBlock x:Uid="VideoGenerationPanelVideoMentionHintText" x:Name="VideoMentionHintText" Text="输入 @ 插入参考标签；插入模板后在前缀后填写，提交时并进对应字段" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button x:Uid="VideoGenerationPanelVideoComposerMoreButton" x:Name="VideoComposerMoreButton" AutomationProperties.AutomationId="VideoComposerMoreButton" AutomationProperties.Name="更多视频输入操作" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0" Visibility="Collapsed">
+                                <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                <Button.Flyout>
+                                    <Flyout Placement="Top">
                                         <StackPanel x:Name="VideoOverflowActions" Spacing="8">
-                                <Grid x:Name="StudioModeMenu" MinWidth="208" />
-                            <Button x:Name="VideoWorkflowsButton" AutomationProperties.AutomationId="VideoWorkflowsButton"
-                                    MinHeight="32" Padding="8,2" VerticalAlignment="Center"
-                                    Click="VideoWorkflowsButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
+                                    <Button x:Uid="VideoGenerationPanelStudioClearAction" x:Name="StudioClearAction" Visibility="Collapsed" AutomationProperties.AutomationId="StudioClearVideoSession" Content="清空当前会话" Click="ClearVideoSessionButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
+                                            <Button x:Uid="VideoGenerationPanelButtonExpandVideoPrompt" x:Name="StudioOverflowExpand" Content="展开视频提示词" Click="ExpandVideoInputButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                                             <TextBlock x:Uid="VideoGenerationPanelVideoMoreSendKeyHint" x:Name="VideoMoreSendKeyHint" Text="Enter 生成　　Shift+Enter 换行" Style="{StaticResource ComposerMetaTextStyle}" />
                                             <TextBlock x:Uid="VideoGenerationPanelTextBlockBrowseInputHistory2" Text="↑ / ↓ 查看输入历史" Style="{StaticResource ComposerMetaTextStyle}" />
-                                            <TextBlock x:Uid="VideoGenerationPanelStudioMentionHelp" x:Name="StudioMentionHelp" Text="输入 @ 引用素材。套用模板后，在各项名称后填写内容。" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" MaxWidth="260" />
+                                            <TextBlock x:Uid="VideoGenerationPanelTextBlockTypeToInsertAReferenceTag" Text="输入 @ 插入参考标签；插入模板后在前缀后填写，提交时并进对应字段" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" MaxWidth="260" />
                                         </StackPanel>
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
                     </Grid>
-                    <Button x:Uid="VideoGenerationPanelStartVideoButton" x:Name="StartVideoButton" CornerRadius="12" Grid.Column="1" AutomationProperties.AutomationId="StartVideoButton" AutomationProperties.Name="生成视频" Content="生成视频" Click="StartVideoButton_Click" Style="{StaticResource WorkspacePrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Right" VerticalAlignment="Center" ContentTemplate="{StaticResource VideoActionLabelTemplate}" />
+                    <Button x:Uid="VideoGenerationPanelStartVideoButton" x:Name="StartVideoButton" Grid.Column="1" AutomationProperties.AutomationId="StartVideoButton" AutomationProperties.Name="生成视频" Content="生成视频" Click="StartVideoButton_Click" Style="{StaticResource WorkspacePrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Right" VerticalAlignment="Center" />
 
                 </Grid>
             </Grid>
@@ -616,130 +720,18 @@
                     <Button x:Uid="VideoGenerationPanelCancelVideoButton" x:Name="CancelVideoButton" AutomationProperties.AutomationId="CancelVideoButton" AutomationProperties.Name="取消视频生成" Content="取消" Click="CancelVideoButton_Click" IsEnabled="False" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Uid="VideoGenerationPanelVideoMoreButton" x:Name="VideoMoreButton" AutomationProperties.AutomationId="VideoMoreButton" AutomationProperties.Name="视频操作" Content="视频操作" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="清空当前窗口">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="Top">
+                                <MenuFlyoutItem x:Uid="VideoGenerationPanelClearVideoSessionButton" AutomationProperties.AutomationId="ClearVideoSessionButton" Text="清空当前会话" Click="ClearVideoSessionButton_Click" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
         </local:WorkspaceSurface>
-        <Grid x:Name="StudioDraftStrip" Grid.Row="2" Grid.ColumnSpan="2" ColumnSpacing="14" ColumnDefinitions="Auto,*,Auto,Auto" Visibility="Collapsed"
-              Padding="10,9" Margin="0,9,0,0" CornerRadius="12" Background="{StaticResource SurfaceBrush}" MaxWidth="840">
-            <TextBlock x:Name="NextDraftTitle" VerticalAlignment="Center" Style="{StaticResource ComposerHintTextStyle}" FontWeight="SemiBold" />
-            <TextBlock x:Name="NextDraftText" Grid.Column="1" AutomationProperties.AutomationId="NextDraftText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Style="{StaticResource ComposerMetaTextStyle}" />
-            <TextBlock x:Name="NextDraftSettings" Grid.Column="2" AutomationProperties.AutomationId="NextDraftSettings" VerticalAlignment="Center" Style="{StaticResource ComposerMetaTextStyle}" />
-            <Button x:Name="VideoEditDraft" AutomationProperties.AutomationId="VideoEditDraft" Grid.Column="3" Click="VideoEditDraft_Click" Style="{StaticResource QuietToolbarButtonStyle}">
-                <StackPanel Orientation="Horizontal" Spacing="7"><TextBlock x:Name="EditDraftLabel" VerticalAlignment="Center" FontWeight="SemiBold" /><FontIcon Glyph="&#xE76C;" FontSize="12" /></StackPanel>
-            </Button>
-        </Grid>
-            <Border x:Uid="VideoGenerationPanelVideoJobParametersDetails" x:Name="VideoJobParametersDetails" Grid.Row="0" Grid.Column="1" Visibility="Collapsed"
-                    AutomationProperties.AutomationId="VideoJobParametersPane"
-                    AutomationProperties.Name="本次生成参数" KeyDown="VideoJobParametersPane_KeyDown"
-                    HorizontalAlignment="Stretch" Padding="16"
-                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource ReadingEdgeBrush}"
-                    BorderThickness="1" CornerRadius="16">
-                <Grid RowSpacing="10" RowDefinitions="Auto,*,Auto">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Spacing="3">
-                            <TextBlock x:Uid="VideoGenerationPanelParameterPageTitle" x:Name="ParameterPageTitle" Text="生成参数" Style="{StaticResource StudioSectionTitleStyle}" />
-                            <TextBlock x:Uid="VideoGenerationPanelParameterPageHint" x:Name="ParameterPageHint" Text="更改随当前草稿保留" TextWrapping="Wrap" Style="{StaticResource CaptionTextStyle}" />
-                        </StackPanel>
-                    </Grid>
-                    <ScrollViewer x:Uid="VideoGenerationPanelVideoJobParametersScroller" x:Name="VideoJobParametersScroller" Grid.Row="1"
-                                  AutomationProperties.AutomationId="VideoJobParametersScroller"
-                                  AutomationProperties.Name="本次生成参数字段" HorizontalScrollMode="Disabled"
-                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <Grid ColumnSpacing="10" RowSpacing="10" Padding="0,0,12,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="8">
-                                <ComboBox x:Uid="VideoGenerationPanelVideoGenerationPresetPicker" x:Name="VideoGenerationPresetPicker" AutomationProperties.AutomationId="VideoGenerationPresetPicker" AutomationProperties.Name="视频参数预设" SelectionChanged="VideoGenerationPresetPicker_SelectionChanged" MinWidth="0" HorizontalAlignment="Stretch" PlaceholderText="选择参数预设" />
-                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
-                                    <Button x:Uid="VideoGenerationPanelSaveVideoGenerationPresetButton" Content="保存为预设" Click="SaveVideoGenerationPresetButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="SaveVideoGenerationPresetButton" AutomationProperties.Name="保存当前视频参数为预设" />
-                                    <Button x:Uid="VideoGenerationPanelDeleteVideoGenerationPresetButton" x:Name="DeleteVideoGenerationPresetButton" Content="删除" Click="DeleteVideoGenerationPresetButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="DeleteVideoGenerationPresetButton" AutomationProperties.Name="删除所选视频参数预设" />
-                                </local:ChipWrapPanel>
-                                <StackPanel x:Uid="VideoGenerationPanelVideoAspectCards" x:Name="VideoAspectCards" Orientation="Horizontal" Spacing="6"
-                                            AutomationProperties.AutomationId="VideoAspectCards"
-                                            AutomationProperties.Name="画幅选择">
-                                    <Button x:Uid="VideoGenerationPanelVideoAspectLandscapeButton" x:Name="VideoAspectLandscapeButton" AutomationProperties.AutomationId="VideoAspectLandscape"
-                                            Content="横屏" Click="VideoAspectButton_Click" Tag="landscape"
-                                            Style="{StaticResource ToolbarButtonStyle}" />
-                                    <Button x:Uid="VideoGenerationPanelVideoAspectPortraitButton" x:Name="VideoAspectPortraitButton" AutomationProperties.AutomationId="VideoAspectPortrait"
-                                            Content="竖屏" Click="VideoAspectButton_Click" Tag="portrait"
-                                            Style="{StaticResource ToolbarButtonStyle}" />
-                                    <Button x:Uid="VideoGenerationPanelVideoAspectSquareButton" x:Name="VideoAspectSquareButton" AutomationProperties.AutomationId="VideoAspectSquare"
-                                            Content="方形" Click="VideoAspectButton_Click" Tag="square"
-                                            Style="{StaticResource ToolbarButtonStyle}" />
-                                    <TextBlock x:Name="VideoAspectSummaryText" AutomationProperties.AutomationId="VideoAspectSummary"
-                                               Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobWidthBox" x:Name="VideoJobWidthBox" Grid.Row="1" AutomationProperties.AutomationId="VideoJobWidthSetting" AutomationProperties.Name="视频宽度" Header="宽度" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
-                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobHeightBox" x:Name="VideoJobHeightBox" Grid.Row="1" Grid.Column="1" AutomationProperties.AutomationId="VideoJobHeightSetting" AutomationProperties.Name="视频高度" Header="高度" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
-                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobDurationBox" x:Name="VideoJobDurationBox" Grid.Row="2" AutomationProperties.AutomationId="VideoJobDurationSetting" AutomationProperties.Name="视频时长" Header="时长（秒）" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
-                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobStepsBox" x:Name="VideoJobStepsBox" Grid.Row="2" Grid.Column="1" AutomationProperties.AutomationId="VideoJobStepsSetting" AutomationProperties.Name="视频步数" Header="步数" Style="{StaticResource ComposerParameterNumberBoxStyle}" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
-                            <local:ChipWrapPanel Grid.Row="3" Grid.ColumnSpan="2" HorizontalSpacing="8" VerticalSpacing="6">
-                                <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobSeedBox" x:Name="VideoJobSeedBox" Width="232" AutomationProperties.AutomationId="VideoJobSeedSetting" AutomationProperties.Name="视频固定种子" Header="固定种子" Style="{StaticResource ComposerParameterNumberBoxStyle}" Minimum="0" Maximum="2147483647" SmallChange="1" SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" ValueChanged="VideoJobParameter_ValueChanged" />
-                                <ToggleSwitch x:Uid="VideoGenerationPanelVideoJobRandomSeedToggle" x:Name="VideoJobRandomSeedToggle" MinWidth="0" AutomationProperties.AutomationId="VideoJobRandomSeedSetting" Header="随机种子" OnContent="开启" OffContent="关闭" Toggled="VideoJobRandomSeedToggle_Toggled" />
-                            </local:ChipWrapPanel>
-                            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                                <ToggleSwitch x:Uid="VideoGenerationPanelVideoJobExtremeRealismLoraToggle" x:Name="VideoJobExtremeRealismLoraToggle" MinWidth="0"
-                                              AutomationProperties.AutomationId="VideoJobExtremeRealismLoraSetting"
-                                              AutomationProperties.Name="启用 LoRA"
-                                              Header="LoRA"
-                                              OnContent="开启" OffContent="关闭"
-                                              Toggled="VideoJobExtremeRealismLoraToggle_Toggled" />
-                                <Button x:Uid="VideoLoraEdit" x:Name="VideoLoraEdit" Grid.Column="1" MinWidth="28" Padding="5"
-                                        Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center"
-                                        AutomationProperties.AutomationId="VideoLoraEdit" AutomationProperties.Name="选择 LoRA 或编辑显示名称"
-                                        ToolTipService.ToolTip="选择 LoRA 或编辑显示名称" Click="VideoLoraEdit_Click">
-                                    <FontIcon Glyph="&#xE70F;" FontSize="14" />
-                                </Button>
-                            </Grid>
-                            <NumberBox FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" x:Uid="VideoGenerationPanelVideoJobExtremeRealismLoraStrengthBox" x:Name="VideoJobExtremeRealismLoraStrengthBox" Grid.Row="4" Grid.Column="1"
-                                       AutomationProperties.AutomationId="VideoJobExtremeRealismLoraStrengthSetting"
-                                       AutomationProperties.Name="LoRA 强度"
-                                       Header="强度"
-                                       Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1"
-                                       Style="{StaticResource ComposerParameterNumberBoxStyle}"
-                                       SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten"
-                                       ValueChanged="VideoJobExtremeRealismLoraStrengthBox_ValueChanged" />
-                            <StackPanel Grid.Row="5" Grid.ColumnSpan="2" Spacing="8">
-                                <StackPanel x:Name="VideoLoraEditor" Visibility="Collapsed" Spacing="8">
-                                    <ComboBox x:Name="VideoLoraFiles" x:Uid="VideoLoraFiles" AutomationProperties.AutomationId="VideoLoraFiles"
-                                              Header="本地 LoRA" AutomationProperties.Name="本地 LoRA" HorizontalAlignment="Stretch"
-                                              MinWidth="0" SelectionChanged="VideoLoraFiles_SelectionChanged" />
-                                    <TextBlock x:Name="VideoLoraPath" AutomationProperties.AutomationId="VideoLoraPath" TextWrapping="Wrap"
-                                               IsTextSelectionEnabled="True" Style="{StaticResource CaptionTextStyle}" />
-                                    <TextBox x:Name="VideoLoraAlias" x:Uid="VideoLoraAlias" AutomationProperties.AutomationId="VideoLoraAlias"
-                                             AutomationProperties.Name="LoRA 显示名称" Header="显示名称" MaxLength="80" />
-                                    <TextBlock x:Name="VideoLoraFeedback" AutomationProperties.AutomationId="VideoLoraFeedback"
-                                               Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
-                                    <local:ChipWrapPanel HorizontalSpacing="6" VerticalSpacing="6">
-                                        <Button x:Name="VideoLoraSave" x:Uid="VideoLoraSave" AutomationProperties.AutomationId="VideoLoraSave"
-                                                Content="保存" Click="VideoLoraSave_Click" Style="{StaticResource VideoPrimaryButtonStyle}" />
-                                        <Button x:Name="VideoLoraAuto" x:Uid="VideoLoraAuto" AutomationProperties.AutomationId="VideoLoraAuto"
-                                                Content="恢复自动" Click="VideoLoraAuto_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                                        <Button x:Uid="VideoLoraCancel" AutomationProperties.AutomationId="VideoLoraCancel"
-                                                Content="取消" Click="VideoLoraCancel_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                                    </local:ChipWrapPanel>
-                                </StackPanel>
-                            </StackPanel>
-                        </Grid>
-                    </ScrollViewer>
-                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Padding="0,8,0,0" BorderBrush="{StaticResource WorkspaceRuleBrush}" BorderThickness="0,1,0,0">
-                                <Button x:Uid="VideoGenerationPanelResetVideoJobParametersButton" x:Name="ResetVideoJobParametersButton" AutomationProperties.AutomationId="ResetVideoJobParametersButton" AutomationProperties.Name="恢复本次参数为全局默认值" Content="恢复默认值" HorizontalAlignment="Left" Click="ResetVideoJobParametersButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
-                        <Button x:Uid="VideoGenerationPanelCloseVideoJobParametersButton" x:Name="CloseVideoJobParametersButton" Grid.Column="1" Content="返回草稿"
-                                AutomationProperties.AutomationId="CloseVideoJobParametersButton" AutomationProperties.Name="返回草稿"
-                                Click="CloseVideoJobParametersButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                    </Grid>
-                </Grid>
-            </Border>
         <Grid x:Name="VideoWorkflowOverlay" Grid.RowSpan="5" Grid.ColumnSpan="2" Visibility="Collapsed"
-              Background="{StaticResource ModalScrimBrush}" Tapped="WorkflowBackdrop_Tapped" KeyDown="VideoWorkflowOverlay_KeyDown">
-            <Border x:Name="WorkflowCard" Margin="18" MaxWidth="880" MaxHeight="690" Padding="8" CornerRadius="16"
-                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-            <Grid>
+              Background="{StaticResource SurfaceBrush}" KeyDown="VideoWorkflowOverlay_KeyDown">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -747,9 +739,8 @@
             </Grid.RowDefinitions>
             <Grid Padding="12,6" ColumnSpacing="10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock x:Name="WorkflowTitle" Margin="0,0,65,0" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"
+                <TextBlock x:Name="WorkflowTitle" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"
                            FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                <local:FloatingPanel PositionKey="workflow" />
                 <Button Grid.Column="1" x:Name="WorkflowClose" AutomationProperties.AutomationId="WorkflowClose"
                         Click="WorkflowClose_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
             </Grid>
@@ -815,8 +806,6 @@
                 <Button Grid.Column="2" x:Name="WorkflowReadGraph" AutomationProperties.AutomationId="WorkflowReadGraph"
                         Click="WorkflowReadGraph_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
             </Grid>
-            </Grid>
-            </Border>
         </Grid>
     </Grid>
 </UserControl>

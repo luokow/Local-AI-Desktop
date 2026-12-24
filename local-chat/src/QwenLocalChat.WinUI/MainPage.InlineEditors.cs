@@ -27,20 +27,20 @@ public sealed partial class MainPage
         }
     }
 
-    private Flyout WorkspaceTools(StackPanel tools, string title, string key)
+    private Flyout WorkspaceTools(StackPanel tools)
     {
         tools.RequestedTheme = ActualTheme;
         tools.Width = Math.Clamp(ActualWidth - 128, 212, 330);
         return new Flyout
         {
             Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
-            Content = FloatingPanel.WithHeader(new ScrollViewer
+            Content = new ScrollViewer
             {
                 Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
                 MaxHeight = Math.Clamp(ActualHeight - 260, 196, 420), Content = tools,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            }, title, key)
+            }
         };
     }
 
@@ -85,7 +85,7 @@ public sealed partial class MainPage
         notice.Visibility = Visibility.Collapsed;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { save, cancel } };
         var tools = new StackPanel { Spacing = 9, Children = { buttons, notice, title, caption, artwork, placement, opacity, extra } };
-        var popup = WorkspaceTools(tools, UiLanguage.Pick("编辑本页首页", "Edit this home page"), "home");
+        var popup = WorkspaceTools(tools);
         var preview = original;
         bool valid = true;
         bool resetting = false;
@@ -164,7 +164,7 @@ public sealed partial class MainPage
     {
         var opening = _reading;
         var tools = new StackPanel { Spacing = 7 };
-        var popup = WorkspaceTools(tools, UiLanguage.Pick("阅读与排版", "Reading layout"), "reading");
+        var popup = WorkspaceTools(tools);
         popup.Placement = FlyoutPlacementMode.TopEdgeAlignedRight;
         Slider Scale(string id, string label, int lo, int hi, int value, string suffix = "")
         {

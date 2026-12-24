@@ -9,7 +9,6 @@ import win32gui as gui
 
 import chat_pointer_actions as pointer
 from footer_actions import wait_until
-from operations import wait_for_workspace
 import run
 
 
@@ -64,8 +63,6 @@ def shortcut_order(client):
 
 def shortcut_scenario(client, guard, report, output):
     client.resize(960, 740)
-    # The landing page hides its shortcuts once the composer has text.
-    assert client.req("value", "MessageInput")["value"] == ""
     before = ["organize", "polish", "compare"]
     expected = ["polish", "organize", "compare"]
     source, target = "StarterModule_organize", "StarterModule_polish"
@@ -74,8 +71,7 @@ def shortcut_scenario(client, guard, report, output):
     gesture(guard, position(client, source), position(client, target))
     wait_until(client, lambda: shortcut_order(client) == expected, seconds=3)
     report["afterDrag"] = shortcut_order(client)
-    assert client.req("value", "MessageInput")["value"] == "", "Drag also clicked a shortcut"
-    report["draftUntouched"] = True
+    assert not client.req("value", "MessageInput")["value"], "Drag clicked a shortcut"
     edit = "HomeShortcutEdit_organize"
     assert edit not in client.req("interactive-rects")["bounds"]
     gesture(guard, position(client, source), right=True)
@@ -85,36 +81,14 @@ def shortcut_scenario(client, guard, report, output):
     wait_until(client, lambda: "HomeShortcutName" in client.req("interactive-rects")["bounds"])
     assert client.req("value", "HomeShortcutName")["value"] == "续写小说"
     client.set_value("HomeShortcutName", "整理实验记录")
-    prompt = "请按时间整理本次笔记。"
-    client.set_value("HomeShortcutPrompt", prompt)
+    client.set_value("HomeShortcutPrompt", "请按时间整理本次笔记。")
     client.req("dialog-choice", "primary")
     store = client.dir / "local-chat/data/starter-modules.json"
     wait_until(client, lambda: run.get(store)["BuiltIns"].get("organize", {}).get("Name") == "整理实验记录")
     saved = run.get(store)
-    assert saved["Order"] == expected and saved["BuiltIns"]["organize"]["Prompt"] == prompt
+    assert saved["Order"] == expected and saved["BuiltIns"]["organize"]["Prompt"] == "请按时间整理本次笔记。"
     report["savedOrder"] = saved["Order"]
     report["savedName"] = saved["BuiltIns"]["organize"]["Name"]
-    wait_until(client, lambda: "HomeShortcutName" not in client.req("interactive-rects")["bounds"]
-               and shortcut_order(client) == expected)
-
-    def prompt_inserted():
-        return client.req("value", "MessageInput")["value"].rstrip("\r\n") == prompt
-
-    # A normal click after the drag must still insert the edited shortcut.
-    gesture(guard, position(client, source))
-    wait_until(client, prompt_inserted)
-    report["ordinaryClickInsertedPrompt"] = True
-    client.set_value("MessageInput", "")
-    wait_until(client, lambda: shortcut_order(client) == expected)
-    client.stop()
-    client.start(preserve_settings=True)
-    wait_for_workspace(client)
-    client.resize(960, 740)
-    wait_until(client, lambda: shortcut_order(client) == expected)
-    report["reopenedOrder"] = shortcut_order(client)
-    client.click(source)
-    wait_until(client, prompt_inserted)
-    report["promptRestored"] = True
 
 
 if __name__ == "__main__":

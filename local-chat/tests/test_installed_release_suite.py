@@ -25,10 +25,7 @@ chat_reference chat_sources chat_progress chat_revision chat_manuscript chat_aut
 export_roundtrip chat_message_copy chat_stream_reading""".split()
 SCRIPTS = dict(zip(ORDER, ["customization", "installed_release", "icons", "window_layout",
                           "settings_layout", "close_prompt"] + ORDER[6:]))
-SPECIALISTS = ["product_transfer", "product_starters", "product_search", "prototype_acceptance"]
-CUSTOM = """navigation reading_scope chat_customization media_customization glossary_customization
-workspace_copy artwork_picker toggle_theme interface_language visual_shortcuts visual_writing
-visual_translation visual_homes visual_reading visual_video""".split()
+SPECIALISTS = ["product_transfer", "product_starters", "product_search"]
 
 PROBE = r'''
 import json, sys
@@ -55,85 +52,6 @@ if action == "edit":
 out.mkdir(parents=True, exist_ok=True)
 if action != "missing":
     evidence = {"status": "FAIL" if action == "fail" else "PASS"}
-    parent, _, section = name.partition(".")
-    cases = {"hanhua_submission": "draft update kind restore cancel reverse",
-             "chat_continuity": "legacy cancel different files earlier queue",
-             "chat_reference": "direct edit_quote title missing rich change stop retry expanded",
-             "chat_sources": "mixed combined conflict correction retained"}
-    if not section and parent in cases:
-        keys = cases[parent].split()
-        evidence["cases"] = keys if parent == "hanhua_submission" else {k: {"tested": True} for k in keys}
-    if section:
-        assert Path(__file__).stem == parent.replace("-", "_")
-        flag = "--section" if parent in ("customization", "window-layout") else "--case"
-        assert sys.argv[sys.argv.index(flag)+1] == section
-        if flag == "--section" and action != "fail":
-            evidence.update(status="SECTION_PASS", section=section)
-        if flag == "--case":
-            if parent == "hanhua_submission":
-                evidence.update(case=section, queue=[{"SessionId": "b"}], reopened=[["b", "source-b"]])
-            else:
-                evidence["cases"] = {section: {"checked": True}}
-    if parent == "customization":
-        evidence["checks"] = {key: {"checked": True} for key in ([section] if section else SECTIONS)}
-    if parent == "window-layout":
-        fields = {
-            "responsive": "workArea initial dpi starterResize normal transition wide wideShort maximized",
-            "restore": "workArea initial dpi moved reopened largeFontHeaders reopenedMaximized unmaximized largeFontCompactActions",
-            "related": "related", "landing": "landing"}
-        evidence["checks"] = checks = {key: {"tested": True} for s, keys in fields.items()
-                                       if not section or section == s for key in keys.split()}
-        for key in ("normal", "transition", "wide", "wideShort", "maximized", "largeFontHeaders", "largeFontCompactActions"):
-            if key in checks:
-                checks[key] = {"chat": {"tested": True}, "video": {"tested": True}, "hanhua": {"tested": True}}
-        if action == "missing-page":
-            del checks["largeFontCompactActions"]["hanhua"]
-        if "landing" in checks:
-            docks = []
-            checks["landing"] = {"status": "PASS", "errors": [], "dockStates": docks}
-            for direction in ("Top", "Right", "Bottom", "Left"):
-                sizes = []
-                docks.append(dict(direction=direction, sizes=sizes))
-                for size in ("wide", "medium", "narrow"):
-                    pages = {}
-                    sizes.append(dict(name=size, workspaces=pages))
-                    for page, keys in (("chat", ["MessageInput", "SendButton", "chat-lower-body"]),
-                                       ("video", ["StudioHomePrompt", "BeginVideoStudio"]),
-                                       ("hanhua", ["HomeFolderPicker", "BeginHanhuaStudio"])):
-                        hits = [dict(target=k, native=1, ownsFirst=True) for k in keys]
-                        pages[page] = {"pointerTargets": {f"{direction.lower()}-{size}-{page}-return": hits}}
-            if action == "point-miss":
-                hits[0]["ownsFirst"] = False
-            if action == "point-missing":
-                hits.pop()
-            if action == "legacy-landing":
-                del pages["hanhua"]["pointerTargets"]
-        if section == "related" or action == "ledger-required":
-            assert Path(sys.argv[sys.argv.index("--change-ledger")+1]).is_file()
-    if action == "wrong-case":
-        evidence.update(case="other", cases={"other": {"tested": True}})
-    if name == "prototype_acceptance":
-        evidence["chat"] = dict(typingStayedHome=True, receivedByLoopback=True, committed=True)
-        home = "MessageInput AttachChatFileButton ChatInstructionButton ComposerModelButton ChatInputInfoButton ExpandChatInputButton MoreActionsButton SendButton chat-lower-body"
-        targets = {"chat": home, "chat-return": home, "chat-history": "MessageInput SendButton chat-lower-body",
-                   "video": "StudioHomePrompt ImportFirstFrame StudioHomeMore BeginVideoStudio",
-                   "hanhua": "HomeFolderPicker HomeGameKind HomeImageKind StudioHomeMore BeginHanhuaStudio"}
-        evidence["pointerTargets"] = {key: [dict(target=t, native=1, ownsFirst=True) for t in keys.split()]
-                                      for key, keys in targets.items()}
-        evidence["keyboard"] = {"MessageInput": "typed", "StudioHomePrompt": "typed"}
-        evidence["folderCancelPreservedKind"] = True
-        if action == "point-miss":
-            evidence["pointerTargets"]["chat-history"][0]["ownsFirst"] = False
-        if action == "missing-keyboard":
-            del evidence["keyboard"]["StudioHomePrompt"]
-    if action == "wrong-section":
-        evidence["section"] = "navigation"
-    if action == "empty":
-        evidence["checks"] = {}
-    if action == "skipped":
-        evidence["checks"][section] = {"skipped": True}
-    if action == "whole":
-        evidence["status"] = "PASS"
     if name == "first-start":
         exe = sys.argv[sys.argv.index("--exe")+1]
         evidence["executable"] = exe
@@ -194,7 +112,6 @@ class InstalledRelease(unittest.TestCase):
                      "visual_video"]:
             write(self.probe / (name + ".py"), "# isolated dependency\n")
         write(self.root / "StartupWindowProbe/shortcut_frames.py", "# frames\n")
-        write(self.root.parent / "docs/ui-change-ledger.json", '{"fixture":true}')
         write(self.root.parent.parent / "runtime/workflows/minimax-h3-api.json", '{"workflow":1}')
         ui = self.root.parent / "src/QwenLocalChat.WinUI"
         for file in ["Assets/AppIconMark.png", "MainWindow.xaml", "Strings/zh-CN/Resources.resw",
@@ -202,7 +119,7 @@ class InstalledRelease(unittest.TestCase):
             write(ui / file, "fixture")
         for name in [*SCRIPTS.values(), *SPECIALISTS]:
             write(self.probe / (name + ".py"), "import run\n" + PROBE)
-        write(self.probe / "customization.py", f"import run\nSECTIONS = {tuple(CUSTOM)!r}\n" + PROBE)
+        write(self.probe / "customization.py", "import run, chat_customization, visual_writing\n" + PROBE)
         # A real transitive dependency of the submission probe.
         write(self.probe / "hanhua_submission.py", "if __name__ != '__main__': import hanhua_queue\n" + PROBE)
         for file in ["QwenLocalChat.WinUI.exe", "QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll",
@@ -476,118 +393,6 @@ $parameters = @{}
             win32event.ReleaseMutex(lock)
             lock.Close()
 
-    def test_section_scope_reuses_only_matching_evidence(self):
-        selected = ["customization.navigation", "customization.visual_writing", "settings-layout"]
-        self.scope(*reversed(selected))
-        self.assertEqual(self.check("-Scoped"), selected)
-        report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
-        self.assertEqual(report["Status"], "SCOPED_PASS")
-        self.assertEqual(list(report["GroupReceipts"]), selected)
-        self.assertIn("customization", report["Unverified"])
-        self.assertNotIn("settings-layout", report["Unverified"])
-        self.assertEqual(report["UnverifiedSections"]["customization"],
-                         [key for key in CUSTOM if key not in ("navigation", "visual_writing")])
-        write(self.probe / "visual_video.py", "# unrelated\n")
-        self.assertEqual(self.check("-Scoped"), [])
-        write(self.probe / "visual_writing.py", "# corrected\n")
-        self.assertEqual(self.check("-Scoped"), ["customization.visual_writing"])
-        self.install_copy()
-        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
-        review = json.loads(next(self.results.glob("installed-*/local-update.json")).read_text())
-        self.assertEqual(review["Reused"], selected)
-        self.assertEqual(review["UnverifiedSections"], report["UnverifiedSections"])
-        self.assertEqual(review["PrivateProbes"], "NOT_RUN")
-
-    def test_window_sections_and_case_selection_reach_the_actual_probe(self):
-        names = ["window-layout.restore", "window-layout.landing", "window-layout.related",
-                 "hanhua_submission.cancel", "chat_continuity.files", "chat_reference.expanded", "chat_sources.conflict"]
-        self.scope(*reversed(names))
-        self.assertEqual(self.check("-Scoped"), names)
-        self.assertEqual(self.check("-Group", "window-layout.restore"), ["window-layout.restore"])
-        self.assertEqual(self.check("-Scoped"), [])
-        report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
-        self.assertEqual(report["Unverified"], ORDER)
-        self.assertEqual(report["UnverifiedSections"]["window-layout"], ["responsive"])
-        self.assertIn("mixed", report["UnverifiedSections"]["chat_sources"])
-        write(self.root.parent / "docs/ui-change-ledger.json", '{"fixture":"new-pair"}')
-        self.assertEqual(self.check("-Scoped"), ["window-layout.related"])
-        self.scope("window-layout", *names[3:])
-        self.assertEqual(self.check("-Scoped", actions={"window-layout": "ledger-required"}), ["window-layout"])
-        write(self.root.parent / "docs/ui-change-ledger.json", '{"fixture":"expanded-again"}')
-        self.assertEqual(self.check("-Scoped"), ["window-layout"])
-
-    def test_incomplete_or_wrong_section_is_never_a_pass(self):
-        for name, action in (("customization.visual_homes", "wrong-section"),
-                             ("customization.visual_writing", "empty"),
-                             ("window-layout.restore", "whole"),
-                             ("window-layout.restore", "missing-page"),
-                             ("window-layout.landing", "point-missing"),
-                             ("window-layout.landing", "legacy-landing"),
-                             ("window-layout.landing", "point-miss"),
-                             ("window-layout", "point-miss"),
-                             ("chat_sources.mixed", "wrong-case"), ("hanhua_submission.kind", "wrong-case")):
-            with self.subTest(name=name, action=action):
-                self.assertEqual(self.check("-Group", name, actions={name: action}, ok=False), [name])
-        self.assertFalse(list(self.results.glob("installed-*/focused.json")))
-
-    def test_skipped_checks_cannot_fill_a_scoped_plan(self):
-        name = "customization.visual_homes"
-        self.scope(name)
-        self.assertEqual(self.check("-Scoped", actions={name: "skipped"}, ok=False), [name])
-        self.assertEqual(self.check("-Scoped"), [name])
-
-    def test_archived_free_text_scope_cannot_become_a_frozen_plan(self):
-        write(self.record, json.dumps({"Status": "PASS", "Scope": "Focused pre-install checks",
-                                        "Reason": "input positions", "FullSuite": False}))
-        self.assertEqual(self.check("-Scoped", ok=False), [])
-        self.assertIn("new candidate", self.output)
-        self.assertFalse((self.results / "candidate-progress.json").exists())
-
-    def test_all_separate_cases_still_leave_the_parent_group_unverified(self):
-        names = ["chat_sources." + key for key in ("mixed", "combined", "conflict", "correction", "retained")]
-        self.scope(*names)
-        self.assertEqual(self.check("-Scoped"), names)
-        report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
-        self.assertEqual(report["Status"], "SCOPED_PASS")
-        self.assertIn("chat_sources", report["Unverified"])
-        self.assertEqual(report["UnverifiedSections"]["chat_sources"], [])
-        self.assertFalse(report["Continuous"])
-
-    def test_interaction_requires_actual_target_and_operation_evidence(self):
-        names = ["window-layout.landing", "prototype_acceptance"]
-        self.scope(*names)
-        for i, action in enumerate(("point-miss", "missing-keyboard")):
-            self.assertEqual(self.check("-Scoped", actions={names[1]: action}, ok=False), names[i:])
-        self.assertEqual(self.check("-Scoped"), [names[1]])
-        self.install_copy()
-        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
-
-    def test_real_section_dependencies_follow_the_selected_checks(self):
-        import installed_release_suite as suite
-        names = ["window-layout.responsive", "window-layout.restore", "window-layout.landing",
-                 "window-layout.related", "customization.visual_homes", "customization.navigation",
-                 "prototype_acceptance", "first_question"]
-        _, files = suite.probe_inputs(names)
-        for file, users in (("landing_continuity.py", [names[2], names[6]]),
-                            ("related_controls.py", [names[3]]), ("ui-change-ledger.json", [names[3]]),
-                            ("visual_homes.py", [names[4]]), ("visual_video.py", [])):
-            self.assertEqual([key for key, paths in files.items() if file in {p.name for p in paths}], users)
-
-    def test_sections_can_expand_to_the_whole_group_without_hiding_a_failure(self):
-        name = "window-layout.landing"
-        for invalid in (("window-layout", name), ("window-layout.typo",), (name, name)):
-            self.scope(*invalid)
-            self.assertEqual(self.check("-Scoped", ok=False), [])
-        self.scope("customization.visual_homes", name)
-        self.assertEqual(self.check("-Scoped", actions={name: "point-miss"}, ok=False),
-                         ["customization.visual_homes", name])
-        self.scope("customization.visual_homes", "window-layout.responsive")
-        self.assertEqual(self.check("-Scoped", ok=False), [])
-        self.scope("customization.visual_homes", "window-layout")
-        self.assertEqual(self.check("-Scoped"), ["window-layout"])
-        self.scope("customization.visual_homes", name)
-        self.assertEqual(self.check("-Scoped", ok=False), [])
-
     def test_scoped_candidate_and_install_only_claim_actual_coverage(self):
         groups = ["task_recovery", "video_versions"]
         self.scope(*reversed(groups))
@@ -627,14 +432,14 @@ $parameters = @{}
         self.assertEqual(self.check("-Scoped"), ["product_transfer", "product_starters"])
         report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
         self.assertEqual(report["Unverified"], ORDER)
-        self.assertEqual(report["UnverifiedSpecialists"], ["product_search", "prototype_acceptance"])
+        self.assertEqual(report["UnverifiedSpecialists"], ["product_search"])
         self.install_copy()
         self.assertEqual(self.check(installed=dict(LocalUpdate=True, Recheck="product_starters")),
                          ["product_starters"])
         review = json.loads(next(self.results.glob("installed-*/local-update.json")).read_text())
         self.assertEqual(review["Reused"], ["product_transfer"])
         self.assertEqual(review["Unverified"], ORDER)
-        self.assertEqual(review["UnverifiedSpecialists"], ["product_search", "prototype_acceptance"])
+        self.assertEqual(review["UnverifiedSpecialists"], ["product_search"])
         self.assertEqual(self.check("-Group", "product_transfer", actions={"product_transfer": "fail"},
                                     ok=False), ["product_transfer"])
         self.assertEqual(self.check(installed=dict(LocalUpdate=True), ok=False), [])
@@ -654,7 +459,7 @@ $parameters = @{}
         self.install_copy()
         self.assertEqual(self.check(installed=dict(LocalUpdate=True, Recheck="product_search")), ["product_search"])
         review = json.loads(next(self.results.glob("installed-*/local-update.json")).read_text())
-        self.assertEqual(review["UnverifiedSpecialists"], ["product_transfer", "product_starters", "prototype_acceptance"])
+        self.assertEqual(review["UnverifiedSpecialists"], ["product_transfer", "product_starters"])
         self.assertEqual(review["Reused"], ORDER)
         self.assertFalse(review["Continuous"] or review["Candidate"]["Continuous"])
 

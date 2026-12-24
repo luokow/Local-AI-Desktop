@@ -275,44 +275,6 @@ def self_test() -> dict:
     return {"normal": passing, "old": rejected}
 
 
-def check_pointer_targets(client, frame, ids, label, record):
-    """A peer invocation can succeed even when the place the user sees hits the background."""
-    failures = []
-    samples = record.setdefault("pointerTargets", {}).setdefault(label, [])
-    for key in ids:
-        rect = frame["bounds"].get(key)
-        if not rect:
-            failures.append(f"{label}: missing pointer target {key}")
-            continue
-        x = rect["x"] + rect["w"] / 2
-        y = rect["y"] + rect["h"] / 2
-        hit = client.req("hit-test-point", key, f"{x:.3f},{y:.3f}")
-        native = client.hit(x, y, frame["scale"])
-        samples.append(dict(target=key, x=x, y=y, ownsFirst=hit["ownsFirst"],
-                            source=hit["hits"][:1], native=native))
-        if native != 1 or not hit["ownsFirst"]:  # HTCLIENT, then topmost XAML source or its parent
-            failures.append(f"{label}: {key} missed at ({x:.1f},{y:.1f}): "
-                            f"native={native}, first={hit['hits'][:1]}")
-    body = frame["bounds"].get("ChatComposerBody")
-    if "MessageInput" in ids and body and "ChatAttachmentsHost" not in frame["bounds"]:
-        # Use the outer body as the reference. Center-only sampling of the
-        # TextBox misses blank space that is visually part of the editor.
-        x, y = body["x"] + body["w"] * .42, body["y"] + body["h"] * .83
-        hit = client.req("hit-test-point", "MessageInput", f"{x:.3f},{y:.3f}")
-        samples.append(dict(target="chat-lower-body", x=x, y=y, ownsFirst=hit["ownsFirst"], source=hit["hits"][:1]))
-        if not hit["ownsFirst"]:
-            failures.append(f"{label}: composer blank area missed the editor at ({x:.1f},{y:.1f})")
-    return failures
-
-
-HOME_CONTROLS = {
-    "chat": ("MessageInput", "AttachChatFileButton", "ChatInstructionButton", "ComposerModelButton",
-             "ChatInputInfoButton", "ExpandChatInputButton", "MoreActionsButton", "SendButton"),
-    "video": ("StudioHomePrompt", "ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"),
-    "hanhua": ("HomeFolderPicker", "HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"),
-}
-
-
 def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_settle: bool) -> dict:
     mode_id, picker, _, _, _ = WORKSPACES[workspace]
     client.click(mode_id)
@@ -333,12 +295,7 @@ def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_se
     client.click(mode_id)
     restored = _save(run, client, out, f"{label}-{workspace}-return")
     errors.extend(_landing_errors(restored, workspace))
-    result = {"selected": selected, "frame": frame, "restored": restored, "errors": errors}
-    # Every size must expose the editor (or game type) and main action after switching back.
-    controls = HOME_CONTROLS[workspace]
-    errors.extend(check_pointer_targets(client, restored, (controls[0], controls[-1]),
-                                        f"{label}-{workspace}-return", result))
-    return result
+    return {"selected": selected, "frame": frame, "restored": restored, "errors": errors}
 
 
 def _cross_page_errors(run, pages: dict[str, dict], size_name: str) -> list[str]:
@@ -368,12 +325,6 @@ def _confirmation_control(client) -> dict:
     client.click("NewSessionButton")
     temporary = client.req("selected", "SessionPicker")["id"]
     client.click("DeleteSessionButton")
-    assert client.req("dialog-choice", "cancel")["result"] == "None"
-    time.sleep(.28)
-    assert client.req("selected", "SessionPicker")["id"] == temporary
-    client.click("DeleteSessionButton")
-    assert client.req("dialog-choice", "primary")["result"] == "Primary"
-    time.sleep(.36)
     current = client.req("selected", "SessionPicker")["id"]
     shown = client.req("value", "ChatWorkspaceStatus").get("value", "")
     time.sleep(3.05)

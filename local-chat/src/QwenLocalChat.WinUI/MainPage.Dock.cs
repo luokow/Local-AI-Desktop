@@ -198,20 +198,16 @@ public sealed partial class MainPage
         });
     }
 
-    private void SlideIn(UIElement element, double x, double y)
+    private static void SlideIn(UIElement element, double x, double y)
     {
-        // Asking for the backing Visual of an elevated XAML card can apply its
-        // layout offset twice to hit testing. Animate the UIElement itself and
-        // preserve the Z translation used by its ThemeShadow.
-        var compositor = ElementCompositionPreview.GetElementVisual(this).Compositor;
-        var move = compositor.CreateVector3KeyFrameAnimation();
-        move.Target = nameof(UIElement.Translation);
-        float z = element.Translation.Z;
-        move.InsertKeyFrame(0, new((float)x, (float)y, z));
-        move.InsertKeyFrame(1, new(0, 0, z),
-            compositor.CreateCubicBezierEasingFunction(new(0.2f, 0.75f), new(0.2f, 1)));
+        ElementCompositionPreview.SetIsTranslationEnabled(element, true);
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        var move = visual.Compositor.CreateVector3KeyFrameAnimation();
+        move.InsertKeyFrame(0, new((float)x, (float)y, 0));
+        move.InsertKeyFrame(1, System.Numerics.Vector3.Zero,
+            visual.Compositor.CreateCubicBezierEasingFunction(new(0.2f, 0.75f), new(0.2f, 1)));
         move.Duration = TimeSpan.FromMilliseconds(235);
-        element.StartAnimation(move);
+        visual.StartAnimation("Translation", move);
     }
 }
 

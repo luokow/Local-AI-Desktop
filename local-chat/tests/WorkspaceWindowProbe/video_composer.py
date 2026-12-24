@@ -39,7 +39,7 @@ def snapshot(client, out, name, errors, *, capture=False, english=False):
         if name == 'narrow':
             client.shot(out / f'compact-{mode}.png')
         if mode in ("chat","hanhua"):
-            extra = ("ChatInstructionButton","MoreActionsButton") if mode == "chat" else HANHUA_SETTINGS
+            extra = ("ChatInstructionButton","ChatComposerMoreButton") if mode == "chat" else HANHUA_SETTINGS
             keys = (*run.COMPOSER_TOOL_ITEMS[mode], *extra, action) if mode == "chat" else (*extra, action)
             visible = panel["visible"] = {k: rects[k] for k in keys if k in rects}
             if len(visible) < (4 if mode == "chat" else 6):

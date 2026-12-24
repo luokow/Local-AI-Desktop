@@ -281,7 +281,7 @@ def creation(c, args, result):
         # Check before editing the prompt. The next change can mask a stale NumberBox.Text.
         wait_until(c,lambda: read_session(store)['durationSeconds']==8)
         assert c.req('value','VideoDurationSummaryText')['value'].startswith('8 ')
-        assert c.req('value','VideoPreviewTimelineText')['value'].endswith('0:08')
+        assert '0:08' in c.req('value','VideoPreviewMetric')['value']
         c.click('VideoJobParametersExpander')
         c.set_value('VideoPromptInput','生成5秒短片，落日的余晖。')
         time.sleep(.8)

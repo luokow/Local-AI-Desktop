@@ -98,15 +98,15 @@ def candidate_journey(client, root, invalid, fixture, report):
 
     report["fixturePicker"] = choose_folder(client, fixture)
     assert report["fixturePicker"] == "selected"
-    assert profile_roots(root) == initial_roots, "choosing a folder must not replace the running profile before Save"
-    client.click("HeaderSaveSettingsButton")
     imported_id = wait_until(client, lambda: (selected_profile_id(root) not in {None, "minimax-h3"}) and selected_profile_id(root))
     wait_until(client, lambda: str(fixture) in profile_roots(root))
     report["importedProfileId"] = imported_id
     report["savedComfyUiRoot"] = str(fixture)
     assert imported_id != "minimax-h3", "folder import did not select its saved profile"
 
-    wait_until(client, lambda: "CloseSettingsButton" not in client.req("rects")["bounds"])
+    client.click("CloseSettingsButton")
+    if "DiscardSettingsButton" in client.req("rects")["bounds"]:
+        client.click("DiscardSettingsButton")
     wait_for_visible(client, "VideoPromptInput")
     report["restoredPrompt"] = client.req("value", "VideoPromptInput")["value"]
     assert report["restoredPrompt"] == PROMPT
@@ -146,8 +146,6 @@ def inspect(exe, out, baseline):
             wait_for_workspace(client)
             client.resize(1100, 800)
             client.click("VideoModeItem")
-            from overlay_theme import enter_video_studio
-            enter_video_studio(client)
             client.set_value("VideoPromptInput", PROMPT)
             client.click("StartVideoButton")
             report["missingInstallationFailure"] = wait_for_failure(client)

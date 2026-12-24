@@ -65,7 +65,6 @@ public sealed partial class VideoGenerationPanel
             body.Children.Add(grid); body.Children.Add(sync);
             var dialog = new ContentDialog
             {
-                Tag = new FloatingPanel.Purpose("video-compare"),
                 XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = UiLanguage.Pick("关键帧与版本对比", "Keyframe and version comparison"),
                 Content = body, CloseButtonText = UiLanguage.Pick("关闭", "Close")
             };

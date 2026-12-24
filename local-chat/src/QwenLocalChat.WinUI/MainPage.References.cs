@@ -29,14 +29,12 @@ public sealed partial class MainPage
         IsTextSelectionEnabled = true,
     };
 
-    private ContentDialog ChatDialog(string title, StackPanel body, string primary, string? secondary = null,
-        [System.Runtime.CompilerServices.CallerMemberName] string owner = "")
+    private ContentDialog ChatDialog(string title, StackPanel body, string primary, string? secondary = null)
         => new()
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
             Title = title,
-            Tag = new FloatingPanel.Purpose("chat-" + owner),
             Content = new ScrollViewer
             {
                 Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],

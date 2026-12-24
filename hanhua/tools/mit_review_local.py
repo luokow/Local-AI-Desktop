@@ -1,4 +1,4 @@
-"""Isolated MIT runner for review and automatic page rendering. Never edits the vendor."""
+"""Isolated MIT runner for review or contextual first passes. Never edits the vendor."""
 from __future__ import annotations
 
 from collections import Counter
@@ -114,17 +114,12 @@ def main():
     from manga_translator.manga_translator import MangaTranslator
     contextual = bool(os.environ.get("LOCALAI_CONTEXT_REGIONS"))
     explicit = bool(os.environ.get("LOCALAI_REVIEW_REGIONS"))
-    dialogue = os.environ.get("LOCALAI_PAGE_DIALOGUE") == "1" and not explicit
-    if dialogue:
-        from manga_translator import rendering
-        from manga_layout import install
-        install(rendering)
     rules = os.environ.get("LOCALAI_HELD_REGIONS")
     held = json.loads(Path(rules).read_text("utf8")) if rules else {}
     if contextual or explicit:
         request = Path(os.environ["LOCALAI_CONTEXT_REGIONS" if contextual else "LOCALAI_REVIEW_REGIONS"])
         decisions = json.loads(request.read_text("utf8"))
-    elif not held and not dialogue:
+    elif not held:
         raise ValueError("没有本次嵌字的区域记录。")
     original = MangaTranslator._run_text_translation
 
@@ -142,8 +137,7 @@ def main():
         request.with_suffix(".matched.json").write_text(json.dumps(matches, ensure_ascii=False), "utf8")
         return selected
 
-    if contextual or explicit or held:
-        MangaTranslator._run_text_translation = apply_regions
+    MangaTranslator._run_text_translation = apply_regions
     runpy.run_module("manga_translator", run_name="__main__")
 
 

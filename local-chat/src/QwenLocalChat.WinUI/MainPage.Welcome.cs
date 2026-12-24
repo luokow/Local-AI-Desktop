@@ -84,33 +84,19 @@ public sealed partial class MainPage
         FirstFrameCaption.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         StudioPrompt.Visibility = ImportFirstFrame.Visibility = EnterVideo.Visibility =
             video ? Visibility.Visible : Visibility.Collapsed;
-        StudioSourceKinds.Visibility = HomeFolderPicker.Visibility = EnterHanhua.Visibility =
+        StudioSourceKinds.Visibility = SourceHint.Visibility = EnterHanhua.Visibility =
             video ? Visibility.Collapsed : Visibility.Visible;
         if (!video)
         {
-            var wideSourceKinds = !compact && width >= (UiLanguage.IsEnglish ? 760 : 700) + Math.Max(0, _reading.UiFontSize - 14) * 14;
-            StudioSourceKinds.Width = wideSourceKinds ? Math.Clamp(width * 0.3, 240, 260) : double.NaN;
-            // The 3-DIP padding on each side and the 3-DIP gap remain inside the track.
-            SourceGame.Width = wideSourceKinds ? (StudioSourceKinds.Width - 9) / 2 : double.NaN;
-            SourceImage.Width = wideSourceKinds ? (StudioSourceKinds.Width - 9) / 2 : double.NaN;
-            bool spaciousGuide = StudioHomeCard.Height >= 202;
-            FolderSymbol.Visibility = spaciousGuide ? Visibility.Visible : Visibility.Collapsed;
-            InlineFolderSymbol.Visibility = spaciousGuide ? Visibility.Collapsed : Visibility.Visible;
-            SourceGameSymbol.Visibility = SourceImageSymbol.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             var image = _welcomeKind == HanhuaKind.Image;
-            SourceGameText.Text = compact ? UiLanguage.Pick("游戏", "Game") : UiLanguage.Pick("游戏文本", "Game text");
-            SourceImageText.Text = compact ? UiLanguage.Pick("图片", "Art") : UiLanguage.Pick("漫画图片", "Comic images");
-            SourceHint.Text = image ? UiLanguage.Pick("点击这里选择漫画图片所在的文件夹", "Choose the folder containing your images.")
-                                    : UiLanguage.Pick("点击这里选择游戏原文所在的文件夹", "Choose the folder containing the game.");
-            AutomationProperties.SetName(HomeFolderPicker, SourceHint.Text);
-            SourceImage.FontWeight = image ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-            SourceGame.FontWeight = image ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
-            AutomationProperties.SetName(SourceGame, SourceGameText.Text);
-            AutomationProperties.SetName(SourceImage, SourceImageText.Text);
-            SourceImage.Background = (Brush)Application.Current.Resources[image ? "ChoiceSelectedBrush" : "TransparentBrush"];
-            SourceGame.Background = (Brush)Application.Current.Resources[image ? "TransparentBrush" : "ChoiceSelectedBrush"];
-            SourceImage.Foreground = (Brush)Application.Current.Resources[image ? "TextPrimaryBrush" : "TextSecondaryBrush"];
-            SourceGame.Foreground = (Brush)Application.Current.Resources[image ? "TextSecondaryBrush" : "TextPrimaryBrush"];
+            SourceGame.Content = compact ? UiLanguage.Pick("游戏", "Game") : UiLanguage.Pick("游戏文本", "Game text");
+            SourceImage.Content = compact ? UiLanguage.Pick("图片", "Art") : UiLanguage.Pick("漫画图片", "Comic images");
+            SourceHint.Text = image ? UiLanguage.Pick("选择漫画图片所在的文件夹。", "Choose the folder containing your images.")
+                                    : UiLanguage.Pick("选择包含游戏原文的文件夹。", "Choose the folder containing the game.");
+            SourceImage.Background = (Brush)Application.Current.Resources[image ? "RailSelectedBrush" : "TransparentBrush"];
+            SourceGame.Background = (Brush)Application.Current.Resources[image ? "TransparentBrush" : "RailSelectedBrush"];
+            SourceImage.Foreground = (Brush)Application.Current.Resources[image ? "RailTextBrush" : "TextPrimaryBrush"];
+            SourceGame.Foreground = (Brush)Application.Current.Resources[image ? "TextPrimaryBrush" : "RailTextBrush"];
             AutomationProperties.SetItemStatus(SourceGame, !image ? UiLanguage.Pick("已选择","Selected") : "");
             AutomationProperties.SetItemStatus(SourceImage, image ? UiLanguage.Pick("已选择","Selected") : "");
         }
@@ -241,13 +227,12 @@ public sealed partial class MainPage
         {
             if (item.Visibility != Visibility.Visible) return;
             SlideIn(item, 0, y);
-            var compositor = ElementCompositionPreview.GetElementVisual(this).Compositor;
-            var fade = compositor.CreateScalarKeyFrameAnimation();
-            fade.Target = nameof(UIElement.Opacity);
+            var visual = ElementCompositionPreview.GetElementVisual(item);
+            var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
             fade.InsertKeyFrame(0, 0);
-            fade.InsertKeyFrame(1, 1, compositor.CreateCubicBezierEasingFunction(new(.18f,.55f), new(.28f,1)));
+            fade.InsertKeyFrame(1, 1, visual.Compositor.CreateCubicBezierEasingFunction(new(.18f,.55f), new(.28f,1)));
             fade.Duration = TimeSpan.FromMilliseconds(230);
-            item.StartAnimation(fade);
+            visual.StartAnimation("Opacity",fade);
         }
         if (scene == "video") Enter(VideoModeHost, 20);
         else if (scene == "hanhua") Enter(HanhuaModeHost, 20);

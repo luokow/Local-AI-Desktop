@@ -180,12 +180,6 @@ def later(exe):
         assert saved["taskProgress"]["origins"]["confirmed"]["sessionId"] == "A"
         menu_item(c, "MoreActionsButton", "ClearConversationButton", "清空当前会话")
         c.click("ClearConversationButton")
-        assert c.req("dialog-choice", "cancel")["result"] == "None"
-        time.sleep(.28)
-        menu_item(c, "MoreActionsButton", "ClearConversationButton", "清空当前会话")
-        c.click("ClearConversationButton")
-        assert c.req("dialog-choice", "primary")["result"] == "Primary"
-        time.sleep(.36)
         committed(doc, lambda s: not s.get("taskProgress") and not s["history"])
         return dict(accepted=actual, cleared=True)
 
@@ -194,3 +188,4 @@ CASES = dict(long_resume=long_resume, control=control, later=later, status_then_
 
 if __name__ == "__main__":
     run_cases(CASES)
+

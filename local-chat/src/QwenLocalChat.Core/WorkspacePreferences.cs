@@ -1,56 +1,5 @@
 namespace QwenLocalChat.Core;
 
-public sealed record WorkspaceNavigation(
-    string? Chat = null,
-    string? Video = null,
-    string? Hanhua = null,
-    string? Order = "chat,video,hanhua")
-{
-    public const string DefaultOrder = "chat,video,hanhua";
-    private static readonly string[] DefaultKeys = ["chat", "video", "hanhua"];
-
-    private static bool IsKnown(string? key) => DefaultKeys.Contains(key, StringComparer.Ordinal);
-    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    public WorkspaceNavigation Normalize()
-    {
-        var order = new List<string>();
-        foreach (var key in (Order ?? string.Empty).Split(','))
-            if (IsKnown(key) && !order.Contains(key, StringComparer.Ordinal)) order.Add(key);
-        foreach (var key in DefaultKeys)
-            if (!order.Contains(key, StringComparer.Ordinal)) order.Add(key);
-        return this with { Chat = Clean(Chat), Video = Clean(Video), Hanhua = Clean(Hanhua), Order = string.Join(',', order) };
-    }
-
-    public string[] Keys() => Normalize().Order!.Split(',');
-
-    public string? Alias(string key)
-    {
-        return key switch { "chat" => Clean(Chat), "video" => Clean(Video), "hanhua" => Clean(Hanhua), _ => null };
-    }
-
-    public WorkspaceNavigation Rename(string key, string? name)
-    {
-        var normalized = Normalize();
-        if (!IsKnown(key)) return normalized;
-        var alias = Clean(name);
-        return key switch { "chat" => normalized with { Chat = alias }, "video" => normalized with { Video = alias }, _ => normalized with { Hanhua = alias } };
-    }
-
-    public WorkspaceNavigation Move(string key, string target)
-    {
-        var normalized = Normalize();
-        if (!IsKnown(key) || !IsKnown(target) || key == target) return normalized;
-        var order = normalized.Keys().ToList();
-        var targetIndex = order.IndexOf(target);
-        order.Remove(key);
-        order.Insert(targetIndex, key);
-        return normalized with { Order = string.Join(',', order) };
-    }
-
-    public WorkspaceNavigation ResetOrder() => Normalize() with { Order = DefaultOrder };
-}
-
 public sealed record WorkspacePreferences
 {
     public bool ChatVisible { get; init; } = true;
@@ -62,14 +11,12 @@ public sealed record WorkspacePreferences
     public string[] Pins { get; init; } = [];
     /// <summary>Order of recent rows within each workspace. Pinned rows use Pins itself.</summary>
     public string[] HistoryOrder { get; init; } = [];
-    public WorkspaceNavigation Navigation { get; init; } = new();
 
     public bool Equals(WorkspacePreferences? other) => other is not null
         && (ChatVisible, VideoVisible, HanhuaVisible, ChatCtrlEnter, VideoCtrlEnter, RecentCount)
             == (other.ChatVisible, other.VideoVisible, other.HanhuaVisible, other.ChatCtrlEnter, other.VideoCtrlEnter, other.RecentCount)
         && Pins.SequenceEqual(other.Pins, StringComparer.Ordinal)
-        && HistoryOrder.SequenceEqual(other.HistoryOrder, StringComparer.Ordinal)
-        && (Navigation ?? new WorkspaceNavigation()).Equals(other.Navigation ?? new WorkspaceNavigation());
+        && HistoryOrder.SequenceEqual(other.HistoryOrder, StringComparer.Ordinal);
 
     public override int GetHashCode()
     {
@@ -77,7 +24,6 @@ public sealed record WorkspacePreferences
         hash.Add((ChatVisible, VideoVisible, HanhuaVisible, ChatCtrlEnter, VideoCtrlEnter, RecentCount));
         foreach (string pin in Pins) hash.Add(pin, StringComparer.Ordinal);
         foreach (string rank in HistoryOrder) hash.Add(rank, StringComparer.Ordinal);
-        hash.Add(Navigation ?? new WorkspaceNavigation());
         return hash.ToHashCode();
     }
 
@@ -99,8 +45,7 @@ public sealed record WorkspacePreferences
         RecentCount = Math.Clamp(RecentCount, 0, 30),
         Pins = Pins ?? [],
         HistoryOrder = (HistoryOrder ?? []).Where(rank => !string.IsNullOrWhiteSpace(rank))
-            .Distinct(StringComparer.Ordinal).ToArray(),
-        Navigation = (Navigation ?? new WorkspaceNavigation()).Normalize()
+            .Distinct(StringComparer.Ordinal).ToArray()
     };
 
     private static string PinKey(string workspace, string id) => workspace + "/" + id;

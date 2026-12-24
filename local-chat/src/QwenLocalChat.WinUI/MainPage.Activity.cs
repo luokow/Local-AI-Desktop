@@ -119,19 +119,16 @@ public sealed partial class MainPage
     {
         if (ActivityDrawer is null) return;
         var query = _activitySearch.Trim();
-        ActivityDrawerItem[] entries;
-        if (_activityDrawerView == ActivityDrawerView.Clips) entries = [];
-        else if (_activityDrawerView == ActivityDrawerView.Search && query.Length > 0)
-            entries = AddActivityDistinguishers(SearchActivityItems(query).ToArray());
-        else
-        {
-            // Compute the labels against the whole task list before filtering.
-            // A unique search hit can still be one of two identically named jobs.
-            entries = AddActivityDistinguishers(AllActivityItems(_activityDrawerView == ActivityDrawerView.Tasks).ToArray());
-            if (query.Length > 0)
-                entries = entries.Where(item => MatchesSearch(query, item.Title) || MatchesSearch(query, item.Detail)
-                    || MatchesSearch(query, SearchChoiceSummary(item))).ToArray();
-        }
+        var entries = _activityDrawerView == ActivityDrawerView.Clips ? Array.Empty<ActivityDrawerItem>()
+            : _activityDrawerView == ActivityDrawerView.Search && query.Length > 0
+                ? AddActivityDistinguishers(SearchActivityItems(query).ToArray())
+                : AllActivityItems(_activityDrawerView == ActivityDrawerView.Tasks)
+                    .Where(item => string.IsNullOrWhiteSpace(query)
+                        || item.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                        || item.Detail.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                    .ToArray();
+        if ((_activityDrawerView is ActivityDrawerView.Search or ActivityDrawerView.Tasks) && query.Length == 0)
+            entries = AddActivityDistinguishers(entries);
         ActivityDrawer.SetEntries(entries);
         ActivityDrawer.SetSelectionAvailable(_activitySelection is { Text.Length: > 0 });
         UpdateChatClipState();
@@ -179,7 +176,7 @@ public sealed partial class MainPage
             foreach (var session in WorkspaceHistoryPolicy.MostRecent(_sessions.Sessions,
                 WorkspaceHistoryPolicy.HasConversationContent, value => value.UpdatedAt, int.MaxValue))
             {
-                var position = _shared.ChatQueue.Position(session.Id);
+                var position = _chatQueue.Position(session.Id);
                 var generating = FindGeneration(session.Id) is not null;
                 var state = generating
                     ? UiLanguage.Pick("正在生成", "Generating")
@@ -202,7 +199,7 @@ public sealed partial class MainPage
 
         // Panels are created only after settings are ready. Their session workspaces
         // are the authoritative source for activity, not a parallel drawer cache.
-        if (_shared.Paths is not null && _shared.VideoProfiles is not null && _reading.Workspaces.VideoVisible)
+        if (_paths is not null && _videoProfiles is not null && _reading.Workspaces.VideoVisible)
             EnsureVideoPanel();
         if (VideoPanel is not null && _reading.Workspaces.VideoVisible)
         {
@@ -223,7 +220,7 @@ public sealed partial class MainPage
             }
         }
 
-        if (_shared.Paths is not null && _shared.ModelProfiles is not null && _reading.Workspaces.HanhuaVisible)
+        if (_paths is not null && _modelProfiles is not null && _reading.Workspaces.HanhuaVisible)
             EnsureHanhuaPanel();
         if (HanhuaPanel is not null && _reading.Workspaces.HanhuaVisible)
         {
@@ -248,16 +245,6 @@ public sealed partial class MainPage
     {
         if (!_reading.Workspaces.IsVisible(item.Workspace)) return;
         if (!Enum.TryParse<RailHistoryWorkspace>(item.Workspace, true, out var workspace)) return;
-        var destination = workspace is RailHistoryWorkspace.Video or RailHistoryWorkspace.Hanhua
-            ? _studio : OtherOwner(item.SessionId) ?? this;
-        if (destination != this)
-        {
-            CloseActivityDrawer(focusReturn: false);
-            destination.HostWindow?.BringToFront();
-            if (!destination.SettingsPanel.IsHitTestVisible && !destination.ExpandedEditorOverlay.IsHitTestVisible)
-                destination.OpenActivityItem(item);
-            return;
-        }
         OpenHistoryItem(new RailHistoryItem(workspace, item.SessionId, item.Title, item.Glyph, false));
         FocusActivitySearchResult(item);
         CloseActivityDrawer(focusReturn: false);

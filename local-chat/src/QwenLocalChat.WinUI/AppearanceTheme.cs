@@ -21,18 +21,18 @@ public sealed class DialogAppearance : DependencyObject
     {
         if (obj is not ContentDialog dialog) return;
         dialog.Loading -= ApplyOwner;
-        dialog.Loaded -= ApplyDefaultCommand;
+        dialog.Opened -= ApplyDefaultCommand;
         if (!(bool)args.NewValue) return;
         dialog.Loading += ApplyOwner;
-        dialog.Loaded += ApplyDefaultCommand;
+        dialog.Opened += ApplyDefaultCommand;
     }
 
-    private static void ApplyDefaultCommand(object sender, RoutedEventArgs args)
+    private static void ApplyDefaultCommand(ContentDialog dialog, ContentDialogOpenedEventArgs args)
     {
-        // Opened can run before the popup attaches its visual tree, even one
-        // dispatcher turn before the command buttons exist. Loaded also handles
-        // a template that WinUI reattaches while opening the dialog.
-        if (sender is not ContentDialog dialog || dialog.DefaultButton == ContentDialogButton.None) return;
+        // WinUI's default-button state substitutes AccentButtonStyle after the
+        // template is loaded. Restore the shared command styles without changing
+        // DefaultButton, which owns Enter, automation and dismissal behavior.
+        if (dialog.DefaultButton == ContentDialogButton.None) return;
         var action = (Style)Application.Current.Resources["DialogActionStyle"];
         var option = (Style)Application.Current.Resources["DialogOptionStyle"];
         if (dialog.DefaultButton != ContentDialogButton.Primary) dialog.PrimaryButtonStyle = option;
@@ -112,7 +112,7 @@ public static class AppearanceTheme
         Set("ChapterInkBrush", Ratio(heading, canvas) >= 4.5 ? heading : primary);
         void SetChip(string chip, Color hue)
         {
-            var fill = Mix(hue, canvas, dark ? 0.92 : 0.88);
+            var fill = Mix(hue, canvas, dark ? 0.80 : 0.88);
             var ink = Mix(hue, Contrast(fill), dark ? 0.63 : 0.45);
             Set(chip + "FillBrush", fill);
             Set(chip + "InkBrush", Ratio(ink, fill) >= 4.5 ? ink : Contrast(fill));
@@ -123,19 +123,11 @@ public static class AppearanceTheme
         Set("WindowBackgroundBrush", canvas);
         Set("SurfaceBrush", surface);
         Set("RaisedBrush", raised);
-        // Recess the image surround and keep the reading panel below the inspector.
-        // Both follow the user's canvas, including custom palettes.
-        Set("StarterFillBrush", dark ? DarkSurface(canvas, .015) : surface);
-        Set("StudioMatBrush", dark ? Mix(canvas, Colors.Black, .08) : raised);
-        Set("WorkspacePanelBrush", dark ? DarkSurface(canvas, .036) : surface);
-        Set("WorkspaceRuleBrush", dark ? Mix(canvas, primary, .086) : border);
-        Set("ChoiceTrackBrush", dark ? Mix(canvas, Colors.Black, .10) : Mix(canvas, primary, .075));
-        Set("ChoiceSelectedBrush", dark ? Mix(canvas, primary, .16) : Colors.White);
         Set("BorderBrush", border);
         Set("StrongBorderBrush", strongBorder);
-        Set("ReadingEdgeBrush", dark ? Mix(canvas, primary, .103) : border);
+        Set("ReadingEdgeBrush", border);
         Set("ComposerSurfaceBrush", surface);
-        Set("ComposerEdgeBrush", dark ? Mix(canvas, primary, .108) : Mix(border, primary, .04));
+        Set("ComposerEdgeBrush", Mix(border, accent, dark ? 0.17 : 0.12));
         Set("TextPrimaryBrush", primary);
         Set("TextSecondaryBrush", secondary);
         Set("TextMutedBrush", muted);
@@ -163,7 +155,6 @@ public static class AppearanceTheme
         Set("RailCommandEdgeBrush", WithOpacity(railText, 36));
         Set("RailDividerBrush", railDivider);
         Set("RailActionBrush", railAction);
-        Set("PreviewMatBrush", Mix(canvas, Colors.Black, dark ? .35 : .095));
         Set("VideoCanvasBrush", videoCanvas);
         Set("VideoGuideBrush", Mix(Contrast(videoCanvas), videoCanvas, 0.30));
         Set("VideoCanvasTextBrush", Contrast(videoCanvas));
@@ -173,15 +164,15 @@ public static class AppearanceTheme
         ApplyMaterial("RailMaterial", Color("RailBrush"));
         // Soft reflections remain legible on dark paper and asymmetric custom palettes.
         var input = ((LinearGradientBrush)Application.Current.Resources["InputReflection"]).GradientStops;
-        input[0].Color = WithOpacity(Colors.White, dark ? 5 : 40);
-        input[1].Color = WithOpacity(accent, dark ? 3 : 2);
-        input[3].Color = WithOpacity(accent, dark ? 6 : 5);
+        input[0].Color = WithOpacity(Colors.White, dark ? 19 : 88);
+        input[1].Color = WithOpacity(accent, dark ? 10 : 4);
+        input[3].Color = WithOpacity(accent, dark ? 22 : 13);
         var pane = ((LinearGradientBrush)Application.Current.Resources["RailReflection"]).GradientStops;
         pane[0].Color = WithOpacity(Colors.White, Luminance(rail) < .179 ? 34 : 56);
         pane[3].Color = WithOpacity(Mix(accent, railText, .27), 40);
 
         var requestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        foreach (var window in App.WorkspaceWindows)
+        if (App.Window is MainWindow window)
             window.ApplyAppearanceTheme(requestedTheme, primary, accent);
     }
 

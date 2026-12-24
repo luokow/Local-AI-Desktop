@@ -26,7 +26,9 @@ $name = $manifest.Package.Identity.Name
 $pkg = Get-AppxPackage -Name $name
 if (-not $pkg) { throw "Register the Local AI package before running the frame test." }
 $exe = Join-Path $pkg.InstallLocation 'QwenLocalChat.WinUI.exe'
-# Each run.py fixture has its own workspace and AppInstance key.
+if (Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue) {
+    throw 'Local AI is open. The isolated test requires the single instance to be free.'
+}
 if (-not $Python) {
     $py = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($py) { $Python = & $py.Source -3 -c "import sys; print(sys.executable)" }

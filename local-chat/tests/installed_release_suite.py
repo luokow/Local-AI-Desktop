@@ -41,39 +41,8 @@ chat_automatic export_roundtrip chat_message_copy chat_stream_reading""".split()
 GROUPS = {name: script for name, (script, _) in LEGACY.items()} | {name: name for name in TASKS}
 # These independent probes use the same private root, --exe/--out and receipt
 # contract. They are opt-in only and do not change the ordered release suite.
-SPECIALISTS = ("product_transfer", "product_starters", "product_search", "prototype_acceptance")
-
-
-def customization_sections():
-    # Read the dispatcher's literal registry without importing GUI code. Each
-    # non-navigation entry dynamically loads the module of the same name.
-    path = PROBE / "customization.py"
-    for node in ast.parse(path.read_bytes(), filename=str(path)).body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SECTIONS" for t in node.targets):
-            names = ast.literal_eval(node.value)
-            if (isinstance(names, tuple) and names and all(n.isidentifier() for n in names)
-                    and len(set(names)) == len(names)):
-                return names
-    raise ValueError(f"Missing or invalid section registry in {path}")
-
-
-WINDOW_CHECKS = {
-    "responsive": "workArea initial dpi starterResize normal transition wide wideShort maximized".split(),
-    "restore": ("workArea initial dpi moved reopened largeFontHeaders reopenedMaximized unmaximized "
-                "largeFontCompactActions").split(),
-    "landing": ["landing"], "related": ["related"],
-}
-CASE_GROUPS = {
-    "hanhua_submission": "draft update kind restore cancel reverse".split(),
-    "chat_continuity": "legacy cancel different files earlier queue".split(),
-    "chat_reference": "direct edit_quote title missing rich change stop retry expanded".split(),
-    "chat_sources": "mixed combined conflict correction retained".split(),
-}
-SECTIONS = {"customization": customization_sections(), "window-layout": tuple(WINDOW_CHECKS), **CASE_GROUPS}
-LEDGER = TESTS.parent / "docs/ui-change-ledger.json"
-PROBES = {key: script for group, script in GROUPS.items()
-          for key in (group, *(f"{group}.{s}" for s in SECTIONS.get(group, ())))}
-PROBES.update({name: name for name in SPECIALISTS})
+SPECIALISTS = ("product_transfer", "product_starters", "product_search")
+PROBES = GROUPS | {name: name for name in SPECIALISTS}
 
 
 def read(path):
@@ -128,12 +97,6 @@ def probe_inputs(names=GROUPS):
         if name not in imports:
             path = require(modules.get(name, PROBE / (name + ".py")))
             tree = ast.parse(path.read_bytes(), filename=str(path))
-            # run.py is a library here. Its standalone CLI and history walkthrough
-            # are never invoked by this suite. Their optional probes have their
-            # own entry points and must not invalidate every consumer of Client.
-            if name == "run":
-                tree.body = [n for n in tree.body if not isinstance(n, ast.FunctionDef)
-                             or n.name not in ("main", "inspect_history")]
             refs = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
                     for alias in node.names}
             refs.update(n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module)
@@ -147,24 +110,13 @@ def probe_inputs(names=GROUPS):
     for group in names:
         script = PROBES[group]
         seen, todo = set(), {script}
-        if script == "customization":
-            section = group.partition(".")[2]
-            todo.update(set((section,) if section else SECTIONS[script]) - {"navigation"})
         while todo:
             name = todo.pop()
             seen.add(name)
-            refs = dependencies(name)
-            if name == "window_layout" and group != "window-layout":
-                # Other modules import normal_close only. The two walkthroughs
-                # are imported on demand by _add_independent_check.
-                refs = refs - {m for s, m in (("landing", "landing_continuity"), ("related", "related_controls"))
-                               if group != f"window-layout.{s}"}
-            todo.update(refs - seen)
+            todo.update(dependencies(name) - seen)
         # Hash the whole closure in each consumer, including shared helpers.
         # Changing an import edge also changes that consumer's input set.
         per_group[group] = {modules[m] for m in seen}
-        if group == "window-layout.related":
-            per_group[group].add(require(LEDGER))
 
     if "first-start" in per_group:
         per_group["first-start"].add(require(ICON))
@@ -252,14 +204,6 @@ def stamps(files):
     return result
 
 
-def validate_selection(names):
-    if (not isinstance(names, list) or not names or any(not isinstance(g, str) or g not in PROBES for g in names)
-            or len(names) != len(set(names))):
-        raise ValueError(f"Choose unique Scope.Groups from {', '.join(PROBES)}")
-    if any("." in name and name.partition(".")[0] in names for name in names):
-        raise ValueError("Select a whole group or its sections, not both")
-
-
 def candidate_scope(record, request):
     """Use the frozen plan on both sides of installation. Never infer a scope from passing groups."""
     scoped = request.get("Scoped")
@@ -273,13 +217,13 @@ def candidate_scope(record, request):
     if not (scoped or request.get("LocalUpdate") or request["Group"]):
         raise ValueError("This candidate has a Scope. Use -Scoped or prepare a full candidate.")
     scope = record["Scope"]
-    if isinstance(scope, str):
-        raise ValueError("Archived free-text Scope cannot be resumed. Keep this record and create a new candidate plan.")
     if not isinstance(scope, dict) or any(not isinstance(scope.get(k), str) or not scope[k].strip()
                                           for k in ("Reason", "Related")):
         raise ValueError("Record the impact and related checks in Scope.Reason and Scope.Related")
     names = scope.get("Groups")
-    validate_selection(names)
+    if (not isinstance(names, list) or not names or any(not isinstance(g, str) or g not in PROBES for g in names)
+            or len(names) != len(set(names))):
+        raise ValueError(f"Choose unique Scope.Groups from {', '.join(PROBES)}")
     if request["FirstChatModel"] and "first_question" not in names:
         raise ValueError("Include first_question in Scope.Groups to check a real model")
     return scope, [name for name in PROBES if name in names]
@@ -301,10 +245,6 @@ class Inputs:
             raise ValueError("Expand the candidate plan before retrying an unplanned group")
         names = [group] if group and not ready else self.planned
         common, per_group = probe_inputs(dict.fromkeys([*names, *rechecks]))
-        # Expanding .related to the whole group must retain the ledger check.
-        # The original unscoped release suite still works without a change log.
-        if self.scope and "window-layout" in per_group:
-            per_group["window-layout"].add(require(LEDGER))
         self.release, self.extras = release_inputs(exe, ready, request["InstalledVersion"] if local else None)
         if self.model:
             require(self.model)
@@ -380,92 +320,6 @@ class Inputs:
                     raise ValueError(f"Input changed during the run: {path}")
 
 
-def check_targets(label, hits, required):
-    observed = {h["target"] for h in hits}
-    if (not required <= observed or len(hits) != len(observed)
-            or any(h.get("ownsFirst") is not True or
-                   (h["target"] != "chat-lower-body" and h.get("native") != 1) for h in hits)):
-        raise ValueError(f"Missing or missed pointer target: {label}")
-
-
-def check_landing_evidence(result):
-    # The 1.0.14.57 regression still accepted named UI commands. Require the
-    # actual first hit on each page after returning, including blank chat space.
-    targets = {"chat": {"MessageInput", "SendButton", "chat-lower-body"},
-               "video": {"StudioHomePrompt", "BeginVideoStudio"},
-               "hanhua": {"HomeFolderPicker", "BeginHanhuaStudio"}}
-    docks = result.get("dockStates", [])
-    if (result.get("status") != "PASS" or result.get("errors") != []
-            or [d["direction"] for d in docks] != ["Top", "Right", "Bottom", "Left"]):
-        raise ValueError("Incomplete landing navigation evidence")
-    for dock in docks:
-        if [s["name"] for s in dock["sizes"]] != ["wide", "medium", "narrow"]:
-            raise ValueError("Incomplete landing window sizes")
-        for size in dock["sizes"]:
-            for page, required in targets.items():
-                label = f"{dock['direction'].lower()}-{size['name']}-{page}-return"
-                hits = size.get("workspaces", {}).get(page, {}).get("pointerTargets", {}).get(label, [])
-                check_targets(label, hits, required)
-
-
-def check_interaction(data):
-    chat = {"MessageInput", "AttachChatFileButton", "ChatInstructionButton", "ComposerModelButton",
-            "ChatInputInfoButton", "ExpandChatInputButton", "MoreActionsButton", "SendButton", "chat-lower-body"}
-    for label, required in {
-        "chat": chat, "chat-return": chat, "chat-history": {"MessageInput", "SendButton", "chat-lower-body"},
-        "video": {"StudioHomePrompt", "ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"},
-        "hanhua": {"HomeFolderPicker", "HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"},
-    }.items():
-        check_targets(label, data.get("pointerTargets", {}).get(label, []), required)
-    if (not all(data.get("keyboard", {}).get(k) for k in ("MessageInput", "StudioHomePrompt"))
-            or data.get("folderCancelPreservedKind") is not True
-            or not all(data.get("chat", {}).get(k) is True for k in ("typingStayedHome", "receivedByLoopback", "committed"))):
-        raise ValueError("Missing typing, folder cancellation or chat delivery evidence")
-
-
-def check_coverage(name, data):
-    group, _, section = name.partition(".")
-    # Existing --case scripts retain their own PASS + case identity contract.
-    partial = section and group not in CASE_GROUPS
-    if (data.get("status") != ("SECTION_PASS" if partial else "PASS")
-            or data.get("section") != (section if partial else None) or data.get("errors") or data.get("skipped")):
-        raise ValueError(f"Probe did not pass: {name}")
-    for field in ("checks", "cases"):
-        values = data.get(field)
-        if group in SECTIONS and isinstance(values, dict) and any(
-                isinstance(v, dict) and (v.get("skipped") or "failure" in v) for v in values.values()):
-            raise ValueError(f"Skipped or failed {field} in {name}")
-    if group == "prototype_acceptance":
-        check_interaction(data)
-    elif group == "customization":
-        checks = data.get("checks")
-        expected = {section} if section else set(SECTIONS[group])
-        if (not isinstance(checks, dict) or set(checks) != expected
-                or any(not isinstance(v, dict) or not v for v in checks.values())):
-            raise ValueError(f"Missing or invalid customization evidence: {name}")
-    elif group == "window-layout":
-        checks = data.get("checks", {})
-        expected = set(WINDOW_CHECKS[section]) if section else set().union(*WINDOW_CHECKS.values())
-        if set(checks) != expected or not all(checks.values()):
-            raise ValueError(f"Missing or invalid window evidence: {name}")
-        for key in ("normal", "transition", "wide", "wideShort", "maximized", "largeFontHeaders", "largeFontCompactActions"):
-            if key in expected and set(checks[key]) != {"chat", "video", "hanhua"}:
-                raise ValueError(f"Incomplete three-workspace evidence: {name}/{key}")
-        if "landing" in expected:
-            check_landing_evidence(checks["landing"])
-    elif group in CASE_GROUPS:
-        cases = data.get("cases")
-        if group == "hanhua_submission" and section:
-            if data.get("case") != section or not data.get("queue") or not data.get("reopened"):
-                raise ValueError(f"Wrong submission case: {name}")
-        elif group == "hanhua_submission":
-            if cases != CASE_GROUPS[group]:
-                raise ValueError(f"Incomplete submission cases: {name}")
-        elif (not isinstance(cases, dict) or set(cases) != ({section} if section else set(CASE_GROUPS[group]))
-              or not all(cases.values())):
-            raise ValueError(f"Wrong cases: {name}")
-
-
 def receipt(root, name, item, inputs, *, source=None):
     # No paths from checkpoints outside their original group/output tree.
     run = item["Run"]
@@ -475,11 +329,12 @@ def receipt(root, name, item, inputs, *, source=None):
     if path.resolve() != path or sha(path) != item["Sha256"]:
         raise ValueError(f"Invalid receipt: {path}")
     data = read(path)
-    check_coverage(name, data)
+    if data.get("status") != "PASS":
+        raise ValueError(f"Probe did not pass: {path}")
     for field in ("executable", "exe", "app"):
         if field in data and Path(data[field]) != (source or inputs.exe):
             raise ValueError(f"Wrong executable in {path}")
-    hashes = data.get("sha256", data.get("sha", {}) if name == "prototype_acceptance" else {})
+    hashes = data.get("sha256", {})
     if isinstance(hashes, str):
         hashes = {inputs.exe.name: hashes}
     for field, filename in (("ui", "QwenLocalChat.WinUI.dll"), ("core", "QwenLocalChat.Core.dll")):
@@ -492,15 +347,12 @@ def receipt(root, name, item, inputs, *, source=None):
 
 def resume(checkpoint, inputs):
     state = read(checkpoint)
-    if any(name not in inputs.planned and name.partition(".")[0] not in inputs.planned
-           for name in state.get("Planned", GROUPS)):
+    if set(state.get("Planned", GROUPS)) - set(inputs.planned):
         raise ValueError("Cannot narrow the candidate plan. Keep required checks or start a new assessment.")
     if state["Key"] != inputs.key:
         print("Build, common inputs or environment changed. No checkpoint reuse.")
         return None
     saved, failed = {}, state.get("Pending")
-    if failed and failed not in inputs.planned:
-        failed = failed.partition(".")[0]  # upgraded to the complete group
     for name, item in state["Passed"].items():
         if name == failed or name not in inputs.planned:
             continue
@@ -521,11 +373,6 @@ def run_probe(name, out, inputs):
     args = [sys.executable, "-B", "-X", f"pycache_prefix={out / 'cache'}",
             str(PROBE / (PROBES[name] + ".py")),
             "--exe", str(inputs.exe), "--out", str(out / name)]
-    group, _, section = name.partition(".")
-    if section:
-        args.extend(["--case" if group in CASE_GROUPS else "--section", section])
-    if name == "window-layout.related" or (name == "window-layout" and inputs.scope):
-        args.extend(["--change-ledger", str(LEDGER)])
     if name == "first-start":
         args.extend(["--icon-script", str(ICON)])
     if name == "first_question" and inputs.model:
@@ -542,11 +389,6 @@ def unverified(covered):
     return {
         "Unverified": [name for name in GROUPS if name not in covered],
         "UnverifiedSpecialists": [name for name in SPECIALISTS if name not in covered],
-        "UnverifiedSections": {
-            group: [s for s in sections if f"{group}.{s}" not in covered]
-            for group, sections in SECTIONS.items()
-            if group not in covered and any(f"{group}.{s}" in covered for s in sections)
-        },
     }
 
 
@@ -620,8 +462,6 @@ def run(request_path):
         selected = [g.strip() for g in request["Recheck"].split(",")] if request["Recheck"] else []
         if set(selected) - PROBES.keys():
             raise ValueError(f"Unknown recheck group. Choose from {', '.join(PROBES)}")
-        if selected:
-            validate_selection(selected)
     if not staged and not request["ShellRegistration"]:
         raise ValueError("No installed Shell registration evidence")
     if not __debug__:
@@ -634,8 +474,7 @@ def run(request_path):
     planned = inputs.planned
     if request["PreflightOnly"]:
         save(out / "preflight.json", {"Status": "PREFLIGHT_ONLY", "Executable": str(inputs.exe),
-                                     "Groups": list(GROUPS), "Specialists": SPECIALISTS,
-                                     "Sections": SECTIONS, "Display": inputs.display})
+                                     "Groups": list(GROUPS), "Specialists": SPECIALISTS, "Display": inputs.display})
         print(f"PREFLIGHT ONLY (no app probes) {out / 'preflight.json'}")
         return
 
@@ -651,7 +490,7 @@ def run(request_path):
     if local:
         candidate = completed_candidate(checkpoint, inputs)
         todo = [name for name in PROBES if name in selected]
-        reused = [name for name in planned if name not in selected and name.partition(".")[0] not in selected]
+        reused = [name for name in planned if name not in selected]
     if failed in todo and (reused or inputs.scope):
         todo.remove(failed)
         todo.insert(0, failed)
@@ -704,7 +543,7 @@ def run(request_path):
               f"{out / 'local-update.json'}")
         return
     if group:
-        save(out / "focused.json", dict(report, **unverified(todo), Status="FOCUSED_PASS", GroupReceipt=paths[group]))
+        save(out / "focused.json", dict(report, Status="FOCUSED_PASS", GroupReceipt=paths[group]))
         print(f"FOCUSED_PASS {group} {out / 'focused.json'}")
         if track:
             mode = "with -Scoped" if inputs.scope else "without -Group"

@@ -8,7 +8,7 @@ import time
 
 import close_prompt
 import run
-from footer_actions import enter_studio, wait_until
+from footer_actions import wait_until
 from installed_release import InstalledClient
 from operations import wait_for_workspace
 from workspace_reconnect import wait_for
@@ -69,12 +69,9 @@ def check(exe, out, model=None, prompt="只回复这两个字：春天。", expe
                 if "ChatWorkspaceStatus" in client.req("rects")["bounds"]:
                     assert "初始化失败" not in client.req("value", "ChatWorkspaceStatus")["value"]
                 client.click("VideoModeItem")
-                from overlay_theme import enter_video_studio
-                enter_video_studio(client)
                 wait_for(client, "VideoPromptInput")
                 client.req("set", "VideoPromptInput", "第一次打开时的视频草稿")
                 client.click("HanhuaModeItem")
-                enter_studio(run, client, "hanhua")
                 wait_for(client, "HanhuaPickFolderSurface")
                 assert client.req("info", "HanhuaPickFolderSurface")["enabled"]
                 client.click("VideoModeItem")
@@ -87,7 +84,7 @@ def check(exe, out, model=None, prompt="只回复这两个字：春天。", expe
                 report["checks"].append("opening settings from chat also exposes the first-use download and import path")
                 client.click("GeneralSettingsSectionItem")
                 client.req("select", "SessionSortModeSetting", "updated")
-                client.click("HeaderSaveSettingsButton")
+                client.click("SaveSettingsButton")
                 if client.req("contains", "找不到模型文件")["contains"]:
                     raise AssertionError("Saving a General preference required a text model before first use")
                 wait_until(client, lambda: "CloseSettingsButton" not in client.req("rects")["bounds"])

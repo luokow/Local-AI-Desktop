@@ -74,20 +74,8 @@ public sealed partial class MainPage
                 Style = (Style)Application.Current.Resources["QuietToolbarButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
                 MinWidth = 32, MinHeight = 32, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(3),
-                Opacity = 0.54,
-                UseSystemFocusVisuals = true,
                 Flyout = menu
             };
-            more.PointerEntered += (_, _) => more.Opacity = 1;
-            more.PointerExited += (_, _) =>
-            {
-                if (more.FocusState == FocusState.Unfocused)
-                {
-                    more.Opacity = 0.54;
-                }
-            };
-            more.GotFocus += (_, _) => more.Opacity = 1;
-            more.LostFocus += (_, _) => more.Opacity = 0.54;
             AutomationProperties.SetAutomationId(more, "StarterOptions_" + item.Id);
             string labelText = UiLanguage.Pick($"管理「{item.Name}」", $"Manage {item.Name}");
             AutomationProperties.SetName(more, labelText);

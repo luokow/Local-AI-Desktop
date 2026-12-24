@@ -22,11 +22,6 @@ internal static class WorkspaceLayoutMetrics
     private static double ExtraLabelWidth =>
         Math.Max(0, ((ReadingTypography)Application.Current.Resources["ReadingTypeScale"]).UiFontSize - 14);
 
-    // A short stacked workbench must leave a frame or a line of source above
-    // the inspector. Extra UI size grows the two title and four label rows.
-    internal static bool CompactStudioCaptions(double height) =>
-        height < 510 + 12 * ExtraLabelWidth;
-
     internal static bool NeedsShortComposerLabels(double cardWidth) =>
         UiLanguage.IsEnglish && cardWidth > 0 && cardWidth < 440 + 14 * ExtraLabelWidth;
 
@@ -64,12 +59,6 @@ internal static class WorkspaceLayoutMetrics
     internal static double CaptionHeight => Double("WindowCaptionHeight");
     internal static double LandingColumnPreferredWidth => Double("WorkspaceLandingColumnPreferredWidth");
     internal static double LandingColumnMaximumWidth => Double("WorkspaceLandingColumnMaximumWidth");
-
-    // Keep a broad preview at intermediate widths, and give long controls
-    // more room once there is space for both panels.
-    internal static double InspectorWidth(double availableWidth) =>
-        Double(availableWidth >= 1180 ? "WorkspaceWideInspectorWidth" : "WorkspaceInspectorWidth");
-    internal static double InspectorGap(double availableWidth) => availableWidth >= 1180 ? 20 : 14;
 
     internal static double LandingColumnWidth(double availableWidth)
     {

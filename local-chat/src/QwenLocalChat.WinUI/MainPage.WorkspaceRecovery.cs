@@ -34,11 +34,6 @@ public sealed partial class MainPage
     private async void RetryWorkspace(object? sender, EventArgs args)
     {
         if (_disposed || !ReferenceEquals(sender, _workspaceRecovery)) return;
-        if (!Program.ClaimRecoveredWorkspace())
-        {
-            _workspaceRecovery?.NotifyAlreadyOpen();
-            return;
-        }
         _initialized = false;
         await InitializeWorkspaceAsync();
     }
