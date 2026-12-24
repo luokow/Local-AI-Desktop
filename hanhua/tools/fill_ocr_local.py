@@ -59,34 +59,15 @@ def collect_from_dir(root: Path) -> tuple[dict[str, str], Path]:
 
 def _translate_batch(
     batch: list[str], *, engine: str, retry: bool = False, glossary: str = "",
-    contexts: list[dict | None] | None = None, book_note: str = "",
+    contexts: list[dict | None] | None = None,
 ) -> list[str]:
     if engine == "local":
         model = local_qwen.fill_local_model()
         options = {"contexts": contexts} if contexts else {}
         if local_qwen.is_galtransl_model(model):
-            glossary = local_qwen.glossary_for_texts(glossary, batch)
-            terms_only = glossary
-            if book_note:
-                glossary = local_qwen.merge_glossaries(book_note, glossary)
-                options["temperature"] = .1
-            translated = local_qwen.translate_texts(
+            return local_qwen.translate_texts(
                 batch, model=model, glossary=glossary, leftover=retry, **options
             )
-            if book_note and len(batch) == 1 and len(translated) == 1:
-                # Don't typeset echoed examples in a single balloon. Retry that
-                # line without neighbours and keep the user's matching terms.
-                def expands(reply):
-                    size = len("".join((reply or "").split()))
-                    return size >= 30 and size > len(batch[0]) * 1.5
-                if expands(translated[0]):
-                    print("retry without book examples: unusually long reply", flush=True)
-                    translated = local_qwen.translate_texts(
-                        batch, model=model, glossary=terms_only, leftover=retry
-                    )
-                    if len(translated) != 1 or expands(translated[0]):
-                        return [""]
-            return translated
         system = local_qwen.IMAGE_RETRY_SYSTEM if retry else local_qwen.IMAGE_SYSTEM
         if glossary:
             system = system + "译名表：" + glossary
@@ -146,13 +127,12 @@ def empty_dest_keys(
 
 
 def _iter_batches(
-    keys: list[str], chunk: int, line_sources: dict[str, str], separate=(), pages=None,
-    query_for_key=None,
+    keys: list[str], chunk: int, line_sources: dict[str, str], separate=(), pages=None
 ):
     batch: list[str] = []
     size = max(1, int(chunk))
     for key in keys:
-        query = query_for_key(key) if query_for_key else cjk_wrap.fill_query(key, line_sources)
+        query = cjk_wrap.fill_query(key, line_sources)
         if pages and batch and pages.get(batch[-1]) != pages.get(key):
             yield batch
             batch = []
@@ -168,82 +148,6 @@ def _iter_batches(
             batch = []
     if batch:
         yield batch
-
-
-def _book_notes(lines, fresh, user_terms=""):
-    """Supply evidence from the same book, never invent a persistent dictionary."""
-    import re
-    from collections import Counter
-
-    lines = list(dict.fromkeys(s for s in lines if s and not re.search(r"[\r\n#]|->|https?://", s)))
-    tokens = re.compile(r"[A-Z]{2,}[ァ-ヺー]+|[ァ-ヺ][ァ-ヺー]{2,}|[A-Za-z]{3,}")
-    stats = Counter(t for s in lines for t in dict.fromkeys(tokens.findall(s)) if 3 <= len(t) <= 24)
-    topic = [t for t, n in stats.most_common() if n >= 2 and t.lower() not in {"http", "https", "www", "com"}][:16]
-    # Ordinary short dialogue should not carry an unrelated theme or character list.
-    if not any(re.fullmatch("[A-Za-z]{3,}", t) for t in topic):
-        return {}
-    titles = re.findall(r"『([ぁ-んァ-ヺー]{4,})[！!]?』", "\n".join(lines[:12]))
-    terms = [t for t in dict.fromkeys(titles + topic) if re.search("[ぁ-ヺ]", t)
-             and sum(t in s for s in lines) >= 3]
-    if len(terms) < 2:
-        return {}
-    lead = "# 本作反复出现的词语（供理解语境，不翻译本行）：" + "、".join(topic)
-    examples = {}
-    for term in terms:
-        def score(text):
-            return (2 * bool(re.search(r"\(.+?\)|（.+?）", text))
-                    + sum(x in text for x in topic if x != term)
-                    + 3 * bool(re.search("[一-龯]+の" + re.escape(term), text)) - len(text) / 100)
-        ranked = sorted((s for s in lines if term in s and len(s) < 110), key=score, reverse=True)
-        examples[term] = [s for s in ranked[:2] if score(s) >= 2]
-    result = {}
-    for key in fresh:
-        hits = [t for t in terms if t in key]
-        if not hits or local_qwen.glossary_for_texts(user_terms, [key]):
-            continue
-        refs = []
-        for term in hits[:3]:
-            example = next((s for s in examples[term] if s != key), None)
-            if example and example not in refs:
-                refs.append(example)
-        result[key] = lead + "".join("\n# 该词在同一作品中的用法（勿翻译）：" + s for s in refs)
-    return result
-
-
-def _translate_continuations(work, fresh, corrected, glossary):
-    """Translate both halves of a split Japanese negative together, retaining both boxes."""
-    import image_text_review
-    import re
-    from collections import Counter
-
-    br = bubble_recall_local
-    records = br._records(work)
-    if not records:
-        return {}
-    protected = image_text_review.protected_pages(work)
-    pages = {img: br.sidecar_labeled_boxes(work, img.stem)
-             for img in local_qwen.list_image_files(work / "typeset_in")}
-    counts = Counter(text for rows in pages.values() for text, _ in rows)
-    paired = {}
-    for img, rows in pages.items():
-        if img.name in protected:
-            continue
-        regions = records.get(img.stem, {}).get("regions", [])
-        for head, _, tail, _ in br.split_predicates(rows, regions):
-            if not all(src in fresh and counts[src] == 1 for src in (head, tail)):
-                continue
-            query = corrected.get(head, head).rstrip() + corrected.get(tail, tail).lstrip()
-            try:
-                reply, = _translate_batch([query], engine="local", glossary=glossary)
-            except Exception as exc:
-                print(f"split predicate fallback: {type(exc).__name__}")
-                continue
-            parts = re.fullmatch(r"(.+?)(?:\s*)((?:无法|不能|不可以|没法|不得|不允许|禁止)[^，。！？；\n]{1,10}[!！。？]?)", (reply or "").strip(), re.S)
-            if parts:
-                candidate = {head: parts[1].rstrip(), tail: parts[2]}
-                if all(local_qwen.translation_ok(key, value) for key, value in candidate.items()):
-                    paired.update(candidate)
-    return paired
 
 
 def translate_mapping(
@@ -297,7 +201,6 @@ def translate_mapping(
         )
     initial_pending = len(keys)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    review_note, review_warning, review_state = "", False, "not_requested"
 
     def finish() -> dict[str, str]:
         persist()
@@ -337,9 +240,8 @@ def translate_mapping(
             total=initial_pending,
             empty=len(remaining),
             output=str(dest),
-            outcome="needs_attention" if held or review_warning else outcome,
-            review_state=review_state,
-            message=review_note + (
+            outcome="needs_attention" if held else outcome,
+            message=(
                 "没有新的识别候选可补译"
                 if outcome == "no_new"
                 else f"已译 {completed}/{initial_pending} 条识别候选"
@@ -392,26 +294,24 @@ def translate_mapping(
         if leftover:
             queries = [local_qwen.repair_ocr_bang(item) for item in batch]
         else:
-            queries = [query_for_key(item) for item in batch]
+            queries = [
+                cjk_wrap.fill_query(
+                    local_qwen.preferred_ocr_key(data, item), line_sources
+                )
+                for item in batch
+            ]
         last_exc: Exception | None = None
         out: list[str] | None = None
 
         def request(lines, keys):
             if translate_fn is not None:
                 return translate_fn(lines)
-            # The detector splits one dialogue into physical columns, sometimes
-            # midway through a word. Sakura treats newlines as separate requests.
-            # Only remove our own layout breaks and retain them for typesetting.
-            if not leftover and engine == "local" and local_qwen.is_galtransl_model(model_name):
-                lines = [line.replace("\n", "") if key in fresh and "\n" not in key else line
-                         for key, line in zip(keys, lines)]
             # OCR repair can map one raw key to text from a different page.
             # Supply hints only for the location that produced this exact query.
             contexts = [hints.get(key) if key == line else None for key, line in zip(keys, lines)]
             return _translate_batch(
                 lines, engine=engine, retry=leftover or leftover_only, glossary=glossary,
                 **({"contexts": contexts} if not leftover and any(contexts) else {}),
-                **({"book_note": notes[keys[0]]} if not leftover and len(keys)==1 and keys[0] in notes else {}),
             )
 
         for attempt in range(4):
@@ -438,9 +338,7 @@ def translate_mapping(
             body = (
                 dst_text
                 if leftover
-                else cjk_wrap.keep_or_force_breaks(
-                    line_sources.get(src_text, query) if src_text in corrected_sources else query, dst_text
-                )
+                else cjk_wrap.keep_or_force_breaks(query, dst_text)
             )
             if leftover:
                 isolated = {src_text: data.get(src_text, "")}
@@ -448,7 +346,7 @@ def translate_mapping(
                 data[src_text] = isolated.get(src_text, "")
             else:
                 local_qwen.store_translation(data, src_text, body)
-                preferred = selected_key(src_text)
+                preferred = local_qwen.preferred_ocr_key(data, src_text)
                 if preferred != src_text:
                     local_qwen.store_translation(data, preferred, body)
         persist()
@@ -466,60 +364,18 @@ def translate_mapping(
 
     groups = {}
     separate = set()
-    corrected_sources = {}
-    paired = {}
-    notes = {}
-    fresh = set()
-    had_review = (dest.parent / "图片复核.json").exists()
-    separate_context = set()
     if using_default and engine == "local" and not rewrite and not leftover_only and dest.name == "translations.json":
         fresh = {key for key in keys if not original_destinations.get(key)}
-        if fresh:
-            # The optional reader only returns corroborated original-key replacements.
-            # Translation storage, review identities and manual edits continue to use
-            # the OCR key from the task.
-            import manga_assist
-            corrected_sources = manga_assist.corrected_sources(dest.parent, fresh)
         if fresh and (dest.parent / "typeset_in").is_dir():
             import image_text_review
             import position_translation
-            paired = _translate_continuations(dest.parent, fresh, corrected_sources, glossary)
-            if paired:
-                for src, dst in paired.items():
-                    layout = cjk_wrap.fill_query(src, line_sources)
-                    local_qwen.store_translation(data, src, cjk_wrap.keep_or_force_breaks(layout, dst))
-                persist()
-            groups, hints, pages = image_text_review.initial_translation(
-                dest.parent, fresh, confirmed_sources=corrected_sources
-            )
+            groups, hints, pages = image_text_review.initial_translation(dest.parent, fresh)
             separate = position_translation.planned_sources(groups)
-            separate_context = separate
-            if local_qwen.is_galtransl_model(model_name):
-                lines = [text for page in local_qwen.list_image_files(dest.parent / "typeset_in")
-                         for text, box in bubble_recall_local.sidecar_labeled_boxes(dest.parent, page.stem)
-                         if not bubble_recall_local.skip_as_art(text, box)]
-                notes = _book_notes(lines, fresh, custom_glossary)
-                separate = set(separate).union(notes)
-
-    def selected_key(item):
-        preferred = local_qwen.preferred_ocr_key(data, item)
-        # A shorter title can also be a prefix of the full message. Translating
-        # that title must not replace the paired warning or an existing edit.
-        if preferred in paired or (not rewrite and original_destinations.get(preferred)):
-            return item
-        return preferred
-
-    def query_for_key(item: str) -> str:
-        original = selected_key(item)
-        corrected = corrected_sources.get(item) or corrected_sources.get(original) or original
-        return cjk_wrap.fill_query(corrected, line_sources)
-
     if leftover_only:
         for one in keys:
             run_batch([one], leftover=True)
     else:
-        remaining = [k for k in keys if k not in paired]
-        for batch in _iter_batches(remaining, chunk, line_sources, separate, pages, query_for_key):
+        for batch in _iter_batches(keys, chunk, line_sources, separate, pages):
             run_batch(batch)
     for round_i in range(2):
         leftover = empty_dest_keys(
@@ -533,22 +389,6 @@ def translate_mapping(
 
     if groups:
         image_text_review.prepare_initial_context(dest.parent, groups, glossary)
-    # Seal the new machine draft only after every batch and position has completed.
-    if (fresh and not had_review and not rewrite and not leftover_only
-            and engine == "local" and using_default and model_name == "sakura-galtransl-7b-v3-7"
-            and os.environ.get("HANHUA_LOCAL_MODEL") == model_name):
-        try:
-            import manga_pass
-            persist()
-            planned = manga_pass.stage(dest.parent, data, fresh - set(paired) - set(separate_context),
-                                       corrected_sources, custom_glossary)
-            if planned == 0:
-                review_note = "本次无待审的新译文。"
-            else:
-                review_state = "pending"
-        except (ImportError, ValueError, RuntimeError, OSError, TypeError, KeyError) as exc:
-            review_note, review_warning, review_state = "审校计划未建立，初稿仍需核对。", True, "needs_attention"
-            print("manga review skipped:", type(exc).__name__, flush=True)
     return finish()
 
 

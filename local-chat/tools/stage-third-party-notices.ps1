@@ -86,7 +86,7 @@ if (-not (Test-Path -LiteralPath $destinationRoot -PathType Container)) {
 
 $noticeRoot = Join-Path $destinationRoot 'ThirdPartyNotices'
 if (Test-Path -LiteralPath $noticeRoot) {
-    Remove-Item -LiteralPath $noticeRoot -Recurse -Force
+        throw 'Staging directory already exists'
 }
 New-Item -ItemType Directory -Path $noticeRoot -Force | Out-Null
 $nugetOutput = Join-Path $noticeRoot 'NuGet'

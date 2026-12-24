@@ -93,6 +93,100 @@ def _persisted_session(data):
     }
 
 
+def verify_edit_drafts(exe, route):
+    """A half-edited question belongs to its turn, independently of the footer draft."""
+    with tempfile.TemporaryDirectory(prefix="localai-question-draft-", ignore_cleanup_errors=True) as folder:
+        root = Path(folder)
+        doc = root / "local-chat/data/sessions.json"
+        def prepare(_):
+            _seed_session(root)
+            a = run.get(doc)["sessions"][0]
+            a.update(id="A", title="同一份计划", draftInput="底部的独立草稿")
+            b = dict(a, id="B", draftInput="乙的底稿")
+            run.put(doc, dict(version=1, activeId="A", sessions=[a, b]))
+            run.put(doc.parent / "appearance.json", dict(PaletteId="folio", ArtworkId="folio"))
+
+        desk_name = "QuestionDraft" + run.uuid.uuid4().hex[:8]
+        desktop = (desk_name, run.svc.CreateDesktop(desk_name, 0, run.con.MAXIMUM_ALLOWED, None))
+        c = run.Client(exe, root, False, desktop=desktop)
+        c.extra_env = {"LOCAL_AI_USER_ROOT": str(root / "test-user")}
+        def value(key):
+            return c.req("value", key)["value"] if key in c.req("rects")["bounds"] else None
+
+        def history(key):
+            c.click("CompactHistoryButton")
+            c.click("CompactHistory_Chat_" + key)
+            assert c.req("selected", "SessionPicker")["id"] == key
+
+        def edit(text):
+            c.click("EditUserMessageButton")
+            assert value("EditUserMessageInput") == "第一问"
+            c.set_value("EditUserMessageInput", text)
+            assert value("EditUserMessageInput") == text
+
+        def check_saved():
+            sessions = {s["id"]: s for s in run.get(doc)["sessions"]}
+            for key in ("A", "B"):
+                assert [t["text"] for t in sessions[key]["transcript"]] == ["第一问", "第一答", "第二问", "第二答"]
+                assert [m["content"] for m in sessions[key]["history"]] == ["第一问", "第一答", "第二问", "第二答"]
+            assert sessions["A"]["draftInput"] == "底部的独立草稿"
+            assert sessions["B"]["draftInput"] == "乙的底稿"
+            assert not (root / "chat-request-body.json").exists()
+        try:
+            c.start(prepare)
+            wait_for_workspace(c)
+            c.resize(950, 760)
+            edit("改写甲，保留第二轮和底稿。")
+            if route == "another":
+                # There are two questions. Only the second Edit is visible while
+                # the first is open. It cannot silently discard the first draft.
+                c.click("EditUserMessageButton")
+                assert value("EditUserMessageInput") == "改写甲，保留第二轮和底稿。", "Another edit discarded the first"
+                assert "取消" in value("ChatWorkspaceStatus")
+                c.click("CancelEditUserMessageButton")
+                assert "上一条提问" not in (value("ChatWorkspaceStatus") or ""), "Edit guard survived cancellation"
+                edit("改写甲，保留第二轮和底稿。")
+                history("B")
+                history("A")
+            elif route == "history":
+                c.click("VideoModeItem")
+                c.click("ChatModeItem")
+                assert value("EditUserMessageInput") == "改写甲，保留第二轮和底稿。"
+                history("B")
+                assert value("EditUserMessageInput") is None and value("MessageInput") == "乙的底稿"
+                edit("改写乙，不能放到甲。")
+                history("A")
+            elif route == "new":
+                c.click("NewSessionButton")
+                assert value("EditUserMessageInput") is None
+                c.select("SessionPicker", "A")
+            else:
+                normal_close(c)
+                c.stop()
+                c.start(preserve_settings=True)
+                wait_for_workspace(c)
+                c.resize(950, 760)
+            assert c.req("selected", "SessionPicker")["id"] == "A"
+            check_saved()
+            assert value("MessageInput") == "底部的独立草稿"
+            restored = value("EditUserMessageInput")
+            assert restored == "改写甲，保留第二轮和底稿。", (route, "Lost inline draft", restored)
+            c.click("CancelEditUserMessageButton")
+            history("B")
+            if route == "history":
+                assert value("EditUserMessageInput") == "改写乙，不能放到甲。"
+                c.click("CancelEditUserMessageButton")
+            history("A")
+            assert value("EditUserMessageInput") is None
+            c.click("EditUserMessageButton")
+            assert value("EditUserMessageInput") == "第一问"
+            check_saved()
+            return dict(restored=restored, footer=value("MessageInput"), cancelled=True, historyIntact=True)
+        finally:
+            c.stop()
+            run.close_desktop(desktop[1])
+
+
 def verify_failed_regeneration(exe, expect_old_loss, close_before_failure):
     with tempfile.TemporaryDirectory(prefix="localai-edit-regenerate-", ignore_cleanup_errors=True) as temporary:
         root = Path(temporary)
@@ -299,6 +393,8 @@ def main():
             receipt["closeDuringStart"] = verify_close_during_pending_regeneration(args.exe, args.expect_old_loss)
             if not args.expect_old_loss:
                 receipt["success"] = verify_successful_regeneration(args.exe)
+                for route in ("history", "new", "restart", "another"):
+                    receipt["draft_" + route] = verify_edit_drafts(args.exe, route)
         receipt["status"] = "PASS"
     except Exception as error:
         receipt["error"] = str(error)

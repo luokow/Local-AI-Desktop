@@ -115,8 +115,8 @@
   <data name="HanhuaPanelCatchUpHanhuaButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>补翻译</value></data>
   <data name="HanhuaPanelCatchUpHanhuaButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>为图片补未译对白和缺页，或为旧版 Unity 汉化补填已有记录。</value></data>
   <data name="HanhuaPanelComboBoxItemCloud.Content" xml:space="preserve"><value>云端</value></data>
-  <data name="HanhuaPanelComboBoxItemGameText.Content" xml:space="preserve"><value>游戏文本</value></data>
-  <data name="HanhuaPanelComboBoxItemImageTranslation.Content" xml:space="preserve"><value>漫画图片</value></data>
+  <data name="HanhuaPanelComboBoxItemGameText.Content" xml:space="preserve"><value>游戏汉化</value></data>
+  <data name="HanhuaPanelComboBoxItemImageTranslation.Content" xml:space="preserve"><value>图片汉化</value></data>
   <data name="HanhuaPanelComboBoxItemLocal.Content" xml:space="preserve"><value>本机</value></data>
   <data name="HanhuaPanelComposerStartButton.Content" xml:space="preserve"><value>开始汉化</value></data>
   <data name="HanhuaPanelComposerStartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>开始汉化</value></data>
@@ -236,10 +236,10 @@
   <data name="MainPageReferenceHistoryButton.Text" xml:space="preserve"><value>引用旧对话…</value></data>
   <data name="MainPageExportConversationButton.Text" xml:space="preserve"><value>导出对话</value></data>
   <data name="MainPageSaveLatestReply.Text" xml:space="preserve"><value>另存最新回复…</value></data>
-  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>游戏汉化</value></data>
-  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>游戏汉化  Ctrl+3</value></data>
-  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>游戏汉化  Ctrl+3</value></data>
-  <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>游戏汉化</value></data>
+  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化</value></data>
+  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>汉化  Ctrl+3</value></data>
+  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>汉化  Ctrl+3</value></data>
+  <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>汉化</value></data>
   <data name="MainPageHanhuaSessionPicker.PlaceholderText" xml:space="preserve"><value>汉化任务</value></data>
   <data name="MainPageHanhuaSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化任务列表</value></data>
   <data name="MainPageInputBox.PlaceholderText" xml:space="preserve"><value>写下你的问题…</value></data>
@@ -282,12 +282,12 @@
   <data name="MainPageTextModelSummaryText.Text" xml:space="preserve"><value>文本模型  加载档案</value></data>
   <data name="MainPageTranscriptList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天记录</value></data>
   <data name="MainPageTranscriptNavigationRail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>按提问浏览当前对话</value></data>
-  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频创作</value></data>
-  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频创作  Ctrl+2</value></data>
-  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频创作  Ctrl+2</value></data>
+  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频</value></data>
+  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频  Ctrl+2</value></data>
+  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频  Ctrl+2</value></data>
   <data name="MainPageVideoModelStatusText.Text" xml:space="preserve"><value>○ 视频模型未启动</value></data>
   <data name="MainPageVideoModelSummaryText.Text" xml:space="preserve"><value>视频模型  加载档案</value></data>
-  <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>视频创作</value></data>
+  <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>视频</value></data>
   <data name="MainPageVideoSessionPicker.PlaceholderText" xml:space="preserve"><value>视频窗口</value></data>
   <data name="MainPageVideoSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频窗口列表</value></data>
   <data name="MainPageWorkspaceTitle.Text" xml:space="preserve"><value>对话</value></data>
@@ -475,7 +475,7 @@
   <data name="RuntimeSettingsPanelSettingsCardCloudConfigurationFile.Header" xml:space="preserve"><value>云端配置文件</value></data>
   <data name="RuntimeSettingsPanelSettingsCardCompactDensity.Description" xml:space="preserve"><value>收紧辅助间距。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardCompactDensity.Header" xml:space="preserve"><value>紧凑密度</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Description" xml:space="preserve"><value>可在任一工作区拖动；对话、视频创作和游戏汉化共用。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Description" xml:space="preserve"><value>可在任一工作区拖动；对话、视频和汉化共用。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Header" xml:space="preserve"><value>输入卡高度</value></data>
   <data name="RuntimeSettingsPanelSettingsCardConcurrentSlots.Description" xml:space="preserve"><value>多路同时生成时才共享同一上下文池。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardConcurrentSlots.Header" xml:space="preserve"><value>并发槽位</value></data>
@@ -761,9 +761,9 @@
   <data name="StarterSettingsViewSettingsCardCurrentShortcut.Header" xml:space="preserve"><value>当前模块</value></data>
   <data name="StarterSettingsViewSettingsCardDragToReorder.Description" xml:space="preserve"><value>拖动只调整顺序。保存时置顶模块始终排在普通模块之前，跨组拖动不会改变置顶状态。</value></data>
   <data name="StarterSettingsViewSettingsCardDragToReorder.Header" xml:space="preserve"><value>拖动排序</value></data>
-  <data name="StarterSettingsViewSettingsCardEditShortcut.Description" xml:space="preserve"><value>名称显示在聊天首页。提示词会原样填入输入框，发送前仍可修改。</value></data>
+  <data name="StarterSettingsViewSettingsCardEditShortcut.Description" xml:space="preserve"><value>名称显示在首页。点击快捷模块后仍可编辑或取消。</value></data>
   <data name="StarterSettingsViewSettingsCardEditShortcut.Header" xml:space="preserve"><value>编辑模块</value></data>
-  <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Description" xml:space="preserve"><value>置顶模块会优先显示在聊天首页，窄窗口也会优先保留。</value></data>
+  <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Description" xml:space="preserve"><value>置顶模块优先显示在当前首页，窄窗口也会优先保留。</value></data>
   <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Header" xml:space="preserve"><value>首页显示顺序</value></data>
   <data name="StarterSettingsViewStarterBuiltinPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>要恢复的内置快捷模块</value></data>
   <data name="StarterSettingsViewStarterModuleNameBox.Header" xml:space="preserve"><value>名称</value></data>
@@ -776,8 +776,8 @@
   <data name="StarterSettingsViewStarterPinnedToggle.OnContent" xml:space="preserve"><value>已置顶</value></data>
   <data name="StarterSettingsViewStarterPinnedToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷模块置顶</value></data>
   <data name="StarterSettingsViewStarterRestoreConfirmText.Text" xml:space="preserve"><value>恢复会覆盖这个内置模块的已保存内容。是否继续？</value></data>
-  <data name="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat.Text" xml:space="preserve"><value>删除后聊天首页不再显示这个模块。是否继续？</value></data>
-  <data name="StarterSettingsViewTextBlockSelectAShortcutInChatTo.Text" xml:space="preserve"><value>聊天页点击模块会填入这里保存的提示词。未保存的编辑会留在这里，切换模块前需要先保存或放弃。</value></data>
+  <data name="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat.Text" xml:space="preserve"><value>要从当前工作区首页删除这个模块吗？</value></data>
+  <data name="StarterSettingsViewTextBlockSelectAShortcutInChatTo.Text" xml:space="preserve"><value>分别管理对话、视频和汉化首页的快捷模块。切换前请保存或放弃当前编辑。</value></data>
   <data name="VideoGenerationPanelAssembledOverrideHint.Text" xml:space="preserve"><value>正文已手动改过。再改四格会按四格重新组装。</value></data>
   <data name="VideoGenerationPanelCancelVideoButton.Content" xml:space="preserve"><value>取消</value></data>
   <data name="VideoGenerationPanelCancelVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>取消视频生成</value></data>
@@ -1014,8 +1014,8 @@
   <data name="HanhuaPanelInspectorTitle.Text" xml:space="preserve"><value>汉化设置</value></data>
   <data name="HanhuaPanelHanhuaFolderCaption.Text" xml:space="preserve"><value>原文目录</value></data>
   <data name="HanhuaPanelInspectorKindLabel.Text" xml:space="preserve"><value>汉化类型</value></data>
-  <data name="HanhuaPanelHanhuaGameSegment.Content" xml:space="preserve"><value>游戏文本</value></data>
-  <data name="HanhuaPanelHanhuaImageSegment.Content" xml:space="preserve"><value>漫画图片</value></data>
+  <data name="HanhuaPanelHanhuaGameSegment.Content" xml:space="preserve"><value>游戏汉化</value></data>
+  <data name="HanhuaPanelHanhuaImageSegment.Content" xml:space="preserve"><value>图片汉化</value></data>
   <data name="HanhuaPanelInspectorEngineLabel.Text" xml:space="preserve"><value>翻译引擎</value></data>
   <data name="HanhuaPanelHanhuaLocalSegment.Content" xml:space="preserve"><value>本机</value></data>
   <data name="HanhuaPanelHanhuaCloudSegment.Content" xml:space="preserve"><value>云端</value></data>
@@ -1050,4 +1050,9 @@
   <data name="VideoGenerationPanelVideoStudioDuration10.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频时长 10 秒</value></data>
   <data name="VideoGenerationPanelVideoStudioDuration15.Content" xml:space="preserve"><value>15 秒</value></data>
   <data name="VideoGenerationPanelVideoStudioDuration15.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频时长 15 秒</value></data>
+  <data name="StarterSettingsViewWorkspace.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>工作区</value></data>
+  <data name="StarterSettingsViewChat.Content" xml:space="preserve"><value>对话</value></data>
+  <data name="StarterSettingsViewVideo.Content" xml:space="preserve"><value>视频</value></data>
+  <data name="StarterSettingsViewHanhua.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="StarterSettingsViewAction.Header" xml:space="preserve"><value>操作</value></data>
 </root>

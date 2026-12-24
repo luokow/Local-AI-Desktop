@@ -124,6 +124,7 @@ public sealed class ConversationSessionStore(string path)
         Manuscript = session.Manuscript is {HasWork:true} ? session.Manuscript : null,
         TaskProgress = session.TaskProgress is {IsEmpty:false} ? session.TaskProgress : null,
         RetryEdit = session.RetryEdit,
+        QuestionDraft = session.QuestionDraft,
         Project = session.Project,
         SkippedRuleIds = session.SkippedRuleIds.ToList(),
         Revisions = session.Revisions.ToList(),
@@ -200,6 +201,13 @@ public sealed class ConversationSessionStore(string path)
             SkippedRuleIds = (dto.SkippedRuleIds ?? []).ToHashSet(),
             Revisions = (dto.Revisions ?? []).Where(r => r is { Id.Length: > 0, TurnId.Length: > 0,
                 Before: not null, AfterHash.Length: > 0 }).ToList(),
+            QuestionDraft = dto.QuestionDraft is { Prompt: not null } draft
+                && !string.IsNullOrWhiteSpace(draft.TurnId)
+                && history.Count(m => m.Role == "user" && m.TurnId == draft.TurnId) == 1
+                && transcript.Count(t => t.Label == "你" && t.TurnId == draft.TurnId) == 1
+                && (draft.Replacement is null || (draft.SourcesChanged && draft.Replacement.TurnId == draft.TurnId
+                    && draft.Replacement is { Sources: not null, Message: not null }))
+                ? draft : null,
             RetryEdit = dto.RetryEdit is { Sources: not null, Message: not null } retry
                 && history.Any(m => m.Role == "user" && m.TurnId == retry.TurnId && !string.IsNullOrWhiteSpace(retry.TurnId))
                 ? retry : null,
@@ -325,6 +333,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("taskProgress")]
         public ChatProgress? TaskProgress { get; set; }
+
+        [JsonPropertyName("questionDraft")]
+        public ChatQuestionDraft? QuestionDraft { get; set; }
 
         [JsonPropertyName("retryEdit")]
         public ChatEditRetry? RetryEdit { get; set; }

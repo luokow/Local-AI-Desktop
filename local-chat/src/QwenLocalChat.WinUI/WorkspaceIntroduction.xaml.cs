@@ -146,12 +146,17 @@ public sealed partial class WorkspaceIntroduction : UserControl
         var art = ChapterImage.Source != null && width >= 268 && height >= 132;
         ChapterArtwork.Visibility = art ? Visibility.Visible : Visibility.Collapsed;
         ChapterSpread.RowSpacing = art ? (height >= 252 ? 11 : 5) : 0;
-        // Anchor a complete spread to the grip on roomy homes. For a short
-        // window give all available height to the existing fit checks.
-        bool anchor = SimpleChatHome && height >= 265;
+        // Keep the title next to the grip as space is reserved for recents.
+        // When the full illustration no longer fits, first shrink the art,
+        // then reduce the lower gap on compact homes. Custom copy still centers.
+        const double compactSpread = 207; // 130 illustration + 77 for the title and spacing
+        bool anchor = SimpleChatHome && (height >= 265 || (art && wide && height >= compactSpread));
+        double inset = anchor ? Math.Clamp(8 + (height - compactSpread) / 2, 8, 22) : 0;
         ChapterSpread.VerticalAlignment = anchor ? VerticalAlignment.Bottom : VerticalAlignment.Center;
-        ChapterSpread.Margin = new Thickness(0, 0, 0, anchor ? 22 : 0);
-        var artBudget = SimpleChatHome ? Math.Clamp(height - 77, 40, 165) : Math.Min(166, Math.Max(0, height - (height >= 245 ? 128 : 85)));
+        ChapterSpread.Margin = new Thickness(0, 0, 0, inset);
+        var artBudget = SimpleChatHome
+            ? Math.Clamp(height - 77 - Math.Max(0, inset - 8), 40, 165)
+            : Math.Min(166, Math.Max(0, height - (height >= 245 ? 128 : 85)));
         ChapterArtwork.Width = art ? Math.Min(width * .76, artBudget * 2) : 0;
         ChapterArtwork.Height = art ? ChapterArtwork.Width / 2 : 0;
         ChapterSpread.Padding = new Thickness(0);

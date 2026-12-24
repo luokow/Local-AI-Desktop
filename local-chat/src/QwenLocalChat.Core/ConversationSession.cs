@@ -46,6 +46,7 @@ public sealed class ConversationSession
     public ChatManuscript? Manuscript { get; set; }
     public ChatProgress? TaskProgress { get; set; }
     public ChatEditRetry? RetryEdit { get; set; }
+    public ChatQuestionDraft? QuestionDraft { get; set; }
     public string Project { get; set; } = "";
     public HashSet<string> SkippedRuleIds { get; set; } = [];
     public List<ChatRevision> Revisions { get; set; } = [];
@@ -100,6 +101,12 @@ public sealed class ConversationSession
         return oneLine[..characters[Math.Max(0, maxChars)]].TrimEnd() + "…";
     }
 
+    public void PruneQuestionEdits()
+    {
+        if (RetryEdit is { } retry && !History.Any(m => m.Role == "user" && m.TurnId == retry.TurnId)) RetryEdit = null;
+        if (QuestionDraft is { } draft && !History.Any(m => m.Role == "user" && m.TurnId == draft.TurnId)) QuestionDraft = null;
+    }
+
     public void Capture(
         IReadOnlyList<ChatMessage> history,
         IEnumerable<(string Label, string Text)> transcript,
@@ -109,7 +116,7 @@ public sealed class ConversationSession
     {
         History = history.ToList();
         PruneRevisions();
-        if (RetryEdit is { } retry && !History.Any(m => m.Role == "user" && m.TurnId == retry.TurnId)) RetryEdit = null;
+        PruneQuestionEdits();
         Transcript = ConversationExport.FromTranscript(transcript).ToList();
         LastFinishReason = lastFinishReason;
         if (draftInput is not null)
@@ -228,7 +235,7 @@ public sealed partial class ConversationSessionWorkspace
         if (_initialPlaceholder is not { } item) return null;
         if (item.IsDefaultTitle && item.History.Count == 0 && item.Transcript.Count == 0
             && item.DraftInput.Length == 0 && item.DraftAttachmentPaths.Count == 0 && item.DraftReference is null
-            && item.Manuscript == null && item.TaskProgress == null && item.RetryEdit == null && item.LongFormPlan == null
+            && item.Manuscript == null && item.TaskProgress == null && item.RetryEdit == null && item.QuestionDraft == null && item.LongFormPlan == null
             && item.PendingRecoveries.Count == 0 && item.SkippedRuleIds.Count == 0 && item.Revisions.Count == 0
             && item.SystemInstruction.Length == 0 && item.Project.Length == 0 && item.ReviewedCorrection == null)
             return item;

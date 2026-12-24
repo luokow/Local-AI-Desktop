@@ -7,7 +7,7 @@ import uuid
 
 from installed_release import InstalledClient, con, svc, wait_for_workspace, put
 from window_layout import normal_close
-from run import close_desktop
+from run import close_desktop, sha
 
 
 def exercise(exe, out):
@@ -47,7 +47,7 @@ def exercise(exe, out):
                 for item in clients.values():
                     item.stop()
                     close_desktop(item.desk)
-    put(out / 'receipt.json', dict(status='PASS', runs=evidence))
+    put(out / 'receipt.json', dict(status='PASS', sha=sha(exe), runs=evidence))
     print(json.dumps(evidence))
 
 

@@ -248,16 +248,6 @@ public sealed partial class MainPage
     {
         if (!_reading.Workspaces.IsVisible(item.Workspace)) return;
         if (!Enum.TryParse<RailHistoryWorkspace>(item.Workspace, true, out var workspace)) return;
-        var destination = workspace is RailHistoryWorkspace.Video or RailHistoryWorkspace.Hanhua
-            ? _studio : OtherOwner(item.SessionId) ?? this;
-        if (destination != this)
-        {
-            CloseActivityDrawer(focusReturn: false);
-            destination.HostWindow?.BringToFront();
-            if (!destination.SettingsPanel.IsHitTestVisible && !destination.ExpandedEditorOverlay.IsHitTestVisible)
-                destination.OpenActivityItem(item);
-            return;
-        }
         OpenHistoryItem(new RailHistoryItem(workspace, item.SessionId, item.Title, item.Glyph, false));
         FocusActivitySearchResult(item);
         CloseActivityDrawer(focusReturn: false);

@@ -39,16 +39,21 @@ class SnapshotTests(unittest.TestCase):
         snapshot.inspect_archive(self.old, self.live, self.new, self.sha)
         self.assertEqual([], snapshot.inspect_archive(self.new, self.live)["differences"])
         with zipfile.ZipFile(self.new) as bundle:
-            for script in ("chat_sources", "chat_continuity", "chat_automatic", "chat_everyday",
-                           "video_relocation", "run", "customization", "window_layout", "visual_homes",
+            for script in ("chat_general", "chat_revision", "chat_manuscript", "chat_progress", "settings_paths",
+                           "prototype_acceptance", "navigation_motion", "test_navigation_motion", "chat_sources", "chat_continuity", "chat_automatic", "chat_everyday",
+                           "video_relocation", "video_recovery_edges", "run", "customization", "window_layout", "visual_homes",
+                           "reading_scope", "media_customization", "visual_writing",
+                           "workspace_details", "settings_order", "workspace_modules", "workspace_starters", "starter_editing", "workspace_feedback",
                            "test_customization_sections", "test_window_layout_sections", "hanhua_submission",
-                           "hanhua_queue", "chat_customization", "video_composer", "task_windows", "window_ownership", "overlay_theme",
+                           "hanhua_queue", "chat_customization", "video_composer", "workspace_reconnect", "model_start_feedback", "operations", "task_windows", "window_ownership", "overlay_theme",
                            "chat_reference", "explorer_probe", "export_roundtrip",
                            "icons", "style_library", "settings_layout", "edit_regeneration",
                            "footer_actions", "first_question", "theme_sweep", "theme_caption", "artwork_picker", "toggle_theme",
                            "text_selection_theme", "product_transfer", "product_starters", "product_search"):
                 name = f"tests/WorkspaceWindowProbe/{script}.py"
                 self.assertEqual(bundle.read("local-chat/" + name), (self.live / name).read_bytes())
+            self.assertEqual(bundle.read("local-chat/docs/winui-ui-baseline.json"),
+                             (self.live / "docs/winui-ui-baseline.json").read_bytes())
             for item in snapshot.PRODUCT:
                 self.assertEqual(b"historical product input", bundle.read(item))
         self.assertEqual(self.sha, hashlib.sha256(self.old.read_bytes()).hexdigest())

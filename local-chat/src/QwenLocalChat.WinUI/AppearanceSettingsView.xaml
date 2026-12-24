@@ -120,6 +120,8 @@
         <StackPanel.Resources>
             <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="WorkspacePanelBrush" />
             <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="WorkspaceRuleBrush" />
+            <Thickness x:Key="ExpanderHeaderBorderThickness">0</Thickness>
+            <Thickness x:Key="ExpanderContentBorderThickness">0</Thickness>
         </StackPanel.Resources>
         <Grid x:Name="ThemeHeading" Margin="1,4,1,0" ColumnSpacing="12" RowSpacing="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -355,6 +357,11 @@
         </Border>
 
         <Expander x:Uid="AppearanceSettingsViewAppearanceCustomColorsExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="自定义颜色" ExpandDirection="Down" AutomationProperties.AutomationId="AppearanceCustomColorsExpander" AutomationProperties.Name="自定义外观颜色">
+            <!-- This is a standalone group, not a row inside the bordered detail card. -->
+            <Expander.Resources>
+                <Thickness x:Key="ExpanderHeaderBorderThickness">1</Thickness>
+                <Thickness x:Key="ExpanderContentBorderThickness">1</Thickness>
+            </Expander.Resources>
             <StackPanel Spacing="8" Margin="0,8,0,4">
                 <TextBlock x:Uid="AppearanceSettingsViewTextBlockSelectASwatchOrEnterA" Text="点色块选颜色，也可以输入 HEX 色值。调好后点击应用。" Style="{StaticResource SettingsSectionHintStyle}" />
                 <Grid ColumnSpacing="8">

@@ -223,6 +223,10 @@ def edit_quote(exe):
         wait_json(doc,lambda d:"18:20" in find(d)["history"][0]["content"])
         c.click("EditUserMessageButton")
         c.click("RemoveEditQuote")
+        c.select("SessionPicker", "B")
+        c.select("SessionPicker", "A")
+        run.wait_value(c, "EditUserMessageInput", "换成两句")
+        assert "RemoveEditQuote" not in c.req("rects")["bounds"]
         req.unlink()
         c.click("RegenerateUserMessageButton")
         removed = request(req)[-1]["content"]

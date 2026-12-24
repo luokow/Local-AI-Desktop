@@ -315,8 +315,8 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (HanhuaGameSegment is null) return;
         var image = SelectedKind == HanhuaKind.Image;
-        HanhuaGameSegment.Content = UiLanguage.Pick("游戏文本", "Game text");
-        HanhuaImageSegment.Content = UiLanguage.Pick("漫画图片", "Manga images");
+        HanhuaGameSegment.Content = UiLanguage.Pick("游戏汉化", "Game translation");
+        HanhuaImageSegment.Content = UiLanguage.Pick("图片汉化", "Image translation");
         HanhuaLocalSegment.Content = UiLanguage.Pick("本机", "Local");
         HanhuaCloudSegment.Content = UiLanguage.Pick("云端", "Cloud");
         InspectorTitle.Text = UiLanguage.Pick("汉化设置", "Translation settings");

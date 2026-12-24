@@ -286,15 +286,30 @@ def verify_shared_service(client, receipt):
 def inspect(exe, out, root, receipt):
     name = "LocalAIOperations" + run.uuid.uuid4().hex[:8]
     desk = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
-    client = run.Client(exe, root, False, desktop=(name, desk))
+    client = run.Client(exe, root, False, history=True, desktop=(name, desk))
+    def configure(directory):
+        prepare_services(directory)
+        path = directory / "local-chat/data/settings.json"
+        settings = run.get(path)
+        settings["hanhua_fill_profile_id"] = run.get(directory / "runtime/model-profiles.json")["profiles"][1]["id"]
+        run.put(path, settings)
     try:
-        client.start(configure=prepare_services)
+        client.start(configure=configure)
         client.resize(960, 740)
         wait_for_workspace(client)
         profiles = run.get(root / "runtime/model-profiles.json")["profiles"]
         video = run.get(root / "runtime/video-model-profiles.json")["profiles"][0]
         ports = {"chat": profiles[0]["service"]["port"], "hanhua": profiles[1]["service"]["port"],
                  "video": video["Service"]["port"]}
+        # The manual on/off commands belong to working views. Enter each from
+        # real history; the separate home-start check uses the composer menu.
+        for mode, picker in (("chat", "SessionPicker"), ("video", "VideoSessionPicker"),
+                             ("hanhua", "HanhuaSessionPicker")):
+            client.click(run.MODES[mode][0])
+            client.select(picker, mode + "-history")
+            button = "StartVideoModelPageButton" if mode == "video" else "StartTextModelPageButton"
+            assert button in client.req("rects")["bounds"], mode
+        client.history = False  # On restart use the saved selections.
         for mode in ports:
             model_cycle(client, out, mode, ports[mode], receipt["models"])
         verify_resident_video(client, receipt)
@@ -367,3 +382,4 @@ if __name__ == "__main__":
         receipt.update(status="FAIL", exception=traceback.format_exc())
     finally:
         run.put(args.out / "receipt.json", receipt)
+    raise SystemExit(int(receipt["status"] != "PASS"))

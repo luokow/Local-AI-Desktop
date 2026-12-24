@@ -10,13 +10,21 @@ public sealed partial class StarterSettingsView : UserControl
     private string? _selectedId;
     private StarterModule? _saved;
     private bool _refreshing;
-    private string? _pendingRestoreId;
+    private bool _detachedDraft;
+    private string? _validationError;
+    private ShortcutFields _conflicts;
+    private PendingRestore? _pendingRestore;
+    private string? _pendingDeleteId;
+    private StarterWorkspace _workspace = StarterWorkspace.Chat;
     private readonly ObservableCollection<StarterModule> _orderedItems = [];
 
     public StarterSettingsView()
     {
         InitializeComponent();
+        StarterWorkspacePicker.SelectedIndex = 0;
     }
+
+    private bool LibraryChanged() => !_orderedItems.SequenceEqual(StarterController.ItemsFor(_workspace));
 
     private void StarterColumns_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -36,7 +44,7 @@ public sealed partial class StarterSettingsView : UserControl
         _refreshing = true;
         try
         {
-            var items = StarterController.Items;
+            var items = StarterController.ItemsFor(_workspace);
             _orderedItems.Clear();
             foreach (var item in items) _orderedItems.Add(item);
             StarterOrderList.ItemsSource = _orderedItems;
@@ -45,26 +53,39 @@ public sealed partial class StarterSettingsView : UserControl
                 StarterModulePicker.Items.Add(new ComboBoxItem { Content = item.Name, Tag = item });
 
             StarterBuiltinPicker.Items.Clear();
-            foreach (var builtin in StarterController.Defaults)
+            foreach (var builtin in StarterController.DefaultsFor(_workspace))
                 StarterBuiltinPicker.Items.Add(new ComboBoxItem { Content = builtin.Name, Tag = builtin.Id });
 
-            var selected = items.FirstOrDefault(item => item.Id == _selectedId) ?? items.FirstOrDefault();
-            if (CanKeepDraft(selected))
+            var selected = items.FirstOrDefault(item => item.Id == _selectedId);
+            if (HasDraftChanges())
             {
-                if (_selectedId is not null)
+                if (_saved is { } previous)
                 {
-                    _saved = selected;
-                    StarterPinnedToggle.IsOn = selected?.Pinned ?? false;
+                    if (selected is null)
+                    {
+                        // Home removed this item. Preserve the user's draft, but
+                        // never attach it to the next item or resurrect the old id.
+                        _saved = null;
+                        _selectedId = null;
+                        _conflicts = ShortcutFields.None;
+                        _detachedDraft = true;
+                        StarterPinnedToggle.IsOn = false;
+                    }
+                    else MergeSavedFields(previous, selected);
                 }
                 StarterModulePicker.SelectedItem = StarterModulePicker.Items.OfType<ComboBoxItem>()
                     .FirstOrDefault(item => (item.Tag as StarterModule)?.Id == _selectedId);
                 UpdateDraftStatus();
             }
-            else SetSelected(selected);
+            else
+            {
+                selected ??= items.FirstOrDefault();
+                SetSelected(selected);
+            }
             StarterBuiltinPicker.SelectedItem = StarterBuiltinPicker.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => item.Tag as string == selected?.Id)
                 ?? StarterBuiltinPicker.Items.OfType<ComboBoxItem>().FirstOrDefault();
-            _briefFeedback.Update(StarterModuleFeedbackText, feedback, StarterController.Warning);
+            _briefFeedback.Update(StarterModuleFeedbackText, feedback, StarterController.WarningFor(_workspace));
         }
         catch (Exception error)
         {
@@ -74,6 +95,25 @@ public sealed partial class StarterSettingsView : UserControl
         {
             _refreshing = false;
         }
+    }
+
+    private void StarterWorkspacePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing || StarterWorkspacePicker.SelectedItem is not ComboBoxItem { Tag: string tag }
+            || !Enum.TryParse<StarterWorkspace>(tag, out var requested)) return;
+        if (requested == _workspace) return;
+        if (HasDraftChanges())
+        {
+            _refreshing = true;
+            StarterWorkspacePicker.SelectedItem = StarterWorkspacePicker.Items.OfType<ComboBoxItem>().First(item => (item.Tag as string) == _workspace.ToString());
+            _refreshing = false;
+            SetSelectionFeedback(UiLanguage.Pick("当前编辑稿尚未保存。请先保存或放弃编辑后再切换工作区。", "Save or discard this draft before changing workspaces."));
+            return;
+        }
+        _workspace = requested;
+        // Values from the previous page must not be treated as a new draft.
+        SetSelected(null);
+        Refresh();
     }
 
     private void StarterModulePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -100,33 +140,42 @@ public sealed partial class StarterSettingsView : UserControl
                 "The current draft is not saved. Save or discard it before creating a shortcut."));
             return;
         }
-        _selectedId = null;
-        _saved = null;
-        _refreshing = true;
-        StarterModulePicker.SelectedItem = null;
-        StarterModuleNameBox.Text = string.Empty;
-        StarterModulePromptBox.Text = string.Empty;
-        _refreshing = false;
-        HideDeleteConfirm();
-        ClearSelectionFeedback();
-        UpdateDraftStatus();
+        SetSelected(null);
         StarterModuleNameBox.Focus(FocusState.Keyboard);
     }
 
     private void SaveStarterModuleButton_Click(object sender, RoutedEventArgs e)
     {
+        if (LibraryChanged())
+        {
+            Refresh();
+            if (_detachedDraft || !HasDraftChanges()) return;
+        }
+        if (_conflicts != ShortcutFields.None) return;
         try
         {
-            var saved = StarterController.Save(_selectedId, StarterModuleNameBox.Text.Trim(), NormalizeLines(StarterModulePromptBox.Text));
-            _selectedId = saved.Id;
-            _saved = saved;
-            HideDeleteConfirm();
+            var saved = StarterController.Save(_workspace, _selectedId, StarterModuleNameBox.Text.Trim(),
+                NormalizeLines(StarterModulePromptBox.Text), SelectedAction);
+            // Save may normalize the name. Make the editor baseline exactly
+            // the persisted value so a trailing space cannot become a false
+            // unsaved draft that blocks a workspace change.
+            SetSelected(saved);
             Refresh(UiLanguage.Pick($"已保存「{saved.Name}」。", $"Saved “{saved.Name}”."));
         }
         catch (Exception error)
         {
-            StarterModuleFeedbackText.Text = UiLanguage.Pick($"快捷模块未保存：{error.Message}", $"Shortcut was not saved: {error.Message}");
+            var message = UiLanguage.Pick($"快捷模块未保存：{error.Message}", $"Shortcut was not saved: {error.Message}");
+            _validationError = error is ArgumentException ? message : null;
+            StarterModuleFeedbackText.Text = message;
         }
+    }
+
+    private void ClearValidationError()
+    {
+        if (_validationError is null) return;
+        if (StarterModuleFeedbackText.Text == _validationError)
+            _briefFeedback.Update(StarterModuleFeedbackText, null, StarterController.WarningFor(_workspace));
+        _validationError = null;
     }
 
     private void DiscardStarterModuleButton_Click(object sender, RoutedEventArgs e)
@@ -134,22 +183,24 @@ public sealed partial class StarterSettingsView : UserControl
         if (_saved is null)
         {
             SetSelected(null);
-            _briefFeedback.Update(StarterModuleFeedbackText, UiLanguage.Pick("已放弃未保存的编辑。", "Unsaved edits discarded."), StarterController.Warning);
+            _briefFeedback.Update(StarterModuleFeedbackText, UiLanguage.Pick("已放弃未保存的编辑。", "Unsaved edits discarded."), StarterController.WarningFor(_workspace));
             return;
         }
         SetSelected(_saved);
-        _briefFeedback.Update(StarterModuleFeedbackText, UiLanguage.Pick("已放弃未保存的编辑。", "Unsaved edits discarded."), StarterController.Warning);
+        _briefFeedback.Update(StarterModuleFeedbackText, UiLanguage.Pick("已放弃未保存的编辑。", "Unsaved edits discarded."), StarterController.WarningFor(_workspace));
     }
 
     private void DeleteStarterModuleButton_Click(object sender, RoutedEventArgs e)
     {
         if (_saved is null)
         {
-            StarterModuleFeedbackText.Text = UiLanguage.Pick("新模块还未保存，无需删除。", "The new shortcut is not saved, so there is nothing to delete.");
+            SetSelectionFeedback(UiLanguage.Pick("新模块还未保存，无需删除。", "The new shortcut is not saved, so there is nothing to delete."));
             return;
         }
+        if (HasDraftChanges()) return;
+        HideRestoreConfirm();
+        _pendingDeleteId = _saved.Id;
         StarterDeleteConfirm.Visibility = Visibility.Visible;
-        StarterModuleFeedbackText.Text = UiLanguage.Pick($"请确认是否删除「{_saved.Name}」。", $"Confirm deletion of “{_saved.Name}”.");
     }
 
     private void CancelDeleteStarterModuleButton_Click(object sender, RoutedEventArgs e)
@@ -157,11 +208,16 @@ public sealed partial class StarterSettingsView : UserControl
 
     private void ConfirmDeleteStarterModuleButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_saved is null) return;
+        if (LibraryChanged()) { Refresh(); return; }
+        if (_pendingDeleteId is not { } id || _saved is not { Id: var selectedId } || selectedId != id || HasDraftChanges())
+        {
+            HideDeleteConfirm();
+            return;
+        }
         try
         {
             string removedName = _saved.Name;
-            StarterController.Remove(_saved.Id);
+            StarterController.Remove(_workspace, id);
             SetSelected(null);
             HideDeleteConfirm();
             Refresh(UiLanguage.Pick($"已删除「{removedName}」。可在下方补回内置模块。", $"Deleted “{removedName}”. Restore built-in shortcuts below if needed."));
@@ -172,23 +228,30 @@ public sealed partial class StarterSettingsView : UserControl
         }
     }
 
+    private void StarterBuiltinPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_refreshing) HideRestoreConfirm();
+    }
+
     private void RestoreStarterModuleButton_Click(object sender, RoutedEventArgs e)
     {
+        if (LibraryChanged()) { Refresh(); return; }
         if (StarterBuiltinPicker.SelectedItem is not ComboBoxItem { Tag: string id })
         {
-            StarterModuleFeedbackText.Text = UiLanguage.Pick("请先选择要恢复的内置模块。", "Choose a built-in shortcut to restore first.");
+            SetSelectionFeedback(UiLanguage.Pick("请先选择要恢复的内置模块。", "Choose a built-in shortcut to restore first."));
             return;
         }
         if (HasDraftChanges())
         {
-            StarterModuleFeedbackText.Text = UiLanguage.Pick("当前编辑稿尚未保存。请先保存或放弃编辑。", "The current draft is not saved. Save or discard it first.");
+            SetSelectionFeedback(UiLanguage.Pick("当前编辑稿尚未保存。请先保存或放弃编辑。", "The current draft is not saved. Save or discard it first."));
             return;
         }
-        var builtin = StarterController.DefaultFor(id);
-        var existing = StarterController.Items.FirstOrDefault(item => item.Id == id);
+        HideDeleteConfirm();
+        var builtin = StarterController.DefaultFor(_workspace, id);
+        var existing = StarterController.ItemsFor(_workspace).FirstOrDefault(item => item.Id == id);
         if (builtin is not null && existing is not null && existing != builtin)
         {
-            _pendingRestoreId = id;
+            _pendingRestore = new(_workspace, id, _selectedId);
             StarterRestoreConfirmText.Text = UiLanguage.Pick($"恢复会覆盖「{existing.Name}」的已保存内容。是否继续？",
                 $"Restoring will overwrite saved content for “{existing.Name}”. Continue?");
             StarterRestoreConfirm.Visibility = Visibility.Visible;
@@ -199,7 +262,15 @@ public sealed partial class StarterSettingsView : UserControl
 
     private void ConfirmRestoreStarterModuleButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_pendingRestoreId is { } id) RestoreBuiltin(id);
+        if (LibraryChanged()) { Refresh(); return; }
+        if (_pendingRestore is not { } pending) return;
+        if (pending.Workspace != _workspace || pending.SelectedId != _selectedId || HasDraftChanges()
+            || (StarterBuiltinPicker.SelectedItem as ComboBoxItem)?.Tag as string != pending.Id)
+        {
+            HideRestoreConfirm();
+            return;
+        }
+        RestoreBuiltin(pending.Id);
     }
 
     private void CancelRestoreStarterModuleButton_Click(object sender, RoutedEventArgs e)
@@ -209,11 +280,11 @@ public sealed partial class StarterSettingsView : UserControl
     {
         try
         {
-            StarterController.Restore(id);
+            StarterController.Restore(_workspace, id);
             _selectedId = id;
             HideDeleteConfirm();
             HideRestoreConfirm();
-            var restoredName = StarterController.DefaultFor(id)?.Name ?? id;
+            var restoredName = StarterController.DefaultFor(_workspace, id)?.Name ?? id;
             Refresh(UiLanguage.Pick($"已恢复内置模块「{restoredName}」。", $"Restored built-in shortcut “{restoredName}”."));
         }
         catch (Exception error)
@@ -224,16 +295,86 @@ public sealed partial class StarterSettingsView : UserControl
 
     private void StarterModuleDraft_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!_refreshing) UpdateDraftStatus();
+        if (_refreshing) return;
+        ClearValidationError();
+        InvalidatePendingConfirmation();
+        UpdateDraftStatus();
+    }
+
+    private string SelectedAction =>
+        (StarterActionPicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "prompt";
+
+    private void StarterActionPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshing) return;
+        ClearValidationError();
+        InvalidatePendingConfirmation();
+        UpdateDraftStatus();
+    }
+
+    private void SetAction(StarterModule? item)
+    {
+        StarterController.ConfigureActions(StarterActionPicker, _workspace, item);
+        bool chat = _workspace == StarterWorkspace.Chat;
+        StarterActionPicker.Visibility = chat ? Visibility.Collapsed : Visibility.Visible;
+        StarterModulePromptBox.Visibility = _workspace == StarterWorkspace.Hanhua
+            ? Visibility.Collapsed : Visibility.Visible;
+        StarterModulePromptBox.Header = chat ? UiLanguage.Pick("提示词", "Prompt")
+            : UiLanguage.Pick("提示词（可选）", "Prompt (optional)");
     }
 
     private bool HasDraftChanges()
         => _saved is null
-            ? !string.IsNullOrWhiteSpace(StarterModuleNameBox.Text) || !string.IsNullOrWhiteSpace(StarterModulePromptBox.Text)
-            : _saved.Name != StarterModuleNameBox.Text || NormalizeLines(_saved.Prompt) != NormalizeLines(StarterModulePromptBox.Text);
+            ? StarterActionPicker.SelectedIndex > 0 || !string.IsNullOrWhiteSpace(StarterModuleNameBox.Text) || !string.IsNullOrWhiteSpace(StarterModulePromptBox.Text)
+            : _saved.Action != SelectedAction || _saved.Name != StarterModuleNameBox.Text || NormalizeLines(_saved.Prompt) != NormalizeLines(StarterModulePromptBox.Text);
 
-    private bool CanKeepDraft(StarterModule? current)
-        => HasDraftChanges() && ((_saved is null && _selectedId is null) || current?.Id == _selectedId);
+    private void MergeSavedFields(StarterModule previous, StarterModule latest)
+    {
+        var draft = previous with { Name = StarterModuleNameBox.Text, Prompt = StarterModulePromptBox.Text, Action = SelectedAction };
+        var (merged, conflicts) = StarterController.Merge(previous, draft, latest);
+        _conflicts |= conflicts;
+        StarterModuleNameBox.Text = merged.Name;
+        StarterModulePromptBox.Text = merged.Prompt;
+        SetAction(merged);
+        _saved = latest;
+        StarterPinnedToggle.IsOn = latest.Pinned;
+    }
+
+    private void UpdateConflict()
+    {
+        if (_saved is { } saved && _conflicts != ShortcutFields.None)
+        {
+            if (StarterModuleNameBox.Text == saved.Name) _conflicts &= ~ShortcutFields.Name;
+            if (NormalizeLines(StarterModulePromptBox.Text) == NormalizeLines(saved.Prompt)) _conflicts &= ~ShortcutFields.Prompt;
+            if (SelectedAction == saved.Action) _conflicts &= ~ShortcutFields.Action;
+        }
+        StarterConflictPanel.Visibility = _conflicts == ShortcutFields.None ? Visibility.Collapsed : Visibility.Visible;
+        if (_conflicts == ShortcutFields.None || _saved is null) return;
+        StarterConflictSummary.Text = StarterController.DescribeConflict(_workspace, _saved, _conflicts);
+        UseSavedShortcutFields.Content = UiLanguage.Pick("采用已保存内容", "Use saved");
+        KeepDraftShortcutFields.Content = UiLanguage.Pick("保留我的编辑", "Keep my edits");
+    }
+
+    private void UseSavedShortcutFields_Click(object sender, RoutedEventArgs e)
+    {
+        if (_saved is not { } saved) return;
+        _refreshing = true;
+        try
+        {
+            if (_conflicts.HasFlag(ShortcutFields.Name)) StarterModuleNameBox.Text = saved.Name;
+            if (_conflicts.HasFlag(ShortcutFields.Prompt)) StarterModulePromptBox.Text = saved.Prompt;
+            if (_conflicts.HasFlag(ShortcutFields.Action)) SetAction(saved);
+        }
+        finally { _refreshing = false; }
+        _conflicts = ShortcutFields.None;
+        UpdateDraftStatus();
+    }
+
+    private void KeepDraftShortcutFields_Click(object sender, RoutedEventArgs e)
+    {
+        _conflicts = ShortcutFields.None;
+        UpdateDraftStatus();
+    }
 
     private static string NormalizeLines(string? value)
         => (value ?? string.Empty).ReplaceLineEndings("\n");
@@ -242,9 +383,13 @@ public sealed partial class StarterSettingsView : UserControl
     {
         _selectedId = item?.Id;
         _saved = item;
+        _detachedDraft = false;
+        _conflicts = ShortcutFields.None;
+        ClearValidationError();
         _refreshing = true;
         StarterModulePicker.SelectedItem = StarterModulePicker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(choice => (choice.Tag as StarterModule)?.Id == item?.Id);
+        SetAction(item);
         StarterModuleNameBox.Text = item?.Name ?? string.Empty;
         StarterModulePromptBox.Text = item?.Prompt ?? string.Empty;
         StarterPinnedToggle.IsOn = item?.Pinned ?? false;
@@ -261,23 +406,44 @@ public sealed partial class StarterSettingsView : UserControl
         StarterOrderTarget.Text = _saved is { } item
             ? UiLanguage.Pick($"当前模块 · {item.Name}", $"Selected · {item.Name}")
             : UiLanguage.Pick("新模块保存后可排序", "Save the new shortcut before reordering");
-        StarterDraftStatusText.Text = changed
-            ? UiLanguage.Pick("有未保存的编辑。保存后才会更新聊天首页。", "There are unsaved edits. Save them to update the chat home page.")
-            : _saved is null ? UiLanguage.Pick("可填写名称和提示词后保存为新模块。", "Enter a name and prompt to save a new shortcut.")
+        UpdateConflict();
+        StarterDraftStatusText.Text = _conflicts != ShortcutFields.None
+            ? UiLanguage.Pick("请选择要保留的内容。其他修改不受影响。", "Choose which changes to keep. Other fields are unaffected.")
+            : _detachedDraft
+            ? UiLanguage.Pick("原模块已从首页删除。保存会创建新模块。", "The original was removed from Home. Save to create a new shortcut.")
+            : changed
+            ? UiLanguage.Pick("有未保存的编辑。保存后更新当前首页。", "Save your edits to update this workspace.")
+            : _saved is null ? UiLanguage.Pick("填写模块信息后保存。", "Enter the shortcut details and save.")
                 : UiLanguage.Pick("已保存的模块。", "Saved shortcut.");
-        SaveStarterModuleButton.IsEnabled = changed;
+        SaveStarterModuleButton.IsEnabled = changed && _conflicts == ShortcutFields.None;
         DiscardStarterModuleButton.IsEnabled = changed;
-        DeleteStarterModuleButton.IsEnabled = _saved is not null;
+        DeleteStarterModuleButton.IsEnabled = _saved is not null && !changed;
         StarterPinnedToggle.IsEnabled = _saved is not null;
+        List<StarterModule> group = _saved is null ? [] : _orderedItems.Where(item => item.Pinned == _saved.Pinned).ToList();
+        var index = _saved is null ? -1 : group.FindIndex(item => item.Id == _saved.Id);
+        MoveStarterModuleUpButton.IsEnabled = !changed && index > 0;
+        MoveStarterModuleDownButton.IsEnabled = !changed && index >= 0 && index < group.Count - 1;
+        if (!changed) ClearSelectionFeedback();
     }
 
     private void HideDeleteConfirm()
-        => StarterDeleteConfirm.Visibility = Visibility.Collapsed;
+    {
+        _pendingDeleteId = null;
+        StarterDeleteConfirm.Visibility = Visibility.Collapsed;
+    }
 
     private void HideRestoreConfirm()
     {
-        _pendingRestoreId = null;
+        _pendingRestore = null;
         StarterRestoreConfirm.Visibility = Visibility.Collapsed;
+    }
+
+    private void InvalidatePendingConfirmation()
+    {
+        if (_pendingDeleteId is null && _pendingRestore is null) return;
+        HideDeleteConfirm();
+        HideRestoreConfirm();
+        SetSelectionFeedback(UiLanguage.Pick("编辑内容已变更，待确认操作已取消。", "The draft changed, so the pending confirmation was cancelled."));
     }
 
     private void SetSelectionFeedback(string message)
@@ -297,10 +463,18 @@ public sealed partial class StarterSettingsView : UserControl
         if (_refreshing || _saved is null) return;
         try
         {
-            StarterController.SetPinned(_saved.Id, StarterPinnedToggle.IsOn);
+            StarterController.SetPinned(_workspace, _saved.Id, StarterPinnedToggle.IsOn);
             Refresh(StarterPinnedToggle.IsOn ? UiLanguage.Pick("已置顶模块。", "Shortcut pinned.") : UiLanguage.Pick("已取消置顶模块。", "Shortcut unpinned."));
         }
-        catch (Exception error) { StarterModuleFeedbackText.Text = UiLanguage.Pick($"无法更新模块顺序：{error.Message}", $"Could not update shortcut order: {error.Message}"); }
+        catch (Exception error) { RestoreOrderAfterFailure(error); }
+    }
+
+    private void RestoreOrderAfterFailure(Exception error)
+    {
+        // The toggle and drag list already moved. Roll back the visible state
+        // from the last successful catalog without dropping typed fields.
+        Refresh();
+        StarterModuleFeedbackText.Text = UiLanguage.Pick($"无法更新模块顺序：{error.Message}", $"Could not update shortcut order: {error.Message}");
     }
 
     private void MoveStarterModuleUpButton_Click(object sender, RoutedEventArgs e) => MoveStarter(-1);
@@ -309,8 +483,11 @@ public sealed partial class StarterSettingsView : UserControl
     private void MoveStarter(int delta)
     {
         if (_saved is null) return;
-        try { StarterController.Move(_saved.Id, delta); Refresh(UiLanguage.Pick("已更新首页顺序。", "Home-page order updated.")); }
-        catch (Exception error) { StarterModuleFeedbackText.Text = UiLanguage.Pick($"无法更新模块顺序：{error.Message}", $"Could not update shortcut order: {error.Message}"); }
+        var group = _orderedItems.Where(item => item.Pinned == _saved.Pinned).ToList();
+        var index = group.FindIndex(item => item.Id == _saved.Id);
+        if (index < 0 || Math.Clamp(index + delta, 0, group.Count - 1) == index) return;
+        try { StarterController.Move(_workspace, _saved.Id, delta); Refresh(UiLanguage.Pick("已更新首页顺序。", "Home-page order updated.")); }
+        catch (Exception error) { RestoreOrderAfterFailure(error); }
     }
 
     private void StarterOrderList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
@@ -318,9 +495,16 @@ public sealed partial class StarterSettingsView : UserControl
         if (_refreshing) return;
         try
         {
-            StarterController.Reorder(_orderedItems.Select(item => item.Id));
-            Refresh(UiLanguage.Pick("已更新首页顺序。", "Home-page order updated."));
+            var current = StarterController.ItemsFor(_workspace);
+            var pinned = current.ToDictionary(item => item.Id, item => item.Pinned, StringComparer.Ordinal);
+            var requested = _orderedItems.Select(item => item.Id).ToList();
+            var effective = requested.Where(id => pinned[id]).Concat(requested.Where(id => !pinned[id])).ToList();
+            bool changed = !current.Select(item => item.Id).SequenceEqual(effective);
+            if (changed) StarterController.Reorder(_workspace, requested);
+            Refresh(changed ? UiLanguage.Pick("已更新首页顺序。", "Home-page order updated.") : null);
         }
-        catch (Exception error) { StarterModuleFeedbackText.Text = UiLanguage.Pick($"无法更新模块顺序：{error.Message}", $"Could not update shortcut order: {error.Message}"); }
+        catch (Exception error) { RestoreOrderAfterFailure(error); }
     }
+
+    private sealed record PendingRestore(StarterWorkspace Workspace, string Id, string? SelectedId);
 }

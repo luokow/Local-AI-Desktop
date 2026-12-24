@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '1.0.12.15',
+    [string]$Version = '1.0.14.73',
     [string]$BackendDirectory,
     [string]$Dotnet = 'dotnet',
     [string]$Iscc,
@@ -56,14 +56,14 @@ if ($publishRoot -notlike ([IO.Path]::GetFullPath((Join-Path $root 'artifacts'))
 
 if (!$SkipPublish) {
     if (Test-Path -LiteralPath $publishRoot) {
-        Remove-Item -LiteralPath $publishRoot -Recurse -Force
+        throw 'Staging directory already exists'
     }
     New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
     # Keep EnableMsixTooling on: Windows App SDK uses its PRI/XBF publish
     # targets even when WindowsPackageType=None. Turning it off creates a
     # superficially complete folder that crashes before the first page.
     & $Dotnet publish $project -c Release -r win-x64 --self-contained true `
-        -p:WindowsPackageType=None `
+        -p:WindowsPackageType=None -p:UseSharedCompilation=false -m:1 -p:DebugType=None -p:DebugSymbols=false `
         -p:WindowsAppSDKSelfContained=true -p:PublishTrimmed=false -p:PublishReadyToRun=true `
         -p:Version=$Version -p:AssemblyVersion=$expectedAssemblyVersion -p:FileVersion=$expectedAssemblyVersion -p:InformationalVersion=$Version -p:IncludeSourceRevisionInInformationalVersion=false `
         -o $publishRoot --nologo
@@ -145,7 +145,7 @@ if ([string]::IsNullOrWhiteSpace($dotnetCommand.Source) -or !(Test-Path -Literal
 }
 & $stageNotices -Destination $publishRoot -Dotnet $dotnetCommand.Source
 
-Get-ChildItem -LiteralPath $publishRoot -Filter '*.pdb' -File -Recurse | Remove-Item -Force
+if (@(Get-ChildItem -LiteralPath $publishRoot -Filter '*.pdb' -File -Recurse).Count) { throw 'Unexpected PDB in payload' }
 
 if (!(Test-Path -LiteralPath (Join-Path $publishRoot 'Resources\runtime'))) {
     throw 'Release staging did not provide Resources\runtime.'
@@ -171,7 +171,7 @@ foreach ($unexpected in @(
 $manifestPath = Join-Path $publishRoot 'release-manifest.json'
 # With -SkipPublish, omit the previous manifest before calculating hashes so a
 # manifest never contains a stale hash of itself.
-Remove-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $manifestPath) { throw 'Manifest already exists' }
 $manifest = [ordered]@{
     Version = $Version
     PublishedAtUtc = [DateTime]::UtcNow.ToString('o')

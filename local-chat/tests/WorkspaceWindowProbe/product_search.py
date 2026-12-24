@@ -27,6 +27,8 @@ def set_search(client, text):
 
 
 def inspect(exe, out):
+    marker = "纸船正文命中乙：同名但不同会话。"
+    owners = {}
     with tempfile.TemporaryDirectory(prefix="local-ai-product-search-", ignore_cleanup_errors=True) as folder:
         root = Path(folder)
         desk_name = "LocalAiProductSearch" + run.uuid.uuid4().hex[:8]
@@ -40,13 +42,13 @@ def inspect(exe, out):
                     "version": 1, "activeId": "A", "sessions": [
                         session("A", ["普通开场", "当前草稿"], draftInput="保留当前草稿"),
                         session("paper-a", ["同名问题", "纸船正文命中甲：只回到这一条。"]),
-                        session("paper-b", ["同名问题", "很长的前段不应替代命中上下文。" * 9 + "纸船正文命中乙：同名但不同会话。" + "后段也必须能确认这是目标附近的文字。" * 8]),
+                        session("paper-b", ["同名问题", "很长的前段不应替代命中上下文。\n" * 50 + marker + "\n后段也必须能确认这是目标附近的文字。" * 8]),
                     ]})
-                run.put(data / "video-sessions.json", {"version": 1, "activeId": "video-paper", "sessions": [
+                run.put(data / "video-sessions.json", {"version": 1, "activeId": "video-other", "sessions": [
                     {"id": "video-paper", "title": "同名视频", "draftPrompt": "纸船视频提示：雨后河面，固定镜头", "lastPrompt": "纸船视频提示：雨后河面，固定镜头", "conditioningMode": "text"},
                     {"id": "video-other", "title": "同名视频", "draftPrompt": "晨雾码头", "conditioningMode": "text"},
                 ]})
-                run.put(data / "hanhua-sessions.json", {"version": 1, "active_id": "hanhua-paper", "sessions": [
+                run.put(data / "hanhua-sessions.json", {"version": 1, "active_id": "hanhua-other", "sessions": [
                     {"id": "hanhua-paper", "title": "同名汉化", "sourcePath": "D:\\fixture\\纸船原作", "kind": "game", "engine": "localQwen", "jobId": "paper-job",
                      "resultSourcePath": "D:\\fixture\\纸船原作", "resultOutputPath": "D:\\fixture\\纸船汉化结果", "resultStatus": "Succeeded"},
                     {"id": "hanhua-other", "title": "同名汉化", "sourcePath": "D:\\fixture\\其他作品", "kind": "game", "engine": "localQwen", "jobId": "other-job",
@@ -64,6 +66,15 @@ def inspect(exe, out):
             client.start(configure=configure)
             wait_for_workspace(client)
             client.resize(1110, 810)
+
+            # Exercise an actual owner change on every page. Merely opening the
+            # correct tab used to pass when the result was already active.
+            for page, mode, owner in (("video", "Video", "video-other"), ("hanhua", "Hanhua", "hanhua-other"), ("chat", "Chat", "A")):
+                client.click(mode + "ModeItem")
+                picker = (mode if page != "chat" else "") + "SessionPicker"
+                selected = client.req("selected", picker)["id"]
+                assert selected == owner, (page, selected)
+                owners[page] = [selected]
 
             client.click("SearchDockButton")
             blank_a = wait_item(client, "ActivityItem_chat_paper-a")
@@ -86,21 +97,40 @@ def inspect(exe, out):
             assert "纸船正文命中乙" in hit["accessibleName"]
             client.shot(out / "search-body.png")
             client.click("ActivitySearch_chat_paper-b_1")
-            assert client.req("selected", "SessionPicker")["id"] == "paper-b"
+            owners["chat"].append(client.req("selected", "SessionPicker")["id"])
+            assert owners["chat"][-1] == "paper-b", owners
             assert client.req("contains", "纸船正文命中乙")["contains"]
+            # A realized paragraph can still be several screens out of view.
+            deadline = time.monotonic() + 4
+            while True:
+                pos = client.req("text-bounds", value=marker)
+                view = client.req("rects")["bounds"]["TranscriptList"]
+                if (pos["found"] and view["y"] <= pos["y"]
+                        and pos["y"] + pos["h"] <= view["y"] + view["h"]):
+                    break
+                if time.monotonic() >= deadline:
+                    client.shot(out / "search-missed.png")
+                    raise AssertionError(("Search stopped outside the visible match", pos, view))
+                time.sleep(.06)
+            match = dict(y=pos["y"], h=pos["h"], top=view["y"], bottom=view["y"] + view["h"])
+            client.shot(out / "search-visible.png")
 
             client.click("SearchDockButton")
             set_search(client, "纸船视频提示")
             wait_item(client, "ActivitySearch_video_video-paper_session")
             client.click("ActivitySearch_video_video-paper_session")
-            assert client.req("selected", "VideoSessionPicker")["id"] == "video-paper"
+            owners["video"].append(client.req("selected", "VideoSessionPicker")["id"])
+            assert owners["video"][-1] == "video-paper", owners
+            run.wait_value(client, "VideoPromptInput", "纸船视频提示：雨后河面，固定镜头")
 
             client.click("SearchDockButton")
             set_search(client, "纸船汉化结果")
             wait_item(client, "ActivitySearch_hanhua_hanhua-paper_session")
             client.click("ActivitySearch_hanhua_hanhua-paper_session")
-            assert client.req("selected", "HanhuaSessionPicker")["id"] == "hanhua-paper"
+            owners["hanhua"].append(client.req("selected", "HanhuaSessionPicker")["id"])
+            assert owners["hanhua"][-1] == "hanhua-paper", owners
 
+            run.wait_value(client, "HanhuaSourcePath", r"D:\fixture\纸船原作")
             assert not "OpenHanhuaOutputButton" in client.req("interactive-rects")["bounds"]
             client.click("SearchDockButton")
             set_search(client, "新草稿")
@@ -135,7 +165,8 @@ def inspect(exe, out):
             assert compact_a["label"] != compact_b["label"], (compact_a, compact_b)
             client.shot(out / "history-same-title.png")
             return {"chat": "paper-b", "video": "video-paper", "hanhua": "hanhua-paper",
-                    "screenshots": ["search-same-title-long-body.png", "history-same-title.png"]}
+                    "owners": owners, "match": match,
+                    "screenshots": ["search-visible.png", "search-same-title-long-body.png", "history-same-title.png"]}
         finally:
             client.stop()
             desk[1].CloseDesktop()

@@ -84,7 +84,7 @@ public static class Program
     }
 
     private static void MainInstance_Activated(object? sender, AppActivationArguments args)
-        => App.OpenAnotherWindow();
+        => App.RecallWorkspace();
 
     private static bool RedirectActivationAndWait(AppActivationArguments activation, AppInstance mainInstance)
     {

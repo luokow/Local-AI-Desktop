@@ -122,10 +122,12 @@ public sealed partial class MainPage
         CompactHistoryButton.Margin = across ? new Thickness(0) : new Thickness(0,10,0,0);
         CompactHistoryButton.VerticalAlignment = across ? VerticalAlignment.Center : VerticalAlignment.Top;
         SearchDockButton.Width = SettingsRailHost.Width = across ? 40 : double.NaN;
-        NewSessionButton.Width = across ? full ? UiLanguage.IsEnglish ? 160 : 112 : 38 : double.NaN;
-        NewSessionButton.Background = (Brush)Application.Current.Resources[across ? "RaisedBrush" : "RailCommandBrush"];
+        NewSessionButton.Width = across
+            ? full ? (UiLanguage.IsEnglish ? 160 : 112) + Math.Max(0, _reading.UiFontSize - 14) * (UiLanguage.IsEnglish ? 5 : 4) : 38
+            : double.NaN;
+        NewSessionButton.Background = (Brush)Application.Current.Resources[across ? "InputMaterial" : "RailCommandBrush"];
         NewSessionButton.Foreground = text;
-        NewSessionButton.BorderBrush = (Brush)Application.Current.Resources[across ? "BorderBrush" : "RailCommandEdgeBrush"];
+        NewSessionButton.BorderBrush = (Brush)Application.Current.Resources[across ? "ComposerEdgeBrush" : "RailCommandEdgeBrush"];
         TasksDockButton.Width = across ? full ? 84 : 38 : double.NaN;
         // Equalise the total width to either side so the dock does not move
         // as the active document or the status chip changes.

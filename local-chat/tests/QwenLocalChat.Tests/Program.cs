@@ -276,6 +276,7 @@ var tests = new (string Name, Action Body)[]
     ("conversation-export-and-continue-policy", ConversationExportAndContinuePolicy),
     ("conversation-session-workspace", ConversationSessionWorkspaceTests),
     ("conversation-session-sort-modes", ConversationSessionSortModesTests),
+    ("question-draft-roundtrip", QuestionDraftRoundTrip),
     ("conversation-session-store-roundtrip", ConversationSessionStoreRoundTrip),
     ("conversation-session-store-corrupt-falls-back", ConversationSessionStoreCorruptFallsBack),
     ("video-session-workspace-new-clear-and-switch", VideoSessionWorkspaceNewClearAndSwitch),
@@ -301,6 +302,7 @@ var tests = new (string Name, Action Body)[]
     ("healthy-model-is-reused", HealthyModelIsReused),
     ("partial-model-reuse-is-audited", PartialModelReuseIsAudited),
     ("cold-start-waits-for-health-and-records-ownership", ColdStartWaitsForHealthAndRecordsOwnership),
+    ("startup-exit-during-props-is-not-ready", StartupExitDuringPropsIsNotReady),
     ("model-launch-command-uses-runtime-settings", ModelLaunchCommandUsesRuntimeSettings),
     ("chat-client-sends-context-and-reads-visible-answer", ChatClientSendsContextAndReadsVisibleAnswer),
     ("model-session-cache-resets-when-thread-changes", ModelSessionCacheResetsWhenThreadChanges),
@@ -313,6 +315,7 @@ var tests = new (string Name, Action Body)[]
     ("long-form-planner-segments-long-asks", LongFormPlannerSegmentsLongAsks),
     ("slogan-chain-detector-flags-idiom-salad", SloganChainDetectorFlagsIdiomSalad),
     ("memory-writes-remain-ordered", MemoryWritesRemainOrdered),
+    ("memory-write-outcomes-stay-with-originating-session", MemoryWriteOutcomesStayWithOriginatingSession),
     ("app-paths-handle-trailing-directory-separator", AppPathsHandleTrailingDirectorySeparator),
     ("app-paths-keep-installed-program-files-and-user-workspace-separate", AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate),
     ("app-paths-prefer-nested-installed-payload-over-source-ancestor", AppPathsPreferNestedInstalledPayloadOverSourceAncestor),
@@ -730,6 +733,56 @@ static void ConversationSessionSortModesTests()
     var settings = LocalChatSettings.SafeDefaults with { SessionSortMode = "updated" };
     Equal(SessionSortMode.UpdatedDesc, settings.ResolveSessionSortMode(), "settings resolve updated mode");
     Equal(false, LocalChatSettings.SafeDefaults.IsSameAs(settings), "sort mode change must dirty settings");
+}
+
+static void QuestionDraftRoundTrip()
+{
+    var path = Path.Combine(Path.GetTempPath(), $"question-{Guid.NewGuid():N}", "sessions.json");
+    try
+    {
+        var store = new ConversationSessionStore(path);
+        var workspace = new ConversationSessionWorkspace();
+        var owner = workspace.EnsureBootstrap();
+        var id = Guid.NewGuid().ToString("N");
+        var original = new ChatTurnInput("original", []);
+        owner.History = [new ChatMessage("user", "original") { TurnId = id },
+            new ChatMessage("assistant", "answer") { TurnId = id }];
+        owner.Transcript = [new ConversationTurn("你", "original") { TurnId = id },
+            new ConversationTurn("Qwen", "answer") { TurnId = id }];
+        owner.DraftInput = "next question";
+        Equal(true, ChatQuestionDraft.Capture(id, original, original) is null, "unchanged edit has no draft");
+        store.Save(workspace);
+        Equal(false, File.ReadAllText(path).Contains("questionDraft"), "leave existing sessions unchanged");
+        var textOnly = ChatQuestionDraft.Capture(id, original, new("", []))!;
+        Equal("", textOnly.Restore(original).Prompt, "intentional blank must survive");
+        var image = new ChatAttachment(@"D:\hidden-source\frame.png", "frame.png", ChatAttachmentKind.Image)
+            { ImageBytes = [1, 2, 3, 4, 5] };
+        var edited = new ChatTurnInput("  still writing  ", [image]);
+        owner.QuestionDraft = ChatQuestionDraft.Capture(id, original, edited);
+        store.Save(workspace);
+        var json = File.ReadAllText(path);
+        Equal(false, json.Contains("hidden-source") || json.Contains("AQIDBAU="), "draft must omit paths and bytes");
+        var loaded = new ConversationSessionWorkspace();
+        Equal(true, store.LoadInto(loaded).Restored, "restore draft store");
+        var restored = loaded.Active.QuestionDraft!.Restore(original);
+        Equal(edited.Prompt, restored.Prompt, "preserve unsubmitted whitespace");
+        Equal(true, restored.Missing, "image must be reselected");
+        Equal("frame.png", restored.Files.Single().FileName, "keep only a display name");
+        Equal("original", loaded.Active.History[0].Content, "no unsubmitted edit in model history");
+        Equal("next question", loaded.Active.DraftInput, "separate footer draft");
+        var removed = ChatQuestionDraft.Capture(id, edited, new("changed", []))!;
+        Equal(0, removed.Restore(edited).Files.Count, "removed sources stay removed");
+        owner.QuestionDraft = textOnly with { TurnId = "another-turn" };
+        store.Save(workspace);
+        loaded = new ConversationSessionWorkspace();
+        Equal(true, store.LoadInto(loaded).Restored, "ignore only unmatched draft");
+        Equal(true, loaded.Active.QuestionDraft is null, "an orphan cannot attach by text or row");
+        Equal(2, loaded.Active.Transcript.Count, "keep the original conversation");
+    }
+    finally
+    {
+        if (Directory.Exists(Path.GetDirectoryName(path))) Directory.Delete(Path.GetDirectoryName(path)!, true);
+    }
 }
 
 static void ConversationSessionStoreRoundTrip()
@@ -1176,6 +1229,26 @@ static void ColdStartWaitsForHealthAndRecordsOwnership()
     Equal(4242, availability.OwnedProcessId, "the owned process id must be retained");
     Equal(true, manager.Value.OwnsModel, "the service manager must expose process ownership");
     Equal(true, manager.Value.IsHealthyAsync().GetAwaiter().GetResult(), "EnsureAvailable must not return before health succeeds");
+}
+
+static void StartupExitDuringPropsIsNotReady()
+{
+    var port = FindUnusedPort();
+    var health = new ToggleHealthHandler();
+    var launcher = new CountingLauncher(() => health.Healthy = true);
+    health.OnProps = () => launcher.LastProcess!.HasExited = true;
+    var options = new LocalModelOptions(new Uri($"http://127.0.0.1:{port}/health"),
+        new Uri($"http://127.0.0.1:{port}/v1/chat/completions"), "server.exe", "test.gguf",
+        Path.Combine(Path.GetTempPath(), "server.log"), port, "fixture", 4096, 0, false, false, 1, 30);
+    using var manager = new AsyncDisposableAdapter(new QwenServiceManager(options, launcher, new HttpClient(health)));
+    Throws<InvalidOperationException>(() => manager.Value.EnsureAvailableAsync().GetAwaiter().GetResult(),
+        "a process that exited during metadata discovery cannot be reported as running");
+    Equal(false, manager.Value.OwnsModel, "an exited service is not running");
+    health.OnProps = null;
+    health.Healthy = false;
+    var retry = manager.Value.EnsureAvailableAsync().GetAwaiter().GetResult();
+    Equal(false, retry.Reused, "a retry must start a new service");
+    Equal(true, manager.Value.OwnsModel, "a healthy retry is ready");
 }
 
 static void ModelLaunchCommandUsesRuntimeSettings()
@@ -1633,6 +1706,30 @@ static void MemoryWritesRemainOrdered()
     queue.DrainAsync().GetAwaiter().GetResult();
 
     Equal("第一,第二", string.Join(',', written), "memory writes must execute in enqueue order");
+}
+
+static void MemoryWriteOutcomesStayWithOriginatingSession()
+{
+    var outcomes = new List<MemoryWriteOutcome>();
+    using var queue = new MemoryWriteQueue();
+    queue.Completed += (_, outcome) => outcomes.Add(outcome);
+
+    var failedA = queue.Enqueue("chat-a-stable-id", _ => throw new InvalidOperationException("A failed"));
+    var succeededB = queue.Enqueue("chat-b-stable-id", _ => Task.CompletedTask);
+    var succeededA = queue.Enqueue("chat-a-stable-id", _ => Task.CompletedTask);
+    queue.DrainAsync().GetAwaiter().GetResult();
+
+    Equal(3, outcomes.Count, "each queued memory write must publish its own outcome");
+    Equal(failedA, outcomes[0].Sequence, "the first outcome keeps its write sequence");
+    Equal("chat-a-stable-id", outcomes[0].SessionId, "A failure must retain A's stable chat ID");
+    Equal("A failed", outcomes[0].Error?.Message, "A failure must remain attached to its own outcome");
+    Equal(false, outcomes[0].Succeeded, "a failed A write is not successful");
+    Equal(succeededB, outcomes[1].Sequence, "B success must stay a separate event");
+    Equal("chat-b-stable-id", outcomes[1].SessionId, "B success must not inherit A's session");
+    Equal(true, outcomes[1].Succeeded, "B success must not replay A's error");
+    Equal(succeededA, outcomes[2].Sequence, "a later A success must get a new event");
+    Equal(true, outcomes[2].Succeeded, "later success is reported independently");
+    Equal(null, queue.LastError, "a completed success must not leave an old error as the current queue state");
 }
 
 static void AppPathsHandleTrailingDirectorySeparator()
@@ -2458,6 +2555,8 @@ static void ReadingLayoutIsIndependentAndNormalized()
         Equal(true, normalizedDock.PinHistory, "valid history preference must round-trip with navigation");
         Equal(false, normalizedDock.InterfaceMotion, "valid motion preference must round-trip with navigation");
         Equal("right", (new ReadingLayoutPreferences { NavigationDock = "RIGHT" }).Normalize().NavigationDock, "navigation position is case-insensitive");
+        Equal("appearance,general,text,video,hanhua,reading,starter", new ReadingLayoutPreferences { SettingsSectionOrder = "appearance,appearance,unknown" }.Normalize().SettingsSectionOrder, "settings section order must discard duplicates and unknown entries while appending missing pages");
+        Equal("starter,general,text,video,hanhua,reading,appearance", new ReadingLayoutPreferences { SettingsSectionOrder = "starter,general" }.Normalize().SettingsSectionOrder, "settings section order must preserve a valid user order");
 
         File.WriteAllText(path, """{"BodyFontSize":17,"ManualInputRatio":0.32}""");
         var previous = store.Load().Preferences;
@@ -2488,6 +2587,7 @@ static void ReadingLayoutIsIndependentAndNormalized()
             ManualInputRatio = .24, VideoInputRatio = .55, HanhuaInputRatio = .65, CompactDensity = true, WideSettings = true,
             VideoPreviewActualSize = true, WrapCode = false, LogFollow = false, LineSpacingPercent = 120,
             NavigationDock = "left", PinHistory = true, InterfaceMotion = false,
+            SettingsSectionOrder = "starter,appearance,reading,hanhua,video,text,general",
         }).Normalize();
         Equal(.24, normalized.ManualInputRatio, "new saves must keep one shared composer height");
         Equal(null, normalized.VideoInputRatio, "new saves must discard legacy video height");
@@ -6850,7 +6950,7 @@ static void HanhuaErrorSummarizesMitQuitAndNextAction()
         HanhuaProgressStatus.EmptyHint(HanhuaKind.Image),
         "empty state must describe the automatic image pipeline");
     Equal(
-        "漫画图片分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。",
+        "图片汉化分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。",
         HanhuaProgressStatus.StartBanner(HanhuaKind.Image),
         "start banner must say the three steps run by themselves");
 }
@@ -7292,19 +7392,24 @@ sealed class LoopbackHealthServer : IDisposable
 sealed class CountingLauncher(Action? onStart = null) : IModelProcessLauncher
 {
     public int StartCount { get; private set; }
+    public FakeOwnedModelProcess? LastProcess { get; private set; }
     public IOwnedModelProcess Start(LocalModelOptions options)
     {
         StartCount++;
         onStart?.Invoke();
-        return new FakeOwnedModelProcess();
+        return LastProcess = new FakeOwnedModelProcess();
     }
 }
 
 sealed class ToggleHealthHandler : HttpMessageHandler
 {
     public bool Healthy { get; set; }
+    public Action? OnProps { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        => Task.FromResult(new HttpResponseMessage(Healthy ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable));
+    {
+        if (request.RequestUri?.AbsolutePath == "/props") OnProps?.Invoke();
+        return Task.FromResult(new HttpResponseMessage(Healthy ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable));
+    }
 }
 
 sealed class VideoClosingHandler(Action close) : HttpMessageHandler
@@ -7499,7 +7604,7 @@ sealed class ComfyUiHealthHandler(bool hasH3Node) : HttpMessageHandler
 sealed class FakeOwnedModelProcess : IOwnedModelProcess
 {
     public int Id => 4242;
-    public bool HasExited => false;
+    public bool HasExited { get; set; }
     public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

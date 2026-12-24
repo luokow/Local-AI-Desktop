@@ -16,18 +16,26 @@ public sealed partial class MainPage
 
     private const double StarterCardHeight = 37;
 
+    private StarterWorkspace CurrentStarterWorkspace => SelectedWorkspace == VideoModeItem ? StarterWorkspace.Video
+        : SelectedWorkspace == HanhuaModeItem ? StarterWorkspace.Hanhua : StarterWorkspace.Chat;
+
     private void RefreshStarters()
     {
+        var workspace = CurrentStarterWorkspace;
         _shortcuts.Clear();
         _inlineCount = -1;
         var resources = Application.Current.Resources;
-        foreach (var item in StarterController.Items)
+        foreach (var item in StarterController.ItemsFor(CurrentStarterWorkspace))
         {
             (string color, string glyph) = item.Id switch
             {
                 "organize" => ("Notes", "\uE8A5"),
                 "polish" => ("Edit", "\uE70F"),
                 "compare" => ("Compare", "\uE9D5"),
+                "video-prompt" => ("Edit", "\uE768"),
+                "video-image" or "video-frames" => ("Compare", "\uEB9F"),
+                "hanhua-game" => ("Notes", "\uE774"),
+                "hanhua-image" or "hanhua-single-image" => ("Edit", "\uEB9F"),
                 _ => ("Notes", "\uE8BD")
             };
             var content = new Grid { ColumnSpacing = 7, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -61,13 +69,14 @@ public sealed partial class MainPage
             };
             AutomationProperties.SetName(button, item.Name);
             AutomationProperties.SetAutomationId(button, "StarterModule_" + item.Id);
-            ToolTipService.SetToolTip(button, UiLanguage.IsEnglish
-                ? $"Insert the prompt from “{item.Name}”"
-                : $"填入「{item.Name}」提示词");
+            ToolTipService.SetToolTip(button, item.Action == "prompt"
+                ? UiLanguage.IsEnglish ? $"Insert the prompt from “{item.Name}”" : $"填入「{item.Name}」提示词"
+                : UiLanguage.IsEnglish ? $"Open “{item.Name}”" : $"打开「{item.Name}」");
             button.Click += StarterPrompt_Click;
             var menu = StarterCommands(item);
             button.ContextFlyout = menu;
-            ItemReorder.Attach(button, item.Pinned ? "starter/pin" : "starter/regular", item.Id, true, MoveHomeShortcut);
+            ItemReorder.Attach(button, item.Pinned ? "starter/pin" : "starter/regular", item.Id, true,
+                (source, target) => MoveHomeShortcut(workspace, source, target));
             var more = new Button
             {
                 Content = new FontIcon { Glyph = "\uE712", FontSize = 14 },
@@ -196,6 +205,7 @@ public sealed partial class MainPage
 
     private MenuFlyout StarterCommands(StarterModule item)
     {
+        var workspace = CurrentStarterWorkspace;
         var menu = new MenuFlyout();
         void Add(string command, string text, RoutedEventHandler click, bool enabled = true)
         {
@@ -204,79 +214,118 @@ public sealed partial class MainPage
             if (enabled) choice.Click += click;
             menu.Items.Add(choice);
         }
-        var group = StarterController.Items.Where(x => x.Pinned == item.Pinned).ToArray();
+        var group = StarterController.ItemsFor(workspace).Where(x => x.Pinned == item.Pinned).ToArray();
         int i = Array.FindIndex(group, x => x.Id == item.Id);
-        Add("Edit", UiLanguage.Pick("编辑名称和提示词", "Edit name and prompt"), async (_, _) => await EditHomeShortcutAsync(item));
-        Add("Copy", UiLanguage.Pick("复制为新模块", "Duplicate"), async (_, _) => await EditHomeShortcutAsync(item, copy: true));
+        Add("Edit", workspace == StarterWorkspace.Chat
+            ? UiLanguage.Pick("编辑名称和提示词", "Edit name and prompt") : UiLanguage.Pick("编辑快捷模块", "Edit shortcut"), async (_, _) => await EditHomeShortcutAsync(item, owner: workspace));
+        Add("Copy", UiLanguage.Pick("复制为新模块", "Duplicate"), async (_, _) => await EditHomeShortcutAsync(item, copy: true, owner: workspace));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Pin", item.Pinned ? UiLanguage.Pick("取消置顶", "Unpin") : UiLanguage.Pick("置顶", "Pin"),
-            (_, _) => UpdateHomeShortcut(() => StarterController.SetPinned(item.Id, !item.Pinned)));
-        Add("Earlier", UiLanguage.Pick("前移", "Move earlier"), (_, _) => MoveHomeShortcut(item.Id, group[i-1].Id), i > 0);
-        Add("Later", UiLanguage.Pick("后移", "Move later"), (_, _) => MoveHomeShortcut(item.Id, group[i+1].Id), i >= 0 && i + 1 < group.Length);
+            (_, _) => UpdateHomeShortcut(workspace, () => StarterController.SetPinned(workspace, item.Id, !item.Pinned)));
+        Add("Earlier", UiLanguage.Pick("前移", "Move earlier"), (_, _) => MoveHomeShortcut(workspace, item.Id, group[i-1].Id), i > 0);
+        Add("Later", UiLanguage.Pick("后移", "Move later"), (_, _) => MoveHomeShortcut(workspace, item.Id, group[i+1].Id), i >= 0 && i + 1 < group.Length);
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Delete", UiLanguage.Pick("删除…", "Delete…"), async (_, _) =>
         {
-            var text = StarterController.DefaultFor(item.Id) is null
+            var text = StarterController.DefaultFor(workspace, item.Id) is null
                 ? UiLanguage.Pick("将删除这个模块及其提示词。", "This removes the shortcut and its prompt.")
                 : UiLanguage.Pick("可在设置里恢复内置模块，自定义内容会丢失。", "Settings can restore the original shortcut. Your edits will be lost.");
             var dialog = ChatDialog(UiLanguage.Pick($"删除「{item.Name}」？", $"Delete “{item.Name}”?"),
                 new StackPanel { Children = { ChatNote(text) } }, UiLanguage.Pick("删除", "Delete"));
             if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_disposed)
-                UpdateHomeShortcut(() => StarterController.Remove(item.Id));
+                UpdateHomeShortcut(workspace, () =>
+                {
+                    if (!StarterController.ItemsFor(workspace).Contains(item))
+                        throw new InvalidOperationException(UiLanguage.Pick("模块已发生变化，请核对后再删除。",
+                            "This shortcut changed. Review it before deleting."));
+                    StarterController.Remove(workspace, item.Id);
+                });
         });
         return menu;
     }
 
-    private void UpdateHomeShortcut(Action change)
+    private void RefreshShortcutFeedback(bool showStarters)
+    {
+        var message = showStarters ? StarterController.WarningFor(CurrentStarterWorkspace) : null;
+        HomeShortcutStatus.Text = message ?? "";
+        HomeShortcutStatus.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+        ToolTipService.SetToolTip(HomeShortcutStatus, message);
+    }
+
+    private void UpdateHomeShortcut(StarterWorkspace workspace, Action change)
     {
         try { change(); }
         catch (Exception error)
         {
-            SetNotice(UiLanguage.Pick("快捷模块未更新。", "Shortcut update failed. ") + error.Message, WarningText);
+            StarterController.ReportUpdateFailure(workspace, error);
+            UpdateChatLandingLayout();
         }
     }
 
-    private void MoveHomeShortcut(string source, string target)
+    private void MoveHomeShortcut(StarterWorkspace workspace, string source, string target)
     {
-        var order = StarterController.Items.ToList();
+        var order = StarterController.ItemsFor(workspace).ToList();
         int from = order.FindIndex(item => item.Id == source), to = order.FindIndex(item => item.Id == target);
         if (from < 0 || to < 0 || from == to || order[from].Pinned != order[to].Pinned) return;
         var moved = order[from];
         order.RemoveAt(from);
         order.Insert(to, moved);
-        UpdateHomeShortcut(() => StarterController.Reorder(order.Select(item => item.Id)));
+        UpdateHomeShortcut(workspace, () => StarterController.Reorder(workspace, order.Select(item => item.Id)));
         var button = _shortcuts.FirstOrDefault(pair => (pair.Button.Tag as StarterModule)?.Id == source).Button;
         DispatcherQueue.TryEnqueue(() =>
         {
+            if (workspace != CurrentStarterWorkspace) return;
             if (button?.IsLoaded == true) button.Focus(FocusState.Programmatic);
             else _moreShortcuts?.Focus(FocusState.Programmatic);
         });
     }
 
-    private async Task EditHomeShortcutAsync(StarterModule? item, bool copy = false)
+    private async Task EditHomeShortcutAsync(StarterModule? item, bool copy = false, StarterWorkspace? owner = null)
     {
+        var workspace = owner ?? CurrentStarterWorkspace;
         bool create = copy || item is null;
         string initial = item?.Name ?? "";
         if (copy) initial += UiLanguage.Pick(" 副本", " copy");
         var name = ChatField("HomeShortcutName", UiLanguage.Pick("名称", "Name"), initial);
-        var prompt = ChatField("HomeShortcutPrompt", UiLanguage.Pick("提示词", "Prompt"), item?.Prompt ?? "", multiline: true);
+        var prompt = ChatField("HomeShortcutPrompt", workspace == StarterWorkspace.Video
+            ? UiLanguage.Pick("提示词（可选）", "Prompt (optional)") : UiLanguage.Pick("提示词", "Prompt"),
+            item?.Prompt ?? "", multiline: true);
+        var actions = new ComboBox { Header = UiLanguage.Pick("操作", "Action"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(actions, "HomeShortcutAction");
+        StarterController.ConfigureActions(actions, workspace, item);
         prompt.MinHeight = 108;
         var feedback = Identify(ChatNote(""), "HomeShortcutFeedback");
         feedback.Visibility = Visibility.Collapsed;
+        bool validationError = false;
+        void ClearValidationError()
+        {
+            if (!validationError) return;
+            validationError = false;
+            feedback.Text = "";
+            feedback.Visibility = Visibility.Collapsed;
+        }
+        name.TextChanged += (_, _) => ClearValidationError();
+        prompt.TextChanged += (_, _) => ClearValidationError();
+        actions.SelectionChanged += (_, _) => ClearValidationError();
         var body = new StackPanel { Spacing = 12, MinWidth = Math.Clamp(ActualWidth - 160, 180, 412),
-            Children = { name, prompt, feedback } };
+            Children = { name } };
+        if (workspace != StarterWorkspace.Chat) body.Children.Add(actions);
+        if (workspace != StarterWorkspace.Hanhua) body.Children.Add(prompt);
+        body.Children.Add(feedback);
         var dialog = ChatDialog(create ? UiLanguage.Pick("新建快捷模块", "New shortcut") : UiLanguage.Pick("编辑快捷模块", "Edit shortcut"),
             body, UiLanguage.Pick("保存", "Save"));
         dialog.PrimaryButtonClick += (_, args) =>
         {
             try
             {
-                StarterController.Save(create ? null : item!.Id, name.Text,
-                    item is null ? prompt.Text : LineEndingsOf(item.Prompt, prompt.Text));
+                StarterController.Save(workspace, create ? null : item!.Id, name.Text,
+                    item is null ? prompt.Text : LineEndingsOf(item.Prompt, prompt.Text),
+                    (actions.SelectedItem as ComboBoxItem)?.Tag as string);
             }
             catch (Exception error)
             {
                 args.Cancel = true;
+                validationError = error is ArgumentException;
                 feedback.Text = error.Message;
                 feedback.Visibility = Visibility.Visible;
                 feedback.StartBringIntoView();

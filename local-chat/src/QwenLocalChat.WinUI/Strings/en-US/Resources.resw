@@ -115,7 +115,7 @@
   <data name="HanhuaPanelCatchUpHanhuaButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Catch up</value></data>
   <data name="HanhuaPanelCatchUpHanhuaButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Fill untranslated dialogue and missing images, or fill recorded strings for legacy Unity translations.</value></data>
   <data name="HanhuaPanelComboBoxItemCloud.Content" xml:space="preserve"><value>Cloud</value></data>
-  <data name="HanhuaPanelComboBoxItemGameText.Content" xml:space="preserve"><value>Game text</value></data>
+  <data name="HanhuaPanelComboBoxItemGameText.Content" xml:space="preserve"><value>Game translation</value></data>
   <data name="HanhuaPanelComboBoxItemImageTranslation.Content" xml:space="preserve"><value>Image translation</value></data>
   <data name="HanhuaPanelComboBoxItemLocal.Content" xml:space="preserve"><value>Local</value></data>
   <data name="HanhuaPanelComposerStartButton.Content" xml:space="preserve"><value>Start translation</value></data>
@@ -236,10 +236,10 @@
   <data name="MainPageReferenceHistoryButton.Text" xml:space="preserve"><value>Quote another chat…</value></data>
   <data name="MainPageExportConversationButton.Text" xml:space="preserve"><value>Export conversation</value></data>
   <data name="MainPageSaveLatestReply.Text" xml:space="preserve"><value>Save latest reply as…</value></data>
-  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game translation</value></data>
-  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
-  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
-  <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>Game translation</value></data>
+  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Translation</value></data>
+  <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Translation  Ctrl+3</value></data>
+  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Translation  Ctrl+3</value></data>
+  <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>Translation</value></data>
   <data name="MainPageHanhuaSessionPicker.PlaceholderText" xml:space="preserve"><value>Translation task</value></data>
   <data name="MainPageHanhuaSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Translation task list</value></data>
   <data name="MainPageInputBox.PlaceholderText" xml:space="preserve"><value>Write your question…</value></data>
@@ -282,12 +282,12 @@
   <data name="MainPageTextModelSummaryText.Text" xml:space="preserve"><value>Text model  Loading profile</value></data>
   <data name="MainPageTranscriptList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat history</value></data>
   <data name="MainPageTranscriptNavigationRail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Browse prompts in this chat</value></data>
-  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video creation</value></data>
-  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video creation  Ctrl+2</value></data>
-  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video creation  Ctrl+2</value></data>
+  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video</value></data>
+  <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video  Ctrl+2</value></data>
+  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video  Ctrl+2</value></data>
   <data name="MainPageVideoModelStatusText.Text" xml:space="preserve"><value>○ Video model not started</value></data>
   <data name="MainPageVideoModelSummaryText.Text" xml:space="preserve"><value>Video model  Loading profile</value></data>
-  <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>Video creation</value></data>
+  <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>Video</value></data>
   <data name="MainPageVideoSessionPicker.PlaceholderText" xml:space="preserve"><value>Video window</value></data>
   <data name="MainPageVideoSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video window list</value></data>
   <data name="MainPageWorkspaceTitle.Text" xml:space="preserve"><value>Chat</value></data>
@@ -475,7 +475,7 @@
   <data name="RuntimeSettingsPanelSettingsCardCloudConfigurationFile.Header" xml:space="preserve"><value>Cloud configuration file</value></data>
   <data name="RuntimeSettingsPanelSettingsCardCompactDensity.Description" xml:space="preserve"><value>Tighten secondary spacing.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardCompactDensity.Header" xml:space="preserve"><value>Compact density</value></data>
-  <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Description" xml:space="preserve"><value>Can be dragged in any workspace; shared by Chat, Video creation, and Game translation.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Description" xml:space="preserve"><value>Can be dragged in any workspace; shared by Chat, Video, and Translation.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardComposerHeight.Header" xml:space="preserve"><value>Composer height</value></data>
   <data name="RuntimeSettingsPanelSettingsCardConcurrentSlots.Description" xml:space="preserve"><value>Only simultaneous generations share the same context pool.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardConcurrentSlots.Header" xml:space="preserve"><value>Concurrent slots</value></data>
@@ -761,9 +761,9 @@
   <data name="StarterSettingsViewSettingsCardCurrentShortcut.Header" xml:space="preserve"><value>Current shortcut</value></data>
   <data name="StarterSettingsViewSettingsCardDragToReorder.Description" xml:space="preserve"><value>Drag to reorder shortcuts. Pinned shortcuts stay at the top. Dragging between groups preserves pin status.</value></data>
   <data name="StarterSettingsViewSettingsCardDragToReorder.Header" xml:space="preserve"><value>Drag to reorder</value></data>
-  <data name="StarterSettingsViewSettingsCardEditShortcut.Description" xml:space="preserve"><value>The name appears on the chat home page. Selecting the shortcut fills in the prompt so you can edit it before sending.</value></data>
+  <data name="StarterSettingsViewSettingsCardEditShortcut.Description" xml:space="preserve"><value>The name appears on the home page. You can edit or cancel after selecting a shortcut.</value></data>
   <data name="StarterSettingsViewSettingsCardEditShortcut.Header" xml:space="preserve"><value>Edit shortcut</value></data>
-  <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Description" xml:space="preserve"><value>Pinned shortcuts appear first on the chat home page, including in narrow windows.</value></data>
+  <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Description" xml:space="preserve"><value>Pinned shortcuts appear first in this workspace, even in narrow windows.</value></data>
   <data name="StarterSettingsViewSettingsCardHomePageDisplayOrder.Header" xml:space="preserve"><value>Home-page display order</value></data>
   <data name="StarterSettingsViewStarterBuiltinPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Built-in shortcut to restore</value></data>
   <data name="StarterSettingsViewStarterModuleNameBox.Header" xml:space="preserve"><value>Name</value></data>
@@ -776,8 +776,8 @@
   <data name="StarterSettingsViewStarterPinnedToggle.OnContent" xml:space="preserve"><value>Pinned</value></data>
   <data name="StarterSettingsViewStarterPinnedToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Pin shortcut</value></data>
   <data name="StarterSettingsViewStarterRestoreConfirmText.Text" xml:space="preserve"><value>Replace this shortcut’s saved content with its built-in defaults?</value></data>
-  <data name="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat.Text" xml:space="preserve"><value>Remove this shortcut from the chat home page?</value></data>
-  <data name="StarterSettingsViewTextBlockSelectAShortcutInChatTo.Text" xml:space="preserve"><value>Select a shortcut in chat to insert its saved prompt. Save or discard your edits before switching shortcuts.</value></data>
+  <data name="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat.Text" xml:space="preserve"><value>Remove this shortcut from this workspace?</value></data>
+  <data name="StarterSettingsViewTextBlockSelectAShortcutInChatTo.Text" xml:space="preserve"><value>Manage shortcuts for each workspace. Save or discard your edits before switching.</value></data>
   <data name="VideoGenerationPanelAssembledOverrideHint.Text" xml:space="preserve"><value>The assembled prompt was edited manually. Editing the four fields will rebuild it.</value></data>
   <data name="VideoGenerationPanelCancelVideoButton.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="VideoGenerationPanelCancelVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Cancel video generation</value></data>
@@ -1014,8 +1014,8 @@
   <data name="HanhuaPanelInspectorTitle.Text" xml:space="preserve"><value>Translation settings</value></data>
   <data name="HanhuaPanelHanhuaFolderCaption.Text" xml:space="preserve"><value>Source folder</value></data>
   <data name="HanhuaPanelInspectorKindLabel.Text" xml:space="preserve"><value>Content</value></data>
-  <data name="HanhuaPanelHanhuaGameSegment.Content" xml:space="preserve"><value>Game text</value></data>
-  <data name="HanhuaPanelHanhuaImageSegment.Content" xml:space="preserve"><value>Manga images</value></data>
+  <data name="HanhuaPanelHanhuaGameSegment.Content" xml:space="preserve"><value>Game translation</value></data>
+  <data name="HanhuaPanelHanhuaImageSegment.Content" xml:space="preserve"><value>Image translation</value></data>
   <data name="HanhuaPanelInspectorEngineLabel.Text" xml:space="preserve"><value>Translation engine</value></data>
   <data name="HanhuaPanelHanhuaLocalSegment.Content" xml:space="preserve"><value>Local</value></data>
   <data name="HanhuaPanelHanhuaCloudSegment.Content" xml:space="preserve"><value>Cloud</value></data>
@@ -1050,4 +1050,9 @@
   <data name="VideoGenerationPanelVideoStudioDuration10.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video duration 10 seconds</value></data>
   <data name="VideoGenerationPanelVideoStudioDuration15.Content" xml:space="preserve"><value>15 s</value></data>
   <data name="VideoGenerationPanelVideoStudioDuration15.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video duration 15 seconds</value></data>
+  <data name="StarterSettingsViewWorkspace.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Workspace</value></data>
+  <data name="StarterSettingsViewChat.Content" xml:space="preserve"><value>Chat</value></data>
+  <data name="StarterSettingsViewVideo.Content" xml:space="preserve"><value>Video</value></data>
+  <data name="StarterSettingsViewHanhua.Content" xml:space="preserve"><value>Translation</value></data>
+  <data name="StarterSettingsViewAction.Header" xml:space="preserve"><value>Action</value></data>
 </root>

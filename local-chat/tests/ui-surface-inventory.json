@@ -620,6 +620,13 @@
       "group": "popups"
     },
     {
+      "id": "menu-flyout-d7288b470008",
+      "path": "RuntimeSettingsPanel.SettingsOrder.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
+      "group": "popups"
+    },
+    {
       "id": "user-control-3e63f731cb03",
       "path": "RuntimeSettingsPanel.xaml",
       "kind": "user-control",
@@ -953,13 +960,6 @@
       "path": "../hanhua/tools/one_click_unity.py",
       "kind": "tool-window",
       "locator": "Tk",
-      "group": "reviews"
-    },
-    {
-      "id": "tool-window-ca1e1e02d85f",
-      "path": "../hanhua/tools/player_window.py",
-      "kind": "tool-window",
-      "locator": "Toplevel",
       "group": "reviews"
     },
     {

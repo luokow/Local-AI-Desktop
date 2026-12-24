@@ -827,7 +827,12 @@ public sealed partial class VideoGenerationPanel : UserControl
             RefreshAudioSources();
             RememberShotSources();
         }
-        if (!resuming)
+        // A manually selected frame mode cannot be submitted without its
+        // required pictures. Do not wait for analysis of the other picture.
+        // Automatic routing can still choose a different mode. Keep the
+        // common validation below so parameter errors retain priority.
+        if (!resuming && (_automaticMedia || !ReadMediaInputs().ValidateIssues(CurrentProfile.EffectiveMedia)
+            .Any(issue => issue.Target is VideoMediaValidationTarget.FirstFrame or VideoMediaValidationTarget.LastFrame)))
         {
             var sessionId = ActiveSession.Id;
             var input = AuthoredTags;
@@ -2423,7 +2428,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (!HasRunningJob || IsActiveSessionGenerating || IsActiveSessionQueued
             || (!string.IsNullOrWhiteSpace(VideoJobStatus.Text) && VideoJobStatus.Text != _idleStatus)
             || _idleStatus != UiLanguage.Pick("就绪", "Ready")) return;
-        _backgroundNotice = UiLanguage.Pick("另一窗口仍在生成。", "Another video is still generating.");
+        _backgroundNotice = _cancelOnReceipt
+            ? UiLanguage.Pick("上一项视频正在取消，新任务会排队。", "Cancelling the previous video. New tasks will queue.")
+            : UiLanguage.Pick("上一项视频仍在生成，新任务会排队。", "Another video is still generating. New tasks will queue.");
         ShowWorkspaceNotice(_backgroundNotice);
     }
 

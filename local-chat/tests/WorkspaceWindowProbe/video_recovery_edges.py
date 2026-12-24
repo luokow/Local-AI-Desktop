@@ -21,6 +21,8 @@ def test(args,kind):
         report={}
         brief='小船沿着河水慢慢向前漂动'
         seed='视频页里单独留下来的草稿'
+        continued='取消后仍可继续编辑的原任务草稿'
+        other_draft='取消回执尚未返回时编辑的同名会话草稿'
         def session():
             return next((x for x in read(store).get('sessions',[]) if x['id']==owner),{})
         def setup(home):
@@ -106,8 +108,35 @@ def test(args,kind):
                 report['duringPost']=read(rt)
                 assert report['duringPost']['running']['awaiting_response']
                 if kind=='cancel-post':
+                    c.select('VideoSessionPicker','video-same-title')
+                    assert c.req('selected','VideoSessionPicker')['id']=='video-same-title'
+                    notice=report['otherDuringGeneration']=c.req('value','VideoJobStatus')['value']
+                    assert '仍在生成' in notice and '排队' in notice and '窗口' not in notice and '取消' not in notice,notice
+                    c.select('VideoSessionPicker',owner)
+                    assert c.req('selected','VideoSessionPicker')['id']==owner
+                    assert c.info('CancelVideoButton')['enabled']
                     c.click('CancelVideoButton')
-                    time.sleep(.25)
+                    # The request has no server task ID yet.  The useful state is
+                    # the visible promise to cancel it, not only its eventual result.
+                    wait_until(c,lambda:'等待任务编号' in c.req('value','VideoJobStatus')['value'],seconds=4)
+                    waiting=report['waitingCancel']=dict(
+                        status=c.req('value','VideoJobStatus')['value'],
+                        cancelEnabled=c.info('CancelVideoButton')['enabled'],
+                        active=c.req('selected','VideoSessionPicker')['id'])
+                    assert waiting['active']==owner and not waiting['cancelEnabled'],waiting
+                    # Switch to an identically titled session before the delayed POST
+                    # returns.  A late acknowledgement must cancel A only and leave
+                    # B's editable draft and visible status owned by B.
+                    c.select('VideoSessionPicker','video-same-title')
+                    assert c.req('selected','VideoSessionPicker')['id']=='video-same-title'
+                    c.set_value('VideoPromptInput',other_draft)
+                    other=report['otherDuringCancel']=dict(
+                        selected=c.req('selected','VideoSessionPicker')['id'],
+                        prompt=c.req('value','VideoPromptInput')['value'],
+                        status=c.req('value','VideoJobStatus')['value'],
+                        cancelEnabled='CancelVideoButton' in c.req('rects')['bounds'] and c.info('CancelVideoButton')['enabled'])
+                    assert other['selected']=='video-same-title' and other['prompt']==other_draft,other
+                    assert '正在取消' in other['status'] and '排队' in other['status'] and not other['cancelEnabled'],other
                 else:
                     c.stop()
                     c=run.Client(args.exe,root,False)
@@ -137,6 +166,24 @@ def test(args,kind):
                 assert ps==[] and actions==['lookup existing','cancel existing','submit sent1'],report
             elif kind=='cancel-post':
                 assert ps==[] and actions==['submit sent1','cancel sent1'],report
+                def other_ready():
+                    bounds=c.req('rects')['bounds']
+                    return ('VideoJobStatus' not in bounds or '正在取消' not in c.req('value','VideoJobStatus')['value'])
+                wait_until(c,other_ready,seconds=4)
+                assert c.req('selected','VideoSessionPicker')['id']=='video-same-title'
+                assert c.req('value','VideoPromptInput')['value']==other_draft
+                by={item['id']:item for item in read(store)['sessions']}
+                assert by['video-same-title']['draftPrompt']==other_draft,by['video-same-title']
+                c.select('VideoSessionPicker',owner)
+                assert c.req('selected','VideoSessionPicker')['id']==owner
+                assert c.info('StartVideoButton')['enabled'],c.info('StartVideoButton')
+                c.set_value('VideoPromptInput',continued)
+                wait_until(c,lambda:session().get('draftPrompt')==continued,seconds=4)
+                report['continuedAfterCancel']=dict(
+                    selected=c.req('selected','VideoSessionPicker')['id'],
+                    prompt=c.req('value','VideoPromptInput')['value'],
+                    startEnabled=c.info('StartVideoButton')['enabled'])
+                assert report['continuedAfterCancel']==dict(selected=owner,prompt=continued,startEnabled=True),report
             elif kind in ('killed-post','lost-post'):
                 assert not ps and actions==['submit sent1'] and '编号' in s.get('lastError',''),report
             elif kind=='pending':

@@ -715,7 +715,16 @@ $workspacePrimary = $appXaml.SelectSingleNode("//xaml:Style[@x:Key='WorkspacePri
 Require-Equal '{StaticResource PrimaryButtonStyle}' $workspacePrimary.BasedOn 'Composer actions must inherit the approved primary colors and metrics.'
 Require-Equal '1' $workspacePrimary.SelectNodes('xaml:Setter', $appNs).Count 'Only the workspace action template may vary.'
 Require-Equal '{StaticResource WorkspaceActionButtonTemplate}' $workspacePrimary.SelectSingleNode("xaml:Setter[@Property='Template']", $appNs).Value 'Composer actions must share the workspace button states.'
-Require-Equal '{StaticResource WorkspaceActionButtonTemplate}' $mainPage.SelectSingleNode("//xaml:Button[@x:Name='NewSessionButton']", $pageNs).Template 'New session must share the workspace press feedback.'
+$sessionAppearance = $baseline.interaction.sessionCommands
+$sessionCommands = $mainPage.SelectSingleNode("//xaml:Style[@x:Key='$($sessionAppearance.style)']", $pageNs)
+Require-Equal '{StaticResource ToolbarButtonStyle}' $sessionCommands.BasedOn 'Session commands use the standard hover, press and disabled feedback.'
+Require-Equal ("{StaticResource " + $sessionAppearance.fill + "}") $sessionCommands.SelectSingleNode("xaml:Setter[@Property='Background']", $pageNs).Value 'Secondary session commands share the frosted input material.'
+Require-Equal ("{StaticResource " + $sessionAppearance.border + "}") $sessionCommands.SelectSingleNode("xaml:Setter[@Property='BorderBrush']", $pageNs).Value 'Session actions use the composer edge.'
+foreach ($key in @('NewSessionButton', 'OpenClipsButton', 'StartTextModelPageButton', 'StartVideoModelPageButton')) {
+    $command = $mainPage.SelectSingleNode("//xaml:Button[@x:Name='$key']", $pageNs)
+    Require-Equal ("{StaticResource " + $sessionAppearance.style + "}") $command.Style "$key must match other session actions."
+    if ($command.HasAttribute('Template') -or $command.HasAttribute('Background')) { throw "$key overrides the shared command face." }
+}
 Require-Equal ("{StaticResource " + $primaryActionAppearance.fill + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='Background']", $appNs).Value 'Primary action fill must remain bound to the approved neutral brush.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.border + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='BorderBrush']", $appNs).Value 'Primary action border must remain bound to the approved neutral brush.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.foreground + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='Foreground']", $appNs).Value 'Primary action foreground must use the approved dark neutral brush.'
@@ -862,7 +871,10 @@ if ($null -ne $chatIntroduction.SelectSingleNode(".//xaml:Button[@Click='StudioF
 if ($null -eq $mainPage.SelectSingleNode("//*[@x:Name='ResumeRecentChat']", $pageNs)) {
     throw 'Chat must expose a named recent-chat continuation entry.'
 }
-if ($mainPageSource -notmatch 'bool showRecent = landing && !PinnedDock && ResumeRecentChat\.Tag is not null' -or
+if ($mainPageSource -notmatch 'bool hasRecent = !PinnedDock && ResumeRecentChat\.Tag is not null' -or
+    $mainPageSource -notmatch 'bool showRecent = landing && hasRecent' -or
+    $mainPageSource -notmatch 'room < 302 \+ typeScale \|\| room >= 350 \+ typeScale' -or
+    $mainPageSource -notmatch 'StarterController\.ItemsFor\(starterWorkspace\)' -or
     $mainPageSource -notmatch 'RecentChatStrip\.Visibility = showRecent' -or
     $mainPageSource -notmatch '\.Where\(session => session != active && WorkspaceHistoryPolicy\.HasConversationContent\(session\)\)' -or
     $navigationSource -notmatch 'WorkspaceHistoryPolicy\.MostRecent\(_sessions\.Sessions' -or
@@ -984,8 +996,12 @@ Require-Equal 'Center' $workspaceStatusActionsStyle.SelectSingleNode("xaml:Sette
 $videoStatusActions = $videoTaskStatusSurface.SelectSingleNode("xaml:Grid/xaml:StackPanel[@Grid.Column='1']", $videoNs)
 if ($null -eq $videoStatusActions) { throw 'Video status actions container is missing.' }
 Require-Equal '{StaticResource WorkspaceStatusActionsStyle}' $videoStatusActions.Style 'Video progress and error actions must use the shared status-actions layout.'
-if ($mainPageSource -notmatch 'NoticeText\.Visibility\s*=\s*chat\s*\?\s*Visibility\.Visible') {
-    throw 'Chat notice text must remain hidden outside the chat workspace.'
+if ($mainPageSource -notmatch 'bool chat\s*=\s*SelectedWorkspace == ChatModeItem' -or
+    $mainPageSource -notmatch 'bool notice\s*=\s*chat\s*&&' -or
+    $mainPageSource -notmatch 'bool starting\s*=\s*chat\s*&&\s*home\s*&&' -or
+    $mainPageSource -notmatch 'NoticeText\.Visibility\s*=\s*notice\s*\?\s*Visibility\.Visible' -or
+    $mainPageSource -notmatch 'ChatHomeModelStatus\.Visibility\s*=\s*starting\s*\?\s*Visibility\.Visible') {
+    throw 'Task notices and the home model wait must remain hidden outside chat.'
 }
 foreach ($handler in @(
     @{ Name = 'NewVideoSessionButton_Click'; Owner = 'VideoPanel'; Helper = 'NewVideoSession' },
@@ -1448,12 +1464,12 @@ if ($settingsStoreSource -notmatch 'public const string Starter = "starter"' -or
     $settingsPanelSource -notmatch 'StarterSettingsSection\.Visibility') {
     throw 'Starter modules must have a persisted selector kind and their own visibility route.'
 }
-foreach ($automationId in @('StarterModulePicker', 'NewStarterModuleButton', 'StarterModuleNameSetting', 'StarterModulePromptSetting', 'SaveStarterModuleButton', 'DiscardStarterModuleButton', 'DeleteStarterModuleButton', 'ConfirmDeleteStarterModuleButton', 'CancelDeleteStarterModuleButton', 'StarterBuiltinPicker', 'RestoreStarterModuleButton', 'ConfirmRestoreStarterModuleButton', 'CancelRestoreStarterModuleButton', 'StarterModuleFeedback')) {
+foreach ($automationId in @('StarterWorkspacePicker', 'StarterActionPicker', 'StarterModulePicker', 'NewStarterModuleButton', 'StarterModuleNameSetting', 'StarterModulePromptSetting', 'SaveStarterModuleButton', 'DiscardStarterModuleButton', 'DeleteStarterModuleButton', 'ConfirmDeleteStarterModuleButton', 'CancelDeleteStarterModuleButton', 'StarterBuiltinPicker', 'RestoreStarterModuleButton', 'ConfirmRestoreStarterModuleButton', 'CancelRestoreStarterModuleButton', 'StarterModuleFeedback')) {
     if ($null -eq $starterSettingsView.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $starterSettingsNs)) {
         throw "Starter-module control is missing: $automationId"
     }
 }
-foreach ($fragment in @('StarterController.Items', 'StarterController.Save', 'StarterController.Remove', 'StarterController.Restore', 'HasDraftChanges')) {
+foreach ($fragment in @('StarterController.ItemsFor(_workspace)', 'StarterController.Save(_workspace', 'StarterController.Remove(_workspace', 'StarterController.Restore(_workspace', 'HasDraftChanges')) {
     if ($starterSettingsViewSource -notmatch [regex]::Escape($fragment)) { throw "Starter-module API route is missing: $fragment" }
 }
 foreach ($automationId in @('AppearanceIconPicker', 'AppearanceImportIconButton', 'AppearanceFollowThemeIconButton', 'AppearanceArtworkPicker', 'AppearanceImportArtworkButton', 'AppearanceNoArtworkButton', 'AppearanceArtworkPlacement', 'AppearanceRailColorPicker', 'AppearanceCanvasColorPicker', 'AppearanceAccentColorPicker', 'AppearanceApplyCustomColorsButton', 'AppearanceNewStyleButton', 'AppearanceStyleName', 'AppearanceStyleRailColor', 'AppearanceStyleCanvasColor', 'AppearanceStyleAccentColor', 'AppearanceStylePlacement', 'AppearanceStyleIconPicker', 'AppearanceStyleArtworkPicker', 'AppearanceSaveStyleButton', 'AppearanceCancelStyleEditorButton', 'AppearanceLibraryExpander', 'AppearanceFeedback')) {

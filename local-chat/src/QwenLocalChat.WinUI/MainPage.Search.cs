@@ -1,3 +1,7 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
 
 namespace QwenLocalChat_WinUI;
@@ -173,7 +177,62 @@ public sealed partial class MainPage
     {
         if (item.Workspace != "chat" || item.TranscriptIndex < 0 || _sessions.Active.Id != item.SessionId) return;
         var target = item.TranscriptIndex < TranscriptItems.Count ? TranscriptItems[item.TranscriptIndex] : null;
-        if (target is not null) ScrollTranscriptToQuestion(target);
+        if (target is null) return;
+        var query = _activitySearch.Trim();
+        var revision = _transcriptRevision;
+        var request = ++_transcriptJumpHighlightRequestId;
+        ScrollTranscriptToQuestion(target);
+        // ScrollIntoView realizes a virtualized message, but only brings its
+        // leading edge into view. Locate the actual typeset word after layout.
+        void Reveal(int remaining)
+        {
+            if (_disposed || revision != _transcriptRevision || request != _transcriptJumpHighlightRequestId ||
+                _sessions.Active.Id != item.SessionId || _transcriptViewport is not { } viewport) return;
+            TranscriptList.UpdateLayout();
+            if (TranscriptList.ContainerFromItem(target) is FrameworkElement row &&
+                TranscriptList.IndexFromContainer(row) == item.TranscriptIndex &&
+                FindSearchLine(row, query, viewport) is { } line)
+            {
+                if (line.Top < 0 || line.Bottom > viewport.ViewportHeight)
+                    viewport.ChangeView(null, Math.Clamp(viewport.VerticalOffset + line.Top -
+                        viewport.ViewportHeight / 3, 0, viewport.ScrollableHeight), null, true);
+                return;
+            }
+            if (remaining > 0)
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Reveal(remaining - 1));
+        }
+        if (query.Length != 0)
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Reveal(2));
+    }
+
+    private static Windows.Foundation.Rect? FindSearchLine(DependencyObject node, string query, ScrollViewer viewport)
+    {
+        if (node is UIElement { Visibility: Visibility.Collapsed }) return null;
+        if (node is RichTextBlock text && text.ActualHeight > 0)
+        {
+            foreach (var paragraph in text.Blocks.OfType<Paragraph>())
+            foreach (var run in TextRuns(paragraph.Inlines))
+            {
+                var index = run.Text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
+                if (index < 0) continue;
+                var pointer = run.ContentStart.GetPositionAtOffset(index, LogicalDirection.Forward);
+                if (pointer is null) continue;
+                var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
+                if (!rect.IsEmpty && rect.Height > 0)
+                    return text.TransformToVisual(viewport).TransformBounds(rect);
+            }
+        }
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindSearchLine(VisualTreeHelper.GetChild(node, i), query, viewport) is { } line) return line;
+        return null;
+
+        static IEnumerable<Run> TextRuns(InlineCollection inlines)
+        {
+            foreach (var inline in inlines)
+                if (inline is Run run) yield return run;
+                else if (inline is Span span)
+                    foreach (var child in TextRuns(span.Inlines)) yield return child;
+        }
     }
 
     private DateTimeOffset SearchUpdatedAt(ActivityDrawerItem item) => item.Workspace switch

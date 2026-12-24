@@ -107,9 +107,8 @@ public sealed partial class MainWindow : Window
     }
 
     internal MainPage? Page => RootFrame.Content as MainPage;
-    internal bool HiddenForOtherWindows { get; private set; }
 
-    internal void PrepareForActivation(MainPage? owner = null)
+    internal void PrepareForActivation()
     {
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         // MainPage retains the authoritative path-error surface. Window placement
@@ -118,7 +117,7 @@ public sealed partial class MainWindow : Window
         {
             var paths = App.Startup?.Paths ?? AppPaths.Discover();
             _windowPlacementStore = new WindowPlacementStore(Path.Combine(paths.LocalChatRoot, "data", "window-placement.json"));
-            if (owner is null) AppearanceController.Initialize(paths.LocalChatRoot, App.Startup?.Appearance);
+            AppearanceController.Initialize(paths.LocalChatRoot, App.Startup?.Appearance);
         }
         catch (Exception)
         {
@@ -133,21 +132,7 @@ public sealed partial class MainWindow : Window
 
         RootFrame.LayoutUpdated += InitializeTitleBarAfterLayout;
         RootFrame.Loaded += RootFrame_Loaded;
-        if (owner is null) RootFrame.Navigate(typeof(MainPage), null, new SuppressNavigationTransitionInfo());
-        else
-        {
-            _windowPlacementStore = null;
-            if (_appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
-            {
-                var area = GetPrimaryWorkArea(hwnd);
-                var offset = 28 * (1 + (App.WorkspaceWindows.Count - 1) % 6);
-                var point = _appWindow.Position;
-                var size = _appWindow.Size;
-                if (point.X + size.Width + offset < area.X + area.Width && point.Y + size.Height + offset < area.Y + area.Height)
-                    _appWindow.Move(new Windows.Graphics.PointInt32(point.X + offset, point.Y + offset));
-            }
-            RootFrame.Content = new MainPage(owner);
-        }
+        RootFrame.Navigate(typeof(MainPage), null, new SuppressNavigationTransitionInfo());
         Page!.HostWindow = this;
         RootFrame.UpdateLayout();
     }
@@ -449,11 +434,6 @@ public sealed partial class MainWindow : Window
 
     public void BringToFront()
     {
-        if (HiddenForOtherWindows)
-        {
-            HiddenForOtherWindows = false;
-            _appWindow.Show();
-        }
         if (_appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();
 
@@ -475,56 +455,23 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            if (App.WorkspaceWindows.Any(w => w != this && !w.HiddenForOtherWindows))
-            {
-                if (!page.SaveWindowDraft())
-                {
-                    _closeCoordinator.AbortCleanup();
-                    return;
-                }
-                if (this == App.Window || page.HasOutstandingChat)
-                {
-                    // The studio owns media jobs and shared services. Keep that owner
-                    // alive without a taskbar window until the final window exits.
-                    HiddenForOtherWindows = true;
-                    _appWindow.Hide();
-                    _closeCoordinator.AbortCleanup();
-                }
-                else
-                {
-                    page.DetachConversationWindow();
-                    FinishClose();
-                }
-                return;
-            }
-
-            App.Exiting = true;
+            // The close prompt still belongs to a usable window. A relaunch must reveal it.
             var decision = await page.RequestCloseDecisionAsync();
             if (decision == AppCloseDecision.Cancel)
             {
-                App.Exiting = false;
                 _closeCoordinator.AbortCleanup();
                 return;
             }
 
-            var owner = (MainWindow)App.Window;
-            var windows = App.WorkspaceWindows.ToArray();
-            foreach (var w in windows)
-                if (w.Page is { } editor && !editor.SaveWindowDraft())
-                {
-                    App.Exiting = false;
-                    _closeCoordinator.AbortCleanup();
-                    w.BringToFront();
-                    return;
-                }
-            page.RestoreThisChatOnExit();
-            await owner.Page!.ShutdownAsync(stopOwnedModel: decision == AppCloseDecision.ExitStopModel);
-            foreach (var w in windows.Where(w => w != owner))
+            if (!page.SaveWindowDraft())
             {
-                w.Page?.DetachConversationWindow();
-                w.FinishClose();
+                _closeCoordinator.AbortCleanup();
+                BringToFront();
+                return;
             }
-            owner.FinishClose();
+            App.Exiting = true;
+            await page.ShutdownAsync(stopOwnedModel: decision == AppCloseDecision.ExitStopModel);
+            FinishClose();
         }
         catch
         {
@@ -534,15 +481,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    internal void AbortNewWindow()
-    {
-        Page?.DetachConversationWindow();
-        FinishClose();
-    }
-
     private void FinishClose()
     {
-        App.Detach(this);
         _closeCoordinator.ApproveClose();
         _appWindow.Closing -= AppWindow_Closing;
         _appWindow.Changed -= AppWindow_Changed;

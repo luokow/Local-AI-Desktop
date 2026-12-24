@@ -100,6 +100,11 @@
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelAppearanceSettingsSectionItem" x:Name="AppearanceSettingsSectionItem" AutomationProperties.AutomationId="AppearanceSettingsSectionItem" AutomationProperties.Name="外观" Text="外观" />
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelStarterSettingsSectionItem" x:Name="StarterSettingsSectionItem" AutomationProperties.AutomationId="StarterSettingsSectionItem" AutomationProperties.Name="快捷模块" Text="快捷模块" />
                             </SelectorBar>
+                            <Border x:Name="SettingsSectionDropCue" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="6">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="SettingsSectionDropCueTransform" />
+                                </Border.RenderTransform>
+                            </Border>
                             <ComboBox x:Name="CompactSettingsPagePicker" x:Uid="RuntimeSettingsPanelCompactSettingsPagePicker" Visibility="Collapsed"
                                       AutomationProperties.AutomationId="CompactSettingsPagePicker" AutomationProperties.Name="选择设置页面"
                                       SelectionChanged="CompactSettingsPagePicker_SelectionChanged" HorizontalAlignment="Left" MinWidth="180">
@@ -784,7 +789,7 @@
                                 </toolkit:SettingsCard>
                             </StackPanel>
                             <TextBlock x:Uid="RuntimeSettingsPanelTextBlockSharedLayoutForThreeWorkspaces" Text="三页共同布局" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
-                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardComposerHeight" Header="输入卡高度" Description="可在任一工作区拖动；对话、视频创作和游戏汉化共用。">
+                            <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardComposerHeight" Header="输入卡高度" Description="可在任一工作区拖动；对话、视频和汉化共用。">
                                 <Button x:Uid="RuntimeSettingsPanelRestoreAutomaticInputHeightButton" x:Name="RestoreAutomaticInputHeightButton" AutomationProperties.AutomationId="RestoreAutomaticInputHeightButton" AutomationProperties.Name="三页恢复自动高度" Content="恢复自动高度" Click="RestoreAutomaticInputHeightButton_Click" Style="{StaticResource SecondaryButtonStyle}" />
                             </toolkit:SettingsCard>
                             <TextBlock x:Name="ReadingLayoutStatusText" AutomationProperties.AutomationId="ReadingLayoutStatus" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" />
@@ -835,6 +840,12 @@
                         </Grid>
                     </StackPanel>
                 </ScrollViewer>
+                <!-- Wide appearance keeps this read-only preview out of the scrolling
+                     content.  The Appearance view leaves its original column as an
+                     inert spacer, so this overlay never covers an active control. -->
+                <Grid x:Name="AppearanceFixedPreviewHost" Grid.Row="1" Margin="20,12,0,0"
+                      HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed"
+                      IsHitTestVisible="False" AutomationProperties.AutomationId="AppearanceFixedPreviewHost" />
             </Grid>
             </Grid>
         </Border>

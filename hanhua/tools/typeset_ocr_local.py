@@ -81,68 +81,6 @@ def select_changed_images(root: Path, keys: set[str]) -> list[Path]:
     return selected
 
 
-def confirmed_held_regions(root: Path, rules: dict, mapping: dict) -> dict:
-    """Keep a trusted MIT block when a supplemental reading normalizes to it.
-
-    Supplemental recall is deliberately conservative.  It can, however, read
-    the same glyphs with full-width Latin letters.  The render runner compares
-    NFKC-normalized strings, so an uncertain supplemental row could otherwise
-    suppress an already translated primary OCR region at the same location.
-    Only remove that redundant hold when the primary sidecar has a usable
-    translation.  A genuinely unconfirmed reading stays held.
-    """
-    if not rules:
-        return {}
-    import bubble_recall_local as bubbles
-    from image_text_review import _page_blocks
-    from texture_quality import _norm, same_area
-
-    pages = {
-        image.stem.casefold(): image
-        for image in local_qwen.list_image_files(find_input(root))
-    }
-    kept: dict = {}
-    for stem, rows in rules.items():
-        trusted = []
-        page = pages.get(str(stem).casefold())
-        # _page_blocks is the canonical sidecar reader: unlike the older
-        # sidecar_labeled_groups helper it can fall back to ocr_retry_in, and
-        # rejects a retry image whose hash no longer matches this page.
-        primary = _page_blocks(root, page) if page else []
-        if primary:
-            labeled = [
-                (str(row.get("source") or ""), row.get("box"))
-                for row in primary
-                if isinstance(row, dict)
-            ]
-        else:
-            labeled = bubbles.sidecar_labeled_boxes(root, stem)
-        for source, box in labeled:
-            if not isinstance(box, list) or len(box) != 4:
-                continue
-            target = local_qwen.mapped_translation(mapping, source)
-            if target and local_qwen.translation_ok(source, target):
-                trusted.append((_norm(source), box))
-        pending = []
-        for row in rows:
-            box = row.get("box") if isinstance(row, dict) else None
-            keys = row.get("keys", []) if isinstance(row, dict) else []
-            equivalent = (
-                isinstance(box, list)
-                and len(box) == 4
-                and any(
-                    _norm(key) == source and same_area(box, known_box)
-                    for key in keys
-                    for source, known_box in trusted
-                )
-            )
-            if not equivalent:
-                pending.append(row)
-        if pending:
-            kept[stem] = pending
-    return kept
-
-
 def run_mit_folder(
     root: Path,
     src: Path,
@@ -181,7 +119,7 @@ def run_mit_folder(
     env["PYTHONIOENCODING"] = "utf-8"
     env["MIT_TRANSLATIONS_JSON"] = str(trans)
     for name in ("LOCALAI_CONTEXT_REGIONS", "LOCALAI_REVIEW_REGIONS", "LOCALAI_HELD_REGIONS",
-                 "LOCALAI_PAGE_DIALOGUE", "MIT_CROP_QUEUE", "MIT_LOOKUP_RELAXED", "MIT_LOOKUP_LOG"):
+                 "MIT_CROP_QUEUE", "MIT_LOOKUP_RELAXED", "MIT_LOOKUP_LOG"):
         env.pop(name, None)
     if relaxed:
         env["MIT_LOOKUP_RELAXED"] = "1"
@@ -215,10 +153,12 @@ def run_mit_folder(
         if review_regions is not None or crop_queue:
             raise ValueError("初译和人工重绘不能混用。")
         env["LOCALAI_CONTEXT_REGIONS"] = str(context_regions.resolve())
+        cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
     elif review_regions is not None:
         if len(local_qwen.list_image_files(src)) != 1:
             raise ValueError("复核重绘每次只处理一页。")
         env["LOCALAI_REVIEW_REGIONS"] = str(review_regions.resolve())
+        cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
     print("typeset", src, "->", dest)
     print("lookup", trans)
     images = local_qwen.list_image_files(src)
@@ -228,11 +168,6 @@ def run_mit_folder(
     )
     with tempfile.TemporaryDirectory(dir=root, prefix="render-lookup-") as temp:
         if review_regions is None and not crop_queue and trans.resolve() == (root/"translations.json").resolve():
-            if config_file is None and cfg == CONFIG_CANDIDATES[0]:
-                render = json.loads(cfg.read_text("utf-8-sig")).get("render", {})
-                if (render.get("direction", "auto") == "auto" and not render.get("line_spacing")
-                        and not render.get("disable_font_border")):
-                    env["LOCALAI_PAGE_DIALOGUE"] = "1"
             import bubble_recall_local as bubbles
             held = bubbles.held_keys(root)
             data = json.loads(trans.read_text("utf-8-sig"))
@@ -244,14 +179,13 @@ def run_mit_folder(
                 lookup = Path(temp)/"translations.json"
                 lookup.write_text(json.dumps(table,ensure_ascii=False),"utf8")
                 env["MIT_TRANSLATIONS_JSON"] = str(lookup)
-            rules = confirmed_held_regions(root, bubbles.held_regions(root), data)
+            rules = bubbles.held_regions(root)
             if any(img.stem.casefold() in rules for img in images):
                 pending = Path(temp)/"held.json"
                 pending.write_text(json.dumps(rules,ensure_ascii=False),"utf8")
                 env["LOCALAI_HELD_REGIONS"] = str(pending)
-        if any(k in env for k in ("LOCALAI_CONTEXT_REGIONS", "LOCALAI_REVIEW_REGIONS",
-                                  "LOCALAI_HELD_REGIONS", "LOCALAI_PAGE_DIALOGUE")):
-            cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
+                if context_regions is None:
+                    cmd[1:3] = [str(Path(__file__).resolve().with_name("mit_review_local.py"))]
         rc = local_qwen.run_mit_with_page_progress(
             cmd, cwd=str(mit_root), env=env, phase="typeset", total=len(images),
             count=lambda: local_qwen.completed_image_pages(images, output_dirs=[dest], baseline=baseline),
@@ -425,27 +359,6 @@ def completion_message(root, message):
     return f"{message}。{note}。本次未做全书找框和成品回读，请在图片复核的批量质检中核对。"
 
 
-def review_receipt(note: str, state: str, *, has_output: bool) -> str:
-    """Translate a review checkpoint into stable, user-visible completion data."""
-    prefix = "已出图，" if has_output else ""
-    if state == "not_requested" or not note:
-        return ""
-    if state == "not_retried":
-        return f"{note}。本次已出图" if has_output else note
-    if state == "not_available":
-        return f"{prefix}审校未完成，审校工具不可用，沿用现有译文"
-    if state == "needs_attention" and "部分批次异常" in note:
-        count = note.removeprefix("审校未完成，部分批次异常，")
-        return f"{prefix}部分未审，{count}，请核对译图"
-    if state == "needs_attention":
-        if note.startswith("审校未完成，"):
-            return f"{prefix}{note}"
-        return f"{prefix}审校未完成，{note}，请核对译图"
-    if state == "completed":
-        return f"{prefix}{note}"
-    return ""
-
-
 def main() -> int:
     argv = list(sys.argv[1:])
     argv, jsonl = local_qwen.take_flag(argv, "--progress-jsonl")
@@ -476,7 +389,6 @@ def main() -> int:
     from image_text_review import album_images, protected_pages, _guard
     dest = root / "out"
     images = []
-    review_note, review_warning, review_state = "", False, "not_requested"
     try:
         all_pages = album_images(root)
         if not all_pages or len({p.stem.casefold() for p in all_pages}) != len(all_pages):
@@ -493,32 +405,14 @@ def main() -> int:
         images = [p for p in candidates if p.name not in protected]
         skipped = len(candidates) - len(images)
         note = f"已保留 {skipped} 页旧成品、手改或外部变动，需在图片复核中处理" if skipped else ""
-        if images:
-            _guard(root, dest / images[0].name, write=True)
-        if jsonl and pages is None:
-            try:
-                import manga_pass
-            except ImportError:
-                if (root / "manga-pass.json").is_file():
-                    review_note, review_warning, review_state = "审校工具不可用，沿用现有译文", True, "not_available"
-            else:
-                if changed_only or skipped:
-                    review_note, review_state = manga_pass.previous_status(root)
-                    review_warning = review_state in ("needs_attention", "not_retried")
-                elif images:
-                    review_note, review_warning, review_state = manga_pass.apply(root, images)
         if not images:
-            summary = note or "没有改动页"
-            prefix = review_receipt(review_note, review_state, has_output=False)
-            if prefix:
-                summary = f"{prefix}。{summary}"
             local_qwen.emit("done", "typeset", done=0, total=0, empty=0, output=str(dest),
-                            outcome="needs_attention" if review_warning else "no_changed_pages", image_pages=0,
-                            review_state=review_state,
-                            message=completion_message(root, summary))
+                            outcome="no_changed_pages", image_pages=0,
+                            message=completion_message(root, note or "没有改动页"))
             return 0
         if skipped:
             local_qwen.emit("phase", "typeset", done=0, total=len(images), message=note)
+        _guard(root, dest / images[0].name, write=True)
         dest.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=root, prefix="render-pages-") as folder:
             matches = _render_batch(root, images, Path(folder))
@@ -536,12 +430,8 @@ def main() -> int:
         message += f"，按语境嵌字 {applied} 处"
         if applied < len(matches):
             message += f"，另有 {len(matches) - applied} 处位置待核，沿用通用译文"
-    prefix = review_receipt(review_note, review_state, has_output=True)
-    if prefix:
-        message = f"{prefix}。{message}"
     local_qwen.emit("done", "typeset", done=len(images), total=len(images), empty=0,
-                    output=str(dest), outcome="needs_attention" if review_warning else "completed", image_pages=len(images),
-                    review_state=review_state,
+                    output=str(dest), outcome="completed", image_pages=len(images),
                     message=completion_message(root, message))
     return 0
 

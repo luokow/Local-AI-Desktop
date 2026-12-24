@@ -258,8 +258,8 @@
                     <TextBlock x:Uid="HanhuaPanelInspectorKindLabel" x:Name="InspectorKindLabel" Text="汉化类型" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" />
                     <Grid ColumnSpacing="6" CornerRadius="11" Padding="3" Background="{StaticResource ChoiceTrackBrush}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Button x:Uid="HanhuaPanelHanhuaGameSegment" x:Name="HanhuaGameSegment" Padding="6,6" ContentTemplate="{StaticResource TranslationModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaGameSegment" Tag="game" Content="游戏文本" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
-                        <Button x:Uid="HanhuaPanelHanhuaImageSegment" x:Name="HanhuaImageSegment" Padding="6,6" ContentTemplate="{StaticResource ImageModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaImageSegment" Grid.Column="1" Tag="image" Content="漫画图片" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
+                        <Button x:Uid="HanhuaPanelHanhuaGameSegment" x:Name="HanhuaGameSegment" Padding="6,6" ContentTemplate="{StaticResource TranslationModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaGameSegment" Tag="game" Content="游戏汉化" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
+                        <Button x:Uid="HanhuaPanelHanhuaImageSegment" x:Name="HanhuaImageSegment" Padding="6,6" ContentTemplate="{StaticResource ImageModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaImageSegment" Grid.Column="1" Tag="image" Content="图片汉化" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                     </Grid>
                 </StackPanel>
                 <StackPanel x:Name="HanhuaInspectorAdvancedChoices" Grid.Row="3" Spacing="9">
@@ -281,8 +281,8 @@
                     <!-- Existing selectors remain the data source for saved sessions and compact layouts. -->
                     <StackPanel x:Name="CompactHanhuaOptions" Orientation="Horizontal" Spacing="5" Grid.Row="1" Visibility="Collapsed">
                         <ComboBox x:Uid="HanhuaPanelKindBox" x:Name="KindBox" AutomationProperties.AutomationId="HanhuaKind" AutomationProperties.Name="汉化种类" MinWidth="112" SelectionChanged="KindBox_SelectionChanged">
-                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemGameText" x:Name="GameTextKind" Content="游戏文本" Tag="game" />
-                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemImageTranslation" x:Name="ImageKind" Content="漫画图片" Tag="image" />
+                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemGameText" x:Name="GameTextKind" Content="游戏汉化" Tag="game" />
+                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemImageTranslation" x:Name="ImageKind" Content="图片汉化" Tag="image" />
                         </ComboBox>
                     </StackPanel>
                     <StackPanel x:Name="CompactHanhuaEngineOptions" Orientation="Horizontal" Spacing="5" Grid.Row="3" Visibility="Collapsed">

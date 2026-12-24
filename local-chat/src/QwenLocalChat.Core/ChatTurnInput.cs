@@ -35,6 +35,29 @@ public sealed record ChatEditRetry(
     public ChatTurnInput Restore() => ChatTurnInput.Restore("", new ChatMessage("user", Message) { Sources = Sources });
 }
 
+// A draft is never a model message or a retry. A text-only edit refers to
+// the original sources by turn id. Only changed sources need their own
+// snapshot, using the existing safe serializer (no paths or image bytes).
+public sealed record ChatQuestionDraft(
+    [property: JsonPropertyName("turnId")] string TurnId,
+    [property: JsonPropertyName("prompt")] string Prompt,
+    [property: JsonPropertyName("sourcesChanged")] bool SourcesChanged,
+    [property: JsonPropertyName("replacement")] ChatEditRetry? Replacement)
+{
+    public static ChatQuestionDraft? Capture(string turnId, ChatTurnInput original, ChatTurnInput edited)
+    {
+        bool changed = !edited.Files.SequenceEqual(original.Files) || edited.Reference != original.Reference;
+        if (!changed && edited.Prompt.ReplaceLineEndings() == original.Prompt.ReplaceLineEndings()) return null;
+        return new(turnId, edited.Prompt, changed, changed ? ChatEditRetry.Create(turnId, edited) : null);
+    }
+
+    public ChatTurnInput Restore(ChatTurnInput original)
+    {
+        var source = SourcesChanged ? Replacement?.Restore() ?? new ChatTurnInput("", []) : original;
+        return source with { Prompt = Prompt };
+    }
+}
+
 public sealed record ChatTurnInput(string Prompt, IReadOnlyList<ChatAttachment> Files, ChatReference? Reference = null)
 {
     public bool Missing => Files.Any(f => !f.IsReadable);

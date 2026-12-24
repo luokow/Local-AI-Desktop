@@ -1,6 +1,6 @@
 """Repeat an ordinary launch on one private desktop. Exercise real window handles and persistent drafts."""
 from pathlib import Path
-import argparse, json, time
+import argparse, time, tempfile
 import run, operations
 from window_layout import normal_close
 
@@ -27,128 +27,117 @@ class WindowsClient(run.Client):
             thread.Close()
             process.Close()
 
-    def target(self,index):
-        windows=self.req('windows',str(index))['windows']
-        self.hwnd=windows[index]['hwnd']
-        return windows
 
-def exercise(exe,out):
-    out.mkdir(parents=True)
-    evidence=[]
-    for order in ((1,0),(0,1)):
-        fixture=out/('first-'+str(order[0]))
-        fixture.mkdir()
-        c=WindowsClient(exe,fixture,False,True)
-        c.extra_env={'LOCAL_AI_USER_ROOT':str(fixture/'user')}
+def native_workspace_windows(client):
+    # The app may no longer maintain a window registry. Count the desktop's
+    # actual WinUI top-level windows, including any mistakenly hidden owner.
+    pid = run.proc.GetWindowThreadProcessId(client.hwnd)[1]
+    return sorted(int(hwnd) for hwnd in client.desk.EnumDesktopWindows()
+                  if run.proc.GetWindowThreadProcessId(hwnd)[1] == pid
+                  and run.gui.GetClassName(hwnd) == "WinUIDesktopWin32WindowClass")
+
+
+def recall(client):
+    hwnd = int(client.hwnd)
+    before = native_workspace_windows(client)
+    assert before == [hwnd] and run.gui.IsWindowVisible(hwnd), before
+    run.gui.ShowWindow(hwnd, run.con.SW_MINIMIZE)
+    assert run.gui.IsIconic(hwnd), hwnd
+    WindowsClient.relaunch(client)
+    deadline = time.monotonic() + 6
+    while run.gui.IsIconic(hwnd) and time.monotonic() < deadline:
+        time.sleep(.08)
+    client.ensure_running()
+    after = native_workspace_windows(client)
+    assert after == before and run.gui.IsWindowVisible(hwnd) and not run.gui.IsIconic(hwnd), (before, after)
+    return hwnd
+
+
+def exercise(exe, folder, evidence):
+    c = WindowsClient(exe, folder, False, True)
+    c.extra_env = {"LOCAL_AI_USER_ROOT": str(folder / "user")}
+    try:
+        c.start()
+        operations.wait_for_workspace(c)
+        c.set_value("MessageInput", "重复启动时保留的未发送草稿")
+        c.click("MoreActionsButton")
+        assert c.info("ClipsFromComposer")["enabled"]
         try:
-            c.start()
-            operations.wait_for_workspace(c)
-            c.req('set','MessageInput','窗口一 独立草稿 A')
-            c.relaunch()
-            for step in range(35):
-                windows=c.req('windows')['windows']
-                if len(windows)==2 and all(v['visible'] for v in windows):break
-                time.sleep(.12)
-            entry={'windows':windows,'order':order}
-            evidence.append(entry)
-            run.put(out/'receipt.json',evidence)
-            assert len(windows)==2 and len({v['hwnd'] for v in windows})==2,windows
-            c.target(1)
-            assert not c.req('value','MessageInput')['value']
-            c.req('set','MessageInput','窗口二 独立草稿 B')
-            b=c.req('rects')['bounds']
-            if 'SessionPicker' in b:c.req('select','SessionPicker','chat-draft')
-            else:
-                if 'BrowseRecentChats' in b:c.click('BrowseRecentChats')
-                else:
-                    c.click('MoreActionsButton')
-                    c.click('ChatHistoryMenu')
-                c.click('BrowseChat_chat-draft')
-            time.sleep(.3)
-            assert c.req('value','MessageInput')['value']=='窗口二 独立草稿 B'
-            c.target(0)
-            assert c.req('value','MessageInput')['value']=='窗口一 独立草稿 A'
-            c.target(1)
-            c.click('VideoModeItem')
-            time.sleep(.35)
-            c.target(0)
-            b=c.req('rects')['bounds']
-            entry.update(primary=[i for i in b if i.startswith(('Video','Studio','ChatComposer','Hanhua'))][:22])
-            c.shot(out/f'primary-{order[0]}.png')
-            run.put(out/'receipt.json',evidence)
-            if 'StudioHomeCard' in b:
-                import overlay_theme
-                overlay_theme.enter_video_studio(c)
-            assert 'VideoComposerSurface' in c.req('rects')['bounds']
-            c.click('ChatModeItem')
-            assert c.req('value','MessageInput')['value']=='窗口一 独立草稿 A'
-            entry.update(sameChatKept=True,studio=True)
-            c.target(order[0])
-            run.gui.PostMessage(c.hwnd,run.con.WM_CLOSE,0,0)
-            time.sleep(.55)
-            remaining=c.req('windows','0')['windows']
-            visible=[i for i,w in enumerate(remaining) if w['visible']]
-            assert len(visible)==1,remaining
-            c.target(visible[0])
-            survivor='窗口一 独立草稿 A' if order[1]==0 else '窗口二 独立草稿 B'
-            assert c.req('value','MessageInput')['value']==survivor
-            c.req('set','MessageInput',survivor+' 继续')
-            normal_close(c)
-            result=run.get(fixture/'local-chat/data/sessions.json')
-            stored=json.dumps(result,ensure_ascii=False)
-            assert '窗口一 独立草稿 A' in stored and '窗口二 独立草稿 B' in stored and survivor+' 继续' in stored
-            active=next(s for s in result["sessions"] if s['id']==result['activeId'])
-            assert active["draftInput"]==survivor+' 继续'
-            entry.update(draftsPersisted=True,remainingWindowUsable=True,lastChatRestored=True)
-            run.put(out/'receipt.json',evidence)
-        finally:
-            if c.process is not None:c.stop()
+            c.info("NewWindowFromComposer")
+        except RuntimeError as error:
+            assert "No interactive element has id NewWindowFromComposer." in str(error), error
+        else:
+            raise AssertionError("The composer still offers a second window")
+        c.req("close-flyout", "MoreActionsButton")
+        hwnd = recall(c)
+        assert c.req("value", "MessageInput")["value"] == "重复启动时保留的未发送草稿"
+        c.click("VideoModeItem")
+        assert recall(c) == hwnd
+        assert {"VideoComposerSurface", "StudioHomeCard"} & c.req("rects")["bounds"].keys()
+        c.click("ChatModeItem")
+        assert c.req("value", "MessageInput")["value"] == "重复启动时保留的未发送草稿"
+        run.gui.PostMessage(hwnd, run.con.WM_CLOSE, 0, 0)
+        from close_prompt import wait_for_close_prompt
+        wait_for_close_prompt(c)
+        assert recall(c) == hwnd
+        wait_for_close_prompt(c)
+        c.click("CloseCancelButton")
+        assert recall(c) == hwnd
+        assert c.req("value", "MessageInput")["value"] == "重复启动时保留的未发送草稿"
+        c.set_value("MessageInput", "唤回后继续修改")
+        normal_close(c)
+        saved = run.get(folder / "local-chat/data/sessions.json")
+        active = next(s for s in saved["sessions"] if s["id"] == saved["activeId"])
+        assert active["draftInput"] == "唤回后继续修改"
+        evidence.update(originalWindow=hwnd, nativeWindowCount=1, minimizedRestored=True, videoKept=True,
+                        noWindowMenu=True, closeCancelledAndRecalled=True, lastDraftSaved=True)
+    finally:
+        if c.process is not None:
+            c.stop()
 
-def ongoing(exe,out):
+
+def ongoing(exe, folder, evidence):
     from chat_continuity import wait_json
-    folder=out/'jobs'
-    folder.mkdir(parents=True)
-    c=WindowsClient(exe,folder,False,True)
-    c.extra_env={'LOCAL_AI_USER_ROOT':str(folder/'user')}
-    doc=folder/'local-chat/data/sessions.json'
+    c = WindowsClient(exe, folder, False, True)
+    c.extra_env = {"LOCAL_AI_USER_ROOT": str(folder / "user")}
+    doc = folder / "local-chat/data/sessions.json"
     try:
         c.start(operations.prepare_services)
         operations.wait_for_workspace(c)
-        c.set_value('MessageInput','主窗口留稿 local-A')
-        c.click('MoreActionsButton')
-        c.click('NewWindowFromComposer')
-        for _ in range(50):
-            if len(c.req('windows')['windows'])==2:break
-            time.sleep(.1)
-        c.target(1)
-        c.set_value('MessageInput','仅属于副窗口 runnable-B')
-        c.click('SendButton')
-        req=wait_json(folder/'chat-request-body.json',lambda r:bool(r.get('messages')))
-        assert 'runnable-B' in str(req) and 'local-A' not in str(req)
-        c.target(0)
-        assert c.req('value','MessageInput')['value']=='主窗口留稿 local-A'
-        c.set_value('MessageInput','主窗口再编辑 after-C')
-        assert not c.req('contains','private-window-ok')['contains']
-        (folder/'reply-to-chat').touch()
-        saved=wait_json(doc,lambda d:'private-window-ok' in str(d))
-        assert len([s for s in saved['sessions'] if 'private-window-ok' in str(s)])==1
-        assert any('runnable-B' in str(s) and 'private-window-ok' in str(s) for s in saved['sessions'])
-        assert c.req('value','MessageInput')['value']=='主窗口再编辑 after-C'
-        assert not c.req('contains','private-window-ok')['contains']
-        c.target(1)
-        assert c.req('contains','private-window-ok')['contains']
-        run.put(out/'jobs.json',dict(secondaryTurn=True,primaryDraftKept=True,isolatedReply=True))
+        c.set_value("MessageInput", "同一会话的请求 runnable-B")
+        c.click("SendButton")
+        req = wait_json(folder / "chat-request-body.json", lambda r: bool(r.get("messages")))
+        assert "runnable-B" in str(req)
+        c.set_value("MessageInput", "等待回复时的下一条 after-C")
+        hwnd = recall(c)
+        assert c.req("value", "MessageInput")["value"] == "等待回复时的下一条 after-C"
+        (folder / "reply-to-chat").touch()
+        saved = wait_json(doc, lambda d: "private-window-ok" in str(d))
+        owners = [s for s in saved["sessions"] if "private-window-ok" in str(s)]
+        assert len(owners) == 1 and "runnable-B" in str(owners[0])
+        assert c.req("contains", "private-window-ok")["contains"]
+        assert c.req("value", "MessageInput")["value"] == "等待回复时的下一条 after-C"
+        assert native_workspace_windows(c) == [hwnd] and run.gui.IsWindowVisible(hwnd)
+        evidence.update(singleReply=True, nextDraftKept=True)
     finally:
-        (folder/'reply-to-chat').touch()
-        (folder/'enable-model-fixture').unlink(missing_ok=True)
+        (folder / "reply-to-chat").touch()
+        (folder / "enable-model-fixture").unlink(missing_ok=True)
         for pid in folder.glob("listener-*.pid"):
-            (folder/("exit-fixture-"+pid.read_text().strip())).touch()
+            (folder / ("exit-fixture-" + pid.read_text().strip())).touch()
         c.stop()
 
-if __name__=='__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--exe',type=Path,required=True)
-    parser.add_argument('--out',type=Path,required=True)
-    args=parser.parse_args()
-    exercise(args.exe,args.out)
-    ongoing(args.exe,args.out)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True)
+    result = dict(status="FAIL", sha=run.sha(args.exe))
+    try:
+        for sequence in (exercise, ongoing):
+            with tempfile.TemporaryDirectory(dir=args.out, ignore_cleanup_errors=True) as folder:
+                sequence(args.exe, Path(folder), result)
+        result["status"] = "PASS"
+    finally:
+        run.put(args.out / "receipt.json", result)

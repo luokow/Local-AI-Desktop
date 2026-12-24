@@ -62,6 +62,17 @@ public sealed partial class VideoGenerationPanel
     }
 
     /// <summary>Enters the real editor without queuing or submitting a generation.</summary>
+    internal bool TrySelectTextMode()
+    {
+        if (!VideoConditioningModeBox.Items.OfType<ComboBoxItem>().Any(item => item.Tag is VideoMode.Text))
+        {
+            ShowWorkspaceNotice(UiLanguage.Pick("当前视频模型不支持文生视频。", "This model does not support text to video."));
+            return false;
+        }
+        SelectStudioMode(VideoMode.Text);
+        return true;
+    }
+
     internal void BeginStudioDraft(string? prompt)
     {
         var session = ActiveSession;
@@ -94,6 +105,28 @@ public sealed partial class VideoGenerationPanel
 
         SelectStudioMode(VideoMode.FirstFrame);
         _firstFramePath = path;
+        _studioEntrySessions.Add(ActiveSession.Id);
+        UpdateMediaPathLabels();
+        DispatcherQueue.TryEnqueue(() => VideoPromptInput.Focus(FocusState.Programmatic));
+        return true;
+    }
+
+    /// <summary>Collects real first and last frame inputs without starting a generation.</summary>
+    internal async Task<bool> BeginStudioFirstLastFramesAsync()
+    {
+        if (_profileProvider is null || !VideoConditioningModeBox.Items.OfType<ComboBoxItem>()
+                .Any(item => item.Tag is VideoMode.FirstLastFrame))
+        {
+            ShowWorkspaceNotice(UiLanguage.Pick("当前视频模型不支持首尾帧图片。", "The current video model does not support first and last frames."));
+            return false;
+        }
+        var sessionId = ActiveSession.Id;
+        var first = await PickImagePathAsync();
+        if (string.IsNullOrWhiteSpace(first) || !IsLoaded || ActiveSession.Id != sessionId) return false;
+        var last = await PickImagePathAsync();
+        if (string.IsNullOrWhiteSpace(last) || !IsLoaded || ActiveSession.Id != sessionId) return false;
+        SelectStudioMode(VideoMode.FirstLastFrame);
+        _firstFramePath = first; _lastFramePath = last;
         _studioEntrySessions.Add(ActiveSession.Id);
         UpdateMediaPathLabels();
         DispatcherQueue.TryEnqueue(() => VideoPromptInput.Focus(FocusState.Programmatic));

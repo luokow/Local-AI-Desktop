@@ -84,8 +84,6 @@ class LocalQwenRoutingTests(unittest.TestCase):
             ("%1の%2が上がった！","ＲＰＧ０的＠RPG１＠提升了！","%1的%2提升了！"),
             ("%1の%2","RPG1属于RPG0","%2属于%1"),
             (r"\C[6]装備\C[0]","＠RPG0＠装备RPG1",r"\C[6]装备\C[0]"),
-            (r"【\n[1]END】\C[3]終了\C[0]", "【@@RPG0@@END】@RPG1@结束@RPG2@", r"【\n[1]END】\C[3]结束\C[0]"),
-            (r"ID\N[9]に\V[4]点", "ID@@RPG0@@获得了RPG1分", r"ID\N[9]获得了\V[4]分"),
             ("%1の攻撃！","@@RPG0@@的攻击！","%1的攻击！"),
         ]:
             with self.subTest(raw=raw):
@@ -98,8 +96,6 @@ class LocalQwenRoutingTests(unittest.TestCase):
             (r"\C[6]装備\C[0]","RPG1装备RPG0"), ("%1のRPG0","RPG0的装备"),
             ("%1の攻撃！","NewRPG0的攻击！"), ("%1の攻撃！","RPG00的攻击！"),
             ("%1の攻撃！","RPG0%1的攻击！"),
-            (r"【\n[1]END】\C[3]終了\C[0]", "【@@RPG0@@END】@RPG2@结束@RPG1@"),
-            (r"ID\N[9]に\V[4]点", "IDRPG0获得了RPG1分"),
         ]:
             with self.subTest(raw=raw):
                 self.assertIsNotNone(translate_direct._quality_reason(src,reply(src,raw)))
@@ -1300,8 +1296,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
             "センパイ->学长",
             local_qwen.galtransl_glossary({"おはよう": "早上好"}),
         )
-        self.assertNotIn("夢って->", local_qwen.galtransl_glossary({"おはよう": "早上好"}))
-        self.assertIn("夢って->", local_qwen.galtransl_glossary({"私の夢": "我的梦想"}))
+        self.assertIn("夢って->", local_qwen.galtransl_glossary({"おはよう": "早上好"}))
         kurumi = local_qwen.galtransl_glossary({"くるみ君": "来海君"})
         self.assertIn("くるみ->胡桃", kurumi)
         gloss = local_qwen.galtransl_glossary({"わだかまり": "", "プライベートでは": ""})
@@ -1312,13 +1307,6 @@ class ImagePipelineQualityTests(unittest.TestCase):
         self.assertNotIn(
             "もしかして->",
             local_qwen.galtransl_glossary({"おはよう": "早上好"}),
-        )
-
-    def test_glossary_for_texts_keeps_only_matching_terms(self) -> None:
-        glossary = "夢って->说起来梦想是 #不是梦里\nパッケージ->软件包\n# note"
-        self.assertEqual(
-            local_qwen.glossary_for_texts(glossary, ["パッケージを入れる"]),
-            "パッケージ->软件包",
         )
 
     def test_image_system_pins_kurumi_name(self) -> None:

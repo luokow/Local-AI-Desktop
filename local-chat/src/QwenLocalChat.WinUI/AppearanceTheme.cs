@@ -181,7 +181,7 @@ public static class AppearanceTheme
         pane[3].Color = WithOpacity(Mix(accent, railText, .27), 40);
 
         var requestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        foreach (var window in App.WorkspaceWindows)
+        if (App.Window is MainWindow window)
             window.ApplyAppearanceTheme(requestedTheme, primary, accent);
     }
 

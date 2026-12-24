@@ -103,6 +103,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void InitializeForm()
     {
         LanguagePicker.SelectedIndex = UiLanguage.Selected == UiLanguage.English ? 1 : 0;
+        InitializeSettingsSectionOrder();
         SyncCompactSettingsPagePicker();
         ApplyNavigationPreferenceLanguage();
         ConfigureTemperatureBox();
@@ -125,9 +126,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         SettingsHeaderStack.SizeChanged += (_, args) => ReturnToWorkspaceText.Visibility =
             args.NewSize.Width > 570 ? Visibility.Visible : Visibility.Collapsed;
         SettingsContentScrollViewer.SizeChanged += (_, args) => AppearanceSettingsSection.SetViewportHeight(args.NewSize.Height);
+        AppearanceSettingsSection.SetFixedPreviewHost(AppearanceFixedPreviewHost);
         AppearanceSettingsSection.SetViewportHeight(SettingsContentScrollViewer.ActualHeight);
-        SettingsContentScrollViewer.ViewChanged += (_, _) =>
-            AppearanceSettingsSection.SetScrollOffset(SettingsContentScrollViewer.VerticalOffset);
         AppearanceSettingsSection.MotionChanged += enabled => InterfaceMotionToggle.IsOn = enabled;
         _contentReady = true;
         SetReadingLayout(_readingLayout);
@@ -358,14 +358,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void SettingsSectionSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (!_contentReady) return;
+        if (!_contentReady || _reorderingSettingsSections) return;
         SyncCompactSettingsPagePicker();
         ApplySectionVisibility(CurrentSection);
     }
 
     private void CompactSettingsPagePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingCompactSettingsPagePicker
+        if (_reorderingSettingsSections || _syncingCompactSettingsPagePicker
             || CompactSettingsPagePicker.SelectedItem is not ComboBoxItem { Tag: string selectorName })
             return;
 
@@ -440,6 +440,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HanhuaSettingsSection.Visibility = kind == SettingsSectionKind.Hanhua ? Visibility.Visible : Visibility.Collapsed;
         ReadingSettingsSection.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Visible : Visibility.Collapsed;
         AppearanceSettingsSection.Visibility = kind == SettingsSectionKind.Appearance ? Visibility.Visible : Visibility.Collapsed;
+        AppearanceSettingsSection.SetPresentationActive(kind == SettingsSectionKind.Appearance);
         StarterSettingsSection.Visibility = kind == SettingsSectionKind.Starter ? Visibility.Visible : Visibility.Collapsed;
         if (kind == SettingsSectionKind.Appearance) AppearanceSettingsSection.Refresh();
         if (kind == SettingsSectionKind.Starter) StarterSettingsSection.Refresh();
@@ -649,12 +650,13 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     private void ResetReadingLayoutButton_Click(object sender, RoutedEventArgs e)
-        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
+        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces, SettingsSectionOrder = _readingLayout.SettingsSectionOrder }, raiseChanged: true);
 
     private void ApplyReadingLayout(ReadingLayoutPreferences preferences, bool raiseChanged)
     {
         var normalized = ReadingLayoutPreferences.WithDefaults(preferences);
         _readingLayout = normalized;
+        ApplySettingsSectionOrder(normalized.SettingsSectionOrder);
         _populatingReadingLayout = true;
         try
         {
@@ -1984,7 +1986,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         }
         if (CurrentSection == SettingsSectionKind.Reading)
         {
-            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
+            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces, SettingsSectionOrder = _readingLayout.SettingsSectionOrder }, raiseChanged: true);
             return;
         }
         if (CurrentSection == SettingsSectionKind.General)

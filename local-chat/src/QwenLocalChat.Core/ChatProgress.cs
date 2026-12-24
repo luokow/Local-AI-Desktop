@@ -248,3 +248,4 @@ public sealed record ChatProgress(
         => IsStatusQuestion(text) || text.Trim().TrimEnd('。','？','!','！','?','.').ToLowerInvariant()
             is "继续" or "现在继续" or "接着来" or "继续吧" or "继续推进" or "继续上次的" or "continue" or "resume";
 }
+

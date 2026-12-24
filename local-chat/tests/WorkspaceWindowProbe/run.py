@@ -842,8 +842,8 @@ def inspect_rail_guidance(client, record):
     record['states'].append(state)
     expected = {
         'ChatModeItem': ('对话', 'Ctrl+1'),
-        'VideoModeItem': ('视频创作', 'Ctrl+2'),
-        'HanhuaModeItem': ('游戏汉化', 'Ctrl+3'),
+        'VideoModeItem': ('视频', 'Ctrl+2'),
+        'HanhuaModeItem': ('汉化', 'Ctrl+3'),
     }
     expected_history = {
         'RailHistory_Hanhua_hanhua-history': ('汉化验收游戏', False),

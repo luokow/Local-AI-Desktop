@@ -86,11 +86,6 @@ public sealed partial class MainPage
         try
         {
             _readingStore?.Save(_reading);
-            foreach (var other in OtherEditors)
-            {
-                other._layoutSaveTimer.Stop();
-                if (other._reading != _reading) other.ApplyReadingLayout(_reading);
-            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

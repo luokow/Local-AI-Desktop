@@ -84,6 +84,16 @@ class OriginalDesignTests(unittest.TestCase):
         start["hanhua"]["bounds"]["HanhuaPrimarySurface"]=rect(0,0,200,200)
         self.assertTrue(design.home_errors(start["hanhua"],"hanhua"))
 
+    def test_wide_short_window_keeps_title_gap_when_art_is_fitted(self):
+        for page, card in design.CARDS.items():
+            intro = "ChatEmptyState" if page == "chat" else "StudioIntroduction"
+            bounds = {"WorkspaceLayoutHost":rect(0,93,1440,623), intro:rect(300,105,840,239),
+                      "ChapterArtwork":rect(572,111,296,148),"ChapterTitle":rect(548,267,344,55),
+                      card:rect(300,366,840,146), design.ACTIONS[page]:rect(976,437,118,40)}
+            self.assertFalse(design.home_errors({"bounds":bounds},page))
+            bounds["ChapterTitle"]["y"] += 14
+            self.assertTrue(design.home_errors({"bounds":bounds},page))
+
     def test_enlarged_studio_header_needs_room_for_both_actions(self):
         b = {"StudioDescriptionLabel":rect(699,315,112,26),
              "StudioInsertTemplate":rect(767,311,197,32), "StudioExpandPrompt":rect(968,311,32,32)}
@@ -144,10 +154,32 @@ class OriginalDesignTests(unittest.TestCase):
         v["VideoComposerSurface"]["w"]+=20
         v["StudioArtwork"]=rect(32,52,892,446)
         self.assertTrue(design.work_errors("video",v))
-        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180)}
+        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180),
+              "SessionPicker":rect(200,4,295,40), "DeleteSessionButton":rect(505,4,40,40),
+              "OpenClipsButton":rect(552,4,80,40), "NewSessionButton":rect(1128,4,112,40),
+              "TextModelSummaryText":rect(747,1,230,20), "QwenStatusText":rect(767,23,210,21),
+              "StartTextModelPageButton":rect(989,4,116,40),
+              "ChatTaskStatusSurface":rect(200,50,1040,35),"ChatWorkspaceStatus":rect(200,56,800,22)}
         self.assertTrue(design.work_errors("chat",chat))
         chat["WorkspaceSessionBar"]=rect(200,0,1040,50)
         self.assertFalse(design.work_errors("chat",chat))
+        for defect in (dict(ChatTaskStatusSurface=rect(0,50,1440,35)),
+                       dict(ChatWorkspaceStatus=rect(204,56,800,22)),
+                       dict(DeleteSessionButton=rect(535,4,40,40)),
+                       dict(ChatFooterStatus=rect(200,760,268,24))):
+            self.assertTrue(design.work_errors("chat", chat | defect), defect)
+        self.assertFalse(design.work_errors("chat", chat | {"WorkspaceSignal":rect(699,4,36,36)}))
+        wrapped = chat | {"WorkspaceSessionBar":rect(200,0,1040,102),
+                          "TextModelSummaryText":rect(747,53,230,20),"QwenStatusText":rect(767,75,210,21),
+                          "StartTextModelPageButton":rect(989,56,116,40)}
+        self.assertTrue(design.work_errors("chat", wrapped | {"WorkspaceSignal":rect(200,56,36,36)}))
+        self.assertFalse(design.work_errors("chat", wrapped | {"WorkspaceSignal":rect(699,56,36,36)}))
+        slots = dict(WorkspaceModelsHost=rect(699,4,406,40))
+        self.assertFalse(design.work_errors("chat", chat | slots))
+        self.assertTrue(design.work_errors("chat", chat | slots | {"NewSessionButton":rect(1110,4,112,40)}))
+        self.assertTrue(design.work_errors("chat", wrapped | {"WorkspaceModelsHost":rect(699,56,406,40)}))
+        del chat["QwenStatusText"]
+        self.assertTrue(design.work_errors("chat",chat))
 
 
 class LandingContinuityLayoutTests(unittest.TestCase):

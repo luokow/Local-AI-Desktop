@@ -26,9 +26,14 @@ def home_errors(frame, page):
         if abs(card["w"] - 840) > 2:
             errors.append(f"{page}: expected a shared 840-DIP home")
         art, title = b.get("ChapterArtwork"), b.get("ChapterTitle")
-        if art and title and art["h"] >= 160 and title["h"] <= 65:
-            if abs(card["y"] - title["y"] - title["h"] - 44) > 4:
-                errors.append(f"{page}: unexpected gap between title and card")
+        introduction = b.get("ChatEmptyState" if page == "chat" else "StudioIntroduction")
+        # The title's required clearance must not depend only on the measured
+        # illustration: shrinking it by a few pixels used to bypass this check.
+        if art and title and title["h"] <= 65 and (art["h"] >= 160 or
+                (introduction and introduction["h"] >= 235)):
+            gap = card["y"] - title["y"] - title["h"]
+            if abs(gap - 44) > 4:
+                errors.append(f"{page}: expected 44 DIP between title and card, measured {gap:.1f}")
         strip = b.get("RecentChatStrip")
         if strip and any(abs(strip[k]-card[k]) > 2 for k in ("x","w")):
             errors.append(f"{page}: recents diverged from the card")
@@ -99,6 +104,71 @@ def video_header_errors(b):
     return []
 
 
+def session_header_errors(page, b, *, local=True, new_in_bar=True, expect_notice=False):
+    """Compare the visible commands, including children clipped by a narrow parent."""
+    from itertools import combinations
+    from geometry import contains, intersects, right
+    picker, remove = {
+        "chat": ("SessionPicker", "DeleteSessionButton"),
+        "video": ("VideoSessionPicker", "VideoSessionMenuButton"),
+        "hanhua": ("HanhuaSessionPicker", "DeleteHanhuaSessionButton"),
+    }[page]
+    model = "VideoModelSummaryText" if page == "video" else "TextModelSummaryText"
+    state = "VideoModelStatusText" if page == "video" else "QwenStatusText"
+    toggle = "StartVideoModelPageButton" if page == "video" else "StartTextModelPageButton"
+    required = [picker, remove, model, state] + ([toggle] if local else [])
+    if "WorkspaceSignal" in b:
+        required.append("WorkspaceSignal")
+    if page == "chat":
+        required.append("OpenClipsButton")
+    if new_in_bar:
+        required.append("NewSessionButton")
+    bar = b.get("WorkspaceSessionBar")
+    if not bar:
+        return [f"{page}: missing work header"]
+    errors = []
+    for key in required:
+        if key not in b or min(b[key]["w"], b[key]["h"]) < 1 or not contains(bar, b[key]):
+            errors.append(f"{page}: {key} missing or outside header")
+    for a, c in combinations([k for k in required if k in b], 2):
+        if intersects(b[a], b[c]):
+            errors.append(f"{page}: {a} overlaps {c}")
+    if new_in_bar and local and all(key in b for key in ("NewSessionButton", "WorkspaceModelsHost", toggle)):
+        new, group, action = b["NewSessionButton"], b["WorkspaceModelsHost"], b[toggle]
+        # A full-width second line used to put two actions 4 DIP apart
+        # even with hundreds of empty pixels between the session and model.
+        if group["y"] >= new["y"] + new["h"] - 1:
+            if group["y"] - new["y"] - new["h"] < 10:
+                errors.append(f"{page}: stacked model and new commands too close")
+            if bar["w"] - new["w"] - group["w"] >= 358 and new["h"] <= 40:
+                errors.append(f"{page}: model command wrapped despite spare column width")
+        elif new["x"] - right(action) < 18:
+            errors.append(f"{page}: model and new commands lack separation")
+    if all(key in b for key in ("WorkspaceSignal", model, state)):
+        signal = b["WorkspaceSignal"]
+        gap = min(b[model]["x"], b[state]["x"]) - right(signal)
+        if not 0 <= gap <= 16 or not signal["y"] - 8 <= b[model]["y"] <= signal["y"] + signal["h"]:
+            errors.append(f"{page}: model indicator detached from name and state ({gap:.1f})")
+    if not local and toggle in b:
+        errors.append(f"{page}: unexpected local model command")
+    if local and state in b and toggle in b and right(b[state]) > b[toggle]["x"] + 1:
+        errors.append(f"{page}: model feedback must precede its action")
+    if page == "chat":
+        card = b.get("ChatComposerSurface")
+        if "ChatFooterStatus" in b:
+            errors.append("chat: duplicate model status in footer")
+        if expect_notice and not {"ChatTaskStatusSurface", "ChatWorkspaceStatus"} <= b.keys():
+            errors.append("chat: missing active notice")
+        for key in ("WorkspaceSessionBar", "ChatTaskStatusSurface", "ChatCommandSurface"):
+            if key in b and (not card or any(abs(card[axis]-b[key][axis])>2 for axis in ("x","w"))):
+                errors.append(f"chat: {key} detached from reading column")
+        for key in ("ChatWorkspaceStatus", "ChatNoticeAction"):
+            if key in b and (not card or "ChatTaskStatusSurface" not in b or not contains(b["ChatTaskStatusSurface"], b[key])
+                             or abs(b[key]["x"]-card["x"])>2 and key == "ChatWorkspaceStatus"):
+                errors.append(f"chat: {key} not aligned to reading column")
+    return errors
+
+
 def work_errors(page,b):
     if page == "video" and (errors := video_header_errors(b)):
         return errors
@@ -115,9 +185,7 @@ def work_errors(page,b):
             if any(key not in b for key in ("SourceLineNumber0","SourceSampleCount","HanhuaSourceNameText")):
                 return ["hanhua: missing numbering, count or source name"]
     if page=="chat":
-        bar, card = b.get("WorkspaceSessionBar"), b.get("ChatComposerSurface")
-        if not bar or not card or any(abs(bar[k]-card[k])>2 for k in ("x","w")):
-            return ["chat: session controls do not match reading column"]
+        return session_header_errors(page, b)
     if page in ("video","hanhua") and b.get("WorkspaceLayoutHost",{}).get("w",0)>=1180:
         stage, panel = (("VideoPreviewSurface","VideoComposerSurface") if page=="video"
                         else ("HanhuaPrimarySurface","HanhuaComposerSurface"))

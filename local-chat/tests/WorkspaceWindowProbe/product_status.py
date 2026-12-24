@@ -98,7 +98,7 @@ def verify_game(exe, out, root, mode):
                     # Switching type after a finished job creates a *blank* draft.
                     # Its single-image picker lives in the shared home menu.
                     wait_until(c, lambda: visible(c, "BeginHanhuaStudio"))
-                    assert "漫画" in c.req("value", "SourceHint")["value"]
+                    assert "图片" in c.req("value", "SourceHint")["value"]
                     c.click("StudioHomeMore")
                     c.click("StudioSingleImage")
                     assert run.drive_native_file_picker(c) == "cancelled"

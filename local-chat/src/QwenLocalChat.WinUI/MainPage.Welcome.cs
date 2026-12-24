@@ -1,3 +1,6 @@
+using Microsoft.UI.Composition;
+using System.Numerics;
+using Windows.Foundation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +22,9 @@ public sealed partial class MainPage
     private string? _welcomeHanhuaSession;
     private bool _loadingHome;
     private bool _choosingSource;
-    private string? _lastScene;
+    private string? _lastScene, _pendingScene;
+    private Rect _sceneCard;
+    private Action? _finishScene;
 
     private void ConnectWelcome()
     {
@@ -98,9 +103,9 @@ public sealed partial class MainPage
             InlineFolderSymbol.Visibility = spaciousGuide ? Visibility.Collapsed : Visibility.Visible;
             SourceGameSymbol.Visibility = SourceImageSymbol.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             var image = _welcomeKind == HanhuaKind.Image;
-            SourceGameText.Text = compact ? UiLanguage.Pick("游戏", "Game") : UiLanguage.Pick("游戏文本", "Game text");
-            SourceImageText.Text = compact ? UiLanguage.Pick("图片", "Art") : UiLanguage.Pick("漫画图片", "Comic images");
-            SourceHint.Text = image ? UiLanguage.Pick("点击这里选择漫画图片所在的文件夹", "Choose the folder containing your images.")
+            SourceGameText.Text = compact ? UiLanguage.Pick("游戏", "Game") : UiLanguage.Pick("游戏汉化", "Game translation");
+            SourceImageText.Text = compact ? UiLanguage.Pick("图片", "Image") : UiLanguage.Pick("图片汉化", "Image translation");
+            SourceHint.Text = image ? UiLanguage.Pick("点击这里选择图片所在的文件夹", "Choose the folder containing your images.")
                                     : UiLanguage.Pick("点击这里选择游戏原文所在的文件夹", "Choose the folder containing the game.");
             AutomationProperties.SetName(HomeFolderPicker, SourceHint.Text);
             SourceImage.FontWeight = image ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
@@ -148,20 +153,35 @@ public sealed partial class MainPage
     private async void EnterHanhua_Click(object sender, RoutedEventArgs args) => await PickStudioSourceAsync(false);
     private async void ImportFirstFrame_Click(object sender, RoutedEventArgs args) => await PickStudioSourceAsync(true);
 
-    private async Task PickStudioSourceAsync(bool video, bool single = false)
+    internal async Task<bool> PickStudioSourceAsync(bool video, bool single = false, HanhuaKind? kind = null)
     {
-        if (_choosingSource) return;
+        if (_choosingSource) return false;
         _choosingSource = true;
         try
         {
             bool chosen = video ? await VideoPanel.BeginStudioImageAsync()
                                 : single ? await HanhuaPanel.BeginStudioSingleImageAsync()
-                                         : await HanhuaPanel.BeginStudioSourceAsync(_welcomeKind);
-            if (!chosen || _disposed) return;
+                                         : await HanhuaPanel.BeginStudioSourceAsync(kind ?? _welcomeKind);
+            if (!chosen || _disposed) return false;
             if (video) _writingOnHome = null;
             else _welcomeHanhuaSession = null;
             _welcomeSession = null;
             UpdateChatLandingLayout();
+            return true;
+        }
+        finally { _choosingSource = false; }
+    }
+
+    internal async Task<bool> PickStudioFramesAsync()
+    {
+        if (_choosingSource) return false;
+        _choosingSource = true;
+        try
+        {
+            if (!await VideoPanel.BeginStudioFirstLastFramesAsync() || _disposed) return false;
+            _writingOnHome = _welcomeSession = null;
+            UpdateChatLandingLayout();
+            return true;
         }
         finally { _choosingSource = false; }
     }
@@ -234,36 +254,142 @@ public sealed partial class MainPage
 
     private void AnimateScene(string scene)
     {
+        // Several synchronous updates (clear, restore, rebind) may belong to
+        // one navigation. Compare only layouts that reached the screen.
+        if (scene != _lastScene || !_reading.InterfaceMotion) _finishScene?.Invoke();
+        if (_pendingScene is null) WorkspaceLayoutHost.LayoutUpdated += SceneLayoutUpdated;
+        _pendingScene = scene;
+    }
+
+    private void SceneLayoutUpdated(object? sender, object args)
+    {
+        WorkspaceLayoutHost.LayoutUpdated -= SceneLayoutUpdated;
+        var scene = _pendingScene;
+        _pendingScene = null;
+        if (scene is null || _disposed) return;
         var previous = _lastScene;
+        var source = _sceneCard;
+        // On a studio task the home card is collapsed. Keep the visible work
+        // area's bounds instead, so New can return from the action row.
+        FrameworkElement card = scene switch
+        {
+            "chat" or "chat-home" => ChatComposerHost,
+            "video" => VideoModeHost,
+            "hanhua" => HanhuaModeHost,
+            _ => StudioHomeCard
+        };
         _lastScene = scene;
-        if (!IsLoaded || !MotionEnabled || previous is null || previous == scene) return;
-        void Enter(UIElement item, double y)
+        _sceneCard = new Rect(card.ActualOffset.X, card.ActualOffset.Y, card.ActualWidth, card.ActualHeight);
+
+        // Switching tabs moves just the navigation indicator. Only a change
+        // between a home and its own task transforms the work surface.
+        if (previous is null || scene == previous || !IsLoaded || !MotionEnabled) return;
+        bool entering = previous == scene + "-home";
+        if (!entering && scene != previous + "-home") return;
+        _finishScene?.Invoke();
+        var compositor = ElementCompositionPreview.GetElementVisual(this).Compositor;
+        var ease = compositor.CreateCubicBezierEasingFunction(new(.26f,.04f), new(.24f,1));
+        var duration = TimeSpan.FromMilliseconds(entering ? 420 : 340);
+        var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+        var animations = new List<(UIElement Item, KeyFrameAnimation Animation)>();
+        void Play(UIElement item, KeyFrameAnimation animation)
         {
-            if (item.Visibility != Visibility.Visible) return;
-            SlideIn(item, 0, y);
-            var compositor = ElementCompositionPreview.GetElementVisual(this).Compositor;
-            var fade = compositor.CreateScalarKeyFrameAnimation();
-            fade.Target = nameof(UIElement.Opacity);
-            fade.InsertKeyFrame(0, 0);
-            fade.InsertKeyFrame(1, 1, compositor.CreateCubicBezierEasingFunction(new(.18f,.55f), new(.28f,1)));
-            fade.Duration = TimeSpan.FromMilliseconds(230);
-            item.StartAnimation(fade);
+            // StopAnimation otherwise freezes the current presentation value.
+            // A tab switch must leave shared controls at their real layout,
+            // including still-transparent shortcuts and the editor's depth.
+            animation.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+            animation.Duration = duration;
+            animations.Add((item, animation));
+            item.StartAnimation(animation);
         }
-        if (scene == "video") Enter(VideoModeHost, 20);
-        else if (scene == "hanhua") Enter(HanhuaModeHost, 20);
-        else if (scene == "chat")
+        void Appear(UIElement item, bool afterCard = false)
         {
-            Enter(ChatContentHost, 15);
-            Enter(ChatComposerHost, -Math.Min(190, WorkspaceLayoutHost.ActualHeight * .26));
+            var opacity = compositor.CreateScalarKeyFrameAnimation();
+            opacity.Target = nameof(UIElement.Opacity);
+            opacity.InsertKeyFrame(0, afterCard ? 0 : .4f);
+            if (afterCard) opacity.InsertKeyFrame(.64f, 0);
+            opacity.InsertKeyFrame(1, 1, ease);
+            Play(item, opacity);
         }
+        void Move(UIElement item, float dy)
+        {
+            var move = compositor.CreateVector3KeyFrameAnimation();
+            move.Target = nameof(UIElement.Translation);
+            var rest = new Vector3(0, 0, item.Translation.Z);
+            move.InsertKeyFrame(0, rest + new Vector3(0, dy, 0));
+            move.InsertKeyFrame(1, rest, ease);
+            Play(item, move);
+        }
+        Visual? studio = null;
+        CompositionClip? previousClip = null;
+        if (scene is "chat" or "chat-home" && source.Width > 0 && _sceneCard.Width > 0)
+        {
+            // Keep the live editor (including its caret, shadow and draft).
+            // Never obtain the backing Visual of an elevated XAML control.
+            var center = new Vector3((float)_sceneCard.Width / 2, (float)_sceneCard.Height / 2, 0);
+            ChatComposerHost.CenterPoint = center;
+            var scale = compositor.CreateVector3KeyFrameAnimation();
+            scale.Target = nameof(UIElement.Scale);
+            scale.InsertKeyFrame(0, new((float)(source.Width / _sceneCard.Width),
+                (float)(source.Height / _sceneCard.Height), 1));
+            scale.InsertKeyFrame(1, Vector3.One, ease);
+            Play(ChatComposerHost, scale);
+            Move(ChatComposerHost, (float)(source.Y - _sceneCard.Y + (source.Height - _sceneCard.Height) / 2));
+            Move(ChatInputResizeHost, (float)(source.Y - _sceneCard.Y));
+            if (entering)
+            {
+                Appear(ChatContentHost);
+                Appear(ChatFooterHost, afterCard: true);
+            }
+        }
+        else if (entering && source.Width > 0 && source.Height > 0)
+        {
+            // Reveal the actual studio outwards from the submitted card.
+            // Only the boundary moves, so text and images stay undistorted.
+            var host = scene == "video" ? VideoModeHost : HanhuaModeHost;
+            studio = ElementCompositionPreview.GetElementVisual(host);
+            previousClip = studio.Clip;
+            var clip = compositor.CreateInsetClip();
+            studio.Clip = clip;
+            void OpenEdge(string edge, double inset)
+            {
+                var open = compositor.CreateScalarKeyFrameAnimation();
+                open.Duration = duration;
+                open.InsertKeyFrame(0, (float)Math.Max(0, inset));
+                open.InsertKeyFrame(1, 0, ease);
+                clip.StartAnimation(edge, open);
+            }
+            var origin = host.ActualOffset;
+            OpenEdge(nameof(clip.LeftInset), source.Left - origin.X);
+            OpenEdge(nameof(clip.TopInset), source.Top - origin.Y);
+            OpenEdge(nameof(clip.RightInset), origin.X + host.ActualWidth - source.Right);
+            OpenEdge(nameof(clip.BottomInset), origin.Y + host.ActualHeight - source.Bottom);
+        }
+        if (entering) Appear(WorkspaceSessionBar);
         else
         {
-            Enter(StudioWelcome, -10);
-            Enter(StudioHomeCard, 12);
-            Enter(ChatContentHost, -10);
-            Enter(ChatComposerHost, 12);
-            Enter(LandingTools, 15);
+            Appear(LandingTools, afterCard: true);
+            if (scene != "chat-home")
+            {
+                // Keep the card and grip together. Text and controls retain their
+                // natural size even when returning from a full-width workspace.
+                float dy = (float)Math.Max(0, source.Bottom - _sceneCard.Bottom);
+                Move(StudioHomeCard, dy);
+                Move(StudioResize, dy);
+                Appear(StudioWelcome);
+            }
         }
-        if (!scene.EndsWith("-home",StringComparison.Ordinal)) Enter(WorkspaceSessionBar, -6);
+        // An interrupted transition must neither clip the next workspace nor
+        // let an old completion callback reset a newer animation.
+        void Finish()
+        {
+            if (_finishScene != Finish) return;
+            _finishScene = null;
+            foreach (var (item, animation) in animations) item.StopAnimation(animation);
+            if (studio is not null) studio.Clip = previousClip;
+        }
+        _finishScene = Finish;
+        batch.Completed += (_, _) => Finish();
+        batch.End();
     }
 }

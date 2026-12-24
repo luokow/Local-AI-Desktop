@@ -69,6 +69,8 @@
     "selectionOwner": "Live and completed replies use the same presenter. Prose shares a selectable RichTextBlock across paragraphs. Each table cell supports local text selection. The message copy action includes all rows and uses tab separators between cells."
   },
   "interaction": {
+    "sessionCommands": {"style": "SessionCommandStyle", "fill": "InputMaterial", "border": "ComposerEdgeBrush"},
+    "workspaceMotion": {"tabChange": "indicator only", "chat": "move the live editor", "studio": "reveal from the source card", "motionOff": "immediate"},
     "composerAppearance": {
       "fill": "ComposerSurfaceBrush",
       "fillColor": "#FFFEFA",
