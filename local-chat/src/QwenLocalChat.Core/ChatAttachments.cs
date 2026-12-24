@@ -160,6 +160,13 @@ public sealed record ChatAttachmentLoadResult(
     IReadOnlyList<string> Errors)
 {
     public IReadOnlyList<ChatAttachment> Readable => Attachments.Where(item => item.IsReadable).ToArray();
+
+    public ChatAttachment? FindByPath(string path)
+    {
+        var full = ChatAttachmentComposer.ResolvePath(path);
+        return full is null ? null : Attachments.FirstOrDefault(item =>
+            string.Equals(item.Path, full, StringComparison.OrdinalIgnoreCase));
+    }
 }
 
 public sealed record ChatAttachmentBudget(int ReadableCharacters, int IncludedCharacters, int OmittedCharacters, int TruncatedFiles);
@@ -183,6 +190,18 @@ public static class ChatAttachmentComposer
         }
         return new(total, included, total - included, truncated);
     }
+    // Drafts may contain Windows short names or relative segments. Keep the
+    // stored spelling, but use the loader's full path for identity everywhere.
+    internal static string? ResolvePath(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try { return System.IO.Path.GetFullPath(raw.Trim()); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
     public static ChatAttachmentLoadResult Load(IEnumerable<string> paths, ChatAttachmentPolicy policy)
     {
         var normalized = (policy ?? ChatAttachmentPolicy.SafeDefaults).Normalized();
@@ -194,9 +213,8 @@ public static class ChatAttachmentComposer
         {
             if (attachments.Count >= normalized.MaxFiles) break;
             if (string.IsNullOrWhiteSpace(raw)) continue;
-            string full;
-            try { full = System.IO.Path.GetFullPath(raw.Trim()); }
-            catch (Exception)
+            var full = ResolvePath(raw);
+            if (full is null)
             {
                 errors.Add("附件路径无效。");
                 continue;

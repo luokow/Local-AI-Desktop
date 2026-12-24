@@ -25,6 +25,8 @@ MAINTENANCE = (
     "tests/installed_release_suite.py", "tests/test_installed_release_suite.py",
     # Keep the shared picker, chat fixtures and their callers on the same revision.
     "tests/WorkspaceWindowProbe/run.py", "tests/WorkspaceWindowProbe/customization.py",
+    "tests/WorkspaceWindowProbe/reading_scope.py", "tests/WorkspaceWindowProbe/media_customization.py",
+    "tests/WorkspaceWindowProbe/visual_writing.py",
     "tests/WorkspaceWindowProbe/window_layout.py", "tests/WorkspaceWindowProbe/test_window_layout_sections.py",
     "tests/WorkspaceWindowProbe/test_customization_sections.py",
     "tests/WorkspaceWindowProbe/hanhua_queue.py", "tests/WorkspaceWindowProbe/hanhua_submission.py",

@@ -827,7 +827,12 @@ public sealed partial class VideoGenerationPanel : UserControl
             RefreshAudioSources();
             RememberShotSources();
         }
-        if (!resuming)
+        // A manually selected frame mode cannot be submitted without its
+        // required pictures. Do not wait for analysis of the other picture.
+        // Automatic routing can still choose a different mode. Keep the
+        // common validation below so parameter errors retain priority.
+        if (!resuming && (_automaticMedia || !ReadMediaInputs().ValidateIssues(CurrentProfile.EffectiveMedia)
+            .Any(issue => issue.Target is VideoMediaValidationTarget.FirstFrame or VideoMediaValidationTarget.LastFrame)))
         {
             var sessionId = ActiveSession.Id;
             var input = AuthoredTags;

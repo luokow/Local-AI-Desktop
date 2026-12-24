@@ -2393,8 +2393,7 @@ public sealed partial class MainPage : Page
                     RebuildChatAttachmentChips();
                     CaptureActiveSession();
                     PersistSessions();
-                    var missing = submittedAttachmentPaths.Where(path => !loaded.Readable.Any(f =>
-                        string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase)));
+                    var missing = submittedAttachmentPaths.Where(path => loaded.FindByPath(path)?.IsReadable != true);
                     var names = string.Join("、", missing.Select(path => AttachmentLabel(path, submittedAttachmentPaths)));
                     SetNotice(UiLanguage.IsEnglish
                         ? $"Not sent. Reselect or remove the unavailable files: {names}."
@@ -4457,13 +4456,12 @@ public sealed partial class MainPage : Page
         AddPendingChangesChip();
         AddManuscriptChip();
         var loaded = LoadAttachments();
-        var byPath = loaded.Attachments.ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase);
         var budget = AttachmentBudget(loaded.Attachments);
         foreach (var path in _attachmentPaths.ToArray())
         {
             var current = path;
             var name = AttachmentLabel(current, _attachmentPaths);
-            byPath.TryGetValue(current, out var attachment);
+            var attachment = loaded.FindByPath(current);
             var clear = new Button
             {
                 Content = new FontIcon { Glyph = "\uE74D", FontSize = 13 },
@@ -4489,8 +4487,8 @@ public sealed partial class MainPage : Page
                 MaxWidth = 112, TextTrimming = TextTrimming.CharacterEllipsis,
             };
             AutomationProperties.SetName(preview, UiLanguage.Pick("查看附件：", "Preview attachment: ") + name);
-            preview.Click += (_, _) => PreviewChatAttachment(current, attachment, name);
-            if (attachment?.HasImageForModel == true && ChatAttachmentThumbnail(current) is { } thumbnail)
+            preview.Click += (_, _) => PreviewChatAttachment(attachment?.Path ?? current, attachment, name);
+            if (attachment?.HasImageForModel == true && ChatAttachmentThumbnail(attachment.Path) is { } thumbnail)
             {
                 thumbnail.Width = thumbnail.Height = 28;
                 AutomationProperties.SetName(thumbnail, UiLanguage.Pick("图片缩略图：", "Image thumbnail: ") + name);

@@ -66,6 +66,19 @@ def _video_guidance_state(client):
     }
 
 
+def _frame_guidance(client, target, message):
+    # Invoke can return before the dispatcher delivers the click. A disabled
+    # submit with no guidance is a real wait on media inspection, not success.
+    deadline = time.monotonic() + 3
+    while True:
+        state = _video_guidance_state(client)
+        if state["parametersOpen"] or (state["focus"]["id"] == target and state["status"] == message):
+            return state
+        if not client.info("StartVideoButton")["enabled"] or time.monotonic() >= deadline:
+            raise AssertionError(f"Missing frame guidance for {target}: {state}")
+        time.sleep(.06)
+
+
 def _seed_missing_last_frame(root):
     data = Path(root) / "local-chat" / "data"
     sessions_path = data / "video-sessions.json"
@@ -88,8 +101,8 @@ def verify_validation_guidance(client, root):
     state = _video_guidance_state(client)
     assert not state["parametersOpen"], state
     client.click("StartVideoButton")
-    missing_last = _video_guidance_state(client)
-    assert "尾帧" in missing_last["status"], missing_last
+    missing_last = _frame_guidance(client, "PickLastFrameButton", "请选择尾帧图片。")
+    assert missing_last["status"] == "请选择尾帧图片。", missing_last
     assert not missing_last["parametersOpen"], missing_last
     assert missing_last["focus"]["id"] == "PickLastFrameButton", missing_last
     assert missing_last["focus"]["accessibleName"] == "选择尾帧图片", missing_last
@@ -97,7 +110,7 @@ def verify_validation_guidance(client, root):
     # With both frames missing, one instruction should lead to the first picker.
     client.click("ClearFirstFrameButton")
     client.click("StartVideoButton")
-    missing_both = _video_guidance_state(client)
+    missing_both = _frame_guidance(client, "PickFirstFrameButton", "请选择首帧和尾帧图片。")
     assert missing_both["status"] == "请选择首帧和尾帧图片。", missing_both
     assert not missing_both["parametersOpen"], missing_both
     assert missing_both["focus"]["id"] == "PickFirstFrameButton", missing_both

@@ -41,6 +41,7 @@ class SnapshotTests(unittest.TestCase):
         with zipfile.ZipFile(self.new) as bundle:
             for script in ("chat_sources", "chat_continuity", "chat_automatic", "chat_everyday",
                            "video_relocation", "run", "customization", "window_layout", "visual_homes",
+                           "reading_scope", "media_customization", "visual_writing",
                            "test_customization_sections", "test_window_layout_sections", "hanhua_submission",
                            "hanhua_queue", "chat_customization", "video_composer", "task_windows", "window_ownership", "overlay_theme",
                            "chat_reference", "explorer_probe", "export_roundtrip",
