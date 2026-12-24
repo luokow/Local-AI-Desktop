@@ -6,6 +6,12 @@ from brand_pixels import compare
 from footer_actions import wait_until
 
 
+# Gallery-only compatibility assets must remain usable in independently saved
+# combinations after their matching preset cards are replaced.
+LEGACY_ARTWORK = "apricot"
+LEGACY_ICON = "tempo"
+
+
 def check_gallery(client):
     frame = client.req("rects")
     cards = {key: box for key, box in frame["bounds"].items() if key.startswith("AppearancePreset")}
@@ -84,15 +90,16 @@ def inspect(client, config, out, receipt, open_appearance):
     field("RailColor", "#2F2738")
     field("CanvasColor", "#F7F1E6")
     field("AccentColor", "#724955")
-    client.select("AppearanceStyleArtworkPicker", "cinema")
-    client.select("AppearanceStyleIconPicker", "tempo")
+    client.select("AppearanceStyleArtworkPicker", LEGACY_ARTWORK)
+    client.select("AppearanceStyleIconPicker", LEGACY_ICON)
     client.click("AppearanceSaveStyleButton")
     prefs = run.get(config)
     key = prefs["PaletteId"]
     check_gallery(client)
     added = item(prefs, key)
     assert len(prefs["Saved"]) == len(current["Saved"]) + 1
-    assert (added["Name"], added["ArtworkId"], added["IconId"]) == ("独立校色", "cinema", "tempo")
+    assert (added["Name"], added["ArtworkId"], added["IconId"]) == (
+        "独立校色", LEGACY_ARTWORK, LEGACY_ICON)
 
     client.click("AppearanceEditStyle_" + key)
     field("Name", "仅用于取消")
@@ -169,9 +176,9 @@ def inspect(client, config, out, receipt, open_appearance):
     client.click("AppearancePresetFolio")
     client.click("AppearanceEditStyle_folio")
     field("Name", "纸墨试印")
-    client.select("AppearanceStyleIconPicker", "tempo")
+    client.select("AppearanceStyleIconPicker", LEGACY_ICON)
     client.click("AppearanceSaveStyleButton")
-    assert run.get(config)["PaletteId"] == "folio" and run.get(config)["IconId"] == "tempo"
+    assert run.get(config)["PaletteId"] == "folio" and run.get(config)["IconId"] == LEGACY_ICON
     assert "纸墨试印" in client.info("AppearancePresetFolio")["accessibleName"]
     client.click("AppearanceRestoreStyle_folio")
     choice("primary", "纸墨试印")

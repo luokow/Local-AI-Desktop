@@ -19,6 +19,10 @@ import run
 MEDIA_FIXTURE = run.HERE / "fixtures" / "media" / "neutral-preview.mp4"
 MEDIA_FIXTURE_SHA256 = "9D6A67D98DCADB0BBA29A4081B659194DDDB5EE25CF356CF5051C61EC5DE7DAD"
 MEDIA_FIXTURE_DIMENSIONS = "640 × 360"
+THEME_ACTION_COLORS = {
+    "lemon": (105, 67, 9),
+    "gilt": (244, 203, 117),
+}
 
 
 def wait_for_bounds(client, required: tuple[str, ...], seconds: float = 5) -> dict:
@@ -95,14 +99,16 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
         pages[mode] = panel
         screenshot = out / f"theme-{theme_id}-{mode}.png"
         client.shot(screenshot)
-        if theme_id == "tempo" and client.info(action_id)["enabled"]:
+        if theme_id in THEME_ACTION_COLORS and client.info(action_id)["enabled"]:
             action_box = bounds[action_id]
             x, y, w, h = (action_box[k] * frame["scale"] for k in ("x", "y", "w", "h"))
             with Image.open(screenshot) as image:
                 action_pixels = image.convert("RGB").crop((round(x), round(y), round(x+w), round(y+h)))
-                amber_pixels = sum(n for n, rgb in action_pixels.getcolors(action_pixels.width * action_pixels.height)
-                                   if max(abs(value-target) for value, target in zip(rgb, (242, 179, 93))) <= 3)
-                assert amber_pixels > action_pixels.width * action_pixels.height * .15, f"{mode}: Tempo action lost its amber fill"
+                expected = THEME_ACTION_COLORS[theme_id]
+                accent_pixels = sum(n for n, rgb in action_pixels.getcolors(action_pixels.width * action_pixels.height)
+                                    if max(abs(value - target) for value, target in zip(rgb, expected)) <= 3)
+                assert accent_pixels > action_pixels.width * action_pixels.height * .15, (
+                    f"{mode}: {theme_id} action lost its expected fill {expected}")
 
     state = {"pages": pages}
     errors = run.geometry.state_errors(state)
@@ -166,8 +172,11 @@ def inspect_video_result(client, out: Path, record: dict, clip: Path) -> None:
     selected_id = client.req("selected", "VideoSessionPicker")["id"]
     sessions = run.get(client.dir / "local-chat" / "data" / "video-sessions.json")["sessions"]
     saved = next(item for item in sessions if item["id"] == "video-history")
+    # The fixture starts with a legacy Chinese status. Switching away saves
+    # a language-independent completion code; the UI restores localized text.
     if (restored != clip.name or selected_id != saved["id"]
-            or Path(saved["lastOutputPath"]) != clip or restored_status != status or saved["lastStatus"] != status):
+            or Path(saved["lastOutputPath"]) != clip or restored_status != status
+            or saved["lastStatus"] != "__local_ai_video_completed__"):
         errors.append("selected video record did not restore its own file and task status")
     client.shot(out / "video-result-restored.png")
     playback = inspect_playback(client)
@@ -179,6 +188,7 @@ def inspect_video_result(client, out: Path, record: dict, clip: Path) -> None:
         errors.append(f"video player did not restore its original position: {playback}")
     record["videoResult"] = dict(path=str(clip), name=name, status=status, detail=detail, restoredName=restored,
                                  selectedId=selected_id, restoredStatus=restored_status,
+                                 storedStatus=saved["lastStatus"], storedPath=saved["lastOutputPath"],
                                  playback=playback,
                                  preview=bounds["VideoPreview"], summary=bounds["VideoResultSummary"], errors=errors)
     record["errors"].extend("video: " + error for error in errors)
