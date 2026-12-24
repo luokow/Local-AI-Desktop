@@ -276,8 +276,11 @@ class Client:
             for leaf in re.findall('__FIXTURE__/([^"/]+)"',raw):
                 if Path(leaf).name!=leaf: raise ValueError(leaf)
                 (self.dir/leaf).touch()
+            # Rewrite original endpoints once. A newly assigned port (e.g.
+            # 58188) or directory name can itself contain a fixture port.
+            raw = re.sub(r'("port"\s*:\s*|"BaseUri"\s*:\s*"http://127\.0\.0\.1:)(\d+)\b',
+                         lambda m: m[1] + mapping.get(m[2], m[2]), raw)
             raw=raw.replace('__FIXTURE__',self.dir.as_posix())
-            for k,v in mapping.items():raw=raw.replace(k,v)
             (runtime/f.name).write_text(raw,encoding='utf-8')
         # Loading the video workspace validates the workflow even with its service stopped.
         for profile in get(runtime/'video-model-profiles.json')['profiles']:

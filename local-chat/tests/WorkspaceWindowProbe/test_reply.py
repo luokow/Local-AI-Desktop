@@ -24,6 +24,32 @@ def lock_reply(path):
             handle.Close()
 
 
+class FixturePortTests(unittest.TestCase):
+    def test_prepare_keeps_assigned_ports_and_paths_intact(self):
+        for folder, ports in (
+            ("first", (58188, 50222, 50333)),
+            ("second", (50111, 58188, 50333)),
+            ("case-8188", (50111, 50222, 50333)),
+            ("normal", (51111, 52222, 53333)),
+        ):
+            with self.subTest(folder=folder, ports=ports), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / folder
+                client = run.Client(None, root, False, desktop=("unused", None))
+                with patch.object(run.socket, "socket") as factory:
+                    sock = factory.return_value.__enter__.return_value
+                    sock.getsockname.side_effect = [("127.0.0.1", port) for port in ports]
+                    client.prepare_fixture()
+                runtime = root / "runtime"
+                service = run.get(runtime / "model-service.json")
+                models = run.get(runtime / "model-profiles.json")["profiles"]
+                video = run.get(runtime / "video-model-profiles.json")["profiles"][0]["Service"]
+                self.assertEqual(ports[0], service["port"])
+                self.assertEqual(list(ports[:2]), [m["service"]["port"] for m in models])
+                self.assertEqual(ports[2], video["port"])
+                self.assertEqual(f"http://127.0.0.1:{ports[2]}/", video["BaseUri"])
+                self.assertEqual(root / "llama-server.exe", Path(service["server_executable"]))
+
+
 class DesktopLifetimeTests(unittest.TestCase):
     def test_stop_releases_only_its_own_desktop(self):
         # No application is launched. A released handle must not be closed

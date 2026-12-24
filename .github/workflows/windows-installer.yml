@@ -64,6 +64,12 @@ jobs:
           $default = if ($preferredDrive) { Join-Path $preferredDrive.RootDirectory.FullName 'Local AI' } else { "$env:LOCALAPPDATA\Programs\Local AI" }
           & $python ./local-chat/tests/verify-installer-wizard.py --installer $env:LOCAL_AI_SETUP --expected-dir $default --install-in-disposable-profile --out "$env:RUNNER_TEMP\LocalAI-wizard"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Replay port assignment and Explorer selection guards
+        shell: pwsh
+        run: |
+          python -B ./local-chat/tests/WorkspaceWindowProbe/test_reply.py FixturePortTests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B ./local-chat/tests/WorkspaceWindowProbe/test_explorer_probe.py
       - name: Replay the two Local AI entries and upgrade twice
         shell: powershell
         run: |
