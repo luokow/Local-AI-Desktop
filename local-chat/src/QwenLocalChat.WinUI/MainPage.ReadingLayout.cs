@@ -16,11 +16,6 @@ public sealed partial class MainPage
         _layoutSaveTimer.Tick += (_, _) => FlushLayoutSave();
         ChatInputResizeHost.ResizeBy += ResizeSharedComposer;
         ChatInputResizeHost.RestoreAutomatic += () => SetSharedComposerHeight(null);
-        VideoPanel.ComposerHeightChanged += SetSharedComposerHeight;
-        HanhuaPanel.ComposerHeightChanged += SetSharedComposerHeight;
-        VideoPanel.PreviewActualSizeChanged += value => ReadingLayoutChanged(_reading with { VideoPreviewActualSize = value });
-        HanhuaPanel.LogWrapChanged += value => ReadingLayoutChanged(_reading with { LogWrap = value });
-        HanhuaPanel.LogFollowChanged += value => ReadingLayoutChanged(_reading with { LogFollow = value });
     }
 
     private void RememberRatio(ReadingLayoutPreferences value)
@@ -38,10 +33,10 @@ public sealed partial class MainPage
         SaveReadingLayout();
     }
 
-    private void LoadReadingLayout(AppPaths paths)
+    private void LoadReadingLayout(AppPaths paths, Task<ReadingLayoutLoadResult>? pending)
     {
         _readingStore = new ReadingLayoutStore(Path.Combine(paths.LocalChatRoot, "data", "reading-layout.json"));
-        var loaded = _readingStore.Load();
+        var loaded = pending?.GetAwaiter().GetResult() ?? _readingStore.Load();
         ApplyReadingLayout(loaded.Preferences);
         if (loaded.Warning is not null) SetNotice(loaded.Warning, WarningText);
     }
@@ -54,15 +49,14 @@ public sealed partial class MainPage
         if (_moreShortcuts is not null && previousUiFontSize != _reading.UiFontSize)
             RefreshStarters();
         var width = _reading.ChatReadingWidth == 0 ? double.PositiveInfinity : _reading.ChatReadingWidth;
-        ChatTranscriptReadingColumn.MaxWidth = width;
         ChatInputReadingColumn.MaxWidth = width;
         ChatSendKeyHint.Text = ChatInteractionPolicy.EnterHint(_reading.Workspaces.ChatCtrlEnter,
             UiLanguage.Pick("发送", "send"), UiLanguage.Pick("换行", "new line"));
         UpdateRailLayout();
         if (_videoProfiles is not null) ApplyWorkspaceVisibility(CurrentWorkspaceKey);
         ChatComposerHost.Padding = WorkspaceLayoutMetrics.ComposerPadding(_reading.CompactDensity);
-        VideoPanel.ApplyReadingLayout(_reading);
-        HanhuaPanel.ApplyReadingLayout(_reading);
+        VideoPanel?.ApplyReadingLayout(_reading);
+        HanhuaPanel?.ApplyReadingLayout(_reading);
         SettingsPanel.SetReadingLayout(_reading);
         ApplySharedComposerHeight();
     }
@@ -132,8 +126,8 @@ public sealed partial class MainPage
         try
         {
             var height = SharedComposerHeight;
-            VideoPanel.SetSharedComposerHeight(height);
-            HanhuaPanel.SetSharedComposerHeight(height);
+            VideoPanel?.SetSharedComposerHeight(height);
+            HanhuaPanel?.SetSharedComposerHeight(height);
             UpdateChatComposerLayout();
         }
         finally

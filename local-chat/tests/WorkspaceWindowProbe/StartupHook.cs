@@ -384,7 +384,8 @@ public static class StartupHook
                             },
                             Microsoft.UI.Xaml.Controls.Button button => new {
                                 control = "Button", enabled = button.IsEnabled, accessibleName, label = button.Content?.ToString(),
-                                textArgument = button.Tag as string
+                                textArgument = button.GetType().GetProperty("CopyText", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                                    ?.GetValue(button) as string ?? button.Tag as string
                             },
                             Microsoft.UI.Xaml.Controls.ComboBox combo => new {
                                 control = "ComboBox", enabled = combo.IsEnabled, expanded = combo.IsDropDownOpen, accessibleName

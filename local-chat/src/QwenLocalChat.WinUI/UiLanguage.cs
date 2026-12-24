@@ -13,16 +13,19 @@ internal static class UiLanguage
     internal static bool IsEnglish { get; private set; }
     internal static string Pick(string chinese, string english) => IsEnglish ? english : chinese;
 
-    private static string PreferencePath() =>
-        Path.Combine(AppPaths.Discover().LocalChatRoot, "data", "ui-language.txt");
+    private static string PreferencePath(AppPaths paths) =>
+        Path.Combine(paths.LocalChatRoot, "data", "ui-language.txt");
 
-    internal static void Initialize()
+    internal static void Initialize(AppPaths? paths)
     {
         try
         {
-            var path = PreferencePath();
-            if (File.Exists(path) && File.ReadAllText(path).Trim() == English)
-                Selected = English;
+            if (paths is not null)
+            {
+                var path = PreferencePath(paths);
+                if (File.Exists(path) && File.ReadAllText(path).Trim() == English)
+                    Selected = English;
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -37,7 +40,7 @@ internal static class UiLanguage
     {
         if (language is not (Chinese or English)) throw new ArgumentOutOfRangeException(nameof(language));
         if (language == Selected) return;
-        var path = PreferencePath();
+        var path = PreferencePath(AppPaths.Discover());
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

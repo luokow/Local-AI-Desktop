@@ -66,12 +66,15 @@ def extract_event_list(
     if not isinstance(lst, list):
         return
     i = 0
+    prior_messages: list[str] = []
+    active_speaker: str | None = None
     while i < len(lst):
         cmd = lst[i] or {}
         code = cmd.get("code")
         params = cmd.get("parameters") or []
         if code == 101:
             speaker = params[4] if len(params) >= 5 else None
+            active_speaker = speaker if isinstance(speaker, str) else None
             if is_jp(speaker):
                 add_item(items, locations, speaker, {
                     "file": file_name, "kind": "speaker", "owner": owner, "index": i,
@@ -83,10 +86,15 @@ def extract_event_list(
                 lines.append(line if isinstance(line, str) else str(line))
                 j += 1
             if lines:
+                following = (lst[j] or {}) if j < len(lst) else {}
+                following_params = following.get("parameters") or []
+                choices = following_params[0] if following.get("code") == 102 and following_params and isinstance(following_params[0], list) else []
                 add_item(items, locations, "\n".join(lines), {
                     "file": file_name, "kind": "message", "owner": owner,
-                    "index": i, "count": len(lines),
+                    "index": i, "count": len(lines), "speaker": active_speaker,
+                    "before": prior_messages[-2:], "after": choices,
                 })
+                prior_messages.append("\n".join(lines))
             i = j
             continue
         if code == 105:
@@ -108,7 +116,8 @@ def extract_event_list(
                 if is_jp(choice):
                     add_item(items, locations, choice, {
                         "file": file_name, "kind": "choice", "owner": owner,
-                        "index": i, "choice": ci,
+                    "index": i, "choice": ci, "speaker": active_speaker,
+                    "before": prior_messages[-2:], "after": list(params[0]),
                     })
             i += 1
             continue

@@ -689,7 +689,7 @@ public sealed partial class HanhuaPanel : UserControl
     private async void OpenOutputButton_Click(object sender, RoutedEventArgs e)
     {
         var job = DisplayedJob();
-        if (job?.OutputPath is not { Length: > 0 } output) return;
+        if (job?.OutputPath is not { Length: > 0 } output || !MatchesGameSelection(job) || _managingGame) return;
         try
         {
             if (CanPlayUnity(job))
@@ -786,6 +786,9 @@ public sealed partial class HanhuaPanel : UserControl
                 return;
             }
         }
+        var glossary = ActiveGlossary;
+        try { ValidateGlossaryLength(glossary); }
+        catch (ArgumentException error) { SetIdleStatus(error.Message); return; }
         if (!_launchedUnityGames.Add(output)) return;
         UpdateButtons();
         try
@@ -795,15 +798,8 @@ public sealed partial class HanhuaPanel : UserControl
                 SetIdleStatus(UiLanguage.Pick("正在准备游玩补译使用的本机模型。", "Preparing the local model used for in-game catch-up translation."));
                 await _prepareGpu(HanhuaGpuNeed.GalTransl, CancellationToken.None);
             }
-            var launch = HanhuaCommand.UnityPlay(settings, engine, output, FillModel(settings), FillPort());
-            var start = new ProcessStartInfo(launch.FileName)
-            {
-                WorkingDirectory = launch.WorkingDirectory,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (var arg in launch.Arguments) start.ArgumentList.Add(arg);
-            foreach (var pair in launch.Environment) start.Environment[pair.Key] = pair.Value;
+            var launch = HanhuaCommand.UnityPlay(settings, engine, output, FillModel(settings), FillPort(), glossary);
+            var start = HanhuaProcessHost.CreateStartInfo(launch);
             using var process = Process.Start(start) ?? throw new InvalidOperationException(UiLanguage.Pick("无法启动游戏汉化服务。", "Could not start the translated game."));
             if (session == _sessions.Active.Id) SetIdleStatus(UiLanguage.Pick("正在启动汉化版。新出现的文字会自动补译。", "Starting the translated game. Newly encountered text will be translated automatically."));
             await process.WaitForExitAsync();
@@ -887,6 +883,13 @@ public sealed partial class HanhuaPanel : UserControl
         var kind = SelectedKind;
         var engine = SelectedEngine;
         var source = SourcePath;
+        if (_managingGame) return false;
+        if (kind == HanhuaKind.Game && (HanhuaCommand.ResolveUnityRoot(source) is { } game && _launchedUnityGames.Contains(game)
+            || DisplayedJob()?.OutputPath is { } copy && _openReviews.Contains(copy)))
+        {
+            SetIdleStatus(UiLanguage.Pick("请先关闭此游戏或正文复核窗口。", "Close this game or its text review first."));
+            return false;
+        }
         var glossary = queuedGlossary ?? ActiveGlossary;
         try { ValidateGlossaryLength(glossary); }
         catch (ArgumentException error) { SetIdleStatus(error.Message); return false; }
@@ -914,6 +917,11 @@ public sealed partial class HanhuaPanel : UserControl
                 SetIdleStatus(UiLanguage.Pick("找不到原来的汉化来源，无法补翻译。", "The original translation source is unavailable."));
                 return false;
             }
+            if (kind == HanhuaKind.Game && HanhuaCommand.UsesTextInspector(settings, source))
+            {
+                SetIdleStatus(UiLanguage.Pick("此类游戏暂不支持补翻译。请保留已有汉化副本。", "Catch-up is unavailable for this game format. Keep the existing translated copy."));
+                return false;
+            }
             var missingCatchUp = HanhuaCommand.Validate(settings, kind);
             if (missingCatchUp is not null) { SetIdleStatus(missingCatchUp); return false; }
             SetSourcePath(source);
@@ -928,11 +936,18 @@ public sealed partial class HanhuaPanel : UserControl
                 SetIdleStatus(MissingSourceMessage(kind));
                 return false;
             }
-            var missing = HanhuaCommand.Validate(settings, kind);
+            var electronSource = kind == HanhuaKind.Game && HanhuaCommand.LooksLikeElectronCandidate(source);
+            var missing = electronSource
+                ? HanhuaCommand.ValidateElectron(settings, source)
+                : HanhuaCommand.Validate(settings, kind);
             if (missing is not null) { SetIdleStatus(missing); return false; }
             var unity = kind == HanhuaKind.Game && HanhuaCommand.LooksLikeUnity(source);
             if (unity)
-                source = HanhuaCommand.ResolveUnityRoot(source) ?? source;
+            {
+                var target = await ChooseUnityTargetAsync(settings, HanhuaCommand.ResolveUnityRoot(source) ?? source);
+                if (target is null) return false;
+                source = target;
+            }
             _runPhases = unity ? HanhuaCommand.UnityPhases : HanhuaCommand.Phases(kind);
 
             var current = DisplayedJob();
@@ -980,11 +995,14 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaIntroduction.Visibility = Visibility.Collapsed;
         ResultPreview.Visibility = Visibility.Collapsed;
         var unityJob = kind == HanhuaKind.Game && HanhuaCommand.LooksLikeUnity(source);
+        var inspectText = kind == HanhuaKind.Game && HanhuaCommand.UsesTextInspector(settings, source);
         AppendLog(catchUp
             ? unityJob
                 ? UiLanguage.Pick("补翻译：收 unmatched 并填未译句子，不重装插件。", "Catch-up: collect unmatched strings and fill untranslated text without reinstalling the plug-in.")
                 : UiLanguage.Pick("补翻译：只填未译句子，缺页才抽字，改动页才嵌字。", "Catch-up: fill untranslated text only. Extract text only for missing pages and typeset only changed pages.")
-            : HanhuaProgressStatus.StartBanner(kind, unityJob));
+            : inspectText
+                ? UiLanguage.Pick("正在检查游戏中的可汉化文本和已有中文。", "Checking game text and existing Chinese translations.")
+                : HanhuaProgressStatus.StartBanner(kind, unityJob));
         StartElapsedTicker();
         ApplyProgressUi();
         UpdateButtons();
@@ -996,6 +1014,21 @@ public sealed partial class HanhuaPanel : UserControl
                     await RunUnityCatchUpAsync(settings, job, source, glossary, _runCts.Token);
                 else
                     await RunUnityAsync(settings, job, source, glossary, _runCts.Token);
+            }
+            else if (inspectText)
+            {
+                await RunLaunchAsync(HanhuaCommand.TextInspect(settings, source), job.Engine, HanhuaPhase.Extract, _runCts.Token);
+                if (AlreadyHasChinese())
+                {
+                    var receipt = _completionReceipts[HanhuaPhase.Extract];
+                    Finish(HanhuaJobStatus.Succeeded, HanhuaPhase.Extract, receipt.Message!);
+                    return true;
+                }
+                if (!TextReadyForTranslation())
+                    throw new InvalidOperationException(TextInspectFailureMessage());
+                await RunLaunchAsync(HanhuaCommand.Game(settings, job.Engine, source, FillModel(settings), FillPort(), glossary), job.Engine, HanhuaPhase.Translate, _runCts.Token);
+                if (!TextTranslatedToCopy())
+                    throw new InvalidOperationException(UiLanguage.Pick("未收到汉化副本的写回校验结果。", "No verified game copy was reported."));
             }
             else if (kind == HanhuaKind.Game)
                 await RunLaunchAsync(HanhuaCommand.Game(settings, job.Engine, source, FillModel(settings), FillPort(), glossary), job.Engine, HanhuaPhase.Translate, _runCts.Token);
@@ -1255,6 +1288,28 @@ public sealed partial class HanhuaPanel : UserControl
             throw new OperationCanceledException();
         if (code != 0)
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(_job.Error) ? $"脚本退出码 {code}。" : _job.Error);
+    }
+
+    private bool AlreadyHasChinese()
+        => _completionReceipts.TryGetValue(HanhuaPhase.Extract, out var receipt)
+           && string.Equals(receipt.Outcome, "already_zh", StringComparison.Ordinal)
+           && !string.IsNullOrWhiteSpace(receipt.Output);
+
+    private bool TextTranslatedToCopy()
+        => _completionReceipts.TryGetValue(HanhuaPhase.Copy, out var receipt)
+           && string.Equals(receipt.Outcome, "translated", StringComparison.Ordinal)
+           && !string.IsNullOrWhiteSpace(receipt.Output);
+
+    private bool TextReadyForTranslation()
+        => _completionReceipts.TryGetValue(HanhuaPhase.Extract, out var receipt)
+           && string.Equals(receipt.Outcome, "ready", StringComparison.Ordinal);
+
+    private string TextInspectFailureMessage()
+    {
+        if (_completionReceipts.TryGetValue(HanhuaPhase.Extract, out var receipt)
+            && !string.IsNullOrWhiteSpace(receipt.Message))
+            return receipt.Message;
+        return UiLanguage.Pick("此游戏的文本结构暂不支持处理。", "This game's text layout is not supported yet.");
     }
 
     private void OnProgress(HanhuaProgressEvent progress)
@@ -1537,8 +1592,9 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaPickFolderSurface.IsEnabled = !busy;
         HanhuaAlternateImageSource.IsEnabled = !busy;
         var displayed = DisplayedJob();
-        var play = CanPlayUnity(displayed);
-        var canOpenOutput = !busy && displayed?.OutputPath is { Length: > 0 } outputPath
+        var matches = MatchesGameSelection(displayed);
+        var play = matches && CanPlayUnity(displayed);
+        var canOpenOutput = !busy && !_managingGame && matches && displayed?.OutputPath is { Length: > 0 } outputPath
             && !_launchedUnityGames.Contains(outputPath)
             && (displayed.Kind != HanhuaKind.Image || displayed.Status == HanhuaJobStatus.Succeeded
                 && SelectedKind == HanhuaKind.Image && HanhuaCatchUp.SameSource(displayed.SourcePath, SourcePath));
@@ -1564,6 +1620,7 @@ public sealed partial class HanhuaPanel : UserControl
             && SelectedKind == HanhuaKind.Image && HanhuaCatchUp.SameSource(displayed.SourcePath, SourcePath)
             && HanhuaImageFiles.IsSingleImage(SourcePath) ? Visibility.Visible : Visibility.Collapsed;
         HanhuaMoreLogItem.IsEnabled = _log.Count > 0;
+        UpdateGameActions(matches ? displayed : null, busy, play);
     }
 
     private async Task ShowPreviewAsync(HanhuaJob? job)

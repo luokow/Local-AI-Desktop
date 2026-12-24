@@ -1,0 +1,261 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using QwenLocalChat.Core;
+
+namespace QwenLocalChat_WinUI;
+
+public sealed partial class HanhuaPanel
+{
+    private bool _managingGame;
+    private readonly HashSet<string> _openReviews = new(StringComparer.OrdinalIgnoreCase);
+    private const string QualityReportName = "LocalAI-翻译结果.json";
+
+    private bool MatchesGameSelection(HanhuaJob? job)
+        => job is not { Kind: HanhuaKind.Game }
+            || SelectedKind == HanhuaKind.Game && SourcePath.Length > 0
+                && (HanhuaCatchUp.SameSource(SourcePath, job.SourcePath)
+                    || HanhuaCommand.ResolveUnityRoot(SourcePath) is { } resolved
+                    && HanhuaCatchUp.SameSource(resolved, job.SourcePath));
+
+    private static bool HasReview(LocalChatSettings settings, string output)
+        => !string.IsNullOrWhiteSpace(settings.HanhuaPackRoot)
+            && File.Exists(Path.Combine(HanhuaCommand.ReviewWork(settings, output), "正文复核.json"));
+
+    private void UpdateGameActions(HanhuaJob? displayed, bool busy, bool play)
+    {
+        if (HanhuaReviewButton is null || HanhuaUnityInspectItem is null) return;
+        if (_managingGame)
+        {
+            ComposerStartButton.IsEnabled = KindBox.IsEnabled = EngineBox.IsEnabled = false;
+            HanhuaPickFolderSurface.IsEnabled = HanhuaAlternateImageSource.IsEnabled = false;
+        }
+        CatchUpHanhuaButton.IsEnabled = !_managingGame;
+        var root = !busy && SelectedKind == HanhuaKind.Game && SourcePath.Length > 0
+            ? HanhuaCommand.ResolveUnityRoot(SourcePath) : null;
+        var installed = root != null && File.Exists(Path.Combine(root, ".localai-unity-managed.json"));
+        var playing = root != null && _launchedUnityGames.Contains(root);
+        var hasOutput = !busy && displayed is { Kind: HanhuaKind.Game, Status: HanhuaJobStatus.Succeeded, OutputPath.Length: > 0 };
+        var output = displayed?.OutputPath ?? "";
+        var review = hasOutput && root is null && _settings is not null && HasReview(_settings(), output);
+        var report = hasOutput && File.Exists(Path.Combine(output, QualityReportName));
+        var trace = root != null && (play || installed || File.Exists(Path.Combine(root, "hanhua_unity.txt")));
+        HanhuaReviewButton.Visibility = trace || review || report ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaReviewButton.IsEnabled = !_managingGame && !_openReviews.Contains(output);
+        var title = trace ? UiLanguage.Pick("查漏译", "Trace text")
+            : review ? UiLanguage.Pick("复核正文", "Review text") : UiLanguage.Pick("查看清单", "View report");
+        HanhuaReviewButton.Content = title;
+        AutomationProperties.SetName(HanhuaReviewButton, title);
+        void SetItem(MenuFlyoutItem item, string label, bool visible, bool enabled = true)
+        {
+            item.Text = label;
+            item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            item.IsEnabled = enabled && !_managingGame;
+        }
+        SetItem(HanhuaUnityInspectItem, UiLanguage.Pick("检查游戏与插件", "Check game and plug-ins"), root != null);
+        SetItem(HanhuaUnityCatchUpItem, UiLanguage.Pick("补翻译", "Fill missing text"), play && CatchUpTarget() != null, !playing);
+        SetItem(HanhuaUnityTermsItem, UiLanguage.Pick("查看术语影响", "Check glossary changes"), trace);
+        SetItem(HanhuaUnityRestoreItem, UiLanguage.Pick("撤回本次汉化", "Undo translation"), installed, !playing && !IsBusy);
+    }
+
+    private async Task<ContentDialogResult> GameDialogAsync(string title, string message,
+        string? primary = null, string? secondary = null, TextBox? input = null)
+    {
+        var body = new StackPanel { Spacing = 12 };
+        body.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        if (input != null) body.Children.Add(input);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = title,
+            Content = new ScrollViewer { Content = body, MaxHeight = Math.Max(140, Math.Min(360, ActualHeight - 220)) },
+            PrimaryButtonText = primary ?? "",
+            SecondaryButtonText = secondary ?? "",
+            DefaultButton = ContentDialogButton.Close,
+            CloseButtonText = primary is null ? UiLanguage.Pick("关闭", "Close") : UiLanguage.Pick("取消", "Cancel"),
+        };
+        AutomationProperties.SetAutomationId(dialog, "HanhuaGameDialog");
+        return await dialog.ShowAsync();
+    }
+
+    private sealed record GameCheck(string Message, bool Blocked, bool CanCopy, string? Root);
+    private static async Task<GameCheck> CheckGameAsync(HanhuaLaunch launch)
+    {
+        if (!File.Exists(launch.Arguments[1]))
+            throw new InvalidOperationException(UiLanguage.Pick("当前工具包缺少游戏检查工具，请更新汉化工具包。", "Update the translation pack to check this game."));
+        using var process = Process.Start(HanhuaProcessHost.CreateStartInfo(launch, redirect: true))
+            ?? throw new InvalidOperationException(UiLanguage.Pick("无法启动游戏检查工具。", "Cannot start game check."));
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        var raw = (await output).Trim();
+        var detail = (await errors).Trim();
+        if (raw.Length == 0 || process.ExitCode is not (0 or 2))
+            throw new InvalidOperationException(detail.Length > 0 ? detail : UiLanguage.Pick("游戏检查未返回结果。", "No result from game check."));
+        using var doc = JsonDocument.Parse(raw);
+        var data = doc.RootElement;
+        var blocked = process.ExitCode != 0 || data.TryGetProperty("blocked", out var block) && block.GetBoolean();
+        var message = data.GetProperty("message").GetString() ?? "";
+        return new GameCheck(message, blocked, data.TryGetProperty("can_copy", out var copy) && copy.GetBoolean(),
+            data.TryGetProperty("root", out var path) ? path.GetString() : null);
+    }
+
+    private async Task<string?> ChooseUnityTargetAsync(LocalChatSettings settings, string root)
+    {
+        var session = _sessions.Active.Id;
+        _managingGame = true;
+        try
+        {
+            SetIdleStatus(UiLanguage.Pick("正在检查游戏目录、插件和可用空间…", "Checking the game, plug-ins and disk space…"));
+            var check = await CheckGameAsync(HanhuaCommand.UnityManagement(settings, "--inspect", root));
+            if (session != _sessions.Active.Id) return null;
+            var choice = await GameDialogAsync(UiLanguage.Pick("Unity 安装前检查", "Unity installation check"),
+                root + "\n\n" + check.Message,
+                check.Blocked ? null : UiLanguage.Pick("在原目录安装", "Install here"),
+                !check.Blocked && check.CanCopy ? UiLanguage.Pick("在副本安装", "Install in copy") : null);
+            if (check.Blocked || choice == ContentDialogResult.None)
+            {
+                SetIdleStatus(check.Blocked ? check.Message : UiLanguage.Pick("已取消安装，游戏未改动。", "Installation cancelled. Game unchanged."));
+                return null;
+            }
+            if (choice == ContentDialogResult.Primary) return root;
+            SetIdleStatus(UiLanguage.Pick("正在复制游戏，完成后会在副本中安装。", "Copying the game before installation…"));
+            var copy = await CheckGameAsync(HanhuaCommand.UnityManagement(settings, "--copy", root));
+            if (copy.Blocked || string.IsNullOrWhiteSpace(copy.Root) || !HanhuaCommand.LooksLikeUnity(copy.Root)
+                || HanhuaCatchUp.SameSource(copy.Root, root)) throw new InvalidOperationException(copy.Message);
+            if (session != _sessions.Active.Id) return null;
+            SetSourcePath(copy.Root);
+            return copy.Root;
+        }
+        catch (Exception error)
+        {
+            if (session == _sessions.Active.Id) SetIdleStatus(error.Message);
+            return null;
+        }
+        finally { _managingGame = false; UpdateButtons(); }
+    }
+
+    private async void UnityAction_Click(object sender, RoutedEventArgs e)
+        => await ManageUnityAsync(ReferenceEquals(sender, HanhuaUnityRestoreItem) ? "--restore"
+            : ReferenceEquals(sender, HanhuaUnityTermsItem) ? "--terms-impact" : "--inspect");
+
+    private async Task ManageUnityAsync(string action)
+    {
+        if (_managingGame || _settings is null || SelectedKind != HanhuaKind.Game
+            || HanhuaCommand.ResolveUnityRoot(SourcePath) is not { } root) return;
+        var session = _sessions.Active.Id;
+        var settings = _settings();
+        var glossary = ActiveGlossary;
+        var title = action switch
+        {
+            "--restore" => HanhuaUnityRestoreItem.Text,
+            "--terms-impact" => HanhuaUnityTermsItem.Text,
+            "--trace" => UiLanguage.Pick("查漏译", "Trace text"),
+            _ => HanhuaUnityInspectItem.Text,
+        };
+        _managingGame = true;
+        UpdateButtons();
+        try
+        {
+            string? query = null;
+            if (action == "--trace")
+            {
+                var input = new TextBox { PlaceholderText = UiLanguage.Pick("输入游戏里的原文", "Enter the original game text"), MaxLength = 4096 };
+                AutomationProperties.SetAutomationId(input, "HanhuaTraceInput");
+                if (await GameDialogAsync(title, UiLanguage.Pick("按原文检查词库和游玩记录。", "Check the dictionary and play log for this text."),
+                    UiLanguage.Pick("查询", "Trace"), input: input) != ContentDialogResult.Primary) return;
+                query = input.Text.Trim();
+                if (query.Length == 0) return;
+            }
+            if (action == "--restore")
+            {
+                if (IsBusy || _launchedUnityGames.Contains(root)) return;
+                if (await GameDialogAsync(title, root + "\n\n" + UiLanguage.Pick(
+                    "请先关闭游戏。只恢复有记录且安装后未改动的文件。手动修改、存档和无法确认的文件会保留。",
+                    "Close the game first. Only recorded, unchanged files will be restored. Edits, saves and unverified files will be kept."),
+                    UiLanguage.Pick("确认撤回", "Undo translation")) != ContentDialogResult.Primary) return;
+            }
+            if (action == "--terms-impact")
+            {
+                ValidateGlossaryLength(glossary);
+                if (glossary.Length == 0)
+                {
+                    await GameDialogAsync(title, UiLanguage.Pick("先在本任务术语表里填写译名。", "Add an entry to this task’s glossary first."));
+                    return;
+                }
+            }
+            SetIdleStatus(UiLanguage.Pick("正在处理…", "Working…"));
+            var result = await CheckGameAsync(HanhuaCommand.UnityManagement(settings, action, root, query,
+                action == "--terms-impact" ? glossary : null));
+            if (session != _sessions.Active.Id) return;
+            SetIdleStatus(result.Message);
+            if (action == "--restore") _sessionStatus[session] = OneLine(result.Message);
+            await GameDialogAsync(title, result.Message);
+        }
+        catch (Exception error) { if (session == _sessions.Active.Id) SetIdleStatus(error.Message); }
+        finally { _managingGame = false; UpdateButtons(); }
+    }
+
+    private async void ReviewGame_Click(object sender, RoutedEventArgs e)
+    {
+        if (_managingGame || _settings is null || SelectedKind != HanhuaKind.Game) return;
+        if (HanhuaCommand.LooksLikeUnity(SourcePath)) { await ManageUnityAsync("--trace"); return; }
+        var job = DisplayedJob();
+        if (job is not { Status: HanhuaJobStatus.Succeeded, OutputPath.Length: > 0 }
+            || !MatchesGameSelection(job) || !_openReviews.Add(job.OutputPath)) return;
+        var session = _sessions.Active.Id;
+        var settings = _settings();
+        var output = job.OutputPath;
+        UpdateButtons();
+        try
+        {
+            if (!HasReview(settings, output))
+            {
+                var report = Path.Combine(output, QualityReportName);
+                if (File.Exists(report)) Process.Start(WindowsFileReveal.CreateExplorerSelectStartInfo(report));
+                return;
+            }
+            var glossary = ActiveGlossary;
+            ValidateGlossaryLength(glossary);
+            var engine = SelectedEngine;
+            var launch = HanhuaCommand.ReviewGame(settings, engine, output, FillModel(settings), FillPort(), glossary);
+            var start = HanhuaProcessHost.CreateStartInfo(launch, redirect: true);
+            start.RedirectStandardInput = true;
+            start.Environment["HANHUA_REVIEW_PREPARE"] = "1";
+            using var process = Process.Start(start)
+                ?? throw new InvalidOperationException(UiLanguage.Pick("无法打开正文复核。", "Cannot open text review."));
+            var stderr = process.StandardError.ReadToEndAsync();
+            while (await process.StandardOutput.ReadLineAsync() is { } line)
+            {
+                if (!line.StartsWith('{')) continue;
+                try
+                {
+                    using var request = JsonDocument.Parse(line);
+                    if (!request.RootElement.TryGetProperty("type", out var type) || type.GetString() != "prepare_model") continue;
+                }
+                catch (JsonException) { continue; }
+                var ready = engine != HanhuaEngine.LocalQwen;
+                if (!ready && _prepareGpu is not null && !IsBusy && !_managingGame
+                    && HanhuaArbitration.RefuseHanhua(_chatBusy?.Invoke() == true, _videoBusy?.Invoke() == true) is null)
+                {
+                    try
+                    {
+                        await _prepareGpu(HanhuaGpuNeed.GalTransl, CancellationToken.None);
+                        ready = true;
+                    }
+                    catch (Exception ex) { if (session == _sessions.Active.Id) SetIdleStatus(ex.Message); }
+                }
+                if (!process.HasExited) await process.StandardInput.WriteLineAsync(ready ? "ready" : "busy");
+            }
+            await process.WaitForExitAsync();
+            var error = (await stderr).Trim();
+            if (session == _sessions.Active.Id && !ViewingRunning && process.ExitCode != 0)
+                SetIdleStatus(error.Length > 0 ? error.Split('\n')[^1] : UiLanguage.Pick("正文复核未能打开，请检查工具包。", "Check the translation pack before retrying."));
+        }
+        catch (Exception error) { if (session == _sessions.Active.Id) SetIdleStatus(error.Message); }
+        finally { _openReviews.Remove(output); UpdateButtons(); }
+    }
+}

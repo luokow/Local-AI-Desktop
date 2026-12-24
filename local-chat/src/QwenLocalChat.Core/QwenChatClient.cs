@@ -43,8 +43,16 @@ public sealed record ChatGenerationOptions(
     /// llama.cpp prompt-cache reuse. false after switching Local AI threads so
     /// the previous conversation's KV is not treated as a prefix of the new one.
     /// </summary>
-    bool? CachePrompt = null)
+    bool? CachePrompt = null,
+    string? ReasoningEffort = null)
 {
+    internal object? TemplateArguments => EnableThinking switch
+    {
+        true when ReasoningEffort == "low" => new { enable_thinking = true, reasoning_effort = "low" },
+        bool enabled => new { enable_thinking = enabled },
+        _ => null,
+    };
+
     public static ChatGenerationOptions FromSettings(
         LocalChatSettings settings,
         string modelAlias,
@@ -111,8 +119,8 @@ public sealed record ChatGenerationOptions(
             payload["stream_options"] = new { include_usage = true };
         // Qwen3 / llama.cpp: thinking tokens arrive as reasoning_content, not content.
         // Forcing enable_thinking=false on continue avoids emptying the whole max_tokens budget.
-        if (EnableThinking is { } enableThinking)
-            payload["chat_template_kwargs"] = new { enable_thinking = enableThinking };
+        if (TemplateArguments is { } arguments)
+            payload["chat_template_kwargs"] = arguments;
         // thinking_budget_tokens is the chat alias; reasoning_budget_tokens is the canonical field.
         // The old reasoning_budget name is ignored, so thinking runs until max_tokens.
         if (ReasoningBudget is int thinkingBudget)
@@ -149,17 +157,32 @@ public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) 
     public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
         => CountPromptTokensAsync(messages, cancellationToken);
 
+    public IPromptTokenCounter ForTemplate(ChatGenerationOptions options)
+        => options.TemplateArguments is { } args ? new TemplateCounter(this, args) : this;
+
+    private sealed class TemplateCounter(QwenChatClient client, object args) : IPromptTokenCounter
+    {
+        public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+            => client.CountPromptTokensAsync(messages, cancellationToken, args);
+    }
+
     /// <summary>
     /// Token count of the prompt llama-server would actually score:
     /// /apply-template renders the chat template, /tokenize counts that string.
     /// add_special stays false because the template already includes special tokens.
     /// </summary>
-    public async Task<int> CountPromptTokensAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
+    public async Task<int> CountPromptTokensAsync(IReadOnlyList<ChatMessage> messages,
+        CancellationToken cancellationToken = default, object? templateArguments = null)
     {
         var root = new Uri(endpoint.GetLeftPart(UriPartial.Authority) + "/");
+        var body = new Dictionary<string, object>
+        {
+            ["messages"] = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray(),
+        };
+        if (templateArguments is not null) body["chat_template_kwargs"] = templateArguments;
         using var templateResponse = await _http.PostAsJsonAsync(
             new Uri(root, "apply-template"),
-            new { messages = messages.Select(message => new { role = message.Role, content = message.Content }).ToArray() },
+            body,
             cancellationToken);
         var templateRaw = await templateResponse.Content.ReadAsStringAsync(cancellationToken);
         if (!templateResponse.IsSuccessStatusCode)

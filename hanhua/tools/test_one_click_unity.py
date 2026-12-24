@@ -10,6 +10,19 @@ import one_click_unity
 
 
 class DisplaySegmentTests(unittest.TestCase):
+    def test_run_install_refuses_unknown_bepinex_tree_before_setup(self):
+        """A third-party Mod tree is never handed to the installer for mixing."""
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "Demo.exe").write_bytes(b"MZ")
+            (root / "GameAssembly.dll").write_bytes(b"assembly")
+            foreign = root / "BepInEx" / "plugins" / "foreign.dll"
+            foreign.parent.mkdir(parents=True)
+            foreign.write_bytes(b"foreign")
+            with patch.object(one_click_unity.unity_xuat, "setup_game", side_effect=AssertionError("must not install")):
+                self.assertEqual(one_click_unity.run_install(root, emit_done=False), 1)
+            self.assertEqual(foreign.read_bytes(), b"foreign")
+
     def test_run_fill_retries_only_pending_tskt_segments_one_by_one(self):
         """A batch miss in a verified story script is recovered before play."""
         success = "最初の台詞です。"
@@ -124,6 +137,8 @@ class DisplaySegmentTests(unittest.TestCase):
              patch.object(one_click_unity.native_assets, "stage", return_value=manifest), \
              patch.object(one_click_unity.native_assets, "english_sources", return_value=["Continue the mission."]):
             root = Path(temp)
+            (root / "Demo.exe").write_bytes(b"MZ")
+            (root / "GameAssembly.dll").write_bytes(b"assembly")
             self.assertEqual(one_click_unity.run_install(root, emit_done=False), 0)
             seeded = one_click_unity.unity_xuat.parse_xuat(
                 one_click_unity.unity_xuat.text_dir(root) / one_click_unity.native_assets.ENGLISH_DICTIONARY

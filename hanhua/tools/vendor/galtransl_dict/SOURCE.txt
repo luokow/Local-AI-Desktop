@@ -1,0 +1,4 @@
+The separate dictionary data file in this directory comes from the GalTransl project.
+Source at the matching revision (line endings normalized in Git)
+https://github.com/GalTransl/GalTransl/blob/4d4f0c89ccd71e40422353a2c12593a9d52d8a67/Dict/GPT%E5%AD%97%E5%85%B8.txt
+The dictionary remains under GNU GPL v3. See COPYING for the full license.

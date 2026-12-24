@@ -14,6 +14,8 @@ function Write-Template([string]$Name, $Value) {
     [IO.File]::WriteAllText($target, ($Value | ConvertTo-Json -Depth 64) + [Environment]::NewLine, $utf8)
 }
 Copy-Resource 'LICENSE'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/COPYING'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/SOURCE.txt'
 Copy-Resource 'runtime/workflows/minimax-h3-api.json'
 $service = Get-Content -Raw -Encoding utf8 (Join-Path $repo 'runtime/model-service.example.json') | ConvertFrom-Json
 $service.server_executable = 'Resources/llama/llama-server.exe'
@@ -31,13 +33,26 @@ foreach ($name in @('mit_config.json','mit_ocr_extract.json','mit_ocr_retry.json
     Copy-Resource ('hanhua/' + $name)
 }
 foreach ($name in @('bubble_recall_local','cjk_wrap','crop_mit_local','fill_ocr_local','local_qwen','ocr_extract_local',
-    'one_click_rm','one_click_unity','rm_embed','translate_direct','typeset_ocr_local','unity_auto_play','unity_l10n_tables',
+    'hinano_asar_inspect','one_click_electron','one_click_game_text','renpy_text','renpy_compiled','tyrano_text','tyrano_asar',
+    'godot_text','godot_catalog','godot_dialogic','godot3_dialogic','godot3_font','godot_binary_scene','godot_pck','wolf_table',
+    'unreal_text','unreal_pak','unreal_ftext','unreal_iostore','unreal_iostore_fonts','unreal_iostore_version','unreal_font_glyphs','unreal_release',
+    'one_click_rm','one_click_unity','rm_embed','game_texture_local','game_texture_files','translate_direct','typeset_ocr_local','unity_auto_play','unity_l10n_tables',
+    'unity_manage','rm_text_review','rm_text_window','rm_ui_appearance',
     'unity_managed_strings','unity_nani_community','unity_nani_managed','unity_naninovel','unity_native_font',
     'unity_native_prepare','unity_native_scene','unity_tskt','unity_xuat','qwen_mt_proxy')) {
     Copy-Resource ("hanhua/tools/$name.py")
 }
+$textureProfiles = @(Get-ChildItem -LiteralPath (Join-Path $repo 'hanhua/tools/game_texture_profiles') -File -Filter '*.json')
+if ($textureProfiles.Count -eq 0) { throw 'No game texture profiles found for packaging.' }
+foreach ($profile in $textureProfiles) {
+    Copy-Resource ("hanhua/tools/game_texture_profiles/" + $profile.Name)
+}
 foreach ($path in @('hanhua/tools/requirements-unity.txt','hanhua/tools/vendor/unity/bruteforce/AutoTranslatorBruteForceFixPlugin.cs',
     'hanhua/tools/vendor/unity/bruteforce/BruteForceFix.csproj','hanhua/tools/vendor/galtransl_dict/GPT字典.txt',
+    'hanhua/tools/vendor/repak/repak.exe','hanhua/tools/vendor/repak/LICENSE-APACHE','hanhua/tools/vendor/repak/LICENSE-MIT',
+    'hanhua/tools/vendor/retoc/retoc.exe','hanhua/tools/vendor/retoc/LICENSE','hanhua/tools/vendor/retoc/README.md',
+    'hanhua/tools/vendor/fonttools/fonttools-4.68.0-py3-none-any.whl',
+    'hanhua/tools/vendor/noto-cjk/NotoSansCJKsc-Regular.otf','hanhua/tools/vendor/noto-cjk/LICENSE',
     'scripts/mcp-server.mjs','scripts/model-service.mjs','package.json','package-lock.json')) { Copy-Resource $path }
 
 $options = @{ Destination = (Join-Path $resources 'llama') }

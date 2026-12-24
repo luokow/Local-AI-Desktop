@@ -103,10 +103,7 @@
       "rule": "The inline rounded prompt appears before any model health probe and always offers keep services, close services, and cancel choices."
     },
     "wholeMessageCopy": {
-      "automationName": "复制整条回复",
-      "style": "CopyMessageButtonStyle",
-      "visibilityBinding": "{x:Bind CopyVisibility}",
-      "rule": "Only assistant replies expose one copy action, placed beside the Qwen label, that copies all rendered Markdown blocks as readable plain text. System and user messages expose no copy button."
+      "rule": "Show a compact copy icon at the footer of user and assistant messages. When that footer is out of view, entering any visible prose, Markdown, or code area in the same long message temporarily exposes one compact whole-message copy icon; leaving the message hides it. The action must not reserve a persistent left text gutter, cover selectable prose, or depend on finding a fixed hotspot. Readers can copy a code block independently. Copy the user's displayed source verbatim and assistant Markdown as readable text. System notices have no copy action."
     },
     "toggleHover": {
       "mode": "platform-default",

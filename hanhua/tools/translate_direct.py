@@ -5,14 +5,25 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
+from collections import Counter
 from pathlib import Path
+from typing import Any, Mapping
 
 import local_qwen
 
 CONF = Path(r"D:\grok\MTool\Tool\plugins\deepseek_config.json")
 CHUNK = 20
+_FAILED_BATCH_LIMIT = 3
+_ENGINE_PLACEHOLDER_RE = re.compile(
+    r"\\(?:[cCnNiIvV]|msgev)\[[^\]]*\]"  # RPG Maker control codes
+    r"|@@RPG\d+@@"  # protected local-model control-code placeholders
+    r"|\{\{[^{}]+\}\}|\{(?:\d+|[A-Za-z_][\w.-]*)\}"  # template placeholders
+    r"|%(?:\d+\$)?[sdif]|%\([^)]+\)[sdif]"  # printf placeholders
+    r"|<[/!]?[A-Za-z][^<>]{0,80}>"  # engine markup tags
+)
 
 
 def cloud_config_path() -> Path:
@@ -42,29 +53,43 @@ def resolve_engine(engine: str | None) -> str:
     return "mt"
 
 
-def call(url: str, key: str, model: str, texts: list[str], *, engine: str, glossary: str = "") -> list[str]:
+def call(
+    url: str, key: str, model: str, texts: list[str], *, engine: str,
+    glossary: str = "", source_language: str = "Japanese", contexts: list[Any] | None = None,
+) -> list[str]:
     if engine == "local" or not local_qwen.is_qwen_mt(model):
+        options: dict[str, Any] = {
+            "timeout": local_qwen.TIMEOUT if engine == "local" else 180,
+            "glossary": glossary,
+            "source_language": source_language,
+        }
+        if contexts and any(item is not None for item in contexts):
+            options["contexts"] = contexts
         return local_qwen.translate_chat(
             url,
             key,
             model,
             texts,
-            local_qwen.GAME_SYSTEM,
-            timeout=local_qwen.TIMEOUT if engine == "local" else 180,
-            glossary=glossary,
+            local_qwen.game_source_prompt(local_qwen.GAME_SYSTEM, source_language),
+            **options,
         )
     payload = local_qwen.mt_payload(model, texts, terms=local_qwen.glossary_terms(glossary))
+    payload["translation_options"]["source_lang"] = source_language
     data = local_qwen.post_chat(url, payload, key, timeout=180)
     return local_qwen.parse_reply(local_qwen.message_text(data), len(texts))
 
 
 def _call_with_retry(
-    url: str, key: str, model: str, batch: list[str], *, engine: str, glossary: str = ""
+    url: str, key: str, model: str, batch: list[str], *, engine: str,
+    glossary: str = "", source_language: str = "Japanese", contexts: list[Any] | None = None,
 ) -> list[str]:
     last_exc: Exception | None = None
     for attempt in range(4):
         try:
-            return call(url, key, model, batch, engine=engine, glossary=glossary)
+            options: dict[str, Any] = {"engine": engine, "glossary": glossary, "source_language": source_language}
+            if contexts and any(item is not None for item in contexts):
+                options["contexts"] = contexts
+            return call(url, key, model, batch, **options)
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
             wait = 2 ** attempt
@@ -74,12 +99,88 @@ def _call_with_retry(
     raise last_exc
 
 
+def _quality_reason(source: str, translation: Any) -> str | None:
+    value = "" if translation is None else str(translation)
+    if not value.strip():
+        return "empty"
+    if value.strip() == str(source).strip():
+        return "echo"
+    if Counter(_ENGINE_PLACEHOLDER_RE.findall(str(source))) != Counter(_ENGINE_PLACEHOLDER_RE.findall(value)):
+        return "placeholder"
+    if not local_qwen.translation_ok(source, value):
+        return "invalid"
+    return None
+
+
+def _quality_path(dest: Path) -> Path:
+    return dest.parent / "translation-quality.json"
+
+
+def _write_quality_report(dest: Path, items: list[dict[str, str]], total: int) -> Path:
+    valid = sum(row["state"] == "valid" for row in items)
+    report = {
+        "schema_version": 1,
+        "summary": {"total": total, "valid": valid, "attention": len(items) - valid},
+        "items": items,
+    }
+    path = _quality_path(dest)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return path
+
+
+def _eta_message(done: int, total: int, valid: int, attention: int, started: float) -> str:
+    elapsed = max(0.001, time.monotonic() - started)
+    remaining = max(0, total - done)
+    seconds = int(round(elapsed * remaining / max(done, 1)))
+    return f"已处理 {done}/{total}，有效 {valid}，待复核 {attention}，预计剩余 {seconds} 秒"
+
+
+def _coverage_kind(source: str) -> str:
+    if "\n" in source or "\r" in source:
+        return "newline"
+    if _ENGINE_PLACEHOLDER_RE.search(source):
+        return "placeholder"
+    if len("".join(source.split())) <= 12:
+        return "short"
+    return "dialogue"
+
+
+def _coverage_first_batch(keys: list[str], chunk: int) -> list[str]:
+    """Bring four representative source shapes into batch one when useful.
+
+    The translation table itself remains insertion ordered.  This only changes
+    request order, and only when all shapes exist and one would otherwise miss
+    the first request.
+    """
+    if chunk < 4 or len(keys) <= chunk:
+        return keys
+    selected: dict[str, str] = {}
+    for source in keys:
+        selected.setdefault(_coverage_kind(source), source)
+    required = ("short", "dialogue", "placeholder", "newline")
+    if any(kind not in selected for kind in required):
+        return keys
+    probes = [selected[kind] for kind in required]
+    first = keys[:chunk]
+    if all(source in first for source in probes):
+        return keys
+    probe_set = set(probes)
+    return probes + [source for source in keys if source not in probe_set]
+
+
 def translate_mapping(
     data: dict[str, str],
     dest: Path,
     *,
     engine: str | None = None,
     eligible_keys: set[str] | None = None,
+    source_language: str = "Japanese",
+    contexts: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
     keys = [
@@ -105,32 +206,78 @@ def translate_mapping(
         chunk = CHUNK
         print(f"translate {len(keys)}/{scope_total} empty keys engine=mt model={model}")
     done = 0
+    valid = 0
+    attention = 0
+    quality: list[dict[str, str]] = []
+    started = time.monotonic()
+    keys = _coverage_first_batch(keys, chunk)
+    failed_batches = 0
     for i in range(0, len(keys), chunk):
         batch = keys[i : i + chunk]
+        batch_contexts = [contexts.get(source) if contexts else None for source in batch]
+        batch_options: dict[str, Any] = {
+            "engine": kind, "glossary": glossary, "source_language": source_language,
+        }
+        if kind == "local" and any(item is not None for item in batch_contexts):
+            batch_options["contexts"] = batch_contexts
         try:
-            out = _call_with_retry(url, key, model, batch, engine=kind, glossary=glossary)
+            out = _call_with_retry(url, key, model, batch, **batch_options)
         except Exception as exc:  # noqa: BLE001
             print(f"batch failed, trying one by one: {type(exc).__name__}: {exc}")
             out = []
             for one in batch:
                 try:
-                    out.extend(_call_with_retry(url, key, model, [one], engine=kind, glossary=glossary))
+                    one_context = [contexts.get(one)] if contexts and kind == "local" else None
+                    one_options: dict[str, Any] = {
+                        "engine": kind, "glossary": glossary, "source_language": source_language,
+                    }
+                    if one_context and one_context[0] is not None:
+                        one_options["contexts"] = one_context
+                    out.extend(_call_with_retry(url, key, model, [one], **one_options))
                 except Exception as one_exc:  # noqa: BLE001
                     preview = one.replace("\n", " ")[:40]
                     print(f"skip {type(one_exc).__name__}: {preview}")
                     out.append("")
+        # A malformed JSON response can be shorter than the requested batch.
+        # Keep its positional contract: every requested source receives a
+        # report row and a retryable blank value rather than disappearing.
+        out = list(out[:len(batch)]) + [""] * max(0, len(batch) - len(out))
+        missing_responses = 0
         for src_text, dst_text in zip(batch, out):
-            data[src_text] = dst_text
+            reason = _quality_reason(src_text, dst_text)
+            if reason is None:
+                data[src_text] = str(dst_text)
+                valid += 1
+                quality.append({"source": src_text, "translation": str(dst_text), "state": "valid", "reason": ""})
+            else:
+                if reason == "empty":
+                    missing_responses += 1
+                data[src_text] = ""
+                attention += 1
+                quality.append({"source": src_text, "translation": "" if dst_text is None else str(dst_text), "state": "attention", "reason": reason})
         done += len(batch)
         dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"progress {done}/{len(keys)}")
-        local_qwen.emit("progress", "translate", done=done, total=len(keys), message=f"{done}/{len(keys)}")
-    filled = sum(
-        1
-        for key, value in data.items()
-        if (eligible_keys is None or key in eligible_keys) and value and value != key
-    )
-    print(f"done filled={filled} total={scope_total}")
+        local_qwen.emit(
+            "progress", "translate", done=done, total=len(keys),
+            empty=missing_responses,
+            message=_eta_message(done, len(keys), valid, attention, started),
+        )
+        _write_quality_report(dest, quality, len(keys))
+        batch_valid = any(row["state"] == "valid" for row in quality[-len(batch):])
+        if i == 0 and not batch_valid:
+            raise RuntimeError("首批没有有效译文，已停止后续请求。请查看 translation-quality.json 后修正模型或模板。")
+        if not batch_valid:
+            failed_batches += 1
+        else:
+            failed_batches = 0
+        if failed_batches >= _FAILED_BATCH_LIMIT:
+            raise RuntimeError(
+                f"连续 {_FAILED_BATCH_LIMIT} 批没有有效译文，已停止后续请求。"
+                "请查看 translation-quality.json 后修正模型或模板。"
+            )
+    _write_quality_report(dest, quality, len(keys))
+    print(f"done filled={valid} attention={attention} total={scope_total}")
     return data
 
 

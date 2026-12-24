@@ -91,7 +91,7 @@ def run_queue_probe(exe, out):
     receipt = {"status": "RUNNING", "checks": []}
     put(out / "receipt.json", receipt)
     with tempfile.TemporaryDirectory(prefix="localai-hanhua-queue-", ignore_cleanup_errors=True) as temporary:
-        root = Path(temporary)
+        root = run.picker_root(temporary)
         client = run.Client(exe, root, False)
         try:
             client.start(configure=prepare)

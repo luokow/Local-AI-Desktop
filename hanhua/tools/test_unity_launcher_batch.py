@@ -27,14 +27,21 @@ class UnityLauncherBatchTests(unittest.TestCase):
                 "import json, os, sys\n"
                 "from pathlib import Path\n"
                 "def main(args):\n"
-                "  Path(os.environ['HANHUA_LAUNCH_RECEIPT']).write_text(json.dumps({\n"
+                "  body = json.dumps({\n"
                 "    'args': args, 'cwd': os.getcwd(),\n"
                 "    'resolved': str(Path(args[1]).resolve()),\n"
                 "    'python': sys.executable, 'engine': os.environ.get('HANHUA_UNITY_ENGINE'),\n"
                 "    'model': os.environ.get('HANHUA_LOCAL_MODEL'),\n"
                 "    'port': os.environ.get('HANHUA_LOCAL_PORT'),\n"
                 "    'cloud': os.environ.get('HANHUA_CLOUD_CONFIG')\n"
-                "  }), encoding='utf-8')\n"
+                "  })\n"
+                # The real bridge is detached. Release the game directory before
+                # publishing the receipt so Windows can clean up the fixture.
+                "  os.chdir(Path(sys.executable).parent)\n"
+                "  receipt = Path(os.environ['HANHUA_LAUNCH_RECEIPT'])\n"
+                "  pending = receipt.with_suffix('.tmp')\n"
+                "  pending.write_text(body, encoding='utf-8')\n"
+                "  pending.replace(receipt)\n"
                 "  return 0\n",
                 encoding="utf-8",
             )

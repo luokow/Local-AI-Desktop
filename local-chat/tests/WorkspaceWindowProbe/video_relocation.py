@@ -65,7 +65,7 @@ def persisted_path(client, session_id):
 def verify(exe, out):
     desktop = ("VideoRelocationQA", svc.CreateDesktop("VideoRelocationQA", 0, con.MAXIMUM_ALLOWED, None))
     with tempfile.TemporaryDirectory(prefix="localai-video-relocation-", ignore_cleanup_errors=True) as temp:
-        client = run.Client(exe, Path(temp), False, history=True, desktop=desktop)
+        client = run.Client(exe, run.picker_root(temp), False, history=True, desktop=desktop)
         try:
             # Client.start copies history fixtures first; prepare must run through its callback.
             prepared = {}

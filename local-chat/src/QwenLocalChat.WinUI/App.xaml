@@ -12,6 +12,10 @@
             </ResourceDictionary.MergedDictionaries>
             <FontFamily x:Key="ProductInterfaceFontFamily">Microsoft YaHei UI</FontFamily>
             <local:ReadingTypography x:Key="ReadingTypeScale" />
+            <DataTemplate x:Key="TranscriptPreviewTextTemplate">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxLines="5" TextTrimming="CharacterEllipsis"
+                           FontSize="14" LineHeight="20" />
+            </DataTemplate>
             <SolidColorBrush x:Key="ChapterRuleBrush" Color="#BA693F" />
             <SolidColorBrush x:Key="ChapterKickerBrush" Color="#926044" />
             <SolidColorBrush x:Key="ChapterInkBrush" Color="#203C32" />
@@ -56,6 +60,7 @@
             <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#24624F" />
             <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#DDE9DF" />
             <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#C7DBCC" />
+            <SolidColorBrush x:Key="SelectionHighlightBrush" Color="#24624F" />
             <x:Double x:Key="WorkspaceColumnWidth">1440</x:Double>
             <!-- One source for the shell dimensions that must remain aligned across pages. -->
             <x:Double x:Key="WindowCaptionHeight">32</x:Double>
@@ -85,7 +90,6 @@
             <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="TextSecondaryBrush" />
             <StaticResource x:Key="TextControlPlaceholderForegroundPointerOver" ResourceKey="TextSecondaryBrush" />
             <StaticResource x:Key="TextControlPlaceholderForegroundFocused" ResourceKey="TextSecondaryBrush" />
-
             <!--
               Intentionally do NOT override ToggleSwitch *PointerOver theme brushes.
               Dump stacks for the native Microsoft.UI.Xaml c0000005 path go through
@@ -171,12 +175,14 @@
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="LineHeight" Value="22" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
             <Style x:Key="MarkdownBodyTextStyle" TargetType="RichTextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="LineHeight" Value="22" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
             <Style x:Key="MarkdownCodeTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextStyle}">
                 <Setter Property="FontFamily" Value="Cascadia Mono" />
@@ -210,12 +216,19 @@
                 <Setter Property="FontSize" Value="15" />
                 <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
                 <Setter Property="Padding" Value="4,2" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="UseSystemFocusVisuals" Value="False" />
                 <Setter Property="VerticalContentAlignment" Value="Top" />
+            </Style>
+            <!-- Covers ordinary editors, dialogs, and dynamically created TextBox
+                 controls. Purpose-built editor styles repeat this setter because
+                 an explicit Style does not inherit the implicit one in WinUI. -->
+            <Style TargetType="TextBox">
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
             <Style x:Key="CompactSettingsNumberBoxStyle" TargetType="NumberBox">
                 <Setter Property="Width" Value="136" />
@@ -225,6 +238,7 @@
             <Style x:Key="CompactSettingsTextBoxStyle" TargetType="TextBox">
                 <Setter Property="Width" Value="360" />
                 <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
             </Style>
             <Style x:Key="ComposerParameterNumberBoxStyle" TargetType="NumberBox">
                 <Setter Property="MinWidth" Value="120" />
@@ -429,6 +443,7 @@
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
                 <Setter Property="local:ReadingTypography.InterfaceSize" Value="13" />
                 <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
@@ -446,6 +461,7 @@
                 <Setter Property="LineHeight" Value="20" />
                 <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Setter Property="MaxLines" Value="2" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -459,16 +475,24 @@
             </Style>
             <Style x:Key="CopyMessageButtonStyle" TargetType="Button">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-                <Setter Property="Width" Value="24" />
-                <Setter Property="Height" Value="24" />
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Height" Value="32" />
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
-                <Setter Property="UseSystemFocusVisuals" Value="False" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
+            </Style>
+            <!-- Text copy commands deliberately do not inherit the compact 32 DIP
+                 icon-button width. Keep the edit/read affordances on that style. -->
+            <Style x:Key="CopyMessageTextButtonStyle" TargetType="Button" BasedOn="{StaticResource CopyMessageButtonStyle}">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="Height" Value="28" />
+                <Setter Property="MinWidth" Value="48" />
+                <Setter Property="Padding" Value="8,0" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

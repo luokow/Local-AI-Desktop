@@ -199,6 +199,7 @@
   <data name="MainPageChatInstructionPresetPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Instruction presets</value></data>
   <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat</value></data>
   <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chat  Ctrl+1</value></data>
+  <data name="MainPageChatModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chat  Ctrl+1</value></data>
   <data name="MainPageChatRailLabel.Text" xml:space="preserve"><value>Chat</value></data>
   <data name="MainPageChatSendKeyHint.Text" xml:space="preserve"><value>Enter to send    Shift+Enter for a new line</value></data>
   <data name="MainPageChatTaskStatusSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat status area</value></data>
@@ -217,8 +218,6 @@
   <data name="MainPageContinueButton.Content" xml:space="preserve"><value>Continue</value></data>
   <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Continue generating</value></data>
   <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Continue from the last interruption or write the next long-form segment</value></data>
-  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Copy full response</value></data>
-  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Copy full response</value></data>
   <data name="MainPageDeleteChatInstructionPresetButton.Content" xml:space="preserve"><value>Delete preset</value></data>
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Delete current translation task</value></data>
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Delete the current translation task. At least one task is kept, and a running task must be cancelled first.</value></data>
@@ -242,6 +241,7 @@
   <data name="MainPageSaveLatestReply.Text" xml:space="preserve"><value>Save latest reply as…</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Game translation</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
+  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Game translation  Ctrl+3</value></data>
   <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>Game translation</value></data>
   <data name="MainPageHanhuaSessionPicker.PlaceholderText" xml:space="preserve"><value>Translation task</value></data>
   <data name="MainPageHanhuaSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Translation task list</value></data>
@@ -286,8 +286,10 @@
   <data name="MainPageTextBlockUsedAsASystemInstructionFor.Text" xml:space="preserve"><value>Used as a system instruction for every message. Leave empty to restore normal chat.</value></data>
   <data name="MainPageTextModelSummaryText.Text" xml:space="preserve"><value>Text model  Loading profile</value></data>
   <data name="MainPageTranscriptList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat history</value></data>
+  <data name="MainPageTranscriptNavigationRail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Browse prompts in this chat</value></data>
   <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video creation</value></data>
   <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video creation  Ctrl+2</value></data>
+  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Video creation  Ctrl+2</value></data>
   <data name="MainPageVideoModelStatusText.Text" xml:space="preserve"><value>○ Video model not started</value></data>
   <data name="MainPageVideoModelSummaryText.Text" xml:space="preserve"><value>Video model  Loading profile</value></data>
   <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>Video creation</value></data>
@@ -432,7 +434,7 @@
   <data name="RuntimeSettingsPanelReasoningToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelReasoningToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Reasoning mode</value></data>
-  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Controls the model service's reasoning mode; restart the model after changing it.</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Always enables model reasoning. This turns off automatic reasoning. Restart the model after changing it.</value></data>
   <data name="RuntimeSettingsPanelReleaseTextModelButton.Content" xml:space="preserve"><value>Release model</value></data>
   <data name="RuntimeSettingsPanelReleaseTextModelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Release text model</value></data>
   <data name="RuntimeSettingsPanelReleaseVideoModelButton.Content" xml:space="preserve"><value>Release model</value></data>
@@ -565,6 +567,8 @@
   <data name="RuntimeSettingsPanelSettingsCardRandomSeed.Header" xml:space="preserve"><value>Random seed</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Description" xml:space="preserve"><value>Restart the model after changing this.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Header" xml:space="preserve"><value>Reasoning mode</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAutoReasoning.Description" xml:space="preserve"><value>Use low reasoning effort for multi-step questions and skip it for ordinary chat. Turns off fixed reasoning.</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAutoReasoning.Header" xml:space="preserve"><value>Automatic reasoning by question</value></data>
   <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Description" xml:space="preserve"><value>Pinned items are always kept separately. Saves automatically.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Header" xml:space="preserve"><value>Recent item count</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReferenceImageSize.Header" xml:space="preserve"><value>Reference image size</value></data>
@@ -586,6 +590,10 @@
   <data name="RuntimeSettingsPanelSettingsCardScheduler.Header" xml:space="preserve"><value>Scheduler</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Description" xml:space="preserve"><value>Split into multiple parts at about 2,000 Chinese characters. Off by default.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Header" xml:space="preserve"><value>Segment long-form writing</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.OffContent" xml:space="preserve"><value>Off</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.OnContent" xml:space="preserve"><value>On</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Automatic reasoning by question</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Chooses low-effort reasoning or no reasoning for this request. Ordinary chat, writing, and translation stay fast.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Description" xml:space="preserve"><value>The model file actually used to launch the current profile; an absolute path or path relative to the project root.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Header" xml:space="preserve"><value>Service model file path</value></data>
   <data name="RuntimeSettingsPanelSettingsCardStartupWaitSeconds.Header" xml:space="preserve"><value>Startup wait (seconds)</value></data>

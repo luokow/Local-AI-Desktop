@@ -18,7 +18,7 @@ public static class HanhuaProgress
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
                 return new("log", null, 0, 0, trimmed, null, 0, null, 0, raw, false);
-            var type = ReadString(root, "type");
+            var type = ReadString(root, "type") ?? ReadString(root, "event");
             if (type is not "progress" and not "phase" and not "done" and not "error")
                 return new("log", null, 0, 0, trimmed, null, 0, null, 0, raw, false);
             return new(
@@ -75,23 +75,39 @@ public sealed class HanhuaProcessHost
         Action<string> onLog,
         CancellationToken cancellationToken)
     {
+        var start = CreateStartInfo(launch, redirect: true);
+        return await RunProcessAsync(start, onEvent, onLog, cancellationToken);
+    }
+
+    public static ProcessStartInfo CreateStartInfo(HanhuaLaunch launch, bool redirect = false)
+    {
         var start = new ProcessStartInfo
         {
             FileName = launch.FileName,
             WorkingDirectory = launch.WorkingDirectory,
             UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardOutput = redirect,
+            RedirectStandardError = redirect,
             CreateNoWindow = true,
-            StandardOutputEncoding = new UTF8Encoding(false),
-            StandardErrorEncoding = new UTF8Encoding(false),
         };
-        start.ArgumentList.Clear();
+        if (redirect)
+        {
+            start.StandardOutputEncoding = new UTF8Encoding(false);
+            start.StandardErrorEncoding = new UTF8Encoding(false);
+        }
+        // A blank project glossary must override any inherited process setting.
+        start.Environment.Remove(HanhuaCommand.GlossaryEnv);
         foreach (var argument in launch.Arguments)
             start.ArgumentList.Add(argument);
         foreach (var pair in launch.Environment)
             start.Environment[pair.Key] = pair.Value;
 
+        return start;
+    }
+
+    private static async Task<int> RunProcessAsync(ProcessStartInfo start, Action<HanhuaProgressEvent> onEvent,
+        Action<string> onLog, CancellationToken cancellationToken)
+    {
         using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         var stdoutDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stderrDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

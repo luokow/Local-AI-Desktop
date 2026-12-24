@@ -199,6 +199,7 @@
   <data name="MainPageChatInstructionPresetPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>指令预设</value></data>
   <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>对话</value></data>
   <data name="MainPageChatModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>对话  Ctrl+1</value></data>
+  <data name="MainPageChatModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>对话  Ctrl+1</value></data>
   <data name="MainPageChatRailLabel.Text" xml:space="preserve"><value>对话</value></data>
   <data name="MainPageChatSendKeyHint.Text" xml:space="preserve"><value>Enter 发送　　Shift+Enter 换行</value></data>
   <data name="MainPageChatTaskStatusSurface.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天状态区域</value></data>
@@ -217,8 +218,6 @@
   <data name="MainPageContinueButton.Content" xml:space="preserve"><value>继续</value></data>
   <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>继续生成</value></data>
   <data name="MainPageContinueButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>从上次中断处继续生成，或续写长文下一段</value></data>
-  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>复制整条回复</value></data>
-  <data name="MainPageCopyMessageButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>复制整条回复</value></data>
   <data name="MainPageDeleteChatInstructionPresetButton.Content" xml:space="preserve"><value>删除预设</value></data>
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>删除当前汉化任务</value></data>
   <data name="MainPageDeleteHanhuaSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>删除当前汉化任务。至少保留一个任务，运行中的任务须先取消。</value></data>
@@ -242,6 +241,7 @@
   <data name="MainPageSaveLatestReply.Text" xml:space="preserve"><value>另存最新回复…</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>游戏汉化</value></data>
   <data name="MainPageHanhuaModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>游戏汉化  Ctrl+3</value></data>
+  <data name="MainPageHanhuaModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>游戏汉化  Ctrl+3</value></data>
   <data name="MainPageHanhuaRailLabel.Text" xml:space="preserve"><value>游戏汉化</value></data>
   <data name="MainPageHanhuaSessionPicker.PlaceholderText" xml:space="preserve"><value>汉化任务</value></data>
   <data name="MainPageHanhuaSessionPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化任务列表</value></data>
@@ -286,8 +286,10 @@
   <data name="MainPageTextBlockUsedAsASystemInstructionFor.Text" xml:space="preserve"><value>每次发送都会作为系统指令使用。留空即可恢复普通对话。</value></data>
   <data name="MainPageTextModelSummaryText.Text" xml:space="preserve"><value>文本模型  加载档案</value></data>
   <data name="MainPageTranscriptList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>聊天记录</value></data>
+  <data name="MainPageTranscriptNavigationRail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>按提问浏览当前对话</value></data>
   <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频创作</value></data>
   <data name="MainPageVideoModeItem.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频创作  Ctrl+2</value></data>
+  <data name="MainPageVideoModeTooltipTarget.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>视频创作  Ctrl+2</value></data>
   <data name="MainPageVideoModelStatusText.Text" xml:space="preserve"><value>○ 视频模型未启动</value></data>
   <data name="MainPageVideoModelSummaryText.Text" xml:space="preserve"><value>视频模型  加载档案</value></data>
   <data name="MainPageVideoRailLabel.Text" xml:space="preserve"><value>视频创作</value></data>
@@ -432,7 +434,7 @@
   <data name="RuntimeSettingsPanelReasoningToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
   <data name="RuntimeSettingsPanelReasoningToggle.OnContent" xml:space="preserve"><value>开启</value></data>
   <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>思考模式</value></data>
-  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>控制模型服务的思考模式，修改后需重启模型</value></data>
+  <data name="RuntimeSettingsPanelReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>固定开启模型思考。开启后会关闭按问题自动思考，修改后需重启模型</value></data>
   <data name="RuntimeSettingsPanelReleaseTextModelButton.Content" xml:space="preserve"><value>释放模型</value></data>
   <data name="RuntimeSettingsPanelReleaseTextModelButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>释放文本模型</value></data>
   <data name="RuntimeSettingsPanelReleaseVideoModelButton.Content" xml:space="preserve"><value>释放模型</value></data>
@@ -565,6 +567,8 @@
   <data name="RuntimeSettingsPanelSettingsCardRandomSeed.Header" xml:space="preserve"><value>随机种子</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Description" xml:space="preserve"><value>修改后需重启模型。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReasoningMode.Header" xml:space="preserve"><value>思考模式</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAutoReasoning.Description" xml:space="preserve"><value>普通对话关闭思考，多步推理用低强度思考。开启时会关闭固定思考模式。</value></data>
+  <data name="RuntimeSettingsPanelSettingsCardAutoReasoning.Header" xml:space="preserve"><value>按问题自动思考</value></data>
   <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Description" xml:space="preserve"><value>置顶项目始终单独保留。自动保存。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardRecentItemCount.Header" xml:space="preserve"><value>最近项目数</value></data>
   <data name="RuntimeSettingsPanelSettingsCardReferenceImageSize.Header" xml:space="preserve"><value>参考图尺寸</value></data>
@@ -586,6 +590,10 @@
   <data name="RuntimeSettingsPanelSettingsCardScheduler.Header" xml:space="preserve"><value>调度器</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Description" xml:space="preserve"><value>约 ≥2000 字时拆成多段。默认关闭。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardSegmentLongFormWriting.Header" xml:space="preserve"><value>长文分段写作</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.OnContent" xml:space="preserve"><value>开启</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>按问题自动思考</value></data>
+  <data name="RuntimeSettingsPanelAutoReasoningToggle.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>只按本轮问题选择低强度思考或关闭思考。普通聊天、写作和翻译保持快速。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Description" xml:space="preserve"><value>当前档案实际启动所用的模型文件；绝对路径或相对项目根。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardServiceModelFilePath.Header" xml:space="preserve"><value>服务模型文件路径</value></data>
   <data name="RuntimeSettingsPanelSettingsCardStartupWaitSeconds.Header" xml:space="preserve"><value>启动等待（秒）</value></data>

@@ -93,6 +93,10 @@ internal static class NumberBoxEditDisplay
         var input = FindDescendant<TextBox>(box);
         if (input is null) return;
 
+        // NumberBox owns its internal TextBox template, which does not inherit
+        // the application's implicit TextBox style. Keep numeric fields on the
+        // same readable selection tint as every other editor.
+        input.SelectionHighlightColor = (SolidColorBrush)Application.Current.Resources["SelectionHighlightBrush"];
         input.TextChanged -= Input_TextChanged;
         input.TextChanged += Input_TextChanged;
         if (input.TextAlignment != TextAlignment.Left)

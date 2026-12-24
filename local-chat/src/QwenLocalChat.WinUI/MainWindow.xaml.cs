@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media.Animation;
 using System.Runtime.InteropServices;
 using QwenLocalChat.Core;
 using Windows.Graphics;
@@ -36,7 +37,6 @@ public sealed partial class MainWindow : Window
     private nint _largeIcon;
     private uint _iconDpi;
     private Windows.UI.Color _titleBarForeground = Windows.UI.Color.FromArgb(255, 0, 0, 0);
-    private Windows.UI.Color _titleBarBackground = Windows.UI.Color.FromArgb(255, 255, 255, 255);
     private Windows.UI.Color _titleBarAccent = Windows.UI.Color.FromArgb(255, 0, 0, 0);
     private int _nativeCaptionOverlayLayerCount;
 
@@ -104,16 +104,23 @@ public sealed partial class MainWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
         _appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(windowId);
+    }
+
+    internal void PrepareForActivation()
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         // MainPage retains the authoritative path-error surface. Window placement
         // is optional and must not make an invalid legacy workspace prevent that UI.
         try
         {
-            var paths = AppPaths.Discover();
+            var paths = App.Startup?.Paths ?? AppPaths.Discover();
             _windowPlacementStore = new WindowPlacementStore(Path.Combine(paths.LocalChatRoot, "data", "window-placement.json"));
+            AppearanceController.Initialize(paths.LocalChatRoot, App.Startup?.Appearance);
         }
         catch (Exception)
         {
-            _windowPlacementStore = null;
+            // The recovery page remains reachable even without a saved theme.
+            AppearanceTheme.Apply(AppearanceController.Current.Colors);
         }
         _appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         ApplyDpiIcons(hwnd);
@@ -123,7 +130,46 @@ public sealed partial class MainWindow : Window
 
         RootFrame.LayoutUpdated += InitializeTitleBarAfterLayout;
         RootFrame.Loaded += RootFrame_Loaded;
-        RootFrame.Navigate(typeof(MainPage));
+        RootFrame.Navigate(typeof(MainPage), null, new SuppressNavigationTransitionInfo());
+        RootFrame.UpdateLayout();
+    }
+
+    private const int DwmwaCloak = 13;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, in int value, int size);
+
+    // WinUI can expose a blank native client area between Activate and the
+    // compositor's first commit. Only defer presentation of our own window.
+    internal async Task ShowWorkspaceAsync()
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (DwmSetWindowAttribute(hwnd, DwmwaCloak, 1, sizeof(int)) < 0)
+        {
+            Activate();
+            return;
+        }
+        try
+        {
+            Activate();
+            var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(RootFrame);
+            await visual.Compositor.RequestCommitAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException or COMException)
+        {
+            System.Diagnostics.Trace.WriteLine(error);
+        }
+        finally
+        {
+            if (DwmSetWindowAttribute(hwnd, DwmwaCloak, 0, sizeof(int)) < 0)
+            {
+                // Retry through the normal window presentation path if the
+                // compositor changed during activation.
+                _appWindow.Hide();
+                DwmSetWindowAttribute(hwnd, DwmwaCloak, 0, sizeof(int));
+                Activate();
+            }
+        }
     }
 
     public WindowId AppWindowId => _appWindow.Id;
@@ -309,20 +355,19 @@ public sealed partial class MainWindow : Window
         ownedIcon = nint.Zero;
     }
 
-    internal void ApplyAppearanceTheme(ElementTheme theme, Windows.UI.Color foreground, Windows.UI.Color background, Windows.UI.Color accent)
+    internal void ApplyAppearanceTheme(ElementTheme theme, Windows.UI.Color foreground, Windows.UI.Color accent)
     {
         if (Content is FrameworkElement root && root.RequestedTheme != theme)
             root.RequestedTheme = theme;
 
         _titleBarForeground = foreground;
-        _titleBarBackground = background;
         _titleBarAccent = accent;
         ApplyTitleBarColors();
     }
 
     /// <summary>
-    /// Page-owned modal layers cannot cover the native caption buttons. Mirror the
-    /// shared XAML scrim onto the native pixels so every modal reads as one surface.
+    /// XAML provides the scrim under the caption. Only the native glyphs and
+    /// interactive states need to mirror its dimming.
     /// </summary>
     internal void SetNativeCaptionOverlayLayers(int layerCount)
     {
@@ -338,17 +383,20 @@ public sealed partial class MainWindow : Window
         Windows.UI.Color Tint(Windows.UI.Color color) =>
             _nativeCaptionOverlayLayerCount == 0 ? color : ApplyModalScrim(color);
 
-        titleBar.BackgroundColor = Tint(_titleBarBackground);
+        // Native caption updates can be presented before XAML commits a new
+        // palette. Let the extended client paint one continuous background in
+        // both activation states, including the first frame and modal layers.
+        titleBar.BackgroundColor = Colors.Transparent;
         titleBar.ForegroundColor = Tint(_titleBarForeground);
-        titleBar.ButtonBackgroundColor = Tint(_titleBarBackground);
+        titleBar.ButtonBackgroundColor = Colors.Transparent;
         titleBar.ButtonForegroundColor = Tint(_titleBarForeground);
         titleBar.ButtonHoverBackgroundColor = Tint(_titleBarAccent);
         titleBar.ButtonHoverForegroundColor = Tint(AppearanceTheme.Color("PrimaryActionTextBrush"));
-        titleBar.InactiveBackgroundColor = Tint(_titleBarBackground);
+        titleBar.InactiveBackgroundColor = Colors.Transparent;
         titleBar.InactiveForegroundColor = Tint(_titleBarForeground);
         titleBar.ButtonPressedBackgroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(_titleBarAccent) : null;
         titleBar.ButtonPressedForegroundColor = _nativeCaptionOverlayLayerCount > 0 ? Tint(AppearanceTheme.Color("PrimaryActionTextBrush")) : null;
-        titleBar.ButtonInactiveBackgroundColor = Tint(_titleBarBackground);
+        titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
         titleBar.ButtonInactiveForegroundColor = Tint(_titleBarForeground);
     }
 

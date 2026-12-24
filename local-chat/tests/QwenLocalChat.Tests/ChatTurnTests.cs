@@ -1,0 +1,65 @@
+using System.Text.Json;
+using QwenLocalChat.Core;
+
+internal static class ChatTurnTests
+{
+    public static void RequestMode()
+    {
+        var original = ChatGenerationOptions.FromSettings(LocalChatSettings.SafeDefaults,
+            "local", 2048, enableThinking: true, thinkingTokens: 512);
+        // Deserializing a requested low-effort turn must survive both HTTP request paths.
+        var json = JsonSerializer.SerializeToNode(original)!;
+        json["ReasoningEffort"] = "low";
+        var low = json.Deserialize<ChatGenerationOptions>()!;
+        foreach (var streaming in new[] { true, false })
+        {
+            var body = JsonSerializer.SerializeToElement((low with { Stream = streaming }).ToRequestBody([]));
+            var template = body.GetProperty("chat_template_kwargs");
+            Check(template.GetProperty("enable_thinking").GetBoolean() &&
+                  template.TryGetProperty("reasoning_effort", out var effort) && effort.GetString() == "low",
+                  "low needs both template overrides on a reasoning-off server");
+            Check(!body.TryGetProperty("reasoning_effort", out _), "top-level effort conflicts with server defaults");
+            Check(body.GetProperty("reasoning_budget_tokens").GetInt32() == 512, "preserve the context budget");
+        }
+
+        var manual = JsonSerializer.SerializeToElement(original.ToRequestBody([]));
+        Check(!manual.GetProperty("chat_template_kwargs").TryGetProperty("reasoning_effort", out _),
+            "manual mode keeps the template default");
+    }
+
+    public static void Review()
+    {
+        var rule = ChatOutputContract.Parse("总字数不超过10字。")!;
+        var draft = new ChatCompletionResult("一二三四五六七八九十多。", "stop", 15, 16);
+        var corrected = draft with { Content = "一二三。" };
+        var calls = 0;
+        var next = corrected;
+        Task<ChatCompletionResult> Retry(string hint, CancellationToken token)
+        {
+            calls++;
+            Check(hint.Contains("10"), "tell the model which constraint failed");
+            return Task.FromResult(next);
+        }
+        ChatOutputReview Run(ChatCompletionResult input)
+            => ChatOutputReview.CheckAsync(rule, input, Retry, default).GetAwaiter().GetResult();
+        Check(Run(corrected).Result == corrected && calls == 0, "valid response needs no extra call");
+        Check(Run(draft).Result == corrected && calls == 1, "a corrected draft may replace the failed one");
+        next = draft with { Content = draft.Content + "再多。" };
+        var failed = Run(draft);
+        Check(failed.Result == draft && failed.Warning is not null && calls == 2,
+            "an invalid rewrite keeps the original and warns without a third attempt");
+        foreach (var reason in new[] { "cancelled", "length" })
+        {
+            var partial = draft with { FinishReason = reason };
+            Check(Run(partial).Result == partial && calls == 2, "partial answers must remain resumable");
+        }
+        var offline = ChatOutputReview.CheckAsync(rule, draft, (_, _) => throw new HttpRequestException(), default)
+            .GetAwaiter().GetResult();
+        Check(offline.Warning is not null && offline.Result == draft, "an unavailable service cannot discard the draft");
+    }
+
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException(message);
+    }
+}

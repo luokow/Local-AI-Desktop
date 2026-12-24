@@ -114,14 +114,14 @@ public static class HanhuaProgressStatus
     public static string EmptyHint(HanhuaKind kind)
         => kind == HanhuaKind.Image
             ? "选择一张图片或整个图片目录，自动完成抽字、填字和嵌字。"
-            : "选择 RPG Maker 或 Unity 游戏目录，开始后自动处理。";
+            : "选择 RPG Maker、Unity 或受支持的 Electron 游戏目录，开始后自动处理。";
 
     public static string ComposerHint(HanhuaKind kind, HanhuaEngine engine = HanhuaEngine.LocalQwen)
         => kind == HanhuaKind.Image
             ? "自动三步：抽字 → 填字 → 嵌字。完成后可点补翻译，只补未译句子和缺页。"
             : engine == HanhuaEngine.Aliyun
-                ? "Unity 先预译，启动汉化版后自动补译新句。使用云端翻译。RPG Maker 会生成汉化副本。"
-                : "Unity 先预译，启动汉化版后自动补译新句。本机模型会自动启动。RPG Maker 会生成汉化副本。";
+                ? "Unity 先预译，启动汉化版后自动补译新句。使用云端翻译。RPG Maker 会生成汉化副本；Electron 游戏会先检查已有简中。"
+                : "Unity 先预译，启动汉化版后自动补译新句。本机模型会自动启动。RPG Maker 会生成汉化副本；Electron 游戏会先检查已有简中。";
 
     public static string DuplicateStartPrompt
         => "这个目录已经汉化过。接着上次只补未译对白和缺页；全新会整本重抽。";
@@ -163,6 +163,13 @@ public static class HanhuaProgressStatus
     private static string FormatLiveDetail(HanhuaJob job, TimeSpan elapsed, TimeSpan? totalRemaining)
     {
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+        if (job is { Kind: HanhuaKind.Game, Phase: HanhuaPhase.Translate, Message: { } message }
+            && message.StartsWith("已处理 ", StringComparison.Ordinal)
+            && message.Contains("，有效 ", StringComparison.Ordinal) && message.Contains("，待复核 ", StringComparison.Ordinal))
+        {
+            // Keep the measured batch estimate separate from an estimate for the entire job.
+            return $"{message.Replace("预计剩余", "翻译预计剩余")}  已用时 {elapsed.ToString(@"hh\:mm\:ss")}";
+        }
         var parts = new List<string>();
         if (job.Total > 0)
             parts.Add($"{Math.Clamp(job.Done, 0, job.Total)}/{job.Total} {UnitLabel(job.Phase)}");

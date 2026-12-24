@@ -15,7 +15,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     private bool _isEditing;
     private ImageSource? _brandIconSource;
 
-    public TranscriptEntry(string label, string text, Brush labelBrush, double labelFontSize, bool canCopy, bool isStreaming = false)
+    public TranscriptEntry(string label, string text, Brush labelBrush, double labelFontSize, bool isStreaming = false)
     {
         Label = label;
         _text = text;
@@ -23,7 +23,6 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         _isStreaming = isStreaming;
         LabelBrush = labelBrush;
         LabelFontSize = labelFontSize;
-        CopyVisibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
         CanEdit = TranscriptPresentationPolicy.CanEdit(label);
     }
 
@@ -57,7 +56,16 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         : (Brush)Application.Current.Resources["TransparentBrush"];
     public Thickness MessagePadding => CanEdit ? new Thickness(16, 9, 16, 11) : new Thickness(0);
     public CornerRadius MessageCornerRadius => CanEdit ? new CornerRadius(12) : new CornerRadius(0);
-    public Visibility CopyVisibility { get; }
+    public bool IsAssistant => TranscriptPresentationPolicy.IsAssistant(Label);
+    public Visibility AssistantVisibility => IsAssistant ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility CopyVisibility => !_isEditing && TranscriptPresentationPolicy.CanCopy(Label)
+        ? Visibility.Visible : Visibility.Collapsed;
+    public string CopyLabel => IsAssistant
+        ? UiLanguage.Pick("复制回复", "Copy response") : UiLanguage.Pick("复制提问", "Copy message");
+    public string CopyAutomationId => IsAssistant ? "AssistantMessageCopyAction" : "UserMessageCopyAction";
+    public Visibility ReadVisibility => IsAssistant && !_isEditing ? Visibility.Visible : Visibility.Collapsed;
+    public string ReadLabel => UiLanguage.Pick("展开阅读", "Read full response");
+    public string ReadAutomationLabel => UiLanguage.Pick("阅读完整回复", "Read full response");
     public bool CanEdit { get; }
     public bool IsEditing => _isEditing;
     public Visibility EditVisibility
@@ -124,6 +132,8 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
 
     private void NotifyEditState()
     {
+        OnPropertyChanged(nameof(CopyVisibility));
+        OnPropertyChanged(nameof(ReadVisibility));
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(EditVisibility));
         OnPropertyChanged(nameof(EditingVisibility));

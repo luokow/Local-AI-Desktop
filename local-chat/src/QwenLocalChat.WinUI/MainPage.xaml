@@ -16,6 +16,20 @@
             <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="0" />
         </Style>
+        <Style x:Key="TranscriptQuestionNavigatorButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            <Setter Property="UseSystemFocusVisuals" Value="True" />
+            <Setter Property="Template" Value="{StaticResource StableButtonTemplate}" />
+        </Style>
         <Style x:Key="WorkspaceSessionPickerStyle" TargetType="ComboBox">
             <Setter Property="FontFamily" Value="{StaticResource ProductInterfaceFontFamily}" />
             <Setter Property="local:ReadingTypography.InterfaceSize" Value="16" />
@@ -26,6 +40,7 @@
             <Setter Property="Padding" Value="12,6,0,6" />
         </Style>
         <Style x:Key="RailModeStyle" TargetType="ListViewItem">
+            <Setter Property="MinWidth" Value="0" />
             <Setter Property="Foreground" Value="{StaticResource RailTextBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="MinHeight" Value="40"/>
@@ -84,12 +99,6 @@
         </DataTemplate>
     </Page.Resources>
 
-    <Page.KeyboardAccelerators>
-        <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="WorkspaceShortcut_Invoked" />
-        <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="WorkspaceShortcut_Invoked" />
-        <KeyboardAccelerator Key="Number3" Modifiers="Control" Invoked="WorkspaceShortcut_Invoked" />
-    </Page.KeyboardAccelerators>
-
     <Grid Background="{StaticResource WindowBackgroundBrush}">
         <Grid.Resources>
             <ResourceDictionary>
@@ -147,23 +156,32 @@
                 </Button>
                 <StackPanel Grid.Row="2" Margin="0,24,0,0" Spacing="8">
                     <TextBlock x:Uid="MainPageRailGroupLabel" x:Name="RailGroupLabel" Text="工作空间" Style="{StaticResource RailSectionStyle}"/>
-                    <ListView x:Name="ModeSelector" AutomationProperties.AutomationId="ModeSelector" SelectionChanged="ModeSelector_SelectionChanged" SelectionMode="Single" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                    <ListView x:Name="ModeSelector" AutomationProperties.AutomationId="ModeSelector" SelectionChanged="ModeSelector_SelectionChanged" SelectionMode="Single" ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                         <ListViewItem x:Uid="MainPageChatModeItem" x:Name="ChatModeItem" AutomationProperties.AutomationId="ChatModeItem" AutomationProperties.Name="对话" AutomationProperties.AcceleratorKey="Ctrl+1" ToolTipService.ToolTip="对话  Ctrl+1" Style="{StaticResource RailModeStyle}">
-                            <Grid ColumnSpacing="12">
+                            <ListViewItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="WorkspaceShortcut_Invoked" />
+                            </ListViewItem.KeyboardAccelerators>
+                            <Grid x:Uid="MainPageChatModeTooltipTarget" x:Name="ChatModeTooltipTarget" Background="Transparent" ColumnSpacing="12" ToolTipService.ToolTip="对话  Ctrl+1">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE8BD;" FontSize="16"/>
                                 <TextBlock x:Uid="MainPageChatRailLabel" x:Name="ChatRailLabel" Grid.Column="1" Text="对话" local:ReadingTypography.InterfaceSize="14" VerticalAlignment="Center"/>
                             </Grid>
                         </ListViewItem>
                         <ListViewItem x:Uid="MainPageVideoModeItem" x:Name="VideoModeItem" AutomationProperties.AutomationId="VideoModeItem" AutomationProperties.Name="视频创作" AutomationProperties.AcceleratorKey="Ctrl+2" ToolTipService.ToolTip="视频创作  Ctrl+2" Style="{StaticResource RailModeStyle}">
-                            <Grid ColumnSpacing="12">
+                            <ListViewItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="WorkspaceShortcut_Invoked" />
+                            </ListViewItem.KeyboardAccelerators>
+                            <Grid x:Uid="MainPageVideoModeTooltipTarget" x:Name="VideoModeTooltipTarget" Background="Transparent" ColumnSpacing="12" ToolTipService.ToolTip="视频创作  Ctrl+2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE714;" FontSize="16"/>
                                 <TextBlock x:Uid="MainPageVideoRailLabel" x:Name="VideoRailLabel" Grid.Column="1" Text="视频创作" local:ReadingTypography.InterfaceSize="14" VerticalAlignment="Center"/>
                             </Grid>
                         </ListViewItem>
                         <ListViewItem x:Uid="MainPageHanhuaModeItem" x:Name="HanhuaModeItem" AutomationProperties.AutomationId="HanhuaModeItem" AutomationProperties.Name="游戏汉化" AutomationProperties.AcceleratorKey="Ctrl+3" ToolTipService.ToolTip="游戏汉化  Ctrl+3" Style="{StaticResource RailModeStyle}">
-                            <Grid ColumnSpacing="12">
+                            <ListViewItem.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="Number3" Modifiers="Control" Invoked="WorkspaceShortcut_Invoked" />
+                            </ListViewItem.KeyboardAccelerators>
+                            <Grid x:Uid="MainPageHanhuaModeTooltipTarget" x:Name="HanhuaModeTooltipTarget" Background="Transparent" ColumnSpacing="12" ToolTipService.ToolTip="游戏汉化  Ctrl+3">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE8C1;" FontSize="16"/>
                                 <TextBlock x:Uid="MainPageHanhuaRailLabel" x:Name="HanhuaRailLabel" Grid.Column="1" Text="游戏汉化" local:ReadingTypography.InterfaceSize="14" VerticalAlignment="Center"/>
@@ -286,12 +304,12 @@
                 </local:WorkspaceSurface>
                 <local:WorkspaceSurface x:Uid="MainPageChatTranscriptHost" x:Name="ChatTranscriptHost" Grid.Row="1" HorizontalAlignment="Stretch" Style="{StaticResource WorkspaceSurfaceBaseStyle}"
                         AutomationProperties.AutomationId="TranscriptShell" AutomationProperties.Name="聊天主内容区域">
-                    <Grid>
+                    <Grid Background="Transparent">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition x:Name="ChatTranscriptReadingColumn" Width="*" MaxWidth="{StaticResource ChatReadingColumnWidth}" />
                             </Grid.ColumnDefinitions>
-                            <ListView x:Uid="MainPageTranscriptList" x:Name="TranscriptList" AutomationProperties.AutomationId="TranscriptList" AutomationProperties.Name="聊天记录" ItemsSource="{x:Bind TranscriptItems, Mode=OneWay}" SelectionMode="None" IsItemClickEnabled="False" IsTabStop="False" Padding="19,6,19,0" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView x:Uid="MainPageTranscriptList" x:Name="TranscriptList" AutomationProperties.AutomationId="TranscriptList" AutomationProperties.Name="聊天记录" ItemsSource="{x:Bind TranscriptItems, Mode=OneWay}" SelectionMode="None" IsItemClickEnabled="False" IsTabStop="False" Padding="0,6,52,0" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" Loaded="TranscriptList_Loaded" SizeChanged="TranscriptActionGeometry_SizeChanged">
                                 <ListView.ItemContainerStyle>
                                     <Style TargetType="ListViewItem">
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -303,24 +321,35 @@
                                 </ListView.ItemContainerStyle>
                                 <ListView.ItemTemplate>
                                     <DataTemplate x:DataType="local:TranscriptEntry">
-                                        <Border Margin="{Binding MessageSpacing, Source={StaticResource ReadingTypeScale}, Mode=OneWay}">
-                                            <Border Background="{x:Bind MessageSurfaceBrush}" CornerRadius="{x:Bind MessageCornerRadius}" Padding="{x:Bind MessagePadding}">
+                                        <Grid Margin="{Binding MessageSpacing, Source={StaticResource ReadingTypeScale}, Mode=OneWay}"
+                                                Background="Transparent">
+                                            <Border x:Name="TranscriptEntryMessageSurface" Background="{x:Bind MessageSurfaceBrush}" CornerRadius="{x:Bind MessageCornerRadius}" Padding="{x:Bind MessagePadding}">
                                                 <StackPanel Spacing="8">
                                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <Border Visibility="{x:Bind CopyVisibility}" Width="24" Height="24" CornerRadius="7"
+                                                        <Border Visibility="{x:Bind AssistantVisibility}" Width="24" Height="24" CornerRadius="7"
                                                                 VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                                             <Image Source="{x:Bind BrandIconSource, Mode=OneWay}" Stretch="Uniform" />
                                                         </Border>
                                                         <TextBlock Text="{x:Bind Label}" Foreground="{x:Bind LabelBrush}" Style="{StaticResource RoleLabelTextStyle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                        <Button x:Uid="MainPageCopyMessageButton" Visibility="{x:Bind CopyVisibility}" AutomationProperties.AutomationId="CopyMessageButton" AutomationProperties.Name="复制整条回复" Tag="{x:Bind Text}" Click="CopyMessageButton_Click" Style="{StaticResource CopyMessageButtonStyle}" ToolTipService.ToolTip="复制整条回复">
-                                                            <FontIcon Glyph="&#xE8C8;" FontSize="11" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind StreamingVisibility, Mode=OneWay}" Style="{StaticResource BodyTextStyle}" FontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" LineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                                    <local:MarkdownPresenter ParagraphLineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" WrapCode="{Binding WrapCode, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" BodyFontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind FormattedVisibility, Mode=OneWay}" />
+                                                    <StackPanel x:Name="TranscriptEntryFooterActions" Orientation="Horizontal" Spacing="2" Visibility="{x:Bind CopyVisibility, Mode=OneWay}">
+                                                        <local:MessageCopyButton Style="{StaticResource CopyMessageButtonStyle}" IconGlyph="&#xE8C8;" IconOnly="True"
+                                                            AutomationLabel="{x:Bind CopyLabel}"
+                                                            AutomationProperties.AutomationId="{x:Bind CopyAutomationId}" AsPlainText="{x:Bind IsAssistant}"
+                                                            CopyText="{x:Bind Text, Mode=OneWay}" />
+                                                        <Button Visibility="{x:Bind ReadVisibility, Mode=OneWay}" Tag="{x:Bind}"
+                                                            AutomationProperties.AutomationId="AssistantMessageReadAction"
+                                                            AutomationProperties.Name="{x:Bind ReadAutomationLabel}"
+                                                            Click="OpenAssistantReplyButton_Click" Style="{StaticResource CopyMessageButtonStyle}"
+                                                            ToolTipService.ToolTip="{x:Bind ReadLabel}">
+                                                            <FontIcon Glyph="&#xE8A7;" FontSize="14" />
                                                         </Button>
                                                         <Button x:Uid="MainPageEditUserMessageButton" Visibility="{x:Bind EditVisibility, Mode=OneWay}" AutomationProperties.AutomationId="EditUserMessageButton" AutomationProperties.Name="编辑并重新生成" Tag="{x:Bind}" Click="EditUserMessageButton_Click" Style="{StaticResource CopyMessageButtonStyle}" ToolTipService.ToolTip="编辑这条提问并重新生成">
                                                             <FontIcon Glyph="&#xE70F;" FontSize="11" />
                                                         </Button>
                                                     </StackPanel>
-                                                    <TextBlock Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind StreamingVisibility, Mode=OneWay}" Style="{StaticResource BodyTextStyle}" FontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" LineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                                                    <local:MarkdownPresenter ParagraphLineHeight="{Binding BodyLineHeight, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" WrapCode="{Binding WrapCode, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" BodyFontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Text="{x:Bind Text, Mode=OneWay}" Visibility="{x:Bind FormattedVisibility, Mode=OneWay}" />
                                                     <StackPanel Visibility="{x:Bind EditingVisibility, Mode=OneWay}" Spacing="8">
                                                     <TextBox x:Uid="MainPageEditUserMessageInput" FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}" Text="{x:Bind EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Style="{StaticResource ComposerInputTextBoxStyle}" AutomationProperties.AutomationId="EditUserMessageInput" AutomationProperties.Name="编辑提问" />
                                                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
@@ -331,10 +360,57 @@
                                                     </StackPanel>
                                                 </StackPanel>
                                             </Border>
-                                        </Border>
+                                            <Border x:Name="TranscriptJumpHighlight" Background="{StaticResource AccentBrush}"
+                                                    CornerRadius="{x:Bind MessageCornerRadius}" Opacity="0"
+                                                    IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                        </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
+                            <Grid x:Name="TranscriptNavigationRail" x:Uid="MainPageTranscriptNavigationRail" Grid.Row="0"
+                                        Width="32" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Margin="0,3,18,3" MaxHeight="256" RowSpacing="4" Visibility="Collapsed"
+                                        AutomationProperties.AutomationId="TranscriptQuestionNavigator"
+                                        AutomationProperties.Name="按提问浏览当前对话">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Button x:Name="GoToConversationStartButton" Height="20" HorizontalAlignment="Center"
+                                        AutomationProperties.AutomationId="TranscriptGoToConversationStart"
+                                        Click="GoToConversationStartButton_Click"
+                                        Style="{StaticResource TranscriptQuestionNavigatorButtonStyle}">
+                                    <FontIcon Glyph="&#xE74A;" FontSize="12" />
+                                </Button>
+                                <ScrollViewer x:Name="TranscriptQuestionScroller" Grid.Row="1" VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Hidden"
+                                              HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                              IsTabStop="False">
+                                    <StackPanel x:Name="TranscriptQuestionNavigator" />
+                                </ScrollViewer>
+                                <Button x:Name="GoToLatestTranscriptButton" Grid.Row="2" Height="20" HorizontalAlignment="Center"
+                                        AutomationProperties.AutomationId="GoToLatestTranscriptButton"
+                                        Click="GoToLatestTranscriptButton_Click"
+                                        Style="{StaticResource TranscriptQuestionNavigatorButtonStyle}">
+                                    <FontIcon Glyph="&#xE74B;" FontSize="12" />
+                                </Button>
+                                <!-- Fixed slots preserve the jump controls' position. -->
+                                <StackPanel x:Name="TranscriptRailActions" Grid.Row="3" Spacing="4" Margin="0,4,0,0">
+                                    <Border Width="32" Height="32" Background="Transparent">
+                                        <local:MessageCopyButton x:Name="TranscriptHoveredMessageCopyButton" HorizontalAlignment="Center"
+                                            Visibility="Collapsed" Style="{StaticResource CopyMessageButtonStyle}"
+                                            IconGlyph="&#xE8C8;" IconOnly="True"
+                                            AutomationProperties.AutomationId="TranscriptVisibleMessageCopyAction" />
+                                    </Border>
+                                    <Border Width="32" Height="32" Background="Transparent">
+                                        <local:MessageCopyButton x:Name="TranscriptVisibleCodeCopyButton" HorizontalAlignment="Center"
+                                            Visibility="Collapsed" Style="{StaticResource CopyMessageButtonStyle}"
+                                            IconGlyph="&#xE943;" IconOnly="True"
+                                            AutomationProperties.AutomationId="TranscriptVisibleCodeCopyAction" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                         <local:WorkspaceIntroduction x:Name="ChatIntroduction" AutomationProperties.AutomationId="ChatEmptyState" />
                     </Grid>
@@ -492,11 +568,11 @@
             </local:WorkspaceSurface>
 
             <Grid x:Name="VideoModeHost" Grid.Row="1" Grid.RowSpan="4" Visibility="Collapsed" Background="Transparent">
-                <local:VideoGenerationPanel x:Name="VideoPanel" />
+                <local:VideoGenerationPanel x:Name="VideoPanel" x:Load="False" />
             </Grid>
 
             <Grid x:Name="HanhuaModeHost" Grid.Row="1" Grid.RowSpan="4" Visibility="Collapsed" Background="Transparent">
-                <local:HanhuaPanel x:Name="HanhuaPanel" />
+                <local:HanhuaPanel x:Name="HanhuaPanel" x:Load="False" />
             </Grid>
         </Grid>
 
@@ -508,7 +584,7 @@
             Opacity="0" />
 
         <Grid x:Name="ExpandedEditorOverlay" Grid.ColumnSpan="2" Grid.RowSpan="4" Visibility="Collapsed" Background="{StaticResource ModalScrimBrush}" IsHitTestVisible="False">
-            <Border Height="520" MaxWidth="720" MaxHeight="560" Margin="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" Padding="20,18" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="16">
+            <Border x:Name="ExpandedEditorContent" x:Load="False" Height="520" MaxWidth="720" MaxHeight="560" Margin="28" HorizontalAlignment="Stretch" VerticalAlignment="Center" Padding="20,18" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="16">
                 <Grid RowSpacing="14">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                     <StackPanel Spacing="4">

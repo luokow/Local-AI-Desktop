@@ -646,6 +646,12 @@ def translation_ok(src: str, dst: str) -> bool:
     value = "" if dst is None else str(dst)
     if not value.strip():
         return False
+    if re.search(r"""["']index["']\s*:\s*\d+\s*,\s*["']context["']\s*:""", value):
+        return False
+    # A mismatched chat template can leak control sentinels into otherwise
+    # plausible Chinese. They are never game text and must remain retryable.
+    if re.search(r"<\|[^|<>]{1,80}\|>|\[/?INST\]|<\|(?:assistant|user|system)\|>", value, re.I):
+        return False
     source = str(src or "")
     if has_ocr_digit_artifact(value):
         return False
@@ -965,10 +971,57 @@ def is_galtransl_model(model: str) -> bool:
     return "galtransl" in name or "sakura" in name
 
 
+def game_source_prompt(template: str, source_language: str) -> str:
+    language = {"Japanese": "日文", "English": "英文", "Korean": "韩文", "auto": "原文"}[source_language]
+    return template.replace("日文", language)
+
+
+def translation_context_text(contexts: list[Any] | None) -> str:
+    """Render bounded, per-row context as advisory data for a local LLM.
+
+    The source array and its fixed response schema stay authoritative. Context is
+    intentionally omitted for Qwen-MT, whose public request contract only accepts
+    source text and terminology.
+    """
+    if not contexts or not any(item is not None for item in contexts):
+        return ""
+    rows: list[dict[str, Any]] = []
+    for index, value in enumerate(contexts, 1):
+        if value is None:
+            continue
+        try:
+            encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError):
+            encoded = json.dumps(str(value), ensure_ascii=False)
+        rows.append({"index": index, "context": encoded[:800]})
+    if not rows:
+        return ""
+    return "\n翻译参考，仅用于理解本条，绝不能增添到译文：\n" + json.dumps(
+        rows, ensure_ascii=False, separators=(",", ":")
+    )[:4000] + "\n"
+
+
+def _sakura_glossary(glossary: str) -> str:
+    """Render the editor's two accepted separators and prefer the last explicit entry."""
+    lines: dict[tuple[str, str], str] = {}
+    for raw in glossary.splitlines():
+        row = raw.strip()
+        if not row:
+            continue
+        if row.startswith("#") or ("->" not in row and "=" not in row):
+            lines["note", row] = row
+            continue
+        left, right = (piece.strip() for piece in row.split("->" if "->" in row else "=", 1))
+        if left and right:
+            lines["term", left] = f"{left}->{right}"
+    return "\n".join(lines.values())
+
+
 def galtransl_user_content(
-    texts: list[str], glossary: str = "", *, leftover: bool = False
+    texts: list[str], glossary: str = "", *, leftover: bool = False,
+    source_language: str = "Japanese", contexts: list[Any] | None = None,
 ) -> str:
-    gloss = str(glossary or "").strip() or "（空）"
+    gloss = _sakura_glossary(str(glossary or "")) or "（空）"
     lead = (
         "根据以上术语表的对应关系和备注，将下面的文本从日文翻译成简体中文。"
         "这是一句短对白，只译这一句，不要扩写成段落或把邻句绑进来：\n"
@@ -979,7 +1032,9 @@ def galtransl_user_content(
         "参考以下术语表（可为空，格式为src->dst #备注）：\n"
         + gloss
         + "\n"
-        + lead
+        # Sakura treats every line following the instruction as a source line.
+        + translation_context_text(contexts)
+        + game_source_prompt(lead, source_language)
         + "\n".join(str(item) for item in texts)
     )
 
@@ -1088,14 +1143,16 @@ def mt_payload(model: str, texts: list[str], *, terms: list[dict[str, str]] | No
     }
 
 
-def chat_user_content(texts: list[str], *, system: str = GAME_SYSTEM) -> str:
+def chat_user_content(
+    texts: list[str], *, system: str = GAME_SYSTEM, contexts: list[Any] | None = None,
+) -> str:
     spoken = "漫画对白" in str(system or "")
     lead = (
         "把下面日文对白译成角色会说出口的简体中文，不要逐字对应。只返回 JSON 字符串数组，禁止多余文字：\n"
         if spoken
         else "将以下文本数组逐条翻译成简体中文，只返回 JSON 字符串数组，禁止多余文字：\n"
     )
-    return lead + GUARD + "\n" + json.dumps(texts, ensure_ascii=False)
+    return lead + GUARD + translation_context_text(contexts) + "\n" + json.dumps(texts, ensure_ascii=False)
 
 
 def translation_json_schema(count: int) -> dict[str, Any]:
@@ -1117,16 +1174,19 @@ def chat_payload(
     max_tokens: int = 2048,
     glossary: str = "",
     leftover: bool = False,
+    source_language: str = "Japanese",
+    contexts: list[Any] | None = None,
 ) -> dict[str, Any]:
     if is_galtransl_model(model):
         return {
             "model": model,
             "messages": [
-                {"role": "system", "content": GALTRANSL_SYSTEM},
+                {"role": "system", "content": game_source_prompt(GALTRANSL_SYSTEM, source_language)},
                 {
                     "role": "user",
                     "content": galtransl_user_content(
-                        texts, glossary, leftover=leftover
+                        texts, glossary, leftover=leftover, source_language=source_language,
+                        contexts=contexts,
                     ),
                 },
             ],
@@ -1140,7 +1200,7 @@ def chat_payload(
         "model": model,
         "messages": [
             {"role": "system", "content": merge_glossaries(system, "术语表：\n" + glossary if glossary else "")},
-            {"role": "user", "content": chat_user_content(texts, system=system)},
+            {"role": "user", "content": chat_user_content(texts, system=system, contexts=contexts)},
         ],
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -1324,10 +1384,13 @@ def translate_chat(
     timeout: int = TIMEOUT,
     glossary: str = "",
     leftover: bool = False,
+    source_language: str = "Japanese",
+    contexts: list[Any] | None = None,
 ) -> list[str]:
     protected, helds = protect_batch(texts)
     payload = chat_payload(
-        model, protected, system, glossary=glossary, leftover=leftover
+        model, protected, system, glossary=glossary, leftover=leftover,
+        source_language=source_language, contexts=contexts,
     )
     data = post_chat(url, payload, key, timeout=timeout)
     raw = message_text(data)
@@ -1336,7 +1399,43 @@ def translate_chat(
         if is_galtransl_model(model)
         else parse_reply(raw, len(texts))
     )
-    return restore_batch(parsed, helds)
+    results = restore_batch(parsed, helds)
+    task = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
+    if not (task and glossary and is_galtransl_model(model)
+            and system in (GALTRANSL_SYSTEM, game_source_prompt(GAME_SYSTEM, source_language))):
+        return results
+    # Only user-specified Japanese names are mandatory. Inferred dictionary
+    # hints can include context-sensitive common words. Never rewrite an old
+    # dictionary entry or replace an ambiguous Chinese substring after the fact.
+    explicit = {t["source"]: t["target"].split("#", 1)[0].strip()
+                for t in glossary_terms(task) if re.fullmatch(r"[ァ-ヴー・]{2,}", t["source"])}
+    if not explicit:
+        return results
+    pattern = re.compile(r"(?<![ァ-ヴー])(?:" + "|".join(map(re.escape, sorted(explicit, key=len, reverse=True))) + r")(?![ァ-ヴー])")
+    for i, result in enumerate(results):
+        required = [explicit[m.group()] for m in pattern.finditer(protected[i]) if explicit[m.group()]]
+        if not required or not result or all(name in result for name in required):
+            continue
+        held = list(helds[i])
+
+        def mask(match: re.Match[str]) -> str:
+            if not explicit[match.group()]:
+                return match.group()
+            held.append(explicit[match.group()])
+            return f"@@RPG{len(held) - 1}@@"
+
+        masked = pattern.sub(mask, protected[i])
+        retry = chat_payload(model, [masked], system, glossary=glossary, source_language=source_language,
+                             temperature=0, contexts=[contexts[i]] if contexts and i < len(contexts) else None)
+        try:
+            reply = post_chat(url, retry, key, timeout=timeout)
+            candidate = parse_galtransl_reply(message_text(reply), 1)[0]
+            fixed = _restore_codes(candidate, held)
+            results[i] = fixed if (all(name in fixed for name in required)
+                                    and "@@RPG" not in fixed and translation_ok(texts[i], fixed)) else ""
+        except (OSError, RuntimeError, ValueError, TypeError):
+            results[i] = ""
+    return results
 
 
 def translate_texts(

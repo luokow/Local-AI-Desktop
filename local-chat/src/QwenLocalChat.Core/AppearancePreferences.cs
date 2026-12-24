@@ -67,8 +67,31 @@ public static class AppearanceCatalog
     private static readonly (AppearanceColors Colors, string IconId)[] LegacyPaletteIcons =
     [
         (new("#603C36", "#FCF4E9", "#A54F3B"), "apricot"),
-        (new("#191414", "#242424", "#1ED760"), "tempo")
+        (new("#191414", "#242424", "#1ED760"), "tempo"),
+        (new("#4B284E", "#F6EFF7", "#A73E70"), "apricot"),
+        (new("#17162C", "#211D38", "#F2B35D"), "tempo")
     ];
+
+    // Apricot and Tempo remain artwork and mark IDs so an older independent
+    // choice can keep rendering. They are no longer palette presets.
+    private static readonly AppearanceArtwork[] LegacyArtworks =
+    [
+        new("apricot", "紫藤花窗（旧版）", "ConversationApricot.png"),
+        new("tempo", "靛彩唱片（旧版）", "ConversationTempo.png")
+    ];
+
+    private static readonly AppearanceArtwork[] LegacyBrandIcons =
+    [
+        new("apricot", "杏庭标识（旧版）", "BrandApricot.png"),
+        new("tempo", "律动标识（旧版）", "BrandTempo.png")
+    ];
+
+    private static readonly IReadOnlyDictionary<string, string> LegacyPresetReplacements =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["apricot"] = "lemon",
+            ["tempo"] = "gilt"
+        };
 
     public static IReadOnlyList<AppearancePreset> Presets { get; } =
     [
@@ -76,25 +99,30 @@ public static class AppearanceCatalog
             "山岚版画", "ConversationLandscape.png", "BrandPine.png"),
         new("coast", "海风", "海蓝与冰白", new("#183954", "#F2F7FA", "#27648B"),
             "海湾剪纸", "ConversationCoast.png", "BrandCoast.png"),
-        new("apricot", "杏庭", "桑葚紫、藤紫与莓果", new("#4B284E", "#F6EFF7", "#A73E70"),
-            "紫藤花窗", "ConversationApricot.png", "BrandApricot.png"),
+        new("lemon", "柠夏", "明黄、香草白与深褐", new("#F3BD30", "#FFFBEC", "#694309"),
+            "柠檬版画", "ConversationLemon.png", "BrandLemon.png"),
         new("orbit", "星夜", "靛蓝与月紫", new("#16192B", "#1D2136", "#BDACEB"),
             "星轨丝印", "ConversationOrbit.png", "BrandOrbit.png"),
         new("folio", "纸墨", "石墨、象牙纸与陶土橙", new("#36312E", "#F6F0E4", "#C96B45"),
             "页间版画", "ConversationFolio.png", "BrandFolio.png"),
         new("cinema", "放映", "炭黑、银灰与珊瑚红", new("#171717", "#252525", "#E45A4E"),
             "银幕光束", "ConversationCinema.png", "BrandCinema.png"),
-        new("tempo", "律动", "深靛、洋红与琥珀", new("#17162C", "#211D38", "#F2B35D"),
-            "靛彩唱片", "ConversationTempo.png", "BrandTempo.png"),
+        new("gilt", "鎏金", "墨黑、暖黑与鎏金", new("#151514", "#242321", "#F4CB75"),
+            "金线楼阁", "ConversationGilt.png", "BrandGilt.png"),
         new("monotype", "墨版", "炭黑、雾灰与白", new("#151515", "#FAFAFA", "#202020"),
             "黑白曲廊", "ConversationMonotype.png", "BrandMonotype.png")
     ];
 
     public static IReadOnlyList<AppearanceArtwork> Artworks { get; } =
-        Presets.Select(p => new AppearanceArtwork(p.ArtworkId, p.ArtworkName, p.ArtworkFile)).ToArray();
+        [.. Presets.Select(p => new AppearanceArtwork(p.ArtworkId, p.ArtworkName, p.ArtworkFile)), .. LegacyArtworks];
 
     public static IReadOnlyList<AppearanceArtwork> BrandIcons { get; } =
-        Presets.Select(p => new AppearanceArtwork(p.IconId, p.Name + "标识", p.IconFile)).ToArray();
+        [.. Presets.Select(p => new AppearanceArtwork(p.IconId, p.Name + "标识", p.IconFile)), .. LegacyBrandIcons];
+
+    public static bool IsLegacyPresetId(string? id) => id is not null && LegacyPresetReplacements.ContainsKey(id);
+
+    public static string ReplaceLegacyPresetId(string id) =>
+        LegacyPresetReplacements.TryGetValue(id, out var replacement) ? replacement : id;
 
     // Old named combinations only stored colors and artwork. Artwork can be
     // chosen independently, so prefer an explicit current preset ID, then its
@@ -327,6 +355,16 @@ public sealed record AppearancePreferences
 
     internal AppearancePreferences Normalize(Func<ImportedArtwork, bool> exists)
     {
+        var activeSaved = (Saved ?? []).FirstOrDefault(item => item != null && item.Id == PaletteId);
+        var replacesLegacySlot = activeSaved is null && AppearanceCatalog.IsLegacyPresetId(PaletteId);
+        var followsLegacyArtwork = replacesLegacySlot
+            && string.Equals(ArtworkId, PaletteId, StringComparison.Ordinal)
+            && Placement != "background";
+        var followsLegacyIcon = replacesLegacySlot
+            && (string.IsNullOrEmpty(IconId) || IconId == "auto" || string.Equals(IconId, PaletteId, StringComparison.Ordinal));
+        var normalizedPaletteId = replacesLegacySlot ? AppearanceCatalog.ReplaceLegacyPresetId(PaletteId) : PaletteId;
+        var normalizedArtworkId = followsLegacyArtwork ? normalizedPaletteId : ArtworkId;
+        var normalizedIconId = followsLegacyIcon ? normalizedPaletteId : IconId;
         var prefs = this with
         {
             Library = (Library ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && exists(a))
@@ -338,18 +376,20 @@ public sealed record AppearancePreferences
         string Image(string id) => prefs.HasArtwork(id) ? id : "none";
         string Icon(string? id, string? paletteId, AppearanceColors? colors)
             => id != null && prefs.HasIcon(id) ? id : AppearanceCatalog.DefaultIcon(paletteId, colors);
-        var activeSaved = Saved?.FirstOrDefault(item => item != null && item.Id == PaletteId);
-        var activeIcon = (string.IsNullOrEmpty(IconId) || IconId == "auto") && activeSaved != null ? activeSaved.IconId : IconId;
+        var activeIcon = (string.IsNullOrEmpty(normalizedIconId) || normalizedIconId == "auto") && activeSaved != null
+            ? activeSaved.IconId : normalizedIconId;
         static string Place(string id) => id == "background" ? "background" : "header";
         prefs = prefs with
         {
-            ArtworkId = Image(ArtworkId), Placement = Place(Placement), IconId = Icon(activeIcon, PaletteId, activeSaved?.Colors ?? prefs.CustomColors),
+            PaletteId = normalizedPaletteId,
+            ArtworkId = Image(normalizedArtworkId), Placement = Place(Placement), IconId = Icon(activeIcon, normalizedPaletteId, activeSaved?.Colors ?? prefs.CustomColors),
             CustomArtworkId = Image(CustomArtworkId), CustomPlacement = Place(CustomPlacement), CustomIconId = Icon(CustomIconId, "custom", prefs.CustomColors),
             Saved = (Saved ?? []).Where(s => s != null && (s.Id?.StartsWith("saved-", StringComparison.Ordinal) == true
-                    || AppearanceCatalog.Presets.Any(p => p.Id == s.Id))
+                    || AppearanceCatalog.Presets.Any(p => p.Id == s.Id) || AppearanceCatalog.IsLegacyPresetId(s.Id))
                 && !string.IsNullOrWhiteSpace(s.Name) && s.Colors is { IsValid: true }).DistinctBy(s => s.Id)
                 .Select(s => s with { ArtworkId = Image(s.ArtworkId), Placement = Place(s.Placement), IconId = Icon(s.IconId, s.Id, s.Colors) }).ToArray(),
-            HiddenBuiltInPresetIds = (HiddenBuiltInPresetIds ?? []).Where(id => AppearanceCatalog.Presets.Any(p => p.Id == id))
+            HiddenBuiltInPresetIds = (HiddenBuiltInPresetIds ?? []).Where(id => id is not null).Select(AppearanceCatalog.ReplaceLegacyPresetId)
+                .Where(id => AppearanceCatalog.Presets.Any(p => p.Id == id))
                 .Distinct(StringComparer.Ordinal).ToArray(),
             PageTextOverrides = (PageTextOverrides ?? new Dictionary<string, WorkspacePageText>())
                 .Where(pair => pair.Key is "chat" or "video" or "hanhua" && pair.Value is not null)
