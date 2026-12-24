@@ -32,7 +32,7 @@ def enter_studio(run, app, mode):
     if mode == "video":
         enter_video_studio(app)
     if mode == "hanhua" and "BeginHanhuaStudio" in app.req("rects")["bounds"]:
-        folder = app.dir / "校对样例"
+        folder = run.picker_root(app.dir) / "校对样例"
         folder.mkdir(exist_ok=True)
         app.click("BeginHanhuaStudio")
         if run.drive_native_folder_picker(app, folder) != "selected":

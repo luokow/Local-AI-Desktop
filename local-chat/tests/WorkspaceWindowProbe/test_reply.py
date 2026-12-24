@@ -58,6 +58,40 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(selected, run.picker_root(selected))
         self.assertNotEqual(run.picker_root(parent), run.picker_root(short))
 
+    def test_studio_accepts_the_native_picker_path_from_a_short_temp_root(self):
+        import win32api
+        from footer_actions import enter_studio
+
+        root = self.reply.parent.resolve() / "ordinary studio root"
+        root.mkdir()
+        alias = Path(win32api.GetShortPathName(str(root)))
+        if alias == root:  # Volumes with 8.3 names disabled
+            alias = root / ".." / root.name
+
+        class Studio:
+            dir = alias
+            selected = ""
+
+            def req(self, action, field=None):
+                if action == "rects":
+                    return {"bounds": {"BeginHanhuaStudio": {}, "HanhuaSourcePath": {}}}
+                if (action, field) == ("value", "HanhuaSourcePath"):
+                    return {"value": self.selected}
+                raise AssertionError((action, field))
+
+            def click(self, field):
+                self.clicked = field
+
+        def select(app, folder):
+            self.assertEqual("BeginHanhuaStudio", app.clicked)
+            app.selected = win32api.GetLongPathName(win32api.GetFullPathName(str(folder)))
+            return "selected"
+
+        app = Studio()
+        with patch.object(run, "drive_native_folder_picker", select):
+            enter_studio(run, app, "hanhua")
+        self.assertEqual(str(root / "校对样例"), app.selected)
+
     def test_save_picker_waits_for_suggested_name_then_checks_actual_destination(self):
         # A visible address edit and a late default filename reproduced a save to Documents.
         # Only the filename box must be edited, including when the same basename occurs elsewhere.
