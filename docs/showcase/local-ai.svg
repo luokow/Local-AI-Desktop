@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="360" viewBox="0 0 1600 360" role="img" aria-labelledby="title desc">
+  <title id="title">Local AI</title>
+  <desc id="desc">The Local AI desktop mark beside a red paper boat on the river from the Blue Hour example.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#151d3e"/>
+      <stop offset=".55" stop-color="#374e78"/>
+      <stop offset=".79" stop-color="#8a8295"/>
+      <stop offset="1" stop-color="#f1af86"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#49718c"/>
+      <stop offset=".48" stop-color="#214261"/>
+      <stop offset="1" stop-color="#0f213f"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#121a37"/>
+      <stop offset=".39" stop-color="#15203f"/>
+      <stop offset=".51" stop-color="#172747" stop-opacity=".93"/>
+      <stop offset=".66" stop-color="#162747" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffdead" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#ffc08e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="1" y2=".4">
+      <stop stop-color="#ffb372"/>
+      <stop offset=".54" stop-color="#ff713f"/>
+      <stop offset="1" stop-color="#e54536"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1600" height="360" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1600" height="216" fill="url(#sky)"/>
+    <circle cx="1243" cy="106" r="212" fill="url(#glow)"/>
+    <circle cx="1243" cy="106" r="56" fill="#ffe2af"/>
+    <g fill="#fff2d8">
+      <circle cx="748" cy="68" r="1.9"/><circle cx="811" cy="28" r="1.1"/>
+      <circle cx="931" cy="77" r="1.5"/><circle cx="1036" cy="50" r="2.2"/>
+      <circle cx="1012" cy="61" r="1"/><circle cx="984" cy="115" r="1.4"/>
+      <circle cx="1168" cy="34" r="1.2"/><circle cx="1341" cy="51" r="1.7"/>
+      <circle cx="1448" cy="29" r="1"/><circle cx="1539" cy="47" r="2.2"/>
+    </g>
+    <g fill="#ecc1ac" opacity=".4">
+      <path d="M938 122q129-14 200 0zM1114 132q112-9 182 0zM1288 95q137-11 275 0z"/>
+    </g>
+    <path d="M450 207 765 128 916 177 1037 147 1161 179 1379 116 1467 154 1600 100V225H450Z" fill="#525b7b"/>
+    <path d="M535 220 780 155 883 178 951 165 1101 194 1232 175 1309 195 1455 138 1600 158V226Z" fill="#354565"/>
+    <path d="M1176 217v-23h24v-7l15-9 18 9v7h18v-21l20-11 21 11v5h24v-12l24-13 22 13v9h18v-25l32-17 25 13v17h33v-14l22-12v79Z" fill="#233553"/>
+    <path d="M1216 192h4m39-15h4m10 0h4m-16 13h6m61-21h5m9 0h5m55-17h5" fill="none" stroke="#f3c693" stroke-width="6"/>
+    <rect y="214" width="1600" height="146" fill="url(#water)"/>
+    <path d="M0 215H1600V233Q1224 209 1022 243T0 261Z" fill="#678a9a" opacity=".25"/>
+    <path d="M728 213Q951 227 1064 220T1322 222T1660 210V237Q1476 246 1326 229T992 237T728 241Z" fill="#355575"/>
+    <g fill="#121e3b">
+      <path d="M491 217V145C727 146 829 130 1004 146Q1074 154 1128 154C1327 154 1478 77 1600 80V223H1541C1532 104 1349 118 1315 220H1264C1244 161 1064 175 1040 221H990C964 155 766 154 742 219Z"/>
+      <path d="M979 215C959 253 796 244 769 220L991 215M1040 218c20 32 188 45 224 0h51c30 56 205 83 227 0h58v68l-66-3c-72 43-192 16-233-23l-47-4c-85 26-215 6-235-14l-56 7v-34Z" opacity=".42"/>
+      <path d="M1070 160V125h4v35m297-38V85h4v37m174-33V49h4v40"/>
+    </g>
+    <path d="M510 143C727 144 829 128 1004 144Q1074 152 1128 152C1327 152 1478 75 1600 78" fill="none" stroke="#b99081" stroke-width="3"/>
+    <g fill="#ffdb97">
+      <circle cx="1072" cy="125" r="5"/><circle cx="1373" cy="85" r="5"/><circle cx="1551" cy="49" r="5"/>
+    </g>
+    <g fill="none" stroke="#ffcf8d" stroke-width="3" stroke-linecap="round">
+      <path d="M1208 220h38m-49 6h21m15 0h28m-58 8h45m-20 8h31m-54 4h12m17 7h39m-48 8h19m-38 9h56m-45 8h21m20 0h15m-43 15h37m-66 11h27m20 10h28"/>
+      <path d="M1363 235h23m-17 7h28m-21 7h8m-24 11h21m151-29h28m-21 8h23m-17 11h12m-18 13h26m-34 16h14m-35 15h52M1055 232h36m-19 8h15" opacity=".64"/>
+    </g>
+    <g fill="none" stroke="#78a4b7" stroke-width="2.4" stroke-linecap="round" opacity=".65">
+      <path d="M583 246h162m38-14h61m47 0h59m-89 21h81m-296 17h87m44 10h93m-154 11h59m39 15h139m-280 19h158m48 8h61m161-3h155m-65-14h50m104-62h89m31 12h86m-173 20h38m85 5h34m-135 19h168m-98 21h51m31-8h128M1424 223h67"/>
+    </g>
+    <rect width="1600" height="360" fill="url(#shade)"/>
+    <!-- The paper boat echoes the bilingual sample PDF and the H3 clip. -->
+    <g transform="translate(907 186)">
+      <path fill="#111d38" opacity=".68" d="M-47 107Q94 98 256 105L181 111H39Z"/>
+      <path fill="#fa7046" opacity=".44" d="M52 111H185L154 116H81ZM75 122H135L103 125H63ZM133 128H173L146 131H113ZM83 139H144L115 142H69Z"/>
+      <path fill="#932536" d="M0 46 118 68 228 37 171 101H51Z"/>
+      <path fill="#ffd49b" d="M49 83 107 0 181 76 109 95Z"/>
+      <path fill="#ff8e5d" d="M107 0 181 76 110 91Z"/>
+      <path fill="#f65137" d="M0 46 110 77 228 37 171 102H51Z"/>
+      <path fill="#c42f32" d="M0 46 110 77 51 102Z"/>
+      <path fill="url(#hull)" d="M228 37 110 77 51 102H171Z"/>
+      <path fill="#ffab74" d="M110 77 228 37 133 74 51 102Z"/>
+    </g>
+    <!-- Desktop mark from local-chat/tools/generate-brand-assets.ps1 (v1.0.12). -->
+    <g transform="translate(69 86) scale(1.88)">
+      <rect x="6" y="6" width="88" height="88" rx="22" fill="#242546" stroke="#ffffff" stroke-opacity=".15" stroke-width=".8"/>
+      <path fill="#fff" d="M27 22H73Q80 22 80 29V64Q80 71 73 71H50L32 82 36 71H27Q20 71 20 64V29Q20 22 27 22Z"/>
+      <path fill="#e2e2e2" d="M61 22H80V42Z"/>
+      <path fill="#30325e" d="M39 32H48V51H62V60H39Z"/>
+      <circle cx="70.5" cy="30.5" r="3.5" fill="#f2b85b"/>
+    </g>
+    <text x="289" y="226" fill="#fff9ee" font-family="Georgia, 'Times New Roman', serif" font-size="138" letter-spacing="1.3">Local AI</text>
+  </g>
+</svg>
