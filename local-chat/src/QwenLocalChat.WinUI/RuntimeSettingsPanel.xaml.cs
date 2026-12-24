@@ -824,6 +824,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void HanhuaCloudConfigPickButton_Click(object sender, RoutedEventArgs e)
         => HanhuaPathPickRequested?.Invoke(this, HanhuaSettingsPathKind.CloudConfig);
 
+    internal (string Id, bool? Supported) LiveReasoning { get; set; }
     private TextModelProfile? SelectedTextProfile => TextModelProfileBox.SelectedItem as TextModelProfile;
     private VideoModelProfile? SelectedVideoProfile => VideoModelProfileBox.SelectedItem as VideoModelProfile;
 
@@ -1076,7 +1077,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ChatAttachExtraExtensionsBox.Text = attachments.ExtraExtensions ?? "";
         SetSettingsRowVisible(ReasoningToggle, support.Reasoning);
         SetSettingsRowVisible(AutoReasoningSettingsCard,
-            support.Reasoning && SelectedTextProfile is { } autoProfile && ChatThinkingPolicy.SupportsAutoReasoning(autoProfile));
+            support.Reasoning && SelectedTextProfile is { } autoProfile && ChatThinkingPolicy.SupportsAutoReasoning(autoProfile,
+                autoProfile.Id == LiveReasoning.Id ? LiveReasoning.Supported : null));
         SetSettingsRowVisible(ChatAttachImageToggle, support.ImageAttachments);
         SetSettingsRowVisible(ChatAttachAudioToggle, support.AudioAttachments);
         SetSettingsRowVisible(ChatAttachVideoToggle, support.VideoAttachments);

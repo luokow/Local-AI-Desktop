@@ -74,7 +74,7 @@ public sealed partial class VideoGenerationPanel
 
     private static string? TakeTitle(VideoClipVersion clip)
     {
-        if (clip.Edit is { } edit) return edit.Film is { } film ? FilmTitle(film) : EditName(edit.Changes);
+        if (clip.Edit is { } edit) return edit.Film is { } film && !edit.Changes.MotionRepair ? FilmTitle(film) : EditName(edit.Changes);
         var editor = clip.Request?.Origin?.Editor;
         return !string.IsNullOrWhiteSpace(editor?.Template) && !string.IsNullOrWhiteSpace(editor.Extras?.Action)
             ? editor.Extras.Action : editor?.Text;
@@ -97,7 +97,7 @@ public sealed partial class VideoGenerationPanel
         VideoResultNameText.Text = file;
         if (selected.Edit is { } edit)
         {
-            VideoResultNameText.Text = (edit.Film is { } film ? FilmTitle(film) : EditName(edit.Changes)) + (parent < 0 || edit.Film is { Scenes.Length: > 1 } ? "" :
+            VideoResultNameText.Text = TakeTitle(selected) + (parent < 0 || (edit.Film is { Scenes.Length: > 1 } && !edit.Changes.MotionRepair) ? "" :
                 (UiLanguage.IsEnglish ? "  ·  From " : "  ·  来自") + TakeLabel(parent + 1));
             var note = $"{edit.Width} × {edit.Height}  ·  {edit.DurationSeconds:0.###} " + UiLanguage.Pick("秒", "s")
                 + (edit.HasAudio ? "" : UiLanguage.Pick("  ·  无声", "  ·  Silent"));

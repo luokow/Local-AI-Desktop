@@ -22,6 +22,7 @@ public sealed record VideoFilmPlan(string Id, string Original, VideoScene[] Scen
 {
     [JsonIgnore] public int Next => Array.FindIndex(Scenes, s => s.ClipId is null);
     [JsonIgnore] public double Duration => Scenes.Sum(s => s.Seconds);
+    public int ShotAt(double seconds) => Cuts.Count(cut => cut <= seconds + .001) + 1;
     [JsonIgnore] public double[] Cuts
     {
         get

@@ -14,6 +14,8 @@ function Write-Template([string]$Name, $Value) {
     [IO.File]::WriteAllText($target, ($Value | ConvertTo-Json -Depth 64) + [Environment]::NewLine, $utf8)
 }
 Copy-Resource 'LICENSE'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/COPYING'
+Copy-Resource 'hanhua/tools/vendor/galtransl_dict/SOURCE.txt'
 Copy-Resource 'runtime/workflows/minimax-h3-api.json'
 $service = Get-Content -Raw -Encoding utf8 (Join-Path $repo 'runtime/model-service.example.json') | ConvertFrom-Json
 $service.server_executable = 'Resources/llama/llama-server.exe'
@@ -61,7 +63,7 @@ foreach ($path in @('hanhua/tools/requirements-unity.txt','hanhua/tools/vendor/u
     'hanhua/tools/vendor/retoc/retoc.exe','hanhua/tools/vendor/retoc/LICENSE','hanhua/tools/vendor/retoc/README.md',
     'hanhua/tools/vendor/fonttools/fonttools-4.68.0-py3-none-any.whl',
     'hanhua/tools/vendor/noto-cjk/NotoSansCJKsc-Regular.otf','hanhua/tools/vendor/noto-cjk/LICENSE',
-    'scripts/mcp-server.mjs','scripts/chat-memory-context.mjs','scripts/model-service.mjs','package.json','package-lock.json')) { Copy-Resource $path }
+    'scripts/mcp-server.mjs','scripts/model-service.mjs','package.json','package-lock.json')) { Copy-Resource $path }
 
 $options = @{ Destination = (Join-Path $resources 'llama') }
 if ($BackendDirectory) { $options.CacheDirectory = $BackendDirectory }

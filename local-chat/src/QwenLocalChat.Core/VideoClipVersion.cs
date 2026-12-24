@@ -32,6 +32,8 @@ public sealed record VideoClipChanges(bool Mute = false, double StartSeconds = 0
     int Left = 0, int Top = 0, int Right = 0, int Bottom = 0, double Speed = 1,
     bool Stabilize = false, string? ReplacementAudioPath = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MotionRepair { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Cropped => Left != 0 || Top != 0 || Right != 0 || Bottom != 0;
     [System.Text.Json.Serialization.JsonIgnore]
@@ -103,6 +105,8 @@ public sealed partial class VideoSession
     {
         int index = _versions.IndexOf(version);
         if (index <= 0) return null;
+        if (version.Edit is { Changes.MotionRepair: true } repair)
+            return _versions.Take(index).LastOrDefault(v=>v.Id==repair.ParentId);
         if (version.Edit?.Film is { } film)
         {
             if (film.ParentId is { } parent)
@@ -186,15 +190,15 @@ public sealed partial class VideoSession
         UpdatedAt = DateTimeOffset.Now;
     }
 
-    public VideoClipVersion? RecordEdit(VideoClipVersion parent, string output, string digest, VideoClipEdit edit)
+    public VideoClipVersion? RecordEdit(VideoClipVersion parent, string output, string digest, VideoClipEdit edit, bool select = true)
     {
-        if (SelectedVersion != parent || edit.ParentId != parent.Id || string.IsNullOrWhiteSpace(output)
+        if ((select ? SelectedVersion != parent : !_versions.Contains(parent)) || edit.ParentId != parent.Id || string.IsNullOrWhiteSpace(output)
             || string.IsNullOrWhiteSpace(digest) || edit.Width <= 0 || edit.Height <= 0 || !(edit.DurationSeconds > 0)
             || _versions.Any(v => string.Equals(v.OutputPath, output, StringComparison.OrdinalIgnoreCase)))
             return null;
         var next = new VideoClipVersion(Guid.NewGuid().ToString("N"), output, DateTimeOffset.Now, digest, Edit: edit);
         _versions.Add(next);
-        SelectVersion(next.Id);
+        if (select) SelectVersion(next.Id);
         return next;
     }
 

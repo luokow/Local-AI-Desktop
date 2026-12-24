@@ -36,11 +36,30 @@ internal static class ChatAttachmentContextFitterRegressionTests
             && complete.ContextTruncatedFiles.Count == 0
             && complete.ContextOmittedFiles.Count == 0,
             "fully read attachments must not create a warning payload");
+
+        var counter = new LiteralCounter();
+        var single = ChatAttachmentContextFitter.FitAttachmentsAsync(
+                [], "请总结", [attachments[1]], 180, counter)
+            .GetAwaiter().GetResult();
+        Check(single.ContextTruncatedFiles.SequenceEqual(["second.md"])
+            && single.PromptTokens <= 180,
+            "a single oversized attachment must retain its fitted prefix");
+        Check(counter.CallsContaining(attachments[1].TextContent!) == 1,
+            "an already-counted full attachment must not be sent to the tokenizer again");
     }
 
     private sealed class LiteralCounter : IPromptTokenCounter
     {
+        private readonly List<string> _payloads = [];
+
+        public int CallsContaining(string text)
+            => _payloads.Count(payload => payload.Contains(text, StringComparison.Ordinal));
+
         public Task<int> CountAsync(IReadOnlyList<ChatMessage> messages, CancellationToken cancellationToken = default)
-            => Task.FromResult(messages.Sum(message => message.Content.Length));
+        {
+            var payload = string.Join("\n", messages.Select(message => message.Content));
+            _payloads.Add(payload);
+            return Task.FromResult(payload.Length);
+        }
     }
 }

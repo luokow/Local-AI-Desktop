@@ -17,7 +17,6 @@ import win32service as svc
 from PIL import Image
 
 import run
-from interaction_checks import require_action
 
 
 USER_TEXT = "请保留这条提问的原始 Markdown：**重点**。"
@@ -272,7 +271,7 @@ def assert_visible_hover_action(client, expected_text, expected_name, *, action_
     bounds = client.req("rects")["bounds"]
     action = bounds.get(action_id)
     viewport = bounds["TranscriptList"]
-    require_action(action, bounds.keys())
+    assert action is not None, bounds.keys()
     assert (action["x"] >= viewport["x"]
             and action["x"] + action["w"] <= viewport["x"] + viewport["w"]
             and action["y"] >= viewport["y"]

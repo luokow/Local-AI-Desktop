@@ -39,6 +39,12 @@ internal sealed class VideoReviewDialog : ContentDialog
                 $"Expected count ({subject}) in {result.SubjectVisible}/{result.SubjectChecks} samples. Distance, low light or obstructions can hide details."),
                 "VideoReviewSubjects");
         }
+        if (result.PoseSamples > 0)
+            Info(Pick($"抽查 {result.PoseSamples} 帧肢体，其中 {result.FootSamples} 帧识别到双脚。遮挡和出画时可能漏检。",
+                $"Pose sampled in {result.PoseSamples} frames, both feet found in {result.FootSamples}. Occlusions can hide defects."),"VideoReviewPose");
+        else if (result.PoseStatus!=null)
+            Info(Pick("没有足够的可靠姿态数据，请人工核对肢体和落脚。",
+                "Insufficient pose data. Check limbs and foot contact manually."),"VideoReviewPose");
         if (result.FaceFrames > 0)
             Info(Pick($"抽查 {result.FaceFrames} 帧，最多识别到 {result.MaximumFaces} 张脸。侧脸可能漏检。",
                 $"Up to {result.MaximumFaces} faces detected in {result.FaceFrames} samples. Profiles and occlusions can be missed."),"VideoReviewFaces");
@@ -68,13 +74,19 @@ internal sealed class VideoReviewDialog : ContentDialog
             body.Children.Add(button);
         }
         if (film is { Scenes.Length: > 1 })
-            Info(Pick("想改其中一镜，可在输入框写「只重拍第二镜，动作放慢」。其他镜头会保留。",
-                "To change one shot, try “Reshoot shot 2 with slower movement”. The other shots are kept."),"VideoReviewRetake");
+        {
+            var issue = result.Issues.Where(f => f.Code is "motion-break" or "unstable-detail" or "limb-break" or "foot-slide")
+                .OrderBy(f => f.Seconds).FirstOrDefault();
+            var shot = issue == null ? 2 : film.ShotAt(issue.Seconds);
+            Info(Pick($"想改其中一镜，可在输入框写「只重拍第{shot}镜，动作放慢」。其他镜头会保留。",
+                $"To change one shot, try “Reshoot shot {shot}, slow down the action”. The other shots are kept."),"VideoReviewRetake");
+        }
     }
 
     private static string Explain(VideoFlag issue,VideoFilmPlan? film)
     {
-        var number = film == null ? 1 : film.Cuts.Count(c=>c<=issue.Seconds+.001)+1;
+        var number = film?.ShotAt(issue.Seconds) ?? 1;
+        var shot = film is { Scenes.Length: > 1 } ? Pick($"第 {number} 镜，", $"Shot {number}. ") : "";
         return issue.Code switch
         {
             "cut" => Pick($"第 {number} 镜开始，核对主体外观和衔接", $"Shot {number} starts. Check appearance and continuity"),
@@ -82,7 +94,12 @@ internal sealed class VideoReviewDialog : ContentDialog
             "direction" => Pick("主要运动可能与要求反向，核对主体方向","Check movement direction against your request"),
             "black" => Pick($"画面接近全黑约 {issue.Value:0.##} 秒",$"Nearly black for {issue.Value:0.##} s"),
             "flash" => Pick("亮度突变后迅速恢复，检查闪帧","Brief brightness change. Check for a flash"),
-            "unstable-detail" => Pick("细节持续闪动，回看动作轮廓和背景是否变形","Persistent shimmer. Check moving outlines and background distortion"),
+            "limb-break" => shot + Pick("肢体疑似变形，检查相邻帧的关节和轮廓","Possible limb distortion. Compare joints and outlines in adjacent frames"),
+            "foot-slide" => shot + Pick("落脚后疑似滑动，请对照地面纹理回看","Possible foot sliding. Compare contact with the ground texture"),
+            "motion-break" => shot + Pick("局部画面疑似跳动。对照前后帧检查轮廓和接触位置，可试着放慢动作",
+                "Possible local jump. Compare outlines and contact points in adjacent frames. Try slowing the action"),
+            "unstable-detail" => shot + Pick("细节持续闪动，检查轮廓和背景是否变形。可减少同时发生的动作",
+                "Persistent shimmer. Check outlines and background distortion. Try fewer actions at once"),
             "freeze" => Pick($"画面约 {issue.Value:0.##} 秒没有明显变化，检查动作",$"Little change for {issue.Value:0.##} s. Check movement"),
             "timing" => Pick("视频帧时间不连续，检查是否卡顿","Irregular frame times. Check for stutter"),
             "quiet" => Pick("音轨几乎无声，检查音量","Very quiet audio. Check volume"),
@@ -95,7 +112,8 @@ internal sealed class VideoReviewDialog : ContentDialog
             "face-review" => Pick("未能自动计数，核对人数和面部变化","Face count unavailable. Check people and faces"),
             "appearance" => Pick("核对人物五官和外观是否连贯","Check facial details and appearance"),
             "hands" => Pick("核对手指和持物动作","Check fingers and object handling"),
-            "occlusion" => Pick("核对遮挡前后的动作是否连贯","Check motion through occlusion"),
+            "occlusion" => Pick("按描述抽查遮挡。核对前后位置和动作，必要时写明谁挡住谁",
+                "Occlusion requested. Check depth and motion. Specify which object passes in front if needed"),
             _ => Pick("检查画面和声音","Check picture and sound")
         };
     }

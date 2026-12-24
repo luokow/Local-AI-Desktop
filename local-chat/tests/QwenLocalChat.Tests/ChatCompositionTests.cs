@@ -9,6 +9,32 @@ internal static class ChatCompositionTests
 
     public static void VerifyReply()
     {
+        const string notice = "只给一句话，不加解释。向邻居说明周三上午十点停水。";
+        var time = ChatOutputContract.Parse(notice)!;
+        Check(time.Violation("邻居们好，周三上午十点左右会停水，提前做好准备。") is not null, "do not soften a firm clock time");
+        Check(time.Violation("邻居们好，周三上午十点停水。") is null, "preserve the time");
+        Check(time.Violation("周三大约上午十点停水。") is not null, "approximate prefix");
+        Check(time.Violation("周三上午十点停水，约两小时后恢复。") is null, "not the same quantity");
+        var approx = ChatOutputContract.Parse("帮我写通知，送货时间是周二14:35左右。")!;
+        Check(approx.Violation("周二14:35送货。") is not null && approx.Violation("周二约14:35送货。") is null,
+            "the original estimate must remain approximate");
+        var price = ChatOutputContract.Parse("请替我写一句微信，已确认单价是850元。")!;
+        Check(price.Violation("单价约850元。") is not null && price.Violation("单价已确认是850元。") is null, "firm price");
+        Check(ChatOutputContract.Parse("写一份通知，时间和地点由你来拟。") is null, "no time present");
+        Check(ChatOutputContract.Parse("把“请通知大家明天十点集合”翻译成英语。") is null, "quoted translation");
+        Check(ChatOutputContract.Parse("这条通知说周三上午十点停水，是什么意思？") is null, "not writing a notice");
+        Check(ChatOutputContract.Parse("请告诉我从下午三点到七点是多久？") is null, "direct question, not a draft");
+        Check(ChatOutputContract.Parse("周二十点我给他发过消息，还没有回复，怎么办？") is null, "a report about a reply is not a writing request");
+        const string closed = "写一句通知，告诉大家图书室今天闭馆。";
+        var shortNote = ChatOutputContract.ForRequest(closed, false);
+        Check(shortNote is not null && shortNote.Violation("图书室今日闭馆，明日恢复正常开放。") != null
+            && shortNote.Violation("图书室今日闭馆。") == null, "bare request must not invent a new time");
+        Check(ChatOutputContract.Parse("写一句通知，今天休息，明天开放。")?.Violation("今天休息，明日开放。") == null, "specified next day is allowed");
+        const string waiting = "客户问有没有回复。对方还没有回复。替我写一句微信，不能替对方承诺。";
+        var status = ChatOutputContract.ForRequest(waiting, false);
+        Check(status != null && status.Violation("对方正在处理。") != null && status.Violation("目前还没有回复。") == null,
+            "do not turn missing reply into processing");
+        Check(ChatOutputContract.Parse("他说，写一句通知是什么意思？") is null, "quoted request description");
         var contract=ChatOutputContract.Parse("周五的评审会改到16:30，在312会议室。帮我写通知，只输出两句，不超过60字。")!;
         Check(contract.Violation("周五16:30开评审会。请到312会议室。") is null,"correct facts");
         Check(contract.Violation("周五09:30开评审会。请到312会议室。")?.Contains("16:30")==true,"格式正确的旧时间没有被发现");

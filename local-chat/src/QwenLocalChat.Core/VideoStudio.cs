@@ -13,7 +13,9 @@ public sealed record VideoFaceSample(double Seconds, string Jpeg);
 public sealed record VideoReview(int Width, int Height, double DurationSeconds, bool HasAudio, double Fps, int Frames,
     double Peak, double? AudioStart, double? AudioEnd, VideoFlag[] Issues, VideoFaceSample[]? Samples = null,
     int FaceFrames = 0, int? MaximumFaces = null, double MotionAt = 0, double MotionPeak = 0,
-    int SubjectChecks = 0, int SubjectVisible = 0, int SubjectPeak = 0, string? Subject = null);
+    int SubjectChecks = 0, int SubjectVisible = 0, int SubjectPeak = 0, string? Subject = null,
+    int PoseSamples = 0, int FootSamples = 0, string? PoseStatus = null, double PoseSeconds = 0,
+    int RepairedFrames = 0, double RepairSeconds = 0, VideoReview? VerifiedRepair = null);
 
 /// <summary>Same local Python as clip editing. Arguments are fixed. User text, paths and cues are JSON data.</summary>
 public sealed class VideoStudio(string root)
@@ -53,9 +55,12 @@ public sealed class VideoStudio(string root)
         => InvokeAsync<VideoContinuation>(new { operation = "reference", source, destination,
             subject = check.Subject, expected = Math.Max(1,check.Faces), detectorRoot = DetectorRoot }, [source], token);
 
-    public Task<VideoReview> ReviewAsync(VideoClipVersion version, VideoReviewRequest check, CancellationToken token)
+    public Task<VideoReview> ReviewAsync(VideoClipVersion version, VideoReviewRequest check, CancellationToken token,
+        string? repairDestination = null)
         => InvokeAsync<VideoReview>(new { operation = "review", path = version.OutputPath, expectAudio = check.Audio,
             expectMotion = check.Motion, cuts = version.Edit?.Film?.Cuts, faceSamples = check.Faces > 0,
+            skipMotionBreak = check.SkipMotionBreak, skipMotionShots = check.SkipMotionShots,
+            skipSlide = check.SkipSlide, skipSlideShots = check.SkipSlideShots, occlusion = check.Occlusion, repairDestination,
             subject = check.Subject, expected = Math.Max(1,check.Faces), detectorRoot = DetectorRoot,
             stillCamera = check.StillCamera, direction = check.Direction }, [new(version.OutputPath, version.OutputSha256)], token);
 
@@ -102,8 +107,20 @@ public sealed class VideoStudio(string root)
                         throw new InvalidDataException("source-changed");
                 }
             }
-            using var script = typeof(VideoStudio).Assembly.GetManifestResourceStream("VideoStudioWorker.py")
+            using var script = new MemoryStream();
+            // Isolate private names. Never search the media directory for Python modules.
+            foreach (var name in new[] { "VideoPose", "VideoGait", "VideoLightRepair" })
+            {
+                using var part = typeof(VideoStudio).Assembly.GetManifestResourceStream(name + ".py")
+                    ?? throw new InvalidOperationException("no-worker");
+                using var reader = new StreamReader(part);
+                var source = JsonSerializer.Serialize(await reader.ReadToEndAsync(token).ConfigureAwait(false));
+                script.Write(Encoding.UTF8.GetBytes($"{name} = {{'__name__':'{name}'}}\nexec(compile({source}, '{name}.py', 'exec'), {name})\n"));
+            }
+            using var worker = typeof(VideoStudio).Assembly.GetManifestResourceStream("VideoStudioWorker.py")
                 ?? throw new InvalidOperationException("no-worker");
+            await worker.CopyToAsync(script,token).ConfigureAwait(false);
+            script.Position = 0;
             // Consume exactly the embedded resource length before letting the worker read the JSON.
             var start = new ProcessStartInfo(python)
             {

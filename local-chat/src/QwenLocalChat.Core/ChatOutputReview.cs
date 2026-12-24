@@ -9,7 +9,10 @@ public sealed record ChatOutputReview(ChatCompletionResult Result, string? Warni
         Func<string, CancellationToken, Task<ChatCompletionResult>> rewrite,
         CancellationToken cancellationToken)
     {
-        if (contract is null || draft.FinishReason is not (null or "stop") || cancellationToken.IsCancellationRequested)
+        if (contract is null || cancellationToken.IsCancellationRequested)
+            return new(draft);
+        if (draft.FinishReason is not (null or "stop") &&
+            !(draft.FinishReason == "length" && contract.RepeatedSingleValue(draft.Content)))
             return new(draft);
 
         var clean = contract.Normalize(draft.Content);

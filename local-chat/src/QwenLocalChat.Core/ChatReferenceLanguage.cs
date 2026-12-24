@@ -73,6 +73,7 @@ public static partial class ChatReferenceSearch
         @"|(?:时|约|定|敲定|确定|说|说过|提过|当中|约好|里面|那边|曾经|到底|那里|最后|里的|之前|约定|还记得)+$");
     private static readonly Regex ImmediateUse = Phrase(
         @"(?:按|照|用|学|借|拿|根据|参照|模仿|沿用|采用|取自|按照|依照|参考)(?:一下|那份|这个|那篇|一份)?$");
+
     private static Regex Phrase(string pattern) => new(pattern,RegexOptions.CultureInvariant|RegexOptions.IgnoreCase|RegexOptions.NonBacktracking);
 
     private static bool RejectsPrevious(string? next)
@@ -207,6 +208,14 @@ public static partial class ChatReferenceSearch
                 || ShortQuestion.Matches(line).LastOrDefault() is { } m && m.Index+m.Length==line.TrimEnd().Length);
             if (history && !priorTask) continue;
             var parts=Subjects(line);
+            // “当时” can refer to an event described in this very message. Require
+            // the same subject in the supplied material, not just a long preamble.
+            // Never suppress a separate old-chat request or a named source.
+            if (index > 0 && line.Contains("当时") && !reuse && !reuseNext && !PriorSource.IsMatch(line)
+                && !PriorSource.IsMatch(previous) && !PriorSource.IsMatch(next)
+                && !AsksForHistory.IsMatch(line) && !Recount.IsMatch(line)
+                && Overlap(text[..index], parts).Longest.Length >= 2)
+                continue;
             var title=Key(line);
             var hits=new List<TopicHit>();
             foreach(var chat in names)

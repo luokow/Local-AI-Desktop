@@ -20,31 +20,29 @@ public sealed partial class VideoGenerationPanel
 
     private static string ReviewKey(VideoSession owner, VideoClipVersion clip)
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"review3\n{owner.Id}\n{clip.Id}\n{clip.OutputSha256 ?? TrackStamp(clip.OutputPath)}")));
+            $"review5\n{owner.Id}\n{clip.Id}\n{clip.OutputSha256 ?? TrackStamp(clip.OutputPath)}")));
 
     private static VideoReviewRequest ReviewRequest(VideoSession owner, VideoClipVersion clip)
     {
         var generated = owner.GenerationFor(clip);
-        var text = clip.Edit?.Film is { } film
-            ? string.Join("\n",film.Scenes.Select(x=>x.Prompt))
-            : generated?.Request?.Origin?.Editor.Text ?? "";
-        var review = VideoReviewRequest.ForText(text);
-        if (clip.Edit?.Film is { Scenes.Length: > 1 } timeline)
-        {
-            var subjects = timeline.Scenes.Select(s=>VideoReviewRequest.ForText(s.Prompt).Subject).Distinct().ToArray();
-            if (subjects.Length != 1) review = review with { Subject = null };
-        }
+        var review = clip.Edit?.Film is { } film
+            ? VideoReviewRequest.ForFilm(film)
+            : VideoReviewRequest.ForText(generated?.Request?.Origin?.Editor.Text ?? "");
         var audio = clip.Edit?.HasAudio ?? (generated?.Request != null && review.Audio == null ? true : review.Audio);
         return review with { Audio = audio };
     }
 
-    private void BeginReview(VideoSession owner, VideoClipVersion clip)
+    private void BeginReview(VideoSession owner, VideoClipVersion clip, bool fresh = false)
     {
         if (_detaching || _sessionStore == null || _reviewStop.IsCancellationRequested || CurrentProfileOrNull() is not { } profile) return;
         var key = ReviewKey(owner,clip);
         if (_reviewWork.ContainsKey(key)) return;
         var request = ReviewRequest(owner,clip);
         var path = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!,"video-reviews",key+".json");
+        // Never export a new version when the user merely reopens a clip.
+        var destination = fresh && request.Subject is ("person" or "dog" or "cat") && !request.SkipMotionBreak
+            ? Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!,"video-clips",$"motion-{Guid.NewGuid():N}.mp4")
+            : null;
         var studio = new VideoStudio(profile.Service.ComfyUiRoot);
         var token = _reviewStop.Token;
         var task = Task.Run(async () =>
@@ -63,17 +61,11 @@ public sealed partial class VideoGenerationPanel
                         }
                         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { }
                     }
-                    var report = await studio.ReviewAsync(clip,request,token);
+                    var report = await studio.ReviewAsync(clip,request,token,destination);
                     report = await AddReviewHintsAsync(report, request, token);
-                    var tmp = path+"."+Guid.NewGuid().ToString("N")+".tmp";
-                    try
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                        await File.WriteAllTextAsync(tmp,JsonSerializer.Serialize(report),token);
-                        File.Move(tmp,path,true);
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                    finally { DiscardStudioTemp(tmp); }
+                    if (report.VerifiedRepair is { } repaired)
+                        report = report with { VerifiedRepair = await AddReviewHintsAsync(repaired, request, token) };
+                    await CacheReviewAsync(path,report,token);
                     return report;
                 }
                 finally { _reviewSlot.Release(); }
@@ -81,16 +73,64 @@ public sealed partial class VideoGenerationPanel
             catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
         });
         _reviewWork[key] = task;
-        _ = FinishReviewAsync(owner,clip,key,task);
+        _ = FinishReviewAsync(owner,clip,key,task,path,destination);
     }
 
-    private async Task FinishReviewAsync(VideoSession owner, VideoClipVersion clip, string key, Task<VideoReview?> task)
+    private static async Task CacheReviewAsync(string path, VideoReview report, CancellationToken token)
     {
-        var result = await task;
-        if (_detaching || _reviewStop.IsCancellationRequested || _sessions.Find(owner.Id) != owner) return;
-        if (result != null) _filmHistory?.Mark(clip.Id, hints: result.Issues.Count(f => f.Code != "cut"));
-        if (IsViewingSession(owner.Id) && owner.SelectedVersion is { } current && ReviewKey(owner,current) == key)
-            SetReviewCaption(result);
+        var tmp = path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(tmp,JsonSerializer.Serialize(report with { VerifiedRepair=null }),token);
+            File.Move(tmp,path,true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        finally { DiscardStudioTemp(tmp); }
+    }
+
+    private async Task FinishReviewAsync(VideoSession owner, VideoClipVersion clip, string key, Task<VideoReview?> task,
+        string cache, string? destination)
+    {
+        try
+        {
+            var result = await task;
+            bool Attached() => !_detaching && !_reviewStop.IsCancellationRequested && _sessions.Find(owner.Id)==owner;
+            if (!Attached()) return;
+            if (result != null) _filmHistory?.Mark(clip.Id, hints: result.Issues.Count(f => f.Code != "cut"));
+            if (IsViewingSession(owner.Id) && owner.SelectedVersion is { } current && ReviewKey(owner,current)==key)
+                SetReviewCaption(result);
+            if (destination==null || result is not { RepairedFrames: >0, VerifiedRepair: { } verified }
+                || !File.Exists(destination)) return;
+            var hash = await CheckOutputAsync(destination);
+            if (!Attached()) return;
+            // Don't steal focus from playback, a selected older take, a dialog or a new job.
+            var select = IsViewingSession(owner.Id) && owner.SelectedVersion==clip && !HasPendingWork
+                && _clipOperation==null && !_showingReview && _previewOutputPath==clip.OutputPath
+                && VideoPreview.MediaPlayer?.PlaybackSession.PlaybackState!=Windows.Media.Playback.MediaPlaybackState.Playing;
+            var edit = new VideoClipEdit(clip.Id,new() { MotionRepair=true },verified.Width,verified.Height,
+                verified.DurationSeconds,verified.HasAudio,clip.Edit?.Film);
+            var child = owner.RecordEdit(clip,destination,hash,edit,select);
+            if (child==null) return;
+            destination = null;
+            var childKey = ReviewKey(owner,child);
+            _reviewWork[childKey] = Task.FromResult<VideoReview?>(verified);
+            PersistSessions();
+            if (IsViewingSession(owner.Id))
+            {
+                if (select) ClearVideoPreview();
+                UpdateVideoResultPresentation();
+                if (select)
+                {
+                    ShowVersionMessage(Pick($"已轻量修复 {result.RepairedFrames} 帧，原片保留在版本列表中。",
+                        $"Light repair applied to {result.RepairedFrames} frames. Original kept in Versions."));
+                    await TryOpenVersionAsync(child.OutputPath,owner.Id);
+                }
+            }
+            await CacheReviewAsync(Path.Combine(Path.GetDirectoryName(cache)!,childKey+".json"),verified,_reviewStop.Token);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { }
+        finally { if (destination!=null && File.Exists(destination)) DiscardStudioTemp(destination); }
     }
 
     private static async Task<VideoReview> AddReviewHintsAsync(VideoReview review, VideoReviewRequest request, CancellationToken token)
@@ -98,7 +138,7 @@ public sealed partial class VideoGenerationPanel
         var flags = review.Issues.ToList();
         var at = review.MotionPeak > .1 ? review.MotionAt : review.DurationSeconds/2;
         if (request.Hands) flags.Add(new("hands",at));
-        if (request.Occlusion) flags.Add(new("occlusion",at));
+        if (request.Occlusion) flags.Add(new("occlusion",request.MidpointOcclusion ? review.DurationSeconds/2 : at));
         int? maxFaces = null;
         int sampled = 0;
         if (request.Faces > 0)

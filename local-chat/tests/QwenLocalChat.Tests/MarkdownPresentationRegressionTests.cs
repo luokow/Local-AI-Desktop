@@ -59,6 +59,32 @@ public static class MarkdownPresentationRegressionTests
             "table rows in a list must retain their content indentation");
     }
 
+    public static void IncrementalBlocksReuseOnlyStablePrefix()
+    {
+        var before = MarkdownPresentation.Parse("# 标题\n\n保留 **重点** 和 [网站](https://example.com)。\n\n后文");
+        var after = MarkdownPresentation.Parse("# 标题\n\n保留 **重点** 和 [网站](https://example.com)。\n\n后文补全。");
+        Require(2, MarkdownPresentation.StablePrefixBlockCount(before, after),
+            "an unchanged heading and styled safe-link paragraph can remain rendered");
+
+        var previousTable = MarkdownPresentation.Parse("前文\n\n| 名称 | 值 |\n| --- | --- |\n| A | 1 |\n\n后文");
+        var changedTable = MarkdownPresentation.Parse("前文\n\n| 名称 | 值 |\n| --- | --- |\n| A | 2 |\n\n后文");
+        Require(1, MarkdownPresentation.StablePrefixBlockCount(previousTable, changedTable),
+            "changing one table row must rebuild the complete table rather than retain its header");
+
+        var unsafeLink = MarkdownPresentation.Parse("# 标题\n\n保留 [本地](file:///C:/secret.txt)。");
+        var safeLink = MarkdownPresentation.Parse("# 标题\n\n保留 [本地](https://example.com)。");
+        Require(1, MarkdownPresentation.StablePrefixBlockCount(unsafeLink, safeLink),
+            "a link target change must not reuse an inline whose actionable semantics changed");
+
+        var longPrefix = string.Join("\n\n", Enumerable.Range(1, 80).Select(index => $"第{index}段内容。"));
+        var longBefore = MarkdownPresentation.Parse(longPrefix);
+        var longAfter = MarkdownPresentation.Parse(longPrefix + "\n\n新增的第81段。");
+        Require(80, longBefore.Count, "the long-answer baseline has one rendered paragraph per completed paragraph");
+        Require(81, longAfter.Count, "appending one paragraph creates one additional rendered paragraph");
+        Require(80, MarkdownPresentation.StablePrefixBlockCount(longBefore, longAfter),
+            "a completed long-answer prefix must leave only the appended paragraph to render");
+    }
+
     private static void Require<T>(T expected, T actual, string message)
     {
         if (!EqualityComparer<T>.Default.Equals(expected, actual))

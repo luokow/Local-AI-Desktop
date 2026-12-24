@@ -76,6 +76,26 @@ internal static class ChatTurnTests
         }, default).GetAwaiter().GetResult();
         Check(numericReview.Result.Content == "35" && numericReview.Warning is null && numericCalls == 0,
             "a completed bare-number reply must settle as copyable digits without a second model request");
+
+        var single = ChatOutputContract.ForRequest("只写提货号，不加标点。", false);
+        var loop = draft with { FinishReason = "length", Content = string.Concat(Enumerable.Repeat("PQ-82 FN-56 GT-99\n\n", 6)) };
+        var attempt = 0;
+        ChatOutputReview CheckSingle(ChatCompletionResult first, string nextText)
+            => ChatOutputReview.CheckAsync(single, first, (_, _) => {
+                attempt++;
+                return Task.FromResult(corrected with { Content = nextText });
+            }, default).GetAwaiter().GetResult();
+        Check(CheckSingle(loop, "FN-56").Result.Content == "FN-56" && attempt == 1, "a repeated list needs a bounded single-value repair");
+        Check(CheckSingle(loop, "FN-56 GT-99").Warning != null && attempt == 2, "a second ambiguous list is not a valid repair");
+        var partialCode = loop with { Content = "FN-5" };
+        Check(CheckSingle(partialCode, "FN-56").Result == partialCode && attempt == 2, "do not guess a truncated ID");
+        var cancelled = loop with { FinishReason = "cancelled" };
+        Check(CheckSingle(cancelled, "FN-56").Result == cancelled && attempt == 2, "never restart after user cancellation");
+        var firm = ChatOutputContract.ForRequest("只给一句话，告诉大家周三上午十点停水。", false);
+        var vague = draft with { Content = "周三上午十点左右停水。" };
+        var fixedTime = ChatOutputReview.CheckAsync(firm, vague, (_,_) => Task.FromResult(draft with { Content = "周三上午十点停水。" }), default)
+            .GetAwaiter().GetResult();
+        Check(fixedTime.Result.Content == "周三上午十点停水。" && fixedTime.Warning is null, "repair only if precision survives review");
     }
 
     private static void Check(bool ok, string message)

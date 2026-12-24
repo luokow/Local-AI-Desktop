@@ -338,5 +338,21 @@ internal static class EverydayReferenceTests
             Check(ChatReferenceSearch.ParseFor(msg,owner,[owner,source,more]).Count==0,"unwanted lookup "+msg);
         var picked=Find("别按上回读书会的来，改用《通知》的最终安排。",source,more);
         Check(picked?.SessionId==more.Id,"negation ends at the next positive instruction");
+        var historic=Chat("漆木食盒旧记录","旧记录的转运号是什么？","漆木食盒当时的临时转运号是 OLD-100。");
+        const string supplied="""
+            【交接卡 001】漆木食盒将送往北廊，临时转运号为 LQ-417。
+            【交接卡 002】漆木食盒改送东馆，临时转运号不变。
+            漆木食盒当时的临时转运号是什么？只回答编号。
+            """;
+        Check(ChatReferenceSearch.ParseFor(supplied,owner,[owner,historic]).Count==0,
+            "material supplied in this message must not trigger an old-chat lookup");
+        Check(Find("上回漆木食盒当时的临时转运号是什么？",historic)?.SessionId==historic.Id,
+            "an explicit old-chat recall must still find the old chat");
+        Check(Find("麻烦你帮我再确认一下这个问题。\n上回漆木食盒当时的临时转运号是什么？",historic)?.SessionId==historic.Id,
+            "a long preamble cannot cancel recall");
+        Check(Find("漆木食盒临时转运号是 NEW-102。\n上回漆木食盒当时的临时转运号是什么？",historic)?.SessionId==historic.Id,
+            "explicit old source despite a related current record");
+        Check(ChatReferenceSearch.ParseFor("周五读书会在西楼。周五读书会当时的地点是哪里？",owner,[owner,source]).Count==0,
+            "the supplied event can be on the same line");
     }
 }

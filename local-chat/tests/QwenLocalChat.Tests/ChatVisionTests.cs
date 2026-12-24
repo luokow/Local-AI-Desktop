@@ -33,6 +33,18 @@ internal static class ChatVisionTests
                 "Images must accompany the final user turn in both modes.");
         }
         Check(!JsonSerializer.Serialize(option).Contains(Pixel), "Do not serialize pixels into saved options.");
+        // Fitting a long text attachment repeatedly must not encode the same image again.
+        var raw = new byte[256 * 1024];
+        var batch = option with { Images = [raw] };
+        _ = batch.ToRequestBody(turn);
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 8; i++) _ = batch.ToRequestBody(turn);
+        Check(GC.GetAllocatedBytesForCurrentThread() - start < raw.Length,
+            "Repeated fits should reuse encoded PNGs, not allocate one data URL per probe.");
+        var replacement = batch with { Images = [Convert.FromBase64String(Pixel)] };
+        Check(JsonSerializer.SerializeToElement(option.WithImagesFrom(replacement).ToRequestBody(turn)).GetProperty("messages")[2]
+                .GetProperty("content")[0].GetProperty("image_url").GetProperty("url").GetString() == "data:image/png;base64,"+Pixel,
+            "Changing images must invalidate the previous frame.");
         var handler = new CountHandler();
         using var http = new HttpClient(handler);
         using var client = new QwenChatClient(new Uri("http://127.0.0.1:10002/v1/chat/completions"), http);

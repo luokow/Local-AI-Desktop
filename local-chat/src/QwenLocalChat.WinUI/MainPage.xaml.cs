@@ -98,6 +98,7 @@ public sealed partial class MainPage : Page
     private bool _drainChatQueue = true;
     /// <summary>Last conversation that used llama-server. Switching threads must drop that slot KV.</summary>
     private string? _lastModelSessionId;
+    private readonly RecentChatImage _recentImage = new();
     private ModelLifecycleState _chatModelState = ModelLifecycleState.NotStarted;
     private ModelLifecycleState _hanhuaFillModelState = ModelLifecycleState.NotStarted;
     private ModelLifecycleState _videoModelState = ModelLifecycleState.NotStarted;
@@ -394,6 +395,7 @@ public sealed partial class MainPage : Page
             () => _videoProfiles!.Resolve(_settings.SelectedVideoProfileId),
             _paths!.ProjectRoot,
             () => _settings.VideoPromptPhrases);
+        VideoPanel.AutoReleaseOwnedVideoModelEnabled = () => _settings.EnforceTextVideoModelExclusivity;
         VideoPanel.SetSharedComposerHeight(SharedComposerHeight);
         if (VideoPanel.InterruptedWorkSummary is { } summary)
             VideoPanel.ShowWorkspaceNotice(summary);
@@ -592,6 +594,7 @@ public sealed partial class MainPage : Page
     {
         if (_disposed) return;
         _disposed = true;
+        _recentImage.Clear();
         _adviceCancellation?.Cancel();
         _drainChatQueue = false;
         try { if (_restoreSessions is not null) await _restoreSessions; }
@@ -699,6 +702,7 @@ public sealed partial class MainPage : Page
             _paths.ModelLogFile,
             _paths.ModelStartLockFile,
             _paths.ModelLifecycleLogFile);
+        _recentImage.Clear();
         _modelManager = new QwenServiceManager(options, new WindowsModelProcessLauncher());
         _chatClient = new QwenChatClient(options.ChatCompletionsUri);
         _activeModelSettings = settings;
@@ -909,6 +913,8 @@ public sealed partial class MainPage : Page
         SettingsPanel.SetReadingLayout(_reading);
         SettingsPanel.SelectLayoutWorkspace(SelectedWorkspace == VideoModeItem ? "video" :
             SelectedWorkspace == HanhuaModeItem ? "hanhua" : "chat");
+        SettingsPanel.LiveReasoning = (_modelProfiles.Resolve(_activeModelSettings.SelectedTextProfileId).Id,
+            _modelManager?.AutoReasoningSupport);
         SettingsPanel.Open(_settings, _modelProfiles, _videoProfiles, kind);
         if (kind == SettingsSectionKind.Text && IsTextModelFileMissing())
         {
@@ -991,6 +997,8 @@ public sealed partial class MainPage : Page
             _videoProfileStore!.Save(candidateVideoProfiles);
             _settingsStore.Save(candidate);
             _settings = candidate;
+            if (previous.SelectedTextProfileId != candidate.SelectedTextProfileId || !CurrentAttachmentPolicy().AllowImage)
+                _recentImage.Clear();
             if (_chatLog is not null) _chatLog.Enabled = candidate.SaveChatLogs;
             if (previous.UseMemos && !candidate.UseMemos)
             {
@@ -1354,6 +1362,7 @@ public sealed partial class MainPage : Page
                     throw new InvalidOperationException(UiLanguage.Pick("服务仍在运行。它不属于当前模型档案或拒绝关闭，请在对应程序中停止它。", "The service is still running. It does not belong to the current model profile or refused to stop; stop it in the owning program."));
             }
             _lastModelSessionId = null;
+            _recentImage.Clear();
             if (IsHanhuaFillSharedWithChat())
                 _hanhuaFillModelState = ModelLifecycleState.Released;
             UpdateTextModelStatus(ModelLifecycleState.Released);
@@ -1428,7 +1437,11 @@ public sealed partial class MainPage : Page
                 _hanhuaFillManager = null;
             }
             _lastModelSessionId = null;
-            if (sharedWithChat) _chatModelState = ModelLifecycleState.Released;
+            if (sharedWithChat)
+            {
+                _recentImage.Clear();
+                _chatModelState = ModelLifecycleState.Released;
+            }
             UpdateTextModelStatus(ModelLifecycleState.Released, role: "填字");
             HanhuaPanel.ShowWorkspaceNotice(UiLanguage.Pick("填字模型已关闭。", "Fill model stopped."));
         }
@@ -2314,6 +2327,22 @@ public sealed partial class MainPage : Page
         if (progress is not null) instruction=progress.Apply(instruction, plainPrompt);
         if (reference is not null) instruction = reference.ApplyToInstruction(instruction);
         var sharedMemory = progress is not {InUse:true} && reference is null && !withoutSource && owner.Project.Length == 0 && eligibleRules.Length == 0;
+        // Resolve only at submission, against the immediately preceding completed turn.
+        // A queued send owns its snapshot just like a file explicitly selected by the user.
+        var previousImage = !isContinuation && !isSegmentTurn && !skipAttachments && forcedUserMessage is null
+            && reference is null && !withoutSource && progress is not { InUse: true }
+            && regenerationRollback is null && attachmentSnapshot is not { Count: > 0 }
+            && CurrentAttachmentPolicy().AllowImage
+            ? _recentImage.Find(owner.Id, requestHistory.LastOrDefault()?.TurnId, plainPrompt) : null;
+        if (previousImage is not null)
+        {
+            attachmentSnapshot = [previousImage];
+            attachmentPrompt = plainPrompt;
+            var input = new ChatTurnInput(plainPrompt, attachmentSnapshot);
+            userMessage = input.ModelText;
+            visibleUserText = input.Visible;
+        }
+        _recentImage.Clear();
         var turn = new ChatQueuedTurn(
             owner.Id,
             userMessage,
@@ -2340,7 +2369,11 @@ public sealed partial class MainPage : Page
             RegenerationTranscriptBase: regenerationTranscriptBase,
             Reference: reference,
             PlainPrompt: plainPrompt,
-            SubmittedProgress: progress);
+            SubmittedProgress: progress)
+        {
+            ImageVersion = _recentImage.Version,
+            ReusesImage = previousImage is not null,
+        };
 
         if (_generations.Count >= MaxParallelGenerations)
         {
@@ -2435,62 +2468,66 @@ public sealed partial class MainPage : Page
                 UpdateTextModelStatus(ModelLifecycleState.Starting);
             if (_settings.EnforceTextVideoModelExclusivity && VideoPanel is not null)
                 await VideoPanel.ReleaseModelAsync(sendToken);
-            try
-            {
-                await modelManager.EnsureAvailableAsync(sendToken);
-            }
-            catch (Exception error)
-            {
-                if (IsViewingSession(gen.SessionId)) UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message);
-                throw;
-            }
-            if (IsViewingSession(gen.SessionId))
-                UpdateTextModelStatus(modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused);
-
-            if (gen.AttachmentSnapshot?.Any(file => file.HasImageForModel) == true)
-            {
-                if (!modelManager.SupportsVision)
-                    throw new InvalidOperationException(UiLanguage.Pick(
-                        "本机模型未开启看图，图片没有发送。请切换到看图档案或重启模型后重试。",
-                        "The local model did not report vision support. No image was sent. Select a vision profile or restart the model."));
-                if (IsViewingSession(gen.SessionId))
-                    SetGenerationProgress(gen, UiLanguage.Pick("正在本机读取图片…", "Reading images locally…"));
-            }
-            var images = await ChatImageEncoder.PrepareAsync(gen.AttachmentSnapshot, sendToken);
-
-            var resetServerCache = ModelSessionCache.ShouldReset(
-                _lastModelSessionId, gen.SessionId, _generations.Count);
-            if (resetServerCache)
-            {
-                try { await _modelManager.EraseIdleSlotsAsync(sendToken); }
-                catch (Exception) { /* older llama-server builds may lack /slots */ }
-            }
-
-            string? memoryContext = null;
+            var topK = _settings.MemosTopK;
+            var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             MemosStdioClient? memoryClient = null;
-            if (gen.UseMemos)
+            async Task<string> RecallAsync(CancellationToken token)
             {
-                try
-                {
-                    if (IsViewingSession(gen.SessionId))
-                        SetNotice(UiLanguage.Pick("记忆召回中", "Retrieving memory"), WarningText);
-                    memoryClient = await EnsureMemosAsync();
-                    memoryContext = await memoryClient.RecallAsync(gen.UserMessage, _settings.MemosTopK, sendToken);
-                }
-                catch (OperationCanceledException) when (sendToken.IsCancellationRequested)
-                {
-                    throw;
-                }
+                memoryClient = await EnsureMemosAsync(token);
+                // MemOS recall can itself start llama-server. Open the store in parallel,
+                // but let this client establish and validate model ownership first.
+                await available.Task.WaitAsync(token);
+                return await memoryClient.RecallAsync(gen.UserMessage, topK, token);
+            }
+
+            IReadOnlyList<byte[]> images = [];
+            var resetServerCache = false;
+            async Task PrepareModelAsync(CancellationToken token)
+            {
+                try { await modelManager.EnsureAvailableAsync(token); }
                 catch (Exception error)
                 {
+                    if (IsViewingSession(gen.SessionId)) UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message);
+                    throw;
+                }
+                token.ThrowIfCancellationRequested();
+                available.TrySetResult();
+                if (IsViewingSession(gen.SessionId))
+                    UpdateTextModelStatus(modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused);
+
+                if (gen.AttachmentSnapshot?.Any(file => file.HasImageForModel) == true)
+                {
+                    if (!modelManager.SupportsVision)
+                        throw new InvalidOperationException(UiLanguage.Pick(
+                            "本机模型未开启看图，图片没有发送。请切换到看图档案或重启模型后重试。",
+                            "The local model did not report vision support. No image was sent. Select a vision profile or restart the model."));
                     if (IsViewingSession(gen.SessionId))
-                    {
-                        SetNotice(UiLanguage.IsEnglish
-                            ? $"MemOS retrieval failed; continuing this turn without memory: {error.Message}"
-                            : $"MemOS 召回失败，本轮按无记忆模式继续：{error.Message}", WarningText);
-                    }
+                        SetGenerationProgress(gen, turn.ReusesImage
+                            ? UiLanguage.Pick("正在查看上一张图…", "Checking the previous image…")
+                            : UiLanguage.Pick("正在本机读取图片…", "Reading images locally…"));
+                    images = turn.ReusesImage ? [gen.AttachmentSnapshot[0].ImageBytes!]
+                        : await ChatImageEncoder.PrepareAsync(gen.AttachmentSnapshot, token);
+                }
+                resetServerCache = ModelSessionCache.ShouldReset(_lastModelSessionId, gen.SessionId, _generations.Count);
+                if (resetServerCache)
+                {
+                    try { await modelManager.EraseIdleSlotsAsync(token); }
+                    catch (Exception) when (!token.IsCancellationRequested) { /* /slots can be unavailable */ }
                 }
             }
+
+            // Preserve validation-before-recall for attachments, and never start MemOS when it is off.
+            var hasFiles = gen.AttachmentSnapshot is { Count: > 0 };
+            if (hasFiles) await PrepareModelAsync(sendToken);
+            if (gen.UseMemos && IsViewingSession(gen.SessionId))
+                SetNotice(UiLanguage.Pick("记忆召回中", "Retrieving memory"), WarningText);
+            var (memoryContext, recallError) = await ChatPreparation.RunAsync(
+                hasFiles ? _ => Task.CompletedTask : PrepareModelAsync,
+                gen.UseMemos ? RecallAsync : null, sendToken);
+            if (recallError is not null && IsViewingSession(gen.SessionId))
+                SetNotice(UiLanguage.IsEnglish
+                    ? $"MemOS retrieval failed; continuing this turn without memory: {recallError.Message}"
+                    : $"MemOS 召回失败，本轮按无记忆模式继续：{recallError.Message}", WarningText);
 
             // Prefer live server n_ctx (after kv-unified / slot split) over the settings label.
             var effectiveContext = _modelManager.EffectiveContextSize > 0
@@ -2506,10 +2543,10 @@ public sealed partial class MainPage : Page
             var userPrompt = turn.Reference is null ? gen.UserPrompt ?? gen.UserMessage : turn.PlainPrompt ?? "";
             var effort = !gen.IsContinuation && !gen.IsSegmentTurn && profile is not null
                 && _settings.TextModelCards?.TryGetValue(profile.Id, out var card) == true
-                ? ChatThinkingPolicy.Decide(profile, card, userPrompt) : null;
-            var contract = !gen.IsContinuation && !gen.IsSegmentTurn && profile is not null
-                && ChatThinkingPolicy.SupportsAutoReasoning(profile) && gen.AttachmentSnapshot is not { Count: > 0 }
-                ? ChatOutputContract.Parse(userPrompt) : null;
+                ? ChatThinkingPolicy.Decide(profile, card, userPrompt, modelManager.AutoReasoningSupport) : null;
+            var contract = !gen.IsContinuation && !gen.IsSegmentTurn && gen.AttachmentSnapshot is not { Count: > 0 }
+                ? ChatOutputContract.ForRequest(userPrompt, profile is not null && ChatThinkingPolicy.SupportsOutputContract(profile))
+                : null;
             bool? enableThinking = gen.IsContinuation ? false : effort is null ? null : effort == "low";
             var thinking = enableThinking ?? _activeModelSettings.ReasoningEnabled;
             var template = ChatGenerationOptions.FromSettings(_settings, _activeModelSettings.ModelAlias,
@@ -2596,7 +2633,7 @@ public sealed partial class MainPage : Page
             var budget = ContextBudget.Plan(
                 fitted.PromptTokens,
                 effectiveContext,
-                gen.RequestedMaxOutputTokens,
+                contract?.AnswerBudget(gen.RequestedMaxOutputTokens) ?? gen.RequestedMaxOutputTokens,
                 thinking);
             var maxOutputTokens = budget.AnswerTokens;
             gen.AppliedMaxOutputTokens = maxOutputTokens;
@@ -2619,13 +2656,12 @@ public sealed partial class MainPage : Page
                 budget.MaxTokens,
                 enableThinking: enableThinking,
                 reasoningEnabled: thinking,
-                thinkingTokens: budget.ThinkingTokens)
+                thinkingTokens: budget.ThinkingTokens).WithImagesFrom(template)
                 with
                 {
                     SlotId = 0,
                     CachePrompt = !resetServerCache,
                     ReasoningEffort = effort,
-                    Images = images,
                 };
             _lastModelSessionId = gen.SessionId;
 
@@ -2694,6 +2730,9 @@ public sealed partial class MainPage : Page
                 return await client.CompleteWithDetailsAsync(messages, revision with { MaxOutputTokens = available }, token);
             }, sendToken);
             completion = review.Result;
+            if (contract is null && !gen.IsContinuation && !gen.IsSegmentTurn && turn.Reference is null
+                && !hasFiles && completion.FinishReason is (null or "stop") && !sendToken.IsCancellationRequested)
+                completion = completion with { Content = ChatOutputContract.NormalizeLiteral(userPrompt, completion.Content) };
             var finalBody = gen.IsContinuation
                 ? AssistantContinuation.MergeResponse(previousAssistant, completion.Content)
                 : completion.Content;
@@ -2711,6 +2750,12 @@ public sealed partial class MainPage : Page
             if (gen.Settled) return;
             CommitGenerationSuccess(gen, completion, maxOutputTokens, memoryClient);
             gen.Settled = true;
+            if (!_disposed && !sendToken.IsCancellationRequested && images.Count == 1
+                && turn.AttachmentSnapshot is [{ HasImageForModel: true } picture]
+                && turn.Reference is null && !turn.IsSegmentTurn && turn.RegenerationRollback is null
+                && IsViewingSession(gen.SessionId) && ReferenceEquals(modelManager, _modelManager)
+                && CurrentAttachmentPolicy().AllowImage && !string.IsNullOrWhiteSpace(completion.Content))
+                _recentImage.Remember(turn.ImageVersion, gen.SessionId, gen.TurnId, picture.FileName, images[0]);
             var styleChecks = ChatReferenceSearch.StyleWarnings(turn.Reference, turn.PlainPrompt ?? "",
                 completion.Content, turn.AttachmentSnapshot ?? []);
             var factChecks=ReplyFacts(turn,completion.Content);
@@ -3147,18 +3192,18 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task<MemosStdioClient> EnsureMemosAsync()
+    private async Task<MemosStdioClient> EnsureMemosAsync(CancellationToken token)
     {
         if (_paths is null) throw new InvalidOperationException(UiLanguage.Pick("项目路径尚未初始化", "Project paths are not initialized."));
-        await _memosGate.WaitAsync();
+        await _memosGate.WaitAsync(token);
         try
         {
             if (_memos is { IsStarted: true }) return _memos;
             if (_memos is not null) await _memos.DisposeAsync();
             _memos = new MemosStdioClient(
                 "node.exe", _paths.McpServerScript, _paths.ProjectRoot, _paths.MemosConfigFile);
-            await _memos.StartAsync();
-            _ = await _memos.HealthAsync();
+            await _memos.StartAsync(token);
+            _ = await _memos.HealthAsync(token);
             return _memos;
         }
         finally
@@ -3524,6 +3569,7 @@ public sealed partial class MainPage : Page
 
     private void ApplySessionToUi(ConversationSession session)
     {
+        _recentImage.Clear();
         ClearNoticeAction();
         HidePassageAction();
         _inputHistory.Clear();
@@ -4152,7 +4198,7 @@ public sealed partial class MainPage : Page
             {
                 row.Children.Add(new TextBlock
                 {
-                    Text = UiLanguage.Pick("图片仅本次使用", "Image for this turn only"),
+                    Text = UiLanguage.Pick("单图可接着问", "Follow up on one image"),
                     Style = (Style)Application.Current.Resources["ComposerMetaTextStyle"],
                     VerticalAlignment = VerticalAlignment.Center,
                 });
@@ -4194,8 +4240,8 @@ public sealed partial class MainPage : Page
         if (_attachmentPaths.Count == 0) ToolTipService.SetToolTip(ChatAttachmentsHost, null);
         else if (loaded.Attachments.Any(file => file.HasImageForModel))
             ToolTipService.SetToolTip(ChatAttachmentsHost, UiLanguage.Pick(
-                "图片只随本次提问发送给本机模型。历史仅保留图片名，再次看图需重选。发送前会核对图文总用量。",
-                "Images go to the local model for this turn only. History keeps their names. Attach again to inspect them. The total context is checked before sending."));
+                "单独发送一张图后，可直接追问“那右下角呢”。切换会话、换模型或换话题后请重选。历史只保存图片名。",
+                "Send one image and ask about it in the next message. Reattach after switching chats, models or topics. History keeps only the file name."));
         else if (budget.OmittedCharacters > 0)
             ToolTipService.SetToolTip(ChatAttachmentsHost, UiLanguage.IsEnglish ? $"Estimate: this message can include up to {budget.IncludedCharacters:N0} characters; {budget.OmittedCharacters:N0} more characters will be omitted for the current context. The model tokenizer verifies this before sending." : $"估算：本次发送最多读入 {budget.IncludedCharacters:N0} 字，另有 {budget.OmittedCharacters:N0} 字会因当前上下文空间省略。发送前会按模型实际 tokenizer 复核。");
         else ToolTipService.SetToolTip(ChatAttachmentsHost, UiLanguage.IsEnglish ? $"Estimate: this message will include {budget.IncludedCharacters:N0} characters. The model tokenizer verifies this before sending." : $"估算：本次发送将读入 {budget.IncludedCharacters:N0} 字。发送前会按模型实际 tokenizer 复核。");

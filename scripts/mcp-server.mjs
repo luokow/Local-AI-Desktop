@@ -13,7 +13,6 @@ import {
 import { bootstrapMemoryCoreFull } from "@memtensor/memos-local-plugin/dist/core/pipeline/index.js";
 import { loadConfig } from "@memtensor/memos-local-plugin/dist/core/config/index.js";
 import { ensureModelService, loadModelServiceConfig, probeModelService } from "./model-service.mjs";
-import { chatMemoryContext } from "./chat-memory-context.mjs";
 
 for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MEMOS_API_KEY"]) {
   delete process.env[key];
@@ -167,9 +166,7 @@ async function recall(args) {
   return {
     query,
     hit_count: result.hits.length,
-    context: server.getClientVersion()?.name === "qwen-local-chat"
-      ? await chatMemoryContext(result, id => core.getTrace(id, namespace))
-      : result.injectedContext,
+    context: result.injectedContext,
     hits: result.hits,
   };
 }
@@ -204,7 +201,6 @@ const tools = [
   },
   {
     name: "memos_health",
-    annotations: { readOnlyHint: true },
     description: "Report local MemOS, embedding, model, and D-drive data paths without making a cloud request.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },

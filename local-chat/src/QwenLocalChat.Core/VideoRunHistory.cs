@@ -8,6 +8,29 @@ namespace QwenLocalChat.Core;
 public sealed record VideoReviewRequest(bool Motion, bool StillCamera, int Faces, bool Hands, bool Occlusion,
     bool? Audio, int Direction, string Topic, string? Subject = null)
 {
+    public bool SkipMotionBreak { get; init; }
+    public bool MidpointOcclusion { get; init; }
+    public int[] SkipMotionShots { get; init; } = [];
+    public bool SkipSlide { get; init; }
+    public int[] SkipSlideShots { get; init; } = [];
+
+    public static VideoReviewRequest ForFilm(VideoFilmPlan film)
+    {
+        var review = ForText(string.Join("\n", film.Scenes.Select(s => s.Prompt)));
+        if (film.Scenes.Length < 2) return review;
+        var shots = film.Scenes.Select(s => ForText(s.Prompt)).ToArray();
+        // Keep an intentional jump in one shot from masking defects in its neighbours.
+        return review with
+        {
+            Subject = shots.All(s => s.Subject == shots[0].Subject) ? shots[0].Subject : null,
+            SkipMotionBreak = false,
+            SkipSlide = false,
+            SkipSlideShots = [.. Enumerable.Range(0, shots.Length).Where(i => shots[i].SkipSlide)],
+            MidpointOcclusion = false,
+            SkipMotionShots = [.. Enumerable.Range(0, shots.Length).Where(i => shots[i].SkipMotionBreak)]
+        };
+    }
+
     public static bool AllowsExit(string text)
         => VideoWorkflowRoute.Wants(text, @"不入镜|离开画面|走出画面|跑出画面|退出画面|空镜|出画|消失|leaves? (?:the )?frame|out of frame|disappears?");
 
@@ -17,7 +40,7 @@ public sealed record VideoReviewRequest(bool Motion, bool StillCamera, int Faces
         text = Regex.Replace(text, @"(?:没有|无|不含|不出现)(?:任何)?(?:人像|人物|人脸|正脸|人|配乐|音乐|动作)", "");
         bool Wants(string phrase) => VideoWorkflowRoute.Wants(text, phrase);
         bool multiple = Wants(@"(?:两|二|2)[个位名]?(?:成年)?(?:人|女士|男士|女生|男人|女人)|双人|\btwo (?:people|adults|women|men|faces)\b");
-        bool people = multiple || Wants(@"人像|人物|女生|男生|女士|男士|女人|男人|人脸|正脸|成年人|女孩|男孩|她|(?<!其)他|\b(?:person|woman|man|face|girl|boy)\b");
+        bool people = multiple || Wants(@"人像|人物|女生|男生|女士|男士|女人|男人|人脸|正脸|成年人|女孩|男孩|她|(?<!其)他|青年|行人|舞者|运动员|男子|女子|一[个名位]人|\b(?:person|woman|man|face|girl|boy|pedestrian|dancer|runner|athlete)\b");
         bool animal = Wants(@"猫|小狗|狗狗|犬|鸟|兔|动物|\b(?:cat|kitten|puppy|dog|bird|animal)\b");
         bool landscape = Wants(@"风景|景色|山峰|湖面|云层|海浪|山林|landscape|mountain|ocean");
         bool hands = Wants(@"双手|手部|手指|左手|右手|握住|拿起|翻[开页]|端起|接过|\b(?:hands?|fingers?)\b");
@@ -34,7 +57,12 @@ public sealed record VideoReviewRequest(bool Motion, bool StillCamera, int Faces
             hands, Wants(@"遮挡|挡住|后面|树后|消失|再次出现|behind|occlud|obscur"),
             silent ? false : audio ? true : null,
             Wants(@"从左(?:侧)?.{0,8}右|向右|往右|to the right|rightward") ? 1 : Wants(@"从右(?:侧)?.{0,8}左|向左|往左|to the left|leftward") ? -1 : 0,
-            people ? "people" : animal ? "animal" : landscape ? "landscape" : "other", subject);
+            people ? "people" : animal ? "animal" : landscape ? "landscape" : "other", subject)
+        {
+            SkipMotionBreak = VideoMotionGuide.IntentionalBreak(text),
+            SkipSlide = Wants(@"滑冰|溜冰|滑雪|轮滑|滑板|滑步|太空步|滑行|传送带|跑步机|\b(?:moonwalk\w*|skat(?:e|ing)\w*|skiing|gliding|sliding|treadmill|conveyor)\b"),
+            MidpointOcclusion = Wants(@"(?:中间|中途|中段)[^，。\n]{0,22}(?:挡|后面|后方|树后)|(?:midway|halfway|in the middle).{0,40}(?:behind|occlud)")
+        };
     }
 }
 

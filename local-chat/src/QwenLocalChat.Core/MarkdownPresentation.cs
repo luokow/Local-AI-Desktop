@@ -52,6 +52,29 @@ public static class MarkdownPresentation
         return result;
     }
 
+    /// <summary>
+    /// Finds the rendered prefix whose structure and safe-link semantics are unchanged.
+    /// A changed table is always returned from its first row so a renderer never retains
+    /// a partial table while rebuilding the rest of that table.
+    /// </summary>
+    public static int StablePrefixBlockCount(
+        IReadOnlyList<MarkdownBlock> previous,
+        IReadOnlyList<MarkdownBlock> current)
+    {
+        var count = 0;
+        while (count < previous.Count && count < current.Count && SameBlock(previous[count], current[count]))
+            count++;
+
+        var tableChanged = (count < previous.Count && previous[count].Kind == MarkdownBlockKind.TableRow)
+            || (count < current.Count && current[count].Kind == MarkdownBlockKind.TableRow);
+        if (!tableChanged) return count;
+
+        while (count > 0 && (previous[count - 1].Kind == MarkdownBlockKind.TableRow
+            || current[count - 1].Kind == MarkdownBlockKind.TableRow))
+            count--;
+        return count;
+    }
+
     public static string ToPlainText(string markdown)
     {
         var blocks = Parse(markdown);
@@ -311,4 +334,17 @@ public static class MarkdownPresentation
         }
         result.Add(new MarkdownInline(text, style, link));
     }
+
+    private static bool SameBlock(MarkdownBlock left, MarkdownBlock right)
+    {
+        if (left.Kind != right.Kind || left.Level != right.Level || left.Prefix != right.Prefix
+            || left.Language != right.Language || left.ListDepth != right.ListDepth
+            || !SameInlines(left.Inlines, right.Inlines)) return false;
+        if (left.Cells is null || right.Cells is null) return left.Cells is null && right.Cells is null;
+        return left.Cells.Count == right.Cells.Count
+            && left.Cells.Zip(right.Cells).All(pair => SameInlines(pair.First, pair.Second));
+    }
+
+    private static bool SameInlines(IReadOnlyList<MarkdownInline> left, IReadOnlyList<MarkdownInline> right)
+        => left.Count == right.Count && left.Zip(right).All(pair => pair.First == pair.Second);
 }

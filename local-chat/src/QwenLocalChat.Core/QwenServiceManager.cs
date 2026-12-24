@@ -62,6 +62,7 @@ public sealed class QwenServiceManager(
     /// </summary>
     public int EffectiveContextSize { get; private set; } = options.ContextSize;
     public bool SupportsVision { get; private set; }
+    public bool? AutoReasoningSupport { get; private set; }
 
     public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
     {
@@ -236,6 +237,7 @@ public sealed class QwenServiceManager(
     public async Task RefreshEffectiveContextSizeAsync(CancellationToken cancellationToken = default)
     {
         SupportsVision = false;
+        AutoReasoningSupport = null;
         try
         {
             var propsUri = new Uri(options.HealthUri, "/props");
@@ -245,6 +247,7 @@ public sealed class QwenServiceManager(
             if (!response.IsSuccessStatusCode) return;
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
+            AutoReasoningSupport = ChatThinkingPolicy.ReadAutoReasoning(document.RootElement);
             SupportsVision = document.RootElement.TryGetProperty("modalities", out var modalities)
                 && modalities.ValueKind == JsonValueKind.Object && modalities.TryGetProperty("vision", out var vision)
                 && vision.ValueKind == JsonValueKind.True;

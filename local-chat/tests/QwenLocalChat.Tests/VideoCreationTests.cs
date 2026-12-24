@@ -96,7 +96,39 @@ internal static class VideoCreationTests
             "simple coastal walking request needs concrete continuity and scene sound");
         Check(enhanced.Submission.Contains("让她在海边散步") && enhanced.Submission.Contains("风吹动头发"),
             "enhancement lost the user's action or detail");
+        var doorway = VideoCreationPrompt.EnhanceDetails("水彩风格，固定机位。女孩推开门，跨过门槛走到屋外。", coastal);
+        Check(doorway.AddedNotes.Any(item => item.Contains("门槛") && item.Contains("脚"))
+            && doorway.AddedNotes.Any(item => item.Contains("遮挡")),
+            "a direct doorway action needs contact, silhouette, and occlusion continuity without replacing the chosen style or camera");
+        Check(doorway.Submission.Contains("水彩风格") && doorway.Submission.Contains("固定机位"),
+            "motion guidance must preserve an authored style and fixed camera");
+        var objectAction = VideoCreationPrompt.EnhanceDetails("男孩拿起桌上的玻璃杯，再轻轻放下。", coastal);
+        Check(objectAction.AddedNotes.Any(item => item.Contains("手") && item.Contains("玻璃杯"))
+            && !objectAction.AddedNotes.Any(item => item.Contains("遮挡")),
+            "object interaction needs its stated hand contact but must not invent an occluder");
+        var noExit = VideoCreationPrompt.EnhanceDetails("女孩在室内散步，不要走出门。", coastal);
+        Check(!noExit.AddedNotes.Any(item => item.Contains("门槛")),
+            "a negated exit must not receive a threshold-crossing instruction");
+        var running = VideoCreationPrompt.EnhanceDetails("一只金色小狗从草坪左侧快速跑向右侧，中间短暂经过一根细树干后面，镜头固定。", coastal);
+        Check(running.AddedNotes.Any(item => item.Contains("脚掌") && item.Contains("重心"))
+            && running.AddedNotes.Any(item => item.Contains("树干在前景") && item.Contains("行进方向")),
+            "a real run with a named occluder needs foot contact, weight shift, and directional reappearance");
+        var stopMotion = VideoCreationPrompt.EnhanceDetails("定格动画风格，小狗跑过草坪。", coastal);
+        Check(!stopMotion.AddedNotes.Any(item => item.Contains("脚掌") || item.Contains("步态")),
+            "an explicitly discontinuous style must not receive realistic motion continuity");
+        var frameReview = VideoCreationPrompt.EnhanceDetails("逐帧检查小狗跑过草坪。", coastal);
+        Check(frameReview.AddedNotes.Any(item => item.Contains("脚掌")),
+            "a frame-by-frame review is not an intentional stop-motion style");
+        var quotedRun = VideoCreationPrompt.EnhanceDetails("女孩说“我要跑出去”，镜头固定。", coastal);
+        Check(!quotedRun.AddedNotes.Any(item => item.Contains("脚掌") || item.Contains("重心")),
+            "quoted dialogue is not a requested physical action");
         var explicitSound = VideoCreationPrompt.EnhanceDetails("让她在海边散步，静音，水彩风格", coastal);
+        foreach (var text in new[] { "纸船向右漂浮", "猫向上跳", "女孩转身" })
+            Check(VideoCreationPrompt.EnhanceDetails(text, coastal).AddedNotes.Any(n => n.Contains("连续") || n.Contains("连贯")),
+                "Keep existing non-walking motion guidance: " + text);
+        foreach (var text in new[] { "小猫不跑", "无人机从树干前飞过", "小狗在草坪上走，脚掌接地，重心平稳转移", "画面里没有遮挡，猫静止不动" })
+            Check(!VideoCreationPrompt.EnhanceDetails(text, coastal).AddedNotes.Any(n => n.Contains("脚掌") || n.Contains("遮挡物在前")),
+                "Do not repeat or invent motion: " + text);
         Check(!explicitSound.AddedNotes.Any(item => item.StartsWith("声音", StringComparison.Ordinal)),
             "explicit silence must not receive an ambient sound default");
         Check(VideoPromptComposer.Inspect(explicitSound.Submission).RequiresSilentOutput,

@@ -959,7 +959,6 @@ public sealed partial class VideoGenerationPanel : UserControl
                 var firstCompletion = owner.Versions.All(v => v.PromptId != _job.PromptId);
                 var clip = owner.RecordOutput(_runningRequest ?? request, _job.PromptId, output, digest);
                 FinishObservation(clip);
-                BeginReview(owner,clip);
                 var audioNote = "";
                 if (firstCompletion && VideoPromptComposer.Inspect(request.Prompt).RequiresSilentOutput)
                 {
@@ -968,6 +967,10 @@ public sealed partial class VideoGenerationPanel : UserControl
                     if (_detaching || _sessions.Find(jobSessionId) != owner) return;
                     output = clip.OutputPath;
                 }
+                PersistSessions();
+                if (firstCompletion) await ReleaseOwnedVideoModelBeforeReviewAsync(_jobCts.Token);
+                if (_detaching || _sessions.Find(jobSessionId) != owner) return;
+                BeginReview(owner,clip,firstCompletion);
                 viewing = IsViewingSession(jobSessionId);
                 var status = UiLanguage.IsEnglish
                     ? $"Generation complete  {DisplayElapsed:hh\\:mm\\:ss}  {Path.GetFileName(output)}"

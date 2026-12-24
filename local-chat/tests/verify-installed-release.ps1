@@ -18,34 +18,17 @@ param(
     [switch]$RequireDesktopShortcut,
     # Reusable negative-test entry. It checks only StartApps and shortcuts and
     # returns non-zero for duplicate or stale Local AI registrations.
-    [switch]$ShellOnly,
-    # Check the dependencies and build the probe without opening an app window.
-    [switch]$PreflightOnly,
-    # A focused check never produces the full release receipt.
-    [string]$Group,
-    # Force a fresh ordered run, including when a candidate has resumable results.
-    [switch]$Continuous
+    [switch]$ShellOnly
 )
 
 $ErrorActionPreference = 'Stop'
-if (($ShellOnly -and ($Group -or $PreflightOnly -or $Continuous)) -or
-    ($PreflightOnly -and ($Group -or $Continuous)) -or ($Group -and $Continuous)) {
-    throw 'Choose only one of -ShellOnly, -PreflightOnly, -Group or -Continuous.'
-}
-if ($RequireDesktopShortcut -and ($SkipShellRegistration -or $Group -or $PreflightOnly)) {
-    throw 'Do not skip installed acceptance with -RequireDesktopShortcut.'
-}
-if ($SkipShellRegistration -and !$OutputDirectory -and !$Group -and !$PreflightOnly) {
-    throw 'A staged suite needs -OutputDirectory for the candidate.json readiness record and checkpoints.'
-}
+$root = Split-Path -Parent $PSScriptRoot
+$probe = Join-Path $PSScriptRoot 'WorkspaceWindowProbe'
 $releaseRoot = [IO.Path]::GetFullPath($ReleaseDirectory)
 $exe = Join-Path $releaseRoot 'QwenLocalChat.WinUI.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Release executable is missing: $exe" }
 if (!$OutputDirectory) { $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) 'LocalAI-installed-release' }
 $evidenceRoot = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) ('installed-' + [guid]::NewGuid().ToString('N'))
-if ($evidenceRoot.StartsWith($releaseRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Use an evidence directory outside the target release.'
-}
 [IO.Directory]::CreateDirectory($evidenceRoot) | Out-Null
 
 function Get-InstalledShortcut([string]$Path) {
@@ -115,7 +98,6 @@ if ($ShellOnly) {
     if ($SkipShellRegistration) { throw 'ShellOnly cannot skip Shell registration.' }
     $report = [ordered]@{
         Status = 'PASS'
-        ShellOnly = $true
         Executable = $exe
         ShellRegistration = $shellRegistration
     }
@@ -129,24 +111,78 @@ if (!$Python) {
     if ($candidate) { $Python = & $candidate.Source -3 -c "import sys; print(sys.executable)" }
     if (!$Python) { $Python = (& python.exe -c "import sys; print(sys.executable)") }
 }
-if (@(Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count -gt 0) {
-    throw 'Close the target Local AI before the private-desktop application check.'
-}
-& $Python -B -c 'import win32service, win32process, win32gui; from PIL import Image'
+& $Python -c 'import win32service, win32process, win32gui; from PIL import Image'
 if ($LASTEXITCODE -ne 0) { throw 'Use -Python with pywin32 and Pillow installed.' }
+& $Python -B (Join-Path $probe 'test_interface_resources.py')
+if ($LASTEXITCODE -ne 0) { throw 'WinUI language resource coverage failed.' }
+& $Python -B (Join-Path $probe 'test_reply.py')
+if ($LASTEXITCODE -ne 0) { throw 'Window probe reply-file regression failed.' }
 
-# One coordinator owns preflight, the exclusive desktop-probe slot, build,
-# per-group checkpoints and aggregation. Shell checks above always stay live.
-$invocation = [ordered]@{
-    Executable = $exe
-    ShellRegistration = $shellRegistration
-    Staged = [bool]$SkipShellRegistration
-    PreflightOnly = [bool]$PreflightOnly
-    Continuous = [bool]$Continuous
-    Group = $Group
-    FirstChatModel = if ($FirstChatModel) { [IO.Path]::GetFullPath($FirstChatModel) } else { $null }
+if (@(Get-Process 'QwenLocalChat.WinUI' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }).Count -gt 0) {
+    throw 'Shell registration passed. Close Local AI before the private-desktop application check.'
 }
-$request = Join-Path $evidenceRoot 'invocation.json'
-$invocation | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $request -Encoding UTF8
-& $Python -B -u (Join-Path $PSScriptRoot 'installed_release_suite.py') $request
-if ($LASTEXITCODE -ne 0) { throw "Installed release verification failed. Evidence: $evidenceRoot" }
+
+# StartupHook is deliberately test-only. The release executable remains unchanged.
+dotnet build (Join-Path $probe 'WorkspaceWindowProbe.csproj') -c Release
+if ($LASTEXITCODE -ne 0) { throw 'Probe build failed.' }
+
+Push-Location $probe
+try {
+    $customization = Join-Path $evidenceRoot 'customization'
+    $firstStart = Join-Path $evidenceRoot 'first-start'
+    $geometry = Join-Path $evidenceRoot 'window-layout'
+    $settingsLayout = Join-Path $evidenceRoot 'settings-layout'
+    $themeIcons = Join-Path $evidenceRoot 'theme-icons'
+    $closePrompt = Join-Path $evidenceRoot 'close-prompt'
+    & $Python (Join-Path $probe 'customization.py') --exe $exe --out $customization
+    if ($LASTEXITCODE -ne 0) { throw "Installed customization probe failed: $customization\receipt.json" }
+    & $Python (Join-Path $probe 'installed_release.py') --exe $exe --out $firstStart --icon-script (Join-Path $PSScriptRoot 'verify-winui-shell-icon.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "Installed first-start probe failed: $firstStart\receipt.json" }
+    & $Python (Join-Path $probe 'icons.py') --exe $exe --out $themeIcons
+    if ($LASTEXITCODE -ne 0) { throw "Installed theme/icon probe failed: $themeIcons\receipt.json" }
+    & $Python (Join-Path $probe 'window_layout.py') --exe $exe --out $geometry
+    if ($LASTEXITCODE -ne 0) { throw "Installed window layout or reopen failed: $geometry\receipt.json" }
+    & $Python (Join-Path $probe 'settings_layout.py') --exe $exe --out $settingsLayout
+    if ($LASTEXITCODE -ne 0) { throw "Installed settings layout probe failed: $settingsLayout\receipt.json" }
+    & $Python (Join-Path $probe 'close_prompt.py') --exe $exe --out $closePrompt
+    if ($LASTEXITCODE -ne 0) { throw "Installed close-prompt native caption probe failed: $closePrompt\receipt.json" }
+    $taskReceipts = [ordered]@{}
+    foreach ($task in 'theme_caption', 'task_recovery', 'hanhua_queue', 'hanhua_submission', 'video_relocation', 'video_versions', 'first_question', 'workspace_reconnect', 'video_first_setup', 'edit_regeneration', 'chat_continuity', 'chat_reference', 'chat_sources', 'chat_progress', 'chat_revision', 'chat_manuscript', 'chat_automatic', 'export_roundtrip', 'chat_message_copy', 'chat_stream_reading') {
+        $taskFolder = Join-Path $evidenceRoot $task
+        $extraArgs = @()
+        if ($task -eq 'first_question' -and $FirstChatModel) { $extraArgs = @('--model', $FirstChatModel) }
+        & $Python -B (Join-Path $probe "$task.py") --exe $exe --out $taskFolder @extraArgs
+        if ($LASTEXITCODE -ne 0) { throw "Installed task check failed: $taskFolder" }
+        $receiptPath = Join-Path $taskFolder 'receipt.json'
+        $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($receipt.status -ne 'PASS') { throw "Task receipt is not PASS: $receiptPath" }
+        $taskReceipts[$task] = $receiptPath
+    }
+}
+finally { Pop-Location }
+
+$customizationReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'customization\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$firstStartReceipt = Get-Content -LiteralPath (Join-Path $evidenceRoot 'first-start\receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$themeIconsReceipt = Get-Content -LiteralPath (Join-Path $themeIcons 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$geometryReceipt = Get-Content -LiteralPath (Join-Path $geometry 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$settingsLayoutReceipt = Get-Content -LiteralPath (Join-Path $settingsLayout 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$closePromptReceipt = Get-Content -LiteralPath (Join-Path $closePrompt 'receipt.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($customizationReceipt.status -ne 'PASS' -or $firstStartReceipt.status -ne 'PASS' -or $themeIconsReceipt.status -ne 'PASS' -or $geometryReceipt.status -ne 'PASS' -or $settingsLayoutReceipt.status -ne 'PASS' -or $closePromptReceipt.status -ne 'PASS') {
+    throw "Installed release receipt is not PASS: $evidenceRoot"
+}
+$report = [ordered]@{
+    Status = 'PASS'
+    Executable = $exe
+    ExecutableSha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    CustomizationReceipt = (Join-Path $evidenceRoot 'customization\receipt.json')
+    FirstStartReceipt = (Join-Path $evidenceRoot 'first-start\receipt.json')
+    ThemeIconsReceipt = (Join-Path $themeIcons 'receipt.json')
+    WindowLayoutReceipt = (Join-Path $geometry 'receipt.json')
+    SettingsLayoutReceipt = (Join-Path $settingsLayout 'receipt.json')
+    ClosePromptReceipt = (Join-Path $closePrompt 'receipt.json')
+    TaskReceipts = $taskReceipts
+    ShellRegistration = $shellRegistration
+    Isolation = 'All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.'
+}
+$report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidenceRoot 'receipt.json') -Encoding UTF8
+Write-Output "PASS installed-release $evidenceRoot\receipt.json"

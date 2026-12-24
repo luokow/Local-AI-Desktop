@@ -40,18 +40,6 @@ public static class VideoCreationPrompt
     private static readonly Regex StructuredField = new(
         @"(?m)^(?:subject_definitions|summary|retention_analysis|detailed_description|integrated_multimodal_description|overall_soundscape|non_diegetic_music)\s*:",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly Regex HumanMotion = new(
-        @"(?:她|他|人物|女性|男人|女孩|男孩|人像|\b(?:woman|man|person|girl|boy)\b).{0,42}(?:散步|走|跑|转身|行走|walk|run|turn)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly Regex AnimalMotion = new(
-        @"(?:猫|狗|鸟|动物|\b(?:cat|dog|bird|animal)\b).{0,42}(?:走|跑|跳|转|walk|run|jump|turn)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly Regex ObjectMotion = new(
-        @"(?:纸船|汽车|车辆|物体|球|\b(?:boat|car|vehicle|object|ball)\b).{0,42}(?:漂|移动|行驶|滚动|转动|move|drive|roll|turn)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly Regex Continuity = new(
-        @"连续|连贯|自然步态|步伐|姿态平稳|smooth(?:ly)?|continuous|natural gait",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex ExplicitSound = new(
         @"声音|音效|配乐|静音|无声|海浪|风声|\b(?:sound|audio|music|silent|mute)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -101,15 +89,7 @@ public static class VideoCreationPrompt
             if (!Regex.IsMatch(authored, @"镜头|机位|特写|推近|拉远|景别|构图|跟拍|摇摄|切换|运镜|\b(?:shot|camera|pan|zoom|framing|close-up)\b", RegexOptions.IgnoreCase))
                 notes.Add(Local("取景平稳，人物动作保持在画面内。", "Frame the person's movement steadily and keep it in view."));
         }
-        if (!Continuity.IsMatch(authored))
-        {
-            if (HumanMotion.IsMatch(authored))
-                notes.Add(Local("主体动作保持连贯自然，步态和姿态平稳变化。", "Keep the movement continuous, with a natural gait and smooth changes in posture."));
-            else if (AnimalMotion.IsMatch(authored))
-                notes.Add(Local("主体动作保持连贯自然，避免突兀的姿态变化。", "Keep the movement fluid, without sudden changes of posture."));
-            else if (ObjectMotion.IsMatch(authored))
-                notes.Add(Local("主体运动保持连续，避免突然位移或停顿。", "Keep motion continuous, without sudden jumps or pauses."));
-        }
+        notes.AddRange(VideoMotionGuide.Describe(authored));
         if (!ExplicitSound.IsMatch(authored) && !plan.Media.Any(m => m.HasAudio || m.Kind == "audio"))
         {
             if (VideoWorkflowRoute.Wants(authored, @"海边|海滩|海岸|\b(?:beach|seaside|coast)\b"))
@@ -131,6 +111,131 @@ public sealed record VideoCreationPromptResult(
     string AuthoredNotes,
     string Submission,
     IReadOnlyList<string> AddedNotes);
+
+/// <summary>
+/// Short, action-specific instructions shared by ordinary takes, story shots, and retakes.
+/// They are deliberately additive: authored camera, style, and action remain the source of truth.
+/// </summary>
+internal static class VideoMotionGuide
+{
+    private static readonly Regex Quoted = new(
+        @"「[^」]*」|『[^』]*』|“[^”]*”|""[^""]*""|'[^']*'",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex BreakStyle = new(
+        @"定格动画|逐帧(?:动画|定格)|抽帧(?:效果|风格|动画)|(?:故意|有意|夸张)[^，。,\n]{0,4}(?:抽帧|形变|变形|跳帧)|stop[ -]?motion|frame[ -]?(?:by[ -]?frame animation|skip(?:ping)? effect)|intentional(?:ly)? deform|squash and stretch",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Exit = new(
+        @"出门|走出(?:家门|房门|大门)|(?:走出|跨过|越过).{0,6}(?:门槛|门口)|\b(?:walks?|steps?) (?:out of|through) (?:the )?(?:door|doorway)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Take = new(
+        @"(?:拿起|捡起|抓住|握住|抱起|递给|接住)\s*(?<object>[^，。；;\s]{1,12})|\b(?:pick(?:s)? up|grab(?:s)?|hold(?:s)?|hand(?:s)?|catch(?:es)?)\s+(?<object>[\w -]{1,30})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Put = new(
+        @"放下\s*(?<object>[^，。；;\s]{0,12})|\b(?:put(?:s)? down|set(?:s)? down)\s+(?<object>[\w -]{1,30})",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Door = new(
+        @"(?:推开|拉开|打开|关上|合上).{0,5}(?:门|door)|\b(?:push(?:es)?|pull(?:s)?|open(?:s)?|close(?:s)?) (?:the )?door\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Locomotion = new(
+        @"(?:散步|行走|走路|跑步|快跑|慢跑|\b(?:walk(?:s|ing)?|run(?:s|ning)?|jog(?:s|ging)?)\b)|(?<!不)(?<!要)(?:走|跑)(?!出门|出去|进)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex CameraMotion = new(
+        @"跟拍|推进|推近|拉远|拉近|摇摄|运镜|\b(?:tracking|dolly|push(?:es)? in|pull(?:s)? back|pan(?:s|ning)?|zoom(?:s|ing)?)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ExistingContinuity = new(
+        @"连续|连贯|自然步态|步伐|姿态平稳|脚掌接地|重心转移|突兀的姿态|smooth(?:ly)?|continuous|natural gait|sudden changes?|foot contacting the ground",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex Occlusion = new(
+        @"遮挡|挡住|(?:树干|门框|柱子|墙|人群|前景)[^，。\n]{0,5}(?:后面|后方)|从.{0,8}(?:后面|遮挡).{0,8}(?:出现|出来)|\b(?:behind|occlud(?:e|ed|ing)|re-?appears? from behind)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ObjectMotion = new(
+        @"(?:纸船|汽车|车辆|物体|球|\b(?:boat|car|vehicle|object|ball)\b).{0,42}(?:漂|移动|行驶|滚动|转动|move|drive|roll|turn)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex BodyMotion = new(
+        @"(?:她|他|人物|女性|男人|女孩|男孩|人像|猫|狗|鸟|动物|\b(?:woman|man|person|girl|boy|cat|dog|bird|animal)\b).{0,42}(?:跳|转身|转头|jump|turn)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    internal static bool IntentionalBreak(string? text)
+    {
+        var meaningful = Quoted.Replace(text ?? "", "");
+        foreach (Match match in BreakStyle.Matches(meaningful))
+            if (!IsNegated(meaningful, match.Index)) return true;
+        return false;
+    }
+
+    internal static IReadOnlyList<string> Describe(string? action)
+    {
+        var text = Quoted.Replace(action?.Trim() ?? "", "");
+        if (text.Length == 0 || IntentionalBreak(text)) return [];
+        var english = !Regex.IsMatch(text, @"[\u3400-\u9fff]");
+        var notes = new List<string>();
+        var exit = HasAffirmative(Exit, text);
+        var walking = HasAffirmative(Locomotion, text);
+        var continuous = ExistingContinuity.IsMatch(text);
+        if (exit && !continuous)
+            notes.Add(english
+                ? "Show each foot crossing the threshold and landing outside. Keep the body outline continuous behind the door frame."
+                : "脚步依次越过门槛，落在门外地面。门框遮挡前后，主体轮廓保持连贯。");
+        var take = FirstAffirmative(Take, text);
+        var put = FirstAffirmative(Put, text);
+        if (take is not null && !text.Contains("手与", StringComparison.Ordinal) && !text.Contains("hand", StringComparison.OrdinalIgnoreCase))
+        {
+            var target = take.Groups["object"].Value.Trim();
+            notes.Add(english
+                ? $"Show the hand establishing and maintaining contact with {target}."
+                : $"拍清手与{target}建立并保持接触的过程。");
+        }
+        if (put is not null && (take != null || put.Groups["object"].Length > 0)
+            && !text.Contains("手与", StringComparison.Ordinal) && !text.Contains("hand", StringComparison.OrdinalIgnoreCase))
+        {
+            var target = put.Groups["object"].Length > 0 ? put.Groups["object"].Value.Trim() : "物品";
+            notes.Add(english
+                ? $"Show the hand lowering {target} onto its support and releasing it there."
+                : $"拍清手将{target}放到承托面并松开的过程。");
+        }
+        if (HasAffirmative(Door, text) && !text.Contains("手与门", StringComparison.Ordinal) && !text.Contains("hand", StringComparison.OrdinalIgnoreCase))
+            notes.Add(english ? "Show the hand in contact with the door as it moves." : "拍清手与门接触并带动门运动的过程。");
+        if (walking && !continuous && !exit)
+            notes.Add(english
+                ? "Show each foot contacting the ground, bearing weight without sliding, then pushing off in a natural gait."
+                : "脚掌接地承重时不打滑，重心前移后蹬地离开，步态连贯。");
+        else if (!continuous && !exit && HasAffirmative(BodyMotion, text))
+            notes.Add(english ? "Keep the movement fluid, without sudden changes of posture." : "主体动作保持连贯自然，避免突兀的姿态变化。");
+        else if (!continuous && !exit && HasAffirmative(ObjectMotion, text))
+            notes.Add(english ? "Keep motion continuous, without sudden jumps or pauses." : "主体运动保持连续，避免突然位移或停顿。");
+        if (HasAffirmative(Occlusion, text) && !Regex.IsMatch(text, @"遮挡关系|遮挡物在前|foreground occluder", RegexOptions.IgnoreCase))
+        {
+            var crossing = Regex.IsMatch(text, @"经过|穿过|跑过|走过|短暂|重新出现|再次出现|\b(?:briefly|past|passes|reappears)\b", RegexOptions.IgnoreCase);
+            if (crossing)
+                notes.Add(english
+                    ? "The foreground occluder briefly hides the crossing subject. Preserve the travel direction as it emerges on the other side."
+                    : text.Contains("树干") ? "树干在前景，竖直挡住从后方经过的主体。主体从树干另一侧逐渐露出，行进方向不变。"
+                    : "遮挡物在前，短暂挡住经过的主体。主体从另一侧露出，行进方向保持不变。");
+            else notes.Add(english ? "Keep the visible edges consistent through the occlusion." : "遮挡处的前后层次和可见轮廓保持一致。");
+        }
+        if (HasAffirmative(CameraMotion, text) && (walking || take is not null || put is not null || HasAffirmative(Door, text))
+            && !text.Contains("镜头运动与主体动作分别", StringComparison.Ordinal)
+            && !text.Contains("camera movement and the subject action", StringComparison.OrdinalIgnoreCase))
+            notes.Add(english
+                ? "Keep camera movement and subject action separately continuous; camera travel does not replace the subject action."
+                : "镜头运动与主体动作分别保持连续，不能用运镜替代主体动作。");
+        return notes;
+    }
+
+    private static bool HasAffirmative(Regex expression, string text)
+        => FirstAffirmative(expression, text) is not null;
+
+    private static Match? FirstAffirmative(Regex expression, string text)
+        => expression.Matches(text).Cast<Match>().FirstOrDefault(match => !IsNegated(text, match.Index));
+
+    private static bool IsNegated(string text, int index)
+    {
+        var before = text[Math.Max(0, index - 10)..index];
+        return Regex.IsMatch(before,
+            @"(?:不要|没有|避免|别|不是|非|禁止)[^，。；,;\n]{0,6}$|(?:不|无)$|\b(?:no|not|without|avoid)\s*(?:a\s+)?(?:use\s+|make\s+|be\s+)?$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+}
 
 /// <summary>
 /// A local, non-generative recommendation.  The UI owns whether it applies this

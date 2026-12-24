@@ -310,3 +310,4 @@ CASES = dict(schedule=schedule, collect=collect, immediate=immediate, linked_edi
 
 if __name__ == "__main__":
     run_cases(CASES)
+

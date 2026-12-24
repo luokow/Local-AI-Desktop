@@ -68,6 +68,19 @@ internal static class ChatReferenceSetTests
 
     public static void Recheck()
     {
+        var cardNumber = ChatFactReview.Compare("当前清单是 9个、10个、11个、12个。", "交接卡 086 只改了目的地。");
+        Check(!cardNumber.Any(x=>x.Kind=="amount"), "a card number followed by an adverb was treated as a quantity");
+        var renamedCard = ChatFactReview.Compare("当前清单是 9个、10个、11个、12个。", "记录 204 只换了签收人。");
+        Check(!renamedCard.Any(x=>x.Kind=="amount"), "a second card number followed by an adverb was treated as a quantity");
+        var changedCranes = ChatFactReview.Compare("架子上有 86 只纸鹤。", "架子上有 87 只纸鹤。", flagMissing:true);
+        Check(changedCranes.Any(x=>x.Kind=="amount" && x.Expected=="86 只" && x.Found=="87 只"),
+            "a real count change must still be reviewed");
+        Check(ChatFacts.Read("从库房取了12个纸盒。").GetValueOrDefault("amount")?.SetEquals(["12个"])==true,
+            "non-只 units must remain available to review callers");
+        foreach (var source in new[] { "交接卡 086 改了目的地", "交接卡 086 只改了目的地", "记录 204 只换了签收人", "工单：51只更新了备注" })
+            Check(!ChatFacts.Read(source).ContainsKey("amount"), "record id: " + source);
+        foreach (var source in new[] { "有86只改装玩具", "86只换了项圈的猫", "86只纸鹤", "库存86只" })
+            Check(ChatFacts.Read(source)["amount"].Contains("86只"), "counter: " + source);
         var a=Sample("a","排期","周五评审会 16:30 在 312 室开始。");
         var b=Sample("b","排期","周五评审会 16:30 在 312 室开始。");
         var c=Sample("c","口吻","王老师，周一上午 09:15 麻烦您来一趟。");

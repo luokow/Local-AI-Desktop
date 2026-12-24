@@ -13,6 +13,7 @@ public sealed class MarkdownPresenter : Grid
 {
     private readonly RichTextBlock _content;
     private readonly List<TableLayout> _tableLayouts = [];
+    private IReadOnlyList<MarkdownBlock> _renderedBlocks = [];
     private string _markdown = string.Empty;
 
     private static readonly DependencyProperty CodeCopyTextProperty = DependencyProperty.RegisterAttached(
@@ -118,14 +119,31 @@ public sealed class MarkdownPresenter : Grid
     }
 
     private static void OnBodyFontSizeChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
-        => ((MarkdownPresenter)sender).Render();
+        => ((MarkdownPresenter)sender).Render(forceFullRebuild: true);
 
-    private void Render()
+    private void Render(bool forceFullRebuild = false)
     {
-        _content.Blocks.Clear();
-        _tableLayouts.Clear();
         var blocks = MarkdownPresentation.Parse(_markdown);
-        for (var index = 0; index < blocks.Count; index++)
+        var reusableBlocks = forceFullRebuild
+            ? 0
+            : MarkdownPresentation.StablePrefixBlockCount(_renderedBlocks, blocks);
+        // Consecutive table rows occupy a single paragraph and a single viewport.
+        var paragraphs = 0;
+        var tables = 0;
+        for (var i = 0; i < reusableBlocks; i++)
+        {
+            if (blocks[i].Kind == MarkdownBlockKind.TableRow)
+            {
+                if (i > 0 && blocks[i - 1].Kind == MarkdownBlockKind.TableRow) continue;
+                tables++;
+            }
+            paragraphs++;
+        }
+        if (paragraphs == 0) _content.Blocks.Clear();
+        else while (_content.Blocks.Count > paragraphs) _content.Blocks.RemoveAt(_content.Blocks.Count - 1);
+        if (_tableLayouts.Count > tables) _tableLayouts.RemoveRange(tables, _tableLayouts.Count - tables);
+
+        for (var index = reusableBlocks; index < blocks.Count; index++)
         {
             if (blocks[index].Kind != MarkdownBlockKind.TableRow)
             {
@@ -140,12 +158,15 @@ public sealed class MarkdownPresenter : Grid
                 index++;
             }
             index--;
-            _content.Blocks.Add(CreateTableParagraph(rows));
+            var table = CreateTableParagraph(rows);
+            _tableLayouts.Add(table.Layout);
+            _content.Blocks.Add(table.Paragraph);
         }
+        _renderedBlocks = blocks;
         FitTableViewports();
     }
 
-    private Paragraph CreateTableParagraph(IReadOnlyList<MarkdownBlock> rows)
+    private (Paragraph Paragraph, TableLayout Layout) CreateTableParagraph(IReadOnlyList<MarkdownBlock> rows)
     {
         var table = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
         var columnCount = rows.Max(row => row.Cells?.Count ?? 0);
@@ -211,12 +232,11 @@ public sealed class MarkdownPresenter : Grid
         scroller.ViewChanged += (_, _) => UpdateTopScrollbar(layout);
         scroller.SizeChanged += (_, _) => UpdateTopScrollbar(layout);
         scroller.Loaded += (_, _) => UpdateTopScrollbar(layout);
-        _tableLayouts.Add(layout);
         ApplyTableViewport(layout, ActualWidth);
 
         var paragraph = new Paragraph { Margin = new Thickness(20 * rows[0].ListDepth, 2, 0, 10) };
         paragraph.Inlines.Add(new InlineUIContainer { Child = host });
-        return paragraph;
+        return (paragraph, layout);
     }
 
     private RichTextBlock CreateCell(IReadOnlyList<MarkdownInline> inlines, bool isHeader)
