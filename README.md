@@ -1,77 +1,56 @@
-# ![Local AI](docs/showcase/local-ai.svg)
-
 <p align="center">
-  <strong>写作与资料问答 · 视频生成 · 游戏与漫画汉化</strong>
+  <img src="docs/showcase/app-icon.png" width="124" alt="Local AI">
 </p>
 
 <p align="center">
-  <a href="https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12"><strong>下载 Windows 版 1.0.12</strong></a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="README.en.md">English</a><br>
-  <sub>Windows 11 24H2 及以上 · x64 · 模型需另行下载</sub>
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> &nbsp;|&nbsp;
+  <a href="https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md">文档</a> ·
+  <a href="https://github.com/luokow/Local-AI-Desktop/releases">版本</a> ·
+  <a href="https://github.com/luokow/Local-AI-Desktop/issues">反馈</a>
 </p>
-
-Local AI 是一款面向创作者的开源 Windows 桌面应用。你可以用本机模型续写小说、打磨提示词，调用 ComfyUI 把分镜做成短片，也可以为游戏和漫画制作简体中文版。
-
-## 为什么选择 Local AI
-
-- **按需加载和释放模型**　查看历史无需加载模型。从写分镜切换到生成视频时，Local AI 默认会释放空闲的聊天模型，腾出显存。回到对话就能接着写。
-- **复用镜头设置**　把画幅、时长和采样参数存成预设。用同一模型试拍下一镜时，只需改描述或换参考图，无需逐个调整 ComfyUI 节点。
-- **把译文写回作品**　为每部作品单独指定人物和道具的译名。Local AI 可将对白写入支持的游戏，或排进漫画气泡，省去逐句复制和手工排版。
-
-<details>
-<summary>如何在 Local AI 和其他工具之间选择</summary>
-
-如果主要需求是跨平台聊天、下载模型或为其他应用提供本地 API，可以考虑 [Jan][jan]。如果已有 GGUF 模型，想在 Windows 上兼顾写作、试拍和汉化，Local AI 把三类任务放在同一个窗口中。
-
-需要搭建或调试节点图时，直接使用 [ComfyUI][comfy]。Local AI 调用配置好的工作流，负责提交镜头、管理参数和预览成片。Unity 游戏中的实时取词依赖 [XUnity.AutoTranslator][xunity]，漫画擦字和排版依赖 [manga-image-translator][mitool]。
-
-</details>
-
-<a id="用一份-pdf-试试追问"></a>
-
-## 写作与资料问答
-
-试写同一场戏时，可以在两段对话中附上同一份人物设定，再通过 **对话 → 指令** 分别指定守桥人和船客的视角。每段对话都保存自己的写作要求，续写时无需重复交代。回复达到输出上限后可点 **继续**，也可以将完整对话导出为 Markdown。
-
-通过 **附件** 加入文本或 PDF 后，可以围绕同一份资料追问。下图中，本机模型先区分晴雨两套集合方案，再从原计划里找到 18:10 要拍的镜头。
 
 <p align="center">
-  <a href="docs/showcase/pdf-zh.png"><img src="docs/showcase/pdf-zh.png" width="720" alt="Local AI 读取拍摄计划，分别列出晴天和雨天的集合时间与地点，再回答 18:10 拍红纸船和桥下的灯光倒影"></a>
+  <a href="https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12"><img src="docs/showcase/release.svg" alt="正式版 v1.0.12"></a>
+  <a href="#快速开始"><img src="docs/showcase/platform.svg" alt="Windows 11 24H2+"></a>
+  <a href="LICENSE"><img src="docs/showcase/license.svg" alt="MIT 许可"></a>
 </p>
 
-<p align="center"><a href="docs/showcase/Blue-Hour.pdf">查看示例 PDF《河畔摄影小记》</a> · Qwen3.5 9B</p>
+# Local AI
 
-<a id="自定义工作区"></a>
-<details>
-<summary>复用提示词与自定义工作区</summary>
+Local AI 是一款开源的 Windows 创作工具。你可以用本机模型读文档、写故事，把分镜做成短片，或为游戏和漫画制作中文版。
 
-把写作要求保存为 **指令预设**，就能在其他会话中沿用。只想在提问时插入一段文字，可以在 **设置 → 快捷模块** 中保存常用提示词。比如下图的「读论文」，点击后会把研究问题、方法、局限和页码的提问填入输入框，发送前仍可编辑。
+**[下载 Windows 版][version]** · **[快速开始](#快速开始)** · [功能对比](#为什么选择-local-ai)<br>
+<sub>安装版 1.0.12 · 截图来自本机预览版 1.0.14.81 · <a href="#开发版与源码">版本区别</a></sub>
+
+<a id="视频创作"></a>
+
+## <img src="docs/showcase/cinema.png" width="25" alt=""> 视频创作
+
+选一张图作为首帧，预览构图，再写下角色的动作和镜头的移动方式。
 
 <p align="center">
-  <a href="docs/screenshots/custom-shortcut.png"><img src="docs/screenshots/custom-shortcut.png" width="640" alt="Local AI 1.0.9 的快捷模块设置，读论文模块保存了提取研究问题、方法、局限和页码的提示词"></a>
+  <a href="docs/showcase/shot-zh.png"><img src="docs/showcase/shot-zh.png" width="960" alt="放映主题下的视频工作区，左侧预览海边的小猫，右侧设置首帧图生视频并编辑跟拍草稿"></a>
 </p>
 
-每个工作区可单独设置标题、题图和背景。隐藏工作区仍会保留任务与历史。[自定义指南][custom]
+<p align="center"><strong>小猫去看海</strong> · 30 秒 · MiniMax H3</p>
 
-</details>
+<p align="center">
+  <a href="docs/showcase/cat-courtyard.png"><img src="docs/showcase/cat-courtyard.png" width="32%" alt="小猫走出家门，在院子里的石板路上回头"></a>
+  <a href="docs/showcase/cat-crossing.png"><img src="docs/showcase/cat-crossing.png" width="32%" alt="小猫从斑马线上穿过街道"></a>
+  <a href="docs/showcase/cat-sunset.png"><img src="docs/showcase/cat-sunset.png" width="32%" alt="小猫走到海边，身后是落日"></a>
+</p>
+
+这三帧取自修订后的成片。小猫出门的一镜经过重拍，过街和看海的两镜沿用原片。上方工作区展示了如何用最后一张图起草新的跟拍镜头。
 
 <a id="把纸船拍成短片"></a>
-
-## 视频创作
-
-在对话中打磨视频提示词时，可以要求模型保留人物和构图，只补充动作与运镜。将描述填入 **视频创作**，生成后即可预览。已有分镜图时，也可以指定首帧和尾帧，描述两帧之间的动作。
-
-下面的镜头取材于拍摄计划中的红纸船，采用低机位跟拍。
+<details>
+<summary>查看 1.0.12 工作流样片《红纸船》、分镜和参数</summary>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><img src="docs/showcase/paper-boat.gif" width="600" alt="夜色中，一艘红纸船漂过石桥下的灯光倒影。点击下载静音 MP4"></a>
+  <a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><img src="docs/showcase/paper-boat.gif" width="600" alt="一艘红纸船漂过桥下的灯光倒影，点击下载静音 MP4"></a>
 </p>
 
 <p align="center"><a href="https://raw.githubusercontent.com/luokow/Local-AI-Desktop/refs/heads/main/docs/showcase/paper-boat.mp4"><strong>下载静音短片 · MP4</strong></a> · MiniMax H3 · 5.17 秒</p>
-
-<details>
-<summary>查看分镜描述与生成参数</summary>
 
 > 做个5秒的短片，横屏 16:9，夜晚安静的石桥下，一艘朱红色折纸小船在深蓝色水面上缓缓从左向右漂过。水面有柔和的月光波纹和远处暖金色窗灯倒影，小船始终清晰居中，镜头低机位缓慢平移跟随，纸张折痕与水波细节稳定，只有轻微流水和夜风环境声，无配乐。
 
@@ -79,93 +58,124 @@ Local AI 是一款面向创作者的开源 Windows 桌面应用。你可以用�
 
 </details>
 
-<a id="汉化时如何减少返工"></a>
+<a id="用一份-pdf-试试追问"></a>
+<a id="写作与资料问答"></a>
 
-<a id="给漫画和游戏配上中文"></a>
+## <img src="docs/showcase/folio.png" width="25" alt=""> 写作与资料问答
 
-## 游戏与漫画汉化
-
-**游戏对白**　在任务术语表中填入 `アリス = 爱丽丝`，即可为当前作品指定译名。修改词表不会影响已排队的任务。
-
-- **RPG Maker MV/MZ**　游戏文本未加密时，Local AI 可提取日文对白，将译文写入独立的中文副本。中断后可以继续，复用已有译文。
-- **Unity**　优先复用游戏已有的简中条目，游玩时补译 XUnity 捕获的新台词。插件和部分资源会写入所选目录，建议选用游戏副本。实际支持范围取决于资源格式和文字控件。
-
-<details>
-<summary>查看游戏术语表与导入方式</summary>
-
-在 **游戏汉化 → 更多 → 编辑本任务术语表** 中，每行填写一组 `原文 = 译名`，或导入 TXT、两列 CSV 或 JSON 文件。
+把[《河畔摄影小记》](docs/showcase/Blue-Hour.pdf)附在对话里，先问晴天和雨天分别在哪儿集合，再追问 18:10 要拍什么。Qwen3.5 9B 从原计划里找到了红纸船和桥下的灯光倒影。
 
 <p align="center">
-  <a href="docs/screenshots/game-glossary.png"><img src="docs/screenshots/game-glossary.png" width="480" alt="Local AI 1.0.9 的游戏任务术语表，为角色、道具和地名指定简体中文译名"></a>
+  <a href="docs/showcase/reading-zh.png"><img src="docs/showcase/reading-zh.png" width="780" alt="纸墨主题下的两轮 PDF 问答。晴天 17:40 在柳桥东侧集合，雨天 18:00 在玻璃温室北门集合，18:10 拍红纸船和灯光倒影"></a>
 </p>
 
-</details>
+写同一场戏时，可以给两段对话附上相同的人物设定，用 **对话 → 指令** 分别指定守桥人和船客的视角。每段对话单独保存写作要求。
 
-**漫画嵌字**　识别对白、擦除原字并重新排版。修改译文后，可以只对有变化的页面重新嵌字。
+<a id="自定义工作区"></a>
 
-| 日文原页 | 简体中文嵌字 |
-| :---: | :---: |
-| [![原创漫画《月夜邮局》的日文原页](docs/showcase/comic-ja.png)](docs/showcase/comic-ja.png) | [![同一页的三处对白已替换为简体中文](docs/showcase/comic-zh.png)](docs/showcase/comic-zh.png) |
+**对话首页**　星夜、纸墨和放映三种主题，可点击查看原图。
 
-《月夜邮局》演示的是识别和排版。本机 1.0.13.6 配套工具识别出三处对白，中文译文由人工提供，manga-image-translator 负责擦字和嵌字。
+<p align="center">
+  <a href="docs/showcase/home-orbit-zh.png"><img src="docs/showcase/home-orbit-zh.png" width="32%" alt="星夜主题的对话首页，靛蓝色背景上方是行星"></a>
+  <a href="docs/showcase/home-folio-zh.png"><img src="docs/showcase/home-folio-zh.png" width="32%" alt="纸墨主题的对话首页，米色背景上方是手绘书本"></a>
+  <a href="docs/showcase/home-cinema-zh.png"><img src="docs/showcase/home-cinema-zh.png" width="32%" alt="放映主题的对话首页，深灰色背景上方是电影放映机"></a>
+</p>
 
-<a id="开始第一次对话"></a>
-
-## 快速开始
-
-运行 [Local AI 1.0.12 安装程序][setup]，从开始菜单打开应用。按需准备以下组件。
-
-- **对话**　安装包自带 llama.cpp 的 CPU 推理引擎。将兼容的 GGUF 模型放入单独的文件夹，确保其中只有一个 GGUF 文件。在 **设置 → 文本模型** 中展开 **档案、模型文件与服务**，点 **选择或更换目录** 导入该文件夹，然后回到对话发送消息。
-- **视频创作**　安装包包含 MiniMax H3 工作流。另行安装 ComfyUI、所需节点和视频模型。
-- **汉化**　配置 Python，选择本机翻译模型或云端服务。图片另需 [manga-image-translator][mitool]。Unity 首次使用可能需要下载插件。
-
-**数据与隐私**　对话在本机处理。新安装默认将会话和设置保存在 `%LOCALAPPDATA%\Local AI`，长期记忆和额外的聊天日志默认关闭。**选择云端汉化时，待译文本和任务术语会发送给所选服务。**
-
-[安装与升级][install] · [汉化工具与兼容说明][translation] · [发行记录][releases]
-
-<a id="在笔记本上使用"></a>
 <details>
-<summary>笔记本上的内存管理与界面设置</summary>
+<summary>保存常用提示词、续写与导出</summary>
 
-在 **设置 → 文本模型 → 档案、模型文件与服务** 中点 **释放模型**，无需关闭应用即可腾出内存。使用 GPU 后端时，可降低 GPU 层数或缩小上下文窗口，保存后重启模型。
-
-窄窗口会把侧栏收成图标，可从历史按钮打开最近的会话。在 **设置 → 通用 → 界面语言** 选择 English，重新打开应用即可切换界面语言。
+每个工作区可以单独设置标题、题图和背景。在 **设置 → 快捷模块** 保存常用提示词，再从首页点选，发送前仍可修改。回复达到输出上限时可点 **继续**，整段对话可导出为 Markdown。[自定义工作区][custom]
 
 </details>
 
-<a id="开发版新功能"></a>
+<a id="汉化时如何减少返工"></a>
+<a id="给漫画和游戏配上中文"></a>
+<a id="游戏与漫画汉化"></a>
 
-<a id="源码与测试"></a>
+## <img src="docs/showcase/orbit.png" width="25" alt=""> 游戏与漫画汉化
 
-## 开发版与源码
+**漫画嵌字**　识别对白、擦除原字，把译文排进气泡。预览版支持点选画面中的文字框，对照原文修改译文，再检查整页效果。
 
-以下功能位于[开发分支][dev]，**1.0.12 安装包尚未包含**。
+<p align="center">
+  <a href="docs/showcase/comic-review.png"><img src="docs/showcase/comic-review.png" width="960" alt="星夜主题的图片复核窗口，左侧漫画中选中第三处对白，右侧显示原文「帰りも明るい」和译文「归途也亮」"></a>
+</p>
 
-- [整理当前稿][draft]。从多轮回答中选段、调序，单独修改一段，最后只导出正文。
-- [修改多镜头短片][frames]。在回看时定位需要调整的画面，指定重拍其中一镜。
-- [复核游戏与漫画译文][review]。检查选项和术语，补画漏识别的文字框，预览一页的排版再写入。
+[《月夜邮局》日文原页](docs/showcase/comic-ja.png) · [简体中文成品](docs/showcase/comic-zh.png)
 
-<details>
-<summary>开发版实机画面 · Ren’Py 游戏对白</summary>
+这页的三处对白由 1.0.13.6 配套工具识别。译文由人工提供，[manga-image-translator][mitool] 负责擦字和嵌字。
+
+**游戏对白**　为每部作品单独设定角色和道具译名。RPG Maker MV/MZ 游戏的文本未加密时，可将译文写入独立副本。Unity 游戏可复用已有的简中条目，在游玩时补译新台词。
 
 | 日文原版 | 中文副本 |
 | :---: | :---: |
 | [![纸船场景中的日文旁白](docs/showcase/game-ja.png)](docs/showcase/game-ja.png) | [![同一场景在中文副本中的对白，说话人标签保留日文](docs/showcase/game-zh.png)](docs/showcase/game-zh.png) |
 
-这是专为演示制作的场景。Local AI 将人工译表写入副本，两张图截自运行中的游戏。说话人标签「語り手」仍为日文。[支持的资源格式][formats]
+上图是 Ren’Py 演示游戏的同一场景。开发版将人工译表写入游戏副本，说话人标签「語り手」仍为日文。
+
+<details>
+<summary>术语表与游戏兼容性</summary>
+
+在 **游戏汉化 → 更多 → 编辑本任务术语表** 中填写 `アリス = 爱丽丝`，或导入 TXT、两列 CSV 或 JSON 文件。已排队的任务沿用提交时的术语表。
+
+Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源会写入所选目录，建议使用游戏副本。兼容性取决于资源格式和文字控件。[支持的资源格式][formats] · [汉化说明][translation]
 
 </details>
 
-复现安装版请使用 [v1.0.12 源码][tag]和[构建说明][build]。默认分支的客户端代码较早。参与开发时，用以下命令克隆开发分支，再从[部署指南第 3 节][guide]的 `cd Local-AI-Desktop` 继续。
+## 为什么选择 Local AI
+
+| 使用场景 | Local AI 的优势 |
+| --- | --- |
+| 一张显卡兼顾写作和视频 | 查看历史无需加载模型。开始生成视频时，默认释放空闲的聊天模型，腾出显存。 |
+| 同一组分镜反复试拍 | 把画幅、时长和采样参数存为预设。用同一模型拍下一镜时，只换描述或参考图即可。 |
+| 校对整部作品的译文 | 按作品复用术语，直接写回支持的游戏或给漫画嵌字。改过对白的漫画只需重新处理有变化的页面。 |
+
+**工具选择**
+
+- **本地对话**　需要跨平台聊天、下载模型或提供本地 API，可以考虑 [Jan][jan]。已有 GGUF 模型，想在写稿后直接试拍或汉化，可以在 Local AI 的同一窗口切换工作区。
+- **视频生成**　搭建和调试节点图用 [ComfyUI][comfy]。工作流配置好以后，Local AI 可以直接提交镜头、复用参数和预览成片。
+
+<a id="开始第一次对话"></a>
+
+## 快速开始
+
+**Windows 11 24H2 或更高版本 · x64**
+
+运行 [Local AI 1.0.12 安装程序][setup]，从开始菜单打开应用。模型需另行下载，按需配置以下工作区。
+
+- **对话**　安装包自带 llama.cpp 的 CPU 推理引擎。把兼容模型放在单独的文件夹里，确保其中只有一个 GGUF 文件。在 **设置 → 文本模型** 展开 **档案、模型文件与服务**，点 **选择或更换目录** 导入该文件夹，再回到对话发送消息。
+- **视频创作**　安装包包含 MiniMax H3 工作流。另行安装 ComfyUI、所需节点和视频模型。可以从文字开始，也可以指定首尾帧。
+- **汉化**　配置 Python，选择本机翻译模型或云端服务。图片另需 [manga-image-translator][mitool]。Unity 首次使用可能需要下载插件，请选择游戏副本。
+
+**数据与隐私**　对话在本机处理。新安装默认把会话和设置保存在 `%LOCALAPPDATA%\Local AI`，长期记忆和额外聊天日志默认关闭。**使用云端汉化时，待译文本和任务术语会发送给所选服务。**
+
+<a id="在笔记本上使用"></a>
+<details>
+<summary>释放模型、调整显存占用与切换界面语言</summary>
+
+在 **设置 → 文本模型 → 档案、模型文件与服务** 中点 **释放模型**，无需关闭应用即可腾出内存。使用 GPU 后端时，可降低 GPU 层数或缩小上下文窗口，保存后重启模型。
+
+在 **设置 → 通用 → 界面语言** 选择 English，重新打开应用即可切换语言。[安装与升级][install]
+
+</details>
+
+<a id="开发版新功能"></a>
+<a id="源码与测试"></a>
+
+## 开发版与源码
+
+[开发分支][dev]已支持[从多轮回复整理当前稿][draft]、[重拍短片中的单个镜头][frames]和[逐条复核游戏与漫画译文][review]。**1.0.12 安装包尚未包含这三项功能。**
+
+构建正式版请使用 [v1.0.12 源码][tag]和[构建说明][build]。默认分支的客户端代码早于正式版。参与开发时，用以下命令克隆开发分支，再从[部署指南第 3 节][guide]的 `cd Local-AI-Desktop` 继续。
 
 ```powershell
 git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-AI-Desktop.git
 ```
 
-[测试与维护][sop] · [反馈问题][issues]
+[测试与维护][sop] · [反馈问题](https://github.com/luokow/Local-AI-Desktop/issues)
 
 项目源码采用 [MIT 许可](LICENSE)。模型及第三方工具遵循各自的许可。
 
+[version]: https://github.com/luokow/Local-AI-Desktop/releases/tag/v1.0.12
 [setup]: https://github.com/luokow/Local-AI-Desktop/releases/download/v1.0.12/LocalAI-Setup-1.0.12.exe
 [install]: https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md
 [custom]: https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md#自定义工作区
@@ -181,8 +191,6 @@ git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-
 [build]: https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包
 [guide]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/docs/deploy-local-ai.md#3-克隆并生成配置
 [sop]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/local-ai-maintenance-sop.md
-[issues]: https://github.com/luokow/Local-AI-Desktop/issues
-[releases]: https://github.com/luokow/Local-AI-Desktop/releases
 [jan]: https://github.com/janhq/jan#features
 [comfy]: https://github.com/Comfy-Org/ComfyUI
 [xunity]: https://github.com/bbepis/XUnity.AutoTranslator#text-frameworks
