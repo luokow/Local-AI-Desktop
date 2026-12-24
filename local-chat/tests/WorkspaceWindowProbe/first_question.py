@@ -56,7 +56,7 @@ def check(exe, out, model=None, prompt="只回复这两个字：春天。", expe
     desktop = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
     try:
         with tempfile.TemporaryDirectory(prefix="localai-first-question-", ignore_cleanup_errors=True) as temp:
-            root = Path(temp)
+            root = run.picker_root(temp)
             user = root / "Local AI"
             control = root / "control"
             control.mkdir()
