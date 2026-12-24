@@ -1,4 +1,4 @@
-"""Private desktop suite used by verify-installed-release.ps1.
+"""Isolated desktop suite used by verify-installed-release.ps1.
 
 Only frozen staged builds can resume, either scoped or full. Installed checks default to a fresh suite.
 Explicit local rechecks link a completed candidate but never issue a release PASS.
@@ -355,7 +355,7 @@ class Inputs:
             "python": [sys.executable, sys.version, metadata.version("pywin32"), metadata.version("Pillow")],
             "windows": [list(sys.getwindowsversion()), self.display, tempfile.gettempdir()],
             "environment": {k: os.environ.get(k) for k in ("DOTNET_ROOT", "PATH", "PYTHONPATH", "PSModulePath",
-                                                          "LOCAL_AI_VIDEO_TOOLS")},
+                                                          "LOCAL_AI_VIDEO_TOOLS", "LOCAL_AI_CI_EXPORT_DESKTOP")},
         })
         self.key = self.key_for(exe)
         self.keys = {name: digest([self.context, name, {str(p): self.hashes[p] for p in paths}])

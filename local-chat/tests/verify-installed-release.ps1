@@ -1,5 +1,6 @@
 <#
-Checks the unpackaged Local AI installation. Selected app probes run on a private desktop.
+Checks the unpackaged Local AI installation. App probes use private desktops by default.
+Only the disposable GitHub runner opts in to using its system Shell for chat exports.
 The test creates only temporary user roots. It never uses the current user's
 Local AI data or the installed application directory for mutable state.
 #>

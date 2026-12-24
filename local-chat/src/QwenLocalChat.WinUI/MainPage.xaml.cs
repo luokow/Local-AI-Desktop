@@ -4129,12 +4129,7 @@ public sealed partial class MainPage : Page
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "explorer.exe",
-                        Arguments = $"/select,\"{file.Path}\"",
-                        UseShellExecute = true,
-                    });
+                    ChatExportReveal.Show(file.Path);
                 }
                 catch
                 {

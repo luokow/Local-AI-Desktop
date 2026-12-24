@@ -88,13 +88,22 @@ def _type_save_path(dialog, edit, path):
         gui.SendMessage(edit, con.WM_CHAR, unit, 1)
 
 
+def _owns_picker(client, window):
+    # The hosted Shell desktop can contain dialogs outside this test process.
+    if getattr(client, "dname", None) != "Default":
+        return True
+    return (proc.GetWindowThreadProcessId(window)[1] == proc.GetWindowThreadProcessId(client.hwnd)[1]
+            or gui.GetAncestor(window, con.GA_ROOTOWNER) == client.hwnd)
+
+
 def drive_native_file_picker(client, file_path=None):
-    """Select or cancel the current native FileOpenPicker on the private desktop."""
+    """Select or cancel the native FileOpenPicker belonging to the test client."""
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         for window in client.desk.EnumDesktopWindows():
             try:
-                if gui.GetClassName(window) != "#32770" or not gui.IsWindowVisible(window):
+                if (gui.GetClassName(window) != "#32770" or not gui.IsWindowVisible(window)
+                        or not _owns_picker(client, window)):
                     continue
             except pywintypes.error as error:
                 if error.winerror != 1400:
@@ -124,7 +133,8 @@ def drive_native_folder_picker(client, path=None):
     while time.monotonic()<deadline:
         for window in client.desk.EnumDesktopWindows():
             try:
-                is_dialog = gui.GetClassName(window)=='#32770' and gui.IsWindowVisible(window)
+                is_dialog = (gui.GetClassName(window)=='#32770' and gui.IsWindowVisible(window)
+                             and _owns_picker(client, window))
             except pywintypes.error as error:
                 if error.winerror != 1400:
                     raise

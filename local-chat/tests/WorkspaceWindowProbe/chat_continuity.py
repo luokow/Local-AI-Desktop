@@ -53,11 +53,12 @@ def restart(c):
 
 
 @contextmanager
-def fixture(exe, configure):
+def fixture(exe, configure, *, exports=False):
     with explorer_probe.workspace("local-ai-chat-") as folder:
         root = run.picker_root(folder)
         name = "ChatContinuity" + run.uuid.uuid4().hex[:8]
-        desk = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
+        desk = (explorer_probe.export_desktop(name) if exports else
+                (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)))
         c = run.Client(exe, root, False, desktop=desk)
         try:
             doc = root / "local-chat/data/sessions.json"
@@ -103,7 +104,7 @@ def stop_and_reopen(exe, different=False):
     third = "另一个问题" if different else initial[0]
     def configure(_):
         return [session("A", initial), session("B", ["周三？", "整理资料。"])]
-    with fixture(exe, configure) as (c, root, doc, req):
+    with fixture(exe, configure, exports=True) as (c, root, doc, req):
         c.set_value("MessageInput", third)
         c.click("SendButton")
         assert request(req)[-1]["content"] == third
@@ -175,7 +176,7 @@ def file_versions(exe):
             f.write_text(label, encoding="utf-8")
         return [session("A", [], draftInput="提取时间", draftAttachmentPaths=[
             str(root / str(i) / "日程.txt") for i in (0, 1)])]
-    with fixture(exe, configure) as (c, root, doc, req):
+    with fixture(exe, configure, exports=True) as (c, root, doc, req):
         f = root / "1/日程.txt"
         run.wait_value(c, "MessageInput", "提取时间")
         assert c.req("selected", "SessionPicker")["id"] == "A"

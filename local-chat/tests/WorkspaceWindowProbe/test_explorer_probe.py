@@ -7,6 +7,48 @@ import explorer_probe as probe
 
 
 class Reveal(unittest.TestCase):
+    def test_system_desktop_requires_explicit_disposable_workflow(self):
+        from unittest.mock import patch
+        import os
+        env = dict(LOCAL_AI_CI_EXPORT_DESKTOP="1", GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted")
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(probe.use_runner_shell())
+        with patch.dict(os.environ, env, clear=True):
+            self.assertTrue(probe.use_runner_shell())
+            del os.environ["LOCAL_AI_CI_EXPORT_DESKTOP"]
+            self.assertFalse(probe.use_runner_shell())
+        for override in (dict(GITHUB_ACTIONS="false"), dict(RUNNER_ENVIRONMENT="self-hosted")):
+            with patch.dict(os.environ, env | override, clear=True), self.assertRaises(probe.ExplorerError):
+                probe.use_runner_shell()
+
+    def test_export_desktop_only_borrows_the_hosted_shell_when_requested(self):
+        from unittest.mock import patch
+        with patch.object(probe, "win32service") as svc, patch.object(probe, "use_runner_shell") as enabled:
+            enabled.return_value = False
+            self.assertEqual("LocalAIExport12345678", probe.export_desktop("LocalAIExport12345678")[0])
+            svc.OpenDesktop.assert_not_called()
+            enabled.return_value = True
+            with patch.object(probe.ctypes.windll.user32, "GetShellWindow", return_value=0):
+                with self.assertRaises(probe.ExplorerError):
+                    probe.export_desktop("LocalAIExport12345678")
+                svc.OpenDesktop.assert_not_called()
+            with patch.object(probe.ctypes.windll.user32, "GetShellWindow", return_value=123):
+                self.assertEqual("Default", probe.export_desktop("LocalAIExport12345678")[0])
+                svc.OpenDesktop.assert_called_once()
+
+
+    def test_hosted_picker_rejects_foreign_dialogs(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import run
+        client = SimpleNamespace(dname="Default", hwnd=10)
+        with patch.object(run.proc, "GetWindowThreadProcessId", side_effect=lambda h: (0, h // 10)), \
+                patch.object(run.gui, "GetAncestor", return_value=10) as owner:
+            self.assertTrue(run._owns_picker(client, 11))
+            self.assertTrue(run._owns_picker(client, 21))
+            owner.return_value = 42
+            self.assertFalse(run._owns_picker(client, 21))
+
     def test_original_failure_and_wrong_selection(self):
         folder = Path(r"D:\checks\local-ai-chat-88isrxfc")
         target = folder / "导出文件.md"

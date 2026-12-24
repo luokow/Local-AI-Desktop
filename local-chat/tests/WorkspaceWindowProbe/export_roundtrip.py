@@ -8,9 +8,6 @@ import tempfile
 import time
 import traceback
 
-import win32con as con
-import win32service as svc
-
 import run
 import explorer_probe
 from installed_release import InstalledClient
@@ -76,7 +73,7 @@ def check(executable, output):
     reply_destination = delivery / "最新 回复.md"
     report = {"status": "FAIL", "executable": str(executable)}
     desktop_name = "LocalAIExport" + run.uuid.uuid4().hex[:8]
-    desktop = (desktop_name, svc.CreateDesktop(desktop_name, 0, con.MAXIMUM_ALLOWED, None))
+    desktop = explorer_probe.export_desktop(desktop_name)
     try:
         with tempfile.TemporaryDirectory(prefix="localai-export-roundtrip-", ignore_cleanup_errors=True) as temp:
             root = Path(temp)

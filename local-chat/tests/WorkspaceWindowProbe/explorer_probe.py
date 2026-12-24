@@ -14,6 +14,7 @@ import win32con
 import win32event
 import win32gui
 import win32process
+import win32service
 import pywintypes
 
 
@@ -62,7 +63,7 @@ def matches(observation, folder, target):
 
 
 # UI Automation cannot reliably read a window on a different desktop.
-# Run this read-only query on the same private desktop without switching to it.
+# Run this read-only query on the same test desktop without switching to it.
 _OBSERVE = r"""
 $ErrorActionPreference = 'Stop'
 try {
@@ -135,13 +136,34 @@ def _observe(client, window, pid):
             process.Close()
 
 
+def use_runner_shell():
+    if os.environ.get("LOCAL_AI_CI_EXPORT_DESKTOP") != "1":
+        return False
+    if (os.environ.get("GITHUB_ACTIONS"), os.environ.get("RUNNER_ENVIRONMENT")) != ("true", "github-hosted"):
+        raise ExplorerError("Shell desktop requires the disposable GitHub runner")
+    return True
+
+
+def export_desktop(name):
+    # Explorer can navigate on an empty desktop, but the Shell does not
+    # register its folder view there. Only this disposable VM owns Default.
+    if not use_runner_shell():
+        return name, win32service.CreateDesktop(name, 0, win32con.MAXIMUM_ALLOWED, None)
+    if not ctypes.windll.user32.GetShellWindow():
+        raise ExplorerError("The runner has no system Shell")
+    access = win32con.DESKTOP_ENUMERATE | win32con.DESKTOP_READOBJECTS
+    return "Default", win32service.OpenDesktop("Default", 0, False, access)
+
+
 def windows(client, *, include_hidden=False):
     name = ctypes.create_unicode_buffer(256)
     if not ctypes.windll.user32.GetUserObjectInformationW(
             ctypes.c_void_p(int(client.desk)), 2, name, ctypes.sizeof(name), None
-    ) or name.value != client.dname or not re.fullmatch(
-            r"(?:ChatContinuity|LocalAIExport|LocalAIOperations|LocalAIFooter)[0-9a-f]{8}", name.value):
-        raise ExplorerError("Not a private test desktop")
+    ) or name.value != client.dname:
+        raise ExplorerError("Unexpected test desktop")
+    if not re.fullmatch(r"(?:ChatContinuity|LocalAIExport|LocalAIOperations|LocalAIFooter)[0-9a-f]{8}", name.value):
+        if name.value != "Default" or not use_runner_shell():
+            raise ExplorerError("Not an isolated test desktop")
     result = {}
     for handle in client.desk.EnumDesktopWindows():
         try:
