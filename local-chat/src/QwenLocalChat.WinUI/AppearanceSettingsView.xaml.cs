@@ -54,8 +54,8 @@ public sealed partial class AppearanceSettingsView : UserControl
         });
         WorkspaceArtworkBackgroundExpander.Expanding += (_, _) => PreviewWorkspace(_workspaceArtworkWorkspace);
         HomePageTextExpander.Expanding += (_, _) => PreviewWorkspace(_pageTextWorkspace);
-        AppearanceHero.SizeChanged += (_, _) => PositionPreview();
-        AppearanceFeedbackHost.SizeChanged += (_, _) => PositionPreview();
+        AppearanceHero.SizeChanged += (_, _) => UpdateFixedPreviewMode();
+        AppearanceFeedbackHost.SizeChanged += (_, _) => UpdateFixedPreviewMode();
         foreach (var field in new[] { StyleNameBox, StyleRailColorBox, StyleCanvasColorBox, StyleAccentColorBox })
             field.TextChanged += (_, _) => StyleEditorHint.Text = string.Empty;
         StyleEditorHint.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -380,10 +380,11 @@ public sealed partial class AppearanceSettingsView : UserControl
     }
 
     private double _previewViewportHeight;
-    private double _scrollOffset;
     private bool _splitPreview;
     private bool _expandedPreview;
     private string _previewWorkspace = "chat";
+    private Panel? _fixedPreviewHost;
+    private bool _presentationActive;
 
     private void ShowActivePreset()
     {
@@ -400,17 +401,65 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     public void SetScrollOffset(double offset)
     {
-        _scrollOffset = offset;
-        PositionPreview();
+        // Retained for older hosts.  A fixed wide preview is now physically
+        // outside the scrolling content, so no scroll-offset compensation is
+        // needed and no intermediate frame can expose a delayed translation.
+        PreviewScrollOffset.Y = 0;
     }
 
-    private void PositionPreview()
+    public void SetFixedPreviewHost(Panel host)
     {
-        // One scroll owner keeps keyboard navigation and the scrollbar coherent.
-        // A tall preview must scroll normally so that its bottom stays reachable.
-        var notice = AppearanceFeedbackHost.Visibility == Visibility.Visible ? AppearanceFeedbackHost.ActualHeight + AppearanceRoot.Spacing : 0;
-        var fits = _splitPreview && AppearanceHero.ActualHeight + notice + 24 <= _previewViewportHeight;
-        PreviewScrollOffset.Y = fits ? Math.Max(0, _scrollOffset - notice) : 0;
+        if (ReferenceEquals(_fixedPreviewHost, host)) return;
+        RestoreInlinePreview();
+        _fixedPreviewHost = host;
+        UpdateFixedPreviewMode();
+    }
+
+    public void SetPresentationActive(bool active)
+    {
+        _presentationActive = active;
+        UpdateFixedPreviewMode();
+    }
+
+    private void UpdateFixedPreviewMode()
+    {
+        var notice = AppearanceFeedbackHost.Visibility == Visibility.Visible
+            ? AppearanceFeedbackHost.ActualHeight + 8 : 0;
+        var canFix = _presentationActive && _fixedPreviewHost is not null && _splitPreview
+            && AppearanceHero.ActualHeight > 0 && _previewViewportHeight > 0
+            && AppearanceHero.ActualHeight + notice + 24 <= _previewViewportHeight;
+        if (canFix) MovePreviewToFixedHost(notice);
+        else RestoreInlinePreview();
+    }
+
+    private void MovePreviewToFixedHost(double notice)
+    {
+        if (_fixedPreviewHost is null) return;
+        if (!_fixedPreviewHost.Children.Contains(AppearanceHero))
+        {
+            if (!AppearanceWorkspace.Children.Remove(AppearanceHero)) return;
+            Grid.SetColumn(AppearanceHero, 0);
+            Grid.SetRow(AppearanceHero, 0);
+            _fixedPreviewHost.Children.Add(AppearanceHero);
+        }
+        _fixedPreviewHost.Width = AppearancePreviewColumn.Width.Value;
+        _fixedPreviewHost.Margin = new Thickness(20, 12 + notice, 0, 0);
+        _fixedPreviewHost.Visibility = Visibility.Visible;
+        PreviewScrollOffset.Y = 0;
+    }
+
+    private void RestoreInlinePreview()
+    {
+        // Parent can be null before the template enters the visual tree, even
+        // though XAML already placed the preview in AppearanceWorkspace.
+        if (_fixedPreviewHost is not null && _fixedPreviewHost.Children.Remove(AppearanceHero))
+        {
+            Grid.SetColumn(AppearanceHero, 0);
+            Grid.SetRow(AppearanceHero, 0);
+            AppearanceWorkspace.Children.Add(AppearanceHero);
+        }
+        if (_fixedPreviewHost is not null) _fixedPreviewHost.Visibility = Visibility.Collapsed;
+        PreviewScrollOffset.Y = 0;
     }
 
     private void TogglePreview_Click(object sender, RoutedEventArgs e)
@@ -519,7 +568,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             spacious ? 88 : 16);
         AppearancePreviewReply.Spacing = compact ? 4 : 8;
         ThemePickerHint.Visibility = Visibility.Collapsed;
-        PositionPreview();
+        UpdateFixedPreviewMode();
     }
 
     private static void ArrangeAssetRow(FrameworkElement label, FrameworkElement fields, bool inline, double width)

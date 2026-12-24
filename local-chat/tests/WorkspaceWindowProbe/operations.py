@@ -13,6 +13,48 @@ import win32api
 import run
 import explorer_probe
 
+COMPOSER_MODEL = "ComposerModelButton"
+MODEL_ACTION = "QuickModel_Action"
+VIDEO_FREE = "QuickModel_FreeVideo"
+
+
+def open_model_menu(client, item=MODEL_ACTION):
+    """Open the actual ComposerModelButton ContextFlyout and return one item."""
+    # A preceding poll may have left the native flyout up.  Close it before
+    # reopening so a page change or later click is never intercepted by it.
+    client.req("close-flyout", COMPOSER_MODEL)
+    client.req("context-menu-open", COMPOSER_MODEL)
+    deadline = time.monotonic() + 2
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            last = client.info(item)
+            return last
+        except RuntimeError:
+            time.sleep(.06)
+    raise AssertionError(f"Composer model menu did not expose {item}: {last}")
+
+
+def wait_model_action(client, label, seconds=18):
+    limit = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < limit:
+        last = open_model_menu(client)
+        if last.get("enabled") and last.get("label") == label:
+            client.req("close-flyout", COMPOSER_MODEL)
+            return last
+        client.req("close-flyout", COMPOSER_MODEL)
+        time.sleep(.13)
+    raise AssertionError(f"Expected an enabled {label} composer action: {last}")
+
+
+def click_model_action(client, label):
+    wait_model_action(client, label)
+    action = open_model_menu(client)
+    assert action["enabled"] and action["label"] == label, action
+    client.click(MODEL_ACTION)
+    return action
+
 
 def prepare_services(root):
     settings_file = root / "local-chat/data/settings.json"
@@ -79,37 +121,53 @@ def open_logs(client):
 
 
 def model_cycle(client, out, mode, port, record):
-    button = "StartVideoModelPageButton" if mode == "video" else "StartTextModelPageButton"
+    start = "启动视频服务" if mode == "video" else "提前加载模型"
+    stop = "停止视频服务" if mode == "video" else "释放当前模型"
+    retry_stop = "重试停止视频服务" if mode == "video" else "重试释放模型"
     client.click(run.MODES[mode][0])
-    wait_button(client, button, "启动模型")
+    wait_model_action(client, start)
     assert not listening(port), f"Unexpected listener on private {mode} port before start"
-    client.click(button)
-    ready = wait_button(client, button, "关闭模型")
+    click_model_action(client, start)
+    ready = wait_model_action(client, stop)
+    if mode == "video":
+        free = open_model_menu(client, VIDEO_FREE)
+        assert free["enabled"] and free["label"] == "释放显存", free
+        client.click(VIDEO_FREE)
+        free_marker = client.dir / "video-free-request"
+        deadline = time.monotonic() + 5
+        while not free_marker.exists() and time.monotonic() < deadline:
+            time.sleep(.06)
+        assert free_marker.exists(), "The owned video service did not receive /free"
+        body = free_marker.read_text(encoding="utf-8")
+        assert run.json.loads(body) == {"unload_models": True, "free_memory": True} and listening(port), body
+        record["memoryReleasedWithServiceRunning"] = True
+        ready = wait_model_action(client, stop)
     pid = int((client.dir / f"listener-{port}.pid").read_text())
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
             f"http://127.0.0.1:{port}/{'system_stats' if mode == 'video' else 'health'}", timeout=2) as response:
         assert response.status == 200
     if mode == "chat":
         client.click("HanhuaModeItem")
-        wait_button(client, button, "启动模型")
+        wait_model_action(client, "提前加载模型")
         assert listening(port), "Switching pages closed a running chat model"
         client.click("ChatModeItem")
-        wait_button(client, button, "关闭模型")
+        wait_model_action(client, stop)
         client.set_value("MessageInput", "Private lifecycle check")
         client.click("SendButton")
         deadline = time.monotonic() + 10
         while not (client.dir / "chat-request-received").exists() and time.monotonic() < deadline:
             time.sleep(.07)
         assert (client.dir / "chat-request-received").exists(), "The installed chat did not send the test turn"
-        if client.info(button)["enabled"]:
-            client.click(button)
+        active_action = open_model_menu(client)
+        assert not active_action["enabled"], active_action
+        client.req("close-flyout", COMPOSER_MODEL)
         assert listening(port), "The close action interrupted an active chat request"
         (client.dir / "reply-to-chat").touch()
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline and not client.req("contains", "private-window-ok")["contains"]:
             time.sleep(.1)
         assert client.req("contains", "private-window-ok")["contains"], "No completed reply in the actual transcript"
-        wait_button(client, button, "关闭模型")
+        wait_model_action(client, stop)
     client.shot(out / f"{mode}-model-ready.png")
     process = win32api.OpenProcess(run.con.SYNCHRONIZE, False, pid)
     try:
@@ -117,13 +175,13 @@ def model_cycle(client, out, mode, port, record):
             active_job = client.dir / "private-video-job"
             active_job.touch()
             try:
-                client.click(button)
-                wait_button(client, button, "重试关闭模型")
+                click_model_action(client, stop)
+                wait_model_action(client, retry_stop)
                 assert run.event.WaitForSingleObject(process, 0) == run.con.WAIT_TIMEOUT
             finally:
                 active_job.unlink()
-        client.click(button)
-        stopped = wait_button(client, button, "启动模型")
+        click_model_action(client, retry_stop if mode == "video" else stop)
+        stopped = wait_model_action(client, start)
         assert run.event.WaitForSingleObject(process, 3000) == run.con.WAIT_OBJECT_0 and not listening(port), (mode, pid)
     finally:
         process.Close()
@@ -132,11 +190,10 @@ def model_cycle(client, out, mode, port, record):
 
 def verify_replaced_listener(client, port, receipt):
     """A different model can replace a crashed listener between showing Ready and clicking Close."""
-    button = "StartTextModelPageButton"
     client.click("ChatModeItem")
-    wait_button(client, button, "启动模型")
-    client.click(button)
-    wait_button(client, button, "关闭模型")
+    wait_model_action(client, "提前加载模型")
+    click_model_action(client, "提前加载模型")
+    wait_model_action(client, "释放当前模型")
     pid = int((client.dir / f"listener-{port}.pid").read_text())
     owned = win32api.OpenProcess(run.con.SYNCHRONIZE, False, pid)
     try:
@@ -153,14 +210,14 @@ def verify_replaced_listener(client, port, receipt):
         while not listening(port) and time.monotonic() < until:
             time.sleep(.07)
         assert listening(port)
-        client.click(button)
-        refusal = wait_button(client, button, "重试关闭模型")
+        click_model_action(client, "释放当前模型")
+        refusal = wait_model_action(client, "重试释放模型")
         assert other.poll() is None and listening(port), "The replacement service was terminated"
     finally:
         (client.dir / f"exit-fixture-{other.pid}").touch()
         other.wait(timeout=4)
-    client.click(button)
-    recovered = wait_button(client, button, "启动模型")
+    click_model_action(client, "重试释放模型")
+    recovered = wait_model_action(client, "提前加载模型")
     receipt["replacedListener"] = dict(rejected=refusal, recovered=recovered, replacementSurvived=True)
 
 
@@ -174,34 +231,34 @@ def prepare_shared_profile(root):
 
 
 def verify_independent_service_switch(client, ports, receipt):
-    button = "StartTextModelPageButton"
     released = {}
     receipt["independentServices"] = {"released": released}
     for previous, active in (("chat", "hanhua"), ("hanhua", "chat")):
         client.click(run.MODES[previous][0])
-        wait_button(client, button, "启动模型")
-        client.click(button)
-        wait_button(client, button, "关闭模型")
+        wait_model_action(client, "提前加载模型")
+        click_model_action(client, "提前加载模型")
+        wait_model_action(client, "释放当前模型")
         client.click(run.MODES[active][0])
-        wait_button(client, button, "启动模型")
-        client.click(button)
-        wait_button(client, button, "关闭模型")
+        wait_model_action(client, "提前加载模型")
+        click_model_action(client, "提前加载模型")
+        wait_model_action(client, "释放当前模型")
         assert listening(ports[active]) and not listening(ports[previous])
         client.click(run.MODES[previous][0])
         role = "聊天" if previous == "chat" else "填字"
         observed = released[previous] = {}
         try:
-            wait_button(client, button, "启动模型")
+            wait_model_action(client, "提前加载模型")
         finally:
-            observed.update(button=client.info(button), status=client.info("QwenStatusText"),
+            observed.update(button=client.info(COMPOSER_MODEL),
                             running=listening(ports[previous]), otherRunning=listening(ports[active]))
         assert not observed["running"] and observed["otherRunning"], observed
-        assert observed["status"]["text"] == f"○ {role}模型已释放", observed
-        assert observed["button"]["accessibleName"] == f"启动当前{role}模型", observed
+        assert observed["button"]["itemStatus"] == f"{role}模型已释放", observed
+        assert f"{role}模型已释放" in observed["button"]["tooltip"], observed
+        assert f"左键" in observed["button"]["tooltip"] and f"{role}模型已释放" in observed["button"]["tooltip"], observed
         client.click(run.MODES[active][0])
-        wait_button(client, button, "关闭模型")
-        client.click(button)
-        wait_button(client, button, "启动模型")
+        wait_model_action(client, "释放当前模型")
+        click_model_action(client, "释放当前模型")
+        wait_model_action(client, "提前加载模型")
     receipt["independentServices"]["buttonsFollowRunningModel"] = True
 
 
@@ -209,9 +266,8 @@ def verify_resident_video(client, receipt):
     service = run.get(client.dir / "runtime/video-model-profiles.json")["profiles"][0]["Service"]
     root = Path(service["comfyUiRoot"])
     port = service["port"]
-    button = "StartVideoModelPageButton"
     client.click("VideoModeItem")
-    wait_button(client, button, "启动模型")
+    wait_model_action(client, "启动视频服务")
     for main in (client.dir / "other-project/main.py", root / "main.py"):
         other = subprocess.Popen([str(root / ".venv/Scripts/python.exe"), str(main), "--listen",
                                   "127.0.0.1", "--port", str(port)],
@@ -222,23 +278,23 @@ def verify_resident_video(client, receipt):
             while not listening(port) and time.monotonic() < deadline:
                 time.sleep(.06)
             assert listening(port)
-            client.click(button)
-            wait_button(client, button, "关闭模型")
-            client.click(button)
+            click_model_action(client, "启动视频服务")
+            wait_model_action(client, "停止视频服务")
+            click_model_action(client, "停止视频服务")
             if main.parent == root:
-                wait_button(client, button, "启动模型")
+                wait_model_action(client, "启动视频服务")
                 other.wait(timeout=3)
                 assert not listening(port)
             else:
-                wait_button(client, button, "重试关闭模型")
+                wait_model_action(client, "重试停止视频服务")
                 assert other.poll() is None
         finally:
             if other.poll() is None:
                 (client.dir / f"exit-fixture-{other.pid}").touch()
                 other.wait(timeout=4)
         if main.parent != root:
-            client.click(button)
-            wait_button(client, button, "启动模型")
+            click_model_action(client, "重试停止视频服务")
+            wait_model_action(client, "启动视频服务")
     receipt["residentVideo"] = dict(matchingProjectStopped=True, otherProjectPreserved=True)
 
 
@@ -246,20 +302,19 @@ def verify_shared_service(client, receipt):
     profile = run.get(client.dir / "runtime/model-profiles.json")["profiles"][0]
     port = profile["service"]["port"]
     alias = profile["service"]["model_alias"]
-    button = "StartTextModelPageButton"
     for start, stop in (("ChatModeItem", "HanhuaModeItem"), ("HanhuaModeItem", "ChatModeItem")):
         client.click(start)
-        wait_button(client, button, "启动模型")
-        client.click(button)
-        wait_button(client, button, "关闭模型")
+        wait_model_action(client, "提前加载模型")
+        click_model_action(client, "提前加载模型")
+        wait_model_action(client, "释放当前模型")
         client.click(stop)
-        wait_button(client, button, "关闭模型")
+        wait_model_action(client, "释放当前模型")
         assert listening(port)
-        client.click(button)
-        wait_button(client, button, "启动模型")
+        click_model_action(client, "释放当前模型")
+        wait_model_action(client, "提前加载模型")
         assert not listening(port)
         client.click(start)
-        wait_button(client, button, "启动模型")
+        wait_model_action(client, "提前加载模型")
     client.click("ChatModeItem")
     # Simulate the configured chat service left resident by a previous session.
     other = subprocess.Popen([str(client.dir / "llama-server.exe"), "--port", str(port), "--alias", alias],
@@ -270,10 +325,10 @@ def verify_shared_service(client, receipt):
         while not listening(port) and time.monotonic() < deadline:
             time.sleep(.06)
         assert listening(port)
-        client.click(button)
-        wait_button(client, button, "关闭模型")
-        client.click(button)
-        wait_button(client, button, "启动模型")
+        click_model_action(client, "提前加载模型")
+        wait_model_action(client, "释放当前模型")
+        click_model_action(client, "释放当前模型")
+        wait_model_action(client, "提前加载模型")
         other.wait(timeout=3)
         assert not listening(port)
     finally:
@@ -286,15 +341,29 @@ def verify_shared_service(client, receipt):
 def inspect(exe, out, root, receipt):
     name = "LocalAIOperations" + run.uuid.uuid4().hex[:8]
     desk = run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None)
-    client = run.Client(exe, root, False, desktop=(name, desk))
+    client = run.Client(exe, root, False, history=True, desktop=(name, desk))
+    def configure(directory):
+        prepare_services(directory)
+        path = directory / "local-chat/data/settings.json"
+        settings = run.get(path)
+        settings["hanhua_fill_profile_id"] = run.get(directory / "runtime/model-profiles.json")["profiles"][1]["id"]
+        run.put(path, settings)
     try:
-        client.start(configure=prepare_services)
+        client.start(configure=configure)
         client.resize(960, 740)
         wait_for_workspace(client)
         profiles = run.get(root / "runtime/model-profiles.json")["profiles"]
         video = run.get(root / "runtime/video-model-profiles.json")["profiles"][0]
         ports = {"chat": profiles[0]["service"]["port"], "hanhua": profiles[1]["service"]["port"],
                  "video": video["Service"]["port"]}
+        # The manual lifecycle commands are the ComposerModelButton's real
+        # context flyout on all three working views.
+        for mode, picker in (("chat", "SessionPicker"), ("video", "VideoSessionPicker"),
+                             ("hanhua", "HanhuaSessionPicker")):
+            client.click(run.MODES[mode][0])
+            client.select(picker, mode + "-history")
+            assert COMPOSER_MODEL in client.req("rects")["bounds"], mode
+        client.history = False  # On restart use the saved selections.
         for mode in ports:
             model_cycle(client, out, mode, ports[mode], receipt["models"])
         verify_resident_video(client, receipt)
@@ -367,3 +436,4 @@ if __name__ == "__main__":
         receipt.update(status="FAIL", exception=traceback.format_exc())
     finally:
         run.put(args.out / "receipt.json", receipt)
+    raise SystemExit(int(receipt["status"] != "PASS"))

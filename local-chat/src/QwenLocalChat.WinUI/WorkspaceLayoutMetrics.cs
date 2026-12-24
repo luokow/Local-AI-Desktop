@@ -62,6 +62,7 @@ internal static class WorkspaceLayoutMetrics
     }
 
     internal static double CaptionHeight => Double("WindowCaptionHeight");
+    internal static double SessionCommandGap => Double("SessionCommandGap");
     internal static double LandingColumnPreferredWidth => Double("WorkspaceLandingColumnPreferredWidth");
     internal static double LandingColumnMaximumWidth => Double("WorkspaceLandingColumnMaximumWidth");
 

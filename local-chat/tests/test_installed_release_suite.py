@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+from unittest.mock import patch
 
 TESTS = Path(__file__).resolve().parent
 # The published order before introducing continuations. Independent of the runner.
@@ -36,7 +38,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[sys.argv.index("--out") + 1])
 name = out.name
-with (root / "calls").open("a") as f:
+with (root / ("followups" if not out.parent.name.startswith("installed-") else "calls")).open("a") as f:
     print(name, file=f)
 if name == "first-start":
     assert Path(sys.argv[sys.argv.index("--icon-script")+1]).is_file()
@@ -55,28 +57,121 @@ if action == "edit":
 out.mkdir(parents=True, exist_ok=True)
 if action != "missing":
     evidence = {"status": "FAIL" if action == "fail" else "PASS"}
+    if not out.parent.name.startswith("installed-"):
+        import hashlib
+        stage = Path(sys.argv[sys.argv.index("--exe") + 1]).parent
+        evidence["sha"] = {p: hashlib.sha256((stage / p).read_bytes()).hexdigest()
+                           for p in ["QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll"]}
+        if "--case" in sys.argv:
+            evidence["case"] = sys.argv[sys.argv.index("--case")+1]
     parent, _, section = name.partition(".")
-    cases = {"hanhua_submission": "draft update kind restore cancel reverse",
-             "chat_continuity": "legacy cancel different files earlier queue",
+    if name == "workspace_starters":
+        evidence["cases"] = {k:dict(case=k, status="PASS", sha=evidence["sha"], wide={"chat":1},
+                                    compactRecents={"chat":1}) for k in ("old","empty","reordered")}
+        if action == "missing-empty": del evidence["cases"]["empty"]
+    cases = {"hanhua_submission": "draft update kind restore cancel reverse running_cancel",
+             "chat_continuity": "legacy cancel different files earlier queue stream_stop",
              "chat_reference": "direct edit_quote title missing rich change stop retry expanded",
              "chat_sources": "mixed combined conflict correction retained"}
+    if "CASES" in globals():
+        cases[parent] = " ".join(CASES)
+    stream_stop = {"partial": "第 001 段流式内容，已停止。", "newerDraft": "乙会话的新草稿",
+                   "activeAfterRestart": "B", "backgroundStatusBefore": "后台：乙会话旧回答",
+                   "backgroundStatusAfter": ""}
+    running_cancel = {"case": "running_cancel", "status": "PASS",
+                      "duringAProgress": {"selected": "b", "source": "D:/fixture/source-b", "engine": "local",
+                                          "button": "更新队列", "status": "排队中 source-b"},
+                      "afterHandoff": {"selected": "b", "source": "D:/fixture/source-b", "engine": "local",
+                                       "status": "本机正在翻译"},
+                      "calls": [["source-a", False, ""], ["source-b", True, "港町 = 潮音港"]],
+                      "events": ["start source-a", "second-progress source-a", "A at B start: cancelled", "start source-b"],
+                      "jobs": [["source-b", "succeeded"], ["source-a", "cancelled"]],
+                      "reopened": {"queue": [], "jobs": [["source-b", "succeeded"], ["source-a", "cancelled"]]}}
+    if action == "stream-missing-background": stream_stop.pop("backgroundStatusBefore")
+    if action == "stream-wrong-active": stream_stop["activeAfterRestart"] = "A"
+    if action == "running-missing-handoff": running_cancel.pop("afterHandoff")
+    if action == "running-wrong-order": running_cancel["events"][2] = "start source-b"
+    if action == "running-queued-a": running_cancel["jobs"] = [["source-b", "succeeded"], ["source-a", "queued"]]
+    if action == "search-missing-owner": evidence["owners"] = {"chat": ["A", "paper-b"]}
+    if action == "search-outside": evidence["match"] = {"y": 500, "h": 20, "top": 100, "bottom": 400}
     if not section and parent in cases:
         keys = cases[parent].split()
         evidence["cases"] = keys if parent == "hanhua_submission" else {k: {"tested": True} for k in keys}
-    if section:
+        if parent == "chat_continuity": evidence["cases"]["stream_stop"] = stream_stop
+        if parent == "hanhua_submission": evidence["running_cancel"] = running_cancel
+    if parent == "product_search":
+        evidence.setdefault("chat", "paper-b")
+        evidence.setdefault("video", "video-paper")
+        evidence.setdefault("hanhua", "hanhua-paper")
+        evidence.setdefault("owners", {"chat": ["A", "paper-b"], "video": ["video-other", "video-paper"],
+                                         "hanhua": ["hanhua-other", "hanhua-paper"]})
+        evidence.setdefault("match", {"y": 240, "h": 32, "top": 120, "bottom": 620})
+    if name in ("window-layout.modules","chat_continuity.memory","customization.editing","customization.shortcut_feedback") or section.startswith("starters_") or section=="starters":
+        import hashlib
+        assert "--section" not in sys.argv
+        app = Path(sys.argv[sys.argv.index("--exe")+1])
+        evidence["sha"] = {p: hashlib.sha256((app.parent/p).read_bytes()).hexdigest()
+                           for p in ("QwenLocalChat.WinUI.dll","QwenLocalChat.Core.dll")}
+        script = Path(__file__).stem
+        if section == "modules":
+            assert script == "workspace_modules" and "--suite-owns-desktop" in sys.argv
+            evidence.update(released=True, samples=120, labels=["default"], compact=["side"], foreground=action=="foreground")
+        elif section == "editing":
+            assert script == "starter_editing"
+            evidence.update(chatPrompt=True,protectedDraft=True,pinRetry=True)
+        elif section == "starters" or section.startswith("starters_"):
+            assert script == "workspace_starters"
+            case = sys.argv[sys.argv.index("--case")+1] if "--case" in sys.argv else "all"
+            assert case == ("all" if section == "starters" else section.removeprefix("starters_"))
+            keys = ("old","empty","reordered") if case == "all" else (case,)
+            evidence["cases"] = {k:dict(case=k, status="PASS", sha=evidence["sha"], wide={"chat":1},
+                                        compactRecents={"chat":1}) for k in keys}
+            if action == "missing-empty": del evidence["cases"]["empty"]
+            if action == "wrong-owner": evidence["cases"]["old"]["case"] = "reordered"
+            if action == "wrong-build": evidence["cases"]["reordered"]["sha"] = {}
+        else:
+            assert script == "workspace_feedback"
+            case = sys.argv[sys.argv.index("--case")+1]
+            assert case == ("memory" if section=="memory" else "shortcuts")
+            evidence.update(case="other" if action=="misplaced" else case)
+            evidence["warningAfterUnrelatedCancel" if case=="memory" else "afterRetry"] = {"tested":True}
+    elif parent in ("settings-layout", "workspace_reconnect") and section:
+        script = Path(__file__).stem
+        assert "--section" not in sys.argv
+        assert script == {"layout":"settings_layout","order":"settings_order","paths":"settings_paths",
+                          "appearance":"workspace_details","feedback":"workspace_details","move":"workspace_reconnect",
+                          "tasks":"task_windows","ownership":"window_ownership"}[section]
+        import hashlib
+        app = Path(sys.argv[sys.argv.index("--exe")+1])
+        evidence["sha256" if section == "layout" else "sha"] = {
+            p: hashlib.sha256((app.parent / p).read_bytes()).hexdigest()
+            for p in ("QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll")}
+        if script == "workspace_details":
+            assert sys.argv[sys.argv.index("--case")+1] == section
+            evidence["case"] = section
+        evidence.update({"layout":dict(states={"ordinary":1,"systemMaximized":1,"restored":1,"wideStandard":1,"wideReading":1,"narrow":1}),
+                         "appearance":dict(rows=[1]), "feedback":dict(TextSelect={"result":1},removed=""),
+                         "order":dict(dropped={"order":[1]},reset={"order":[2]}),
+                         "paths":dict(checked=["field"],reopened=["field"]), "move":dict(checks=["moved"]),
+                         "tasks":dict(singleReply=True,lastDraftSaved=True), "ownership":dict(runs=[1,2])}[section])
+        if action == "lost-reopen":
+            evidence.pop("reopened")
+    elif section:
         assert Path(__file__).stem == parent.replace("-", "_")
-        flag = "--section" if parent in ("customization", "window-layout") else "--case"
+        flag = "--section" if parent in ("customization", "window-layout", "prototype_acceptance") else "--case"
         assert sys.argv[sys.argv.index(flag)+1] == section
         if flag == "--section" and action != "fail":
             evidence.update(status="SECTION_PASS", section=section)
         if flag == "--case":
             if parent == "hanhua_submission":
-                evidence.update(case=section, queue=[{"SessionId": "b"}], reopened=[["b", "source-b"]])
+                if section == "running_cancel": evidence.update(running_cancel)
+                else: evidence.update(case=section, queue=[{"SessionId": "b"}], reopened=[["b", "source-b"]])
             else:
                 evidence["cases"] = {section: {"checked": True}}
-    if parent == "customization":
+                if parent == "chat_continuity" and section == "stream_stop": evidence["cases"][section] = stream_stop
+    if parent == "customization" and Path(__file__).stem == "customization":
         evidence["checks"] = {key: {"checked": True} for key in ([section] if section else SECTIONS)}
-    if parent == "window-layout":
+    if parent == "window-layout" and section != "modules":
         fields = {
             "responsive": "workArea initial dpi starterResize normal transition wide wideShort maximized",
             "restore": "workArea initial dpi moved reopened largeFontHeaders reopenedMaximized unmaximized largeFontCompactActions",
@@ -112,7 +207,22 @@ if action != "missing":
             assert Path(sys.argv[sys.argv.index("--change-ledger")+1]).is_file()
     if action == "wrong-case":
         evidence.update(case="other", cases={"other": {"tested": True}})
-    if name == "prototype_acceptance":
+    if parent == "prototype_acceptance":
+        import hashlib
+        app = Path(sys.argv[sys.argv.index("--exe")+1])
+        evidence.update(exe=str(app), sha={p: hashlib.sha256((app.parent / p).read_bytes()).hexdigest()
+                                         for p in ("QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll")})
+        if action == "missing-build":
+            del evidence["sha"]
+        if action == "wrong-build":
+            evidence["sha"]["QwenLocalChat.Core.dll"] = "0"*64
+        states = {"video": "cinema.home cinema.video cinema.portrait cinema.square cinema.landscape cinema.video-compact cinema.portrait-compact disabled.home disabled.video",
+                  "hanhua": "pine.home pine.cancel pine.hanhua pine.hanhua-compact", "history": "pine.history pine.clip",
+                  "home": "folio.chat folio.video folio.hanhua folio.typed folio.imported",
+                  "settings": "orbit.settings", "large": "large.video large.video-compact large.hanhua large.hanhua-compact"}
+        evidence["observed"] = [k for key, values in states.items() if not section or key == section for k in values.split()]
+        if action == "missing-state":
+            evidence["observed"].pop()
         evidence["chat"] = dict(typingStayedHome=True, receivedByLoopback=True, committed=True)
         home = "MessageInput AttachChatFileButton ChatInstructionButton ComposerModelButton ChatInputInfoButton ExpandChatInputButton MoreActionsButton SendButton chat-lower-body"
         targets = {"chat": home, "chat-return": home, "chat-history": "MessageInput SendButton chat-lower-body",
@@ -122,10 +232,61 @@ if action != "missing":
                                       for key, keys in targets.items()}
         evidence["keyboard"] = {"MessageInput": "typed", "StudioHomePrompt": "typed"}
         evidence["folderCancelPreservedKind"] = True
+        evidence["modelStart"] = dict(status="PASS", home=dict(history=True),
+                                      cancel=dict(recovered=True), exit=dict(recovered=True))
+        evidence["chat"].update(waiting=True, changedWhileWaiting=True, completion="本轮完成。", cycle=dict(stable=True, rows=list(range(10))),
+                                entry=dict(intermediate=[90, 130, 170]))
+        evidence["chat"]["cycle"]["visited"] = list(enumerate(("Video","Hanhua","Video","Chat","Hanhua","Chat")))
+        evidence["motion"] = {"True":{"reveal":[[120, .08, .95]]}, "False":{"frames":[[10, 0, 20]]},
+                              "hanhua":{"intermediate":[100, 140, 180]}}
+        evidence["chat"]["interrupted"] = dict(home=dict(x=100,y=340,w=840,h=145), returned=dict(x=100,y=340,w=840,h=145),
+            origin=dict(y=540), middle=dict(y=426), leaveMs=118, pointerTargets=dict(returned=[dict(target=t,native=1,ownsFirst=True)
+            for t in ("MessageInput","SendButton","chat-lower-body","StarterModule_organize","BrowseRecentChats")]))
+        def capture(page, enabled):
+            top = [None,None,554,508,441,404,391,382] + [380]*8 if enabled else [None]*3 + [380]*12
+            return dict(page=page,enabled=enabled,control="NewSessionButton",settled=True,
+                        positions=[[i*40,y,y+40 if y else None] for i,y in enumerate(top)],
+                        intermediate=[80,120,160,200,240] if enabled else [], difference=20,
+                        frames=[[40*i,20,0] if y else [40*i,0,20] for i,y in enumerate(top)])
+        evidence["returnMotion"] = {
+            page: [capture(page,enabled) for enabled in flags]
+            for page,flags in (("video",[True,False]),("hanhua",[True])) if not section or section == page}
+        if action == "no-return":
+            evidence["returnMotion"].clear()
+        if action == "wrong-return":
+            evidence["returnMotion"]["video"][1]["enabled"] = True
+        if action == "return-frozen":
+            for point in evidence["returnMotion"]["video"][0]["positions"][2:7]:
+                point[1:] = [500,540]
+        if action == "return-jump":
+            evidence["returnMotion"]["hanhua"][0]["intermediate"] = []
+        if action == "stale-completion":
+            evidence["chat"]["completion"] = "已回到生成中的会话"
+        if action == "missed-tab":
+            del evidence["chat"]["cycle"]["visited"][2]
+        if action == "interrupted-card":
+            evidence["chat"]["interrupted"]["returned"]["y"] += 92
+        if action == "missing-shortcuts":
+            del evidence["chat"]["interrupted"]["pointerTargets"]["returned"][-2]
+        if action == "no-model-wait":
+            del evidence["modelStart"]["home"]
+        if action == "page-faded":
+            evidence["chat"]["cycle"]["stable"] = False
+        if action == "only-final-frames":
+            del evidence["motion"]["hanhua"]
         if action == "point-miss":
             evidence["pointerTargets"]["chat-history"][0]["ownsFirst"] = False
         if action == "missing-keyboard":
             del evidence["keyboard"]["StudioHomePrompt"]
+        if section:
+            if section != "model": del evidence["modelStart"]
+            if section != "chat": del evidence["chat"]
+            if section != "home":
+                del evidence["keyboard"], evidence["folderCancelPreservedKind"]
+            targets = {"home": ("chat","chat-return","video","hanhua"), "history": ("chat-history",)}
+            evidence["pointerTargets"] = {k:v for k,v in evidence["pointerTargets"].items() if k in targets.get(section, ())}
+            motion = {"video": ("True","False"), "hanhua": ("hanhua",)}
+            evidence["motion"] = {k:v for k,v in evidence["motion"].items() if k in motion.get(section, ())}
     if action == "wrong-section":
         evidence["section"] = "navigation"
     if action == "empty":
@@ -200,9 +361,31 @@ class InstalledRelease(unittest.TestCase):
         for file in ["Assets/AppIconMark.png", "MainWindow.xaml", "Strings/zh-CN/Resources.resw",
                      "Strings/en-US/Resources.resw"]:
             write(ui / file, "fixture")
-        for name in [*SCRIPTS.values(), *SPECIALISTS]:
+        for name in [*SCRIPTS.values(), *SPECIALISTS, "starter_editing", "workspace_starters",
+                     "workspace_feedback", "workspace_details", "settings_order", "settings_paths", "workspace_modules",
+                     "task_windows", "window_ownership"]:
             write(self.probe / (name + ".py"), "import run\n" + PROBE)
+        # Use the real motion judge. Never invoke the native capture in this fixture.
+        shutil.copyfile(source/"navigation_motion.py", self.probe/"navigation_motion.py")
+        write(self.probe / "theme_caption.py", "native_frame = None\nif __name__=='__main__': exec(" + repr(PROBE) + ")\n")
+        # Mirror the shared settings helpers, including the import by both detail cases.
+        write(self.probe / "workspace_details.py", "import settings_paths, settings_layout\n" + PROBE)
+        for name in ("settings_paths", "settings_layout"):
+            write(self.probe / (name+".py"), "if __name__=='__main__': exec(" + repr(PROBE) + ")\n")
         write(self.probe / "customization.py", f"import run\nSECTIONS = {tuple(CUSTOM)!r}\n" + PROBE)
+        write(self.probe / "prototype_acceptance.py",
+              'SECTIONS = ("video","hanhua","history","home","settings","large","chat","model")\n' + PROBE)
+        for script, names in {"chat_sources":"mixed combined conflict correction retained",
+                              "chat_continuity":"legacy cancel different files earlier queue stream_stop",
+                              "chat_reference":"direct edit_quote title missing rich change stop retry expanded",
+                              "chat_progress":"long_resume later", "chat_revision":"selection general",
+                              "chat_manuscript":"schedule preparation", "product_transfer":"selection manual-duration",
+                              "chat_automatic":"plain local_links", "chat_general":"general_normal general_effort",
+                              "chat_everyday":"competitors direct_undo"}.items():
+            extra = ("from chat_everyday import CASES as A\nCASES.update(A)\n"
+                     "from chat_general import CASES as B\nCASES.update(B)\n") if script == "chat_automatic" else ""
+            write(self.probe / (script+".py"), f"CASES = {dict.fromkeys(names.split(), True)!r}\n" + extra
+                  + ("" if script in ("chat_everyday", "chat_general") else PROBE))
         # A real transitive dependency of the submission probe.
         write(self.probe / "hanhua_submission.py", "if __name__ != '__main__': import hanhua_queue\n" + PROBE)
         for file in ["QwenLocalChat.WinUI.exe", "QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll",
@@ -289,6 +472,28 @@ $parameters = @{}
         self.output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
         self.assertEqual(result.returncode == 0, ok, self.output)
         return self.log.read_text().splitlines()
+
+    def test_relaunch_and_independent_roots_are_required_for_reconnect(self):
+        self.scope("workspace_reconnect")
+        self.assertEqual(self.check("-Scoped", actions={"task_windows": "fail"}, ok=False), ["workspace_reconnect"])
+        self.assertEqual(self.check("-Scoped", actions={"window_ownership": "fail"}, ok=False), ["workspace_reconnect"])
+        self.assertEqual(self.check("-Scoped"), ["workspace_reconnect"])
+        self.assertEqual((self.root / "followups").read_text().splitlines(),
+                         ["task_windows", "window_ownership"] * 3)
+
+    def test_followup_failure_and_replaced_evidence_stop_the_parent(self):
+        self.scope("chat_continuity")
+        case = "workspace_feedback.memory"
+        self.assertEqual(self.check("-Scoped", actions={case: "fail"}, ok=False), ["chat_continuity"])
+        self.assertEqual(self.check("-Scoped"), ["chat_continuity"])
+        self.assertEqual((self.root / "followups").read_text().splitlines(), [case, case])
+        evidence = next(p for p in self.results.glob("installed-*/chat_continuity/*/receipt.json")
+                        if json.loads(p.read_text())["status"] == "PASS")
+        evidence.write_text("{}")
+        # The runner rejects the stale receipt and has to repeat the owning group.
+        self.assertEqual(self.check("-Scoped"), ["chat_continuity"])
+        self.assertIn("Invalid follow-up receipt", self.output)
+        self.assertEqual((self.root / "followups").read_text().splitlines(), [case] * 3)
 
     def test_missing_icon_and_media_stop_before_build_or_first_window(self):
         for path in [self.root / "verify-winui-shell-icon.ps1",
@@ -486,7 +691,8 @@ $parameters = @{}
         self.assertIn("customization", report["Unverified"])
         self.assertNotIn("settings-layout", report["Unverified"])
         self.assertEqual(report["UnverifiedSections"]["customization"],
-                         [key for key in CUSTOM if key not in ("navigation", "visual_writing")])
+                         [key for key in CUSTOM if key not in ("navigation", "visual_writing")] +
+                         ["editing", "starters_old", "starters_empty", "starters_reordered", "shortcut_feedback"])
         write(self.probe / "visual_video.py", "# unrelated\n")
         self.assertEqual(self.check("-Scoped"), [])
         write(self.probe / "visual_writing.py", "# corrected\n")
@@ -507,7 +713,7 @@ $parameters = @{}
         self.assertEqual(self.check("-Scoped"), [])
         report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
         self.assertEqual(report["Unverified"], ORDER)
-        self.assertEqual(report["UnverifiedSections"]["window-layout"], ["responsive"])
+        self.assertEqual(report["UnverifiedSections"]["window-layout"], ["responsive", "modules"])
         self.assertIn("mixed", report["UnverifiedSections"]["chat_sources"])
         write(self.root.parent / "docs/ui-change-ledger.json", '{"fixture":"new-pair"}')
         self.assertEqual(self.check("-Scoped"), ["window-layout.related"])
@@ -529,6 +735,21 @@ $parameters = @{}
             with self.subTest(name=name, action=action):
                 self.assertEqual(self.check("-Group", name, actions={name: action}, ok=False), [name])
         self.assertFalse(list(self.results.glob("installed-*/focused.json")))
+
+    def test_process_receipts_require_actual_handoffs_and_visible_search_hit(self):
+        # These receipts used to be accepted because the suite only checked
+        # PASS/case presence.  Keep a valid neighbouring control for each
+        # process path so the failure is attributable to the missing evidence.
+        for name, action in (("chat_continuity.stream_stop", "stream-missing-background"),
+                             ("chat_continuity.stream_stop", "stream-wrong-active"),
+                             ("hanhua_submission.running_cancel", "running-missing-handoff"),
+                             ("hanhua_submission.running_cancel", "running-wrong-order"),
+                             ("hanhua_submission", "running-queued-a"),
+                             ("product_search", "search-missing-owner"),
+                             ("product_search", "search-outside")):
+            with self.subTest(name=name, action=action):
+                self.assertEqual(self.check("-Group", name, actions={name: action}, ok=False), [name])
+                self.assertEqual(self.check("-Group", name), [name])
 
     def test_skipped_checks_cannot_fill_a_scoped_plan(self):
         name = "customization.visual_homes"
@@ -556,14 +777,278 @@ $parameters = @{}
     def test_interaction_requires_actual_target_and_operation_evidence(self):
         names = ["window-layout.landing", "prototype_acceptance"]
         self.scope(*names)
-        for i, action in enumerate(("point-miss", "missing-keyboard")):
-            self.assertEqual(self.check("-Scoped", actions={names[1]: action}, ok=False), names[i:])
+        for i, action in enumerate(("point-miss", "missing-keyboard", "no-model-wait", "page-faded", "only-final-frames",
+                                    "interrupted-card", "missing-shortcuts", "missed-tab", "stale-completion")):
+            self.assertEqual(self.check("-Scoped", actions={names[1]: action}, ok=False), names if i == 0 else names[1:])
         self.assertEqual(self.check("-Scoped"), [names[1]])
         self.install_copy()
         self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
 
+    def test_interaction_selection_keeps_only_observed_sections(self):
+        prefix = "prototype_acceptance."
+        self.assertEqual(self.check("-Group", prefix+"settings"), [prefix+"settings"])
+        self.scope(prefix+"home", prefix+"chat")
+        self.assertEqual(self.check("-Scoped"), [prefix+"home", prefix+"chat"])
+        report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
+        self.assertEqual(report["Unverified"], ORDER)
+        self.assertEqual(report["UnverifiedSpecialists"], SPECIALISTS)
+        self.assertEqual(report["UnverifiedSections"]["prototype_acceptance"],
+                         ["video", "hanhua", "history", "settings", "large", "model"])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+        self.scope(prefix+"home", prefix+"chat", prefix+"model")
+        self.assertEqual(self.check("-Scoped"), [prefix+"model"])
+        self.assertEqual(self.check("-Scoped"), [])
+        self.scope("prototype_acceptance")
+        self.assertEqual(self.check("-Scoped", actions={"prototype_acceptance":"missing-state"}, ok=False),
+                         ["prototype_acceptance"])
+        self.assertEqual(self.check("-Scoped"), ["prototype_acceptance"])
+
+    def test_interaction_incomplete_or_misattributed_evidence_fails(self):
+        for key, fault in (("", "missing-build"), ("","no-return"), ("video","wrong-return"), ("video","return-frozen"), ("hanhua","return-jump"), ("settings","missing-state"), ("large","wrong-build"),
+                           ("home","missing-keyboard"), ("history","point-miss"), ("video","missing-state"),
+                           ("hanhua","only-final-frames"), ("chat","interrupted-card"), ("model","no-model-wait")):
+            name = "prototype_acceptance" + ("."+key if key else "")
+            with self.subTest(fault=fault, name=name):
+                self.assertEqual(self.check("-Group", name, actions={name:fault}, ok=False), [name])
+
+    def test_selects_existing_run_cases_including_imported_chat_cases(self):
+        names = ["chat_progress.later","chat_revision.selection","chat_manuscript.preparation",
+                 "chat_automatic.local_links","chat_automatic.general_normal","product_transfer.manual-duration"]
+        self.scope(*names)
+        self.assertEqual(self.check("-Scoped"), names)
+        report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
+        self.assertEqual(report["UnverifiedSections"]["chat_automatic"], ["plain","competitors","direct_undo","general_effort"])
+        self.assertEqual(self.check("-Group", names[-1], actions={names[-1]:"wrong-case"}, ok=False), [names[-1]])
+        self.assertEqual(self.check("-Scoped"), names[-1:])
+
+    def test_independent_settings_and_window_scripts_are_selectable(self):
+        names = ["settings-layout."+k for k in ("layout","appearance","feedback","order","paths")]
+        names.extend("workspace_reconnect."+k for k in ("move","tasks","ownership"))
+        self.scope(*names)
+        self.assertEqual(self.check("-Scoped", actions={names[4]:"lost-reopen"}, ok=False), names[:5])
+        self.assertEqual(self.check("-Scoped"), names[4:])
+        self.assertFalse((self.root/"followups").exists())
+        self.assertEqual(self.check("-Scoped"), [])
+        with (self.probe / "settings_paths.py").open("a") as file:
+            file.write("# changed picker")
+        self.assertEqual(self.check("-Scoped"), [names[1], names[2], names[4]])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+        self.scope("settings-layout", "workspace_reconnect")
+        self.assertEqual(self.check("-Scoped"), ["settings-layout", "workspace_reconnect"])
+        self.assertEqual((self.root/"followups").read_text().splitlines(),
+                         ["workspace_details","settings_order","settings_paths","task_windows","window_ownership"])
+
+    def test_independent_shortcuts_and_memory_are_retained_in_whole_groups(self):
+        original = ["customization.chat_customization", "customization.media_customization", "chat_continuity.files"]
+        self.scope(*original)
+        self.assertEqual(self.check("-Scoped"), original)
+        self.assertFalse((self.root / "followups").exists())
+        separate = ["customization."+s for s in ("editing","starters_old","starters_empty","starters_reordered","shortcut_feedback")]
+        separate.append("chat_continuity.memory")
+        self.scope(*original, *separate)
+        self.assertEqual(self.check("-Scoped", actions={separate[-1]:"misplaced"}, ok=False),
+                         [separate[0], "customization.starters", *separate[4:]])
+        self.assertEqual(self.check("-Scoped"), separate[-1:])
+        self.assertEqual(self.check("-Scoped"), [])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+        self.scope("customization", "chat_continuity")
+        self.assertEqual(self.check("-Scoped"), ["customization", "chat_continuity"])
+        self.assertEqual((self.root / "followups").read_text().splitlines(),
+                         ["starter_editing","workspace_starters","workspace_feedback.shortcuts","workspace_feedback.memory"])
+
+    def test_starter_batch_preserves_case_evidence_and_focused_retry(self):
+        names = ["customization.starters_" + c for c in ("old", "empty", "reordered")]
+        batch = "customization.starters"
+        self.scope(*names)
+        for fault in ("missing-empty", "wrong-owner", "wrong-build"):
+            self.assertEqual(self.check("-Scoped", actions={batch:fault}, ok=False), [batch])
+        self.assertEqual(self.check("-Scoped"), [batch])
+        self.assertEqual(self.check("-Scoped"), [])
+        progress = json.loads((self.results / "candidate-progress.json").read_text())
+        self.assertEqual(set(progress["Passed"]), set(names))
+        self.assertEqual(self.check("-Group", names[1]), [names[1]])
+        self.assertEqual(self.check("-Scoped"), [])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+        batch_file = self.results / progress["Passed"][names[0]]["Run"] / batch / "receipt.json"
+        batch_file.write_text("{}")
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True), ok=False), [])
+        self.assertEqual(self.check("-Scoped"), [names[0], names[2]])
+
+    def test_return_plan_closes_missing_page_before_first_attempt(self):
+        names = ["window-layout.landing", "prototype_acceptance.video",
+                 "prototype_acceptance.hanhua", "prototype_acceptance.chat"]
+        self.scope(names[0], names[1], names[3])
+        self.assertEqual(self.check("-Scoped", actions={names[2]:"return-jump"}, ok=False), names[:3])
+        self.scope("shared-return")
+        self.assertEqual(self.check("-Scoped"), names[2:])
+        self.assertEqual(self.check("-Scoped"), [])
+        self.scope("prototype_acceptance.video")
+        self.assertEqual(self.check("-Scoped", ok=False), [])
+        self.assertIn("Cannot narrow", self.output)
+
+    def test_shortcut_save_defaults_and_original_plan_do_not_skip_hidden_checks(self):
+        self.scope("customization.visual_shortcuts", "product_starters")
+        expected = ["customization.visual_shortcuts", "customization.editing", "customization.starters",
+                    "customization.shortcut_feedback", "product_starters"]
+        self.assertEqual(self.check("-Scoped", actions={expected[-2]:"misplaced"}, ok=False),expected[:-1])
+        self.scope("shortcut-save", "customization.editing")
+        self.assertEqual(self.check("-Scoped"),expected[-2:])
+        report = json.loads(next(self.results.glob("installed-*/scoped.json")).read_text())
+        self.assertEqual(report["Scope"]["Groups"], ["shortcut-save","customization.editing"])
+        self.assertEqual(len(report["GroupReceipts"]),7)
+        self.assertNotIn("starters_empty",report["UnverifiedSections"]["customization"])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+
+    def test_business_operations_preserve_whole_groups_and_simple_independent_cases(self):
+        import installed_release_suite as suite
+        def plan(*names):
+            self.scope(*names, reason="Quoted old shared-return and shortcut-save checks do not apply")
+            return suite.candidate_scope(json.loads(self.record.read_text()), dict(
+                Scoped=True, Staged=True, Group=None, Continuous=False, PreflightOnly=False, FirstChatModel=None))[1]
+        self.assertEqual(plan("history-edit"), ["edit_regeneration", "chat_continuity.files",
+                         "chat_continuity.earlier", "chat_reference.change"])
+        self.assertEqual(plan("window-ownership"), ["window-layout.restore","close-prompt","workspace_reconnect"])
+        self.assertEqual(plan("history-edit", "chat_reference","chat_continuity"),
+                         ["edit_regeneration","chat_continuity","chat_reference"])
+        self.assertEqual(plan("window-ownership","window-layout"),
+                         ["window-layout","close-prompt","workspace_reconnect"])
+        for name in ("prototype_acceptance.video", "window-layout.landing", "customization.visual_shortcuts",
+                     "chat_continuity.memory","workspace_reconnect.ownership","customization.starters_empty"):
+            self.assertEqual(plan(name),[name])
+        self.assertEqual(plan("prototype_acceptance.video","prototype_acceptance.hanhua"),
+                         ["prototype_acceptance.video","prototype_acceptance.hanhua"])
+        self.assertEqual(plan("shared-return", "prototype_acceptance", "window-layout"),
+                         ["window-layout","prototype_acceptance"])
+
+    def test_first_plan_uses_source_even_if_all_related_names_were_omitted(self):
+        old = self.root / "previous.zip"
+        src = self.root.parent / "src"
+        samples = {
+            "WinUI/MainPage.Welcome.cs": "    private void SceneLayoutUpdated(object s)\n    {\n        Move(card);\n    }\n",
+            "WinUI/StarterController.cs": "Save();",
+            "WinUI/Program.cs": "    private static void HandleInstanceStartup()\n    {\n        Restore();\n    }\n",
+            "Core/ConversationSession.cs": "public string QuestionDraft { get; set; }",
+            "Core/MemoryWriteQueue.cs": "Write();",
+        }
+        with zipfile.ZipFile(old,"w") as z:
+            for part,text in samples.items():
+                path = "src/QwenLocalChat." + part
+                z.writestr("local-chat/" + path, text)
+                write(src.parent/path, text)
+        self.scope("window-layout.landing","prototype_acceptance.video","prototype_acceptance.hanhua")
+        record = json.loads(self.record.read_text())
+        record["Baseline"] = {"Archive":str(old), "Sha256":sha(old)}
+        write(self.record,json.dumps(record))
+        window = src / "QwenLocalChat.WinUI/MainPage.Welcome.cs"
+        # Same file, local title only. Neither prose nor page count should add chat.
+        write(window, window.read_text()+"    private void Title() { Rename(); }\n")
+        self.assertEqual(self.check("-Scoped"), record["Scope"]["Groups"])
+        write(window, window.read_text().replace("Move(card)", "Slide(card)"))
+        # A genuinely fresh plan, with no task-page names at all.
+        self.results = self.root / "fresh"
+        self.results.mkdir()
+        self.record = self.results / "candidate.json"
+        record["Scope"]["Groups"] = ["settings-layout.order"]
+        write(self.record,json.dumps(record))
+        expected = ["window-layout.landing","settings-layout.order","prototype_acceptance.video",
+                    "prototype_acceptance.hanhua","prototype_acceptance.chat"]
+        self.assertEqual(self.check("-Scoped"),expected)
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)),[])
+        record["Baseline"]["Sha256"] = "a"*64
+        write(self.record,json.dumps(record))
+        self.assertEqual(self.check("-Scoped",ok=False),[])
+        self.assertIn("baseline",self.output.lower())
+
+    def test_operation_links_cannot_disappear_and_old_mixed_plans_stay_complete(self):
+        import installed_release_suite as suite
+        def plan(*names):
+            self.scope(*names)
+            return suite.candidate_scope(json.loads(self.record.read_text()),dict(
+                Scoped=True, Staged=True, Group=None, Continuous=False, PreflightOnly=False, FirstChatModel=None))[1]
+        with patch.dict(suite.OPERATIONS,{"history-edit": ("edit_regeneration","chat_reference.retired")}):
+            with self.assertRaises(ValueError):
+                plan("history-edit")
+        self.assertIn("chat_continuity.earlier",plan("edit_regeneration","chat_continuity.files","chat_reference.change"))
+        self.assertIn("window-layout.restore",plan("workspace_reconnect.tasks","workspace_reconnect.ownership","close-prompt"))
+
+    def test_parent_upgrade_keeps_cross_group_requirements_and_all_libraries(self):
+        import installed_release_suite as suite
+        def plan(*names):
+            self.scope(*names)
+            return suite.candidate_scope(json.loads(self.record.read_text()),dict(
+                Scoped=True, Staged=True, Group=None, Continuous=False, PreflightOnly=False, FirstChatModel=None))[1]
+        with self.subTest("history"):
+            self.assertIn("chat_reference.change",plan("edit_regeneration","chat_continuity"))
+        with self.subTest("ownership"):
+            self.assertIn("window-layout.restore",plan("workspace_reconnect","close-prompt"))
+        with self.subTest("all cases"):
+            self.scope("customization")
+            self.assertEqual(self.check("-Scoped",actions={"workspace_starters":"missing-empty"},ok=False),["customization"])
+            self.assertEqual(self.check("-Scoped"),["customization"])
+
+    def test_independent_sources_cover_redirect_and_history_branch_but_not_a_title(self):
+        import installed_release_suite as suite
+        prev = self.root / "before.zip"
+        src = self.root.parent / "src"
+        members = {
+            "WinUI/MainPage.Welcome.cs": "    private void ArrangeWelcome() { Align(); }",
+            "WinUI/StarterController.cs": "Save();",
+            "WinUI/Program.cs": "    private bool RedirectActivationAndWait() { return true; }",
+            "Core/ConversationSession.cs": "    public void KeepPreviousBranch() { Copy(); }",
+            "Core/MemoryWriteQueue.cs": "Write();",
+        }
+        with zipfile.ZipFile(prev, "w") as z:
+            for suffix, text in members.items():
+                path = "src/QwenLocalChat." + suffix
+                z.writestr("local-chat/" + path, text)
+                write(src.parent/path, text)
+        with patch.object(suite, "TESTS", self.root):
+            baseline = {"Archive": str(prev), "Sha256": sha(prev)}
+            for part, expected in zip(members, [set(), {"shortcut-save"}, {"window-ownership"},
+                                               {"history-edit"}, {"chat_continuity.memory"}]):
+                with self.subTest(part=part):
+                    file = src / ("QwenLocalChat." + part)
+                    write(file, members[part].replace("true;", "false;").replace("();", "(changed);"))
+                    try:
+                        self.assertEqual(suite.source_operations(baseline,set()), expected)
+                    finally:
+                        write(file, members[part])
+
+    def test_motion_receipt_does_not_import_dpi_changing_probe_in_runner(self):
+        write(self.probe/"run.py", "import sys\nif sys.argv[0].endswith('installed_release_suite.py'): raise RuntimeError('DPI changed')\n")
+        self.scope("prototype_acceptance.video")
+        self.assertEqual(self.check("-Scoped"), ["prototype_acceptance.video"])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+
+    def test_landing_does_not_run_module_edits_but_whole_group_still_does(self):
+        self.scope("window-layout.landing")
+        self.assertEqual(self.check("-Scoped"), ["window-layout.landing"])
+        self.assertFalse((self.root/"followups").exists())
+        self.scope("window-layout.landing","window-layout.modules")
+        name = "window-layout.modules"
+        self.assertEqual(self.check("-Scoped", actions={name:"foreground"}, ok=False), [name])
+        self.assertEqual(self.check("-Scoped"), [name])
+        self.install_copy()
+        self.assertEqual(self.check(installed=dict(LocalUpdate=True)), [])
+        self.scope("window-layout")
+        self.assertEqual(self.check("-Scoped"), ["window-layout"])
+        self.assertEqual((self.root/"followups").read_text().splitlines(),["workspace_modules"])
+
     def test_real_section_dependencies_follow_the_selected_checks(self):
         import installed_release_suite as suite
+        _, interactions = suite.probe_inputs(["prototype_acceptance."+part for part in
+            ("settings","chat","model","home","video","hanhua","history","large")])
+        for dep, users in (("model_start_feedback.py", ["chat", "model"]),
+                           ("navigation_motion.py", ["chat", "video", "hanhua"])):
+            self.assertEqual([key.split(".")[1] for key, paths in interactions.items()
+                              if suite.PROBE/dep in paths], users)
         names = ["window-layout.responsive", "window-layout.restore", "window-layout.landing",
                  "window-layout.related", "customization.visual_homes", "customization.navigation",
                  "prototype_acceptance", "first_question"]
@@ -656,6 +1141,7 @@ $parameters = @{}
         review = json.loads(next(self.results.glob("installed-*/local-update.json")).read_text())
         self.assertEqual(review["UnverifiedSpecialists"], ["product_transfer", "product_starters", "prototype_acceptance"])
         self.assertEqual(review["Reused"], ORDER)
+        self.assertEqual(review["Candidate"]["Scope"], report["Scope"])
         self.assertFalse(review["Continuous"] or review["Candidate"]["Continuous"])
 
     def test_scoped_retry_can_expand_but_cannot_drop_a_failed_check(self):
@@ -668,7 +1154,8 @@ $parameters = @{}
         self.assertIn("narrow", self.output)
         self.scope("settings-layout", "chat_sources", "theme_caption", related="Also check title bar")
         self.assertEqual(self.check("-Scoped"), ["chat_sources", "theme_caption"])
-        write(self.probe / "chat_sources.py", "import run\n# changed\n" + PROBE)
+        with (self.probe / "chat_sources.py").open("a") as file:
+            file.write("# changed\n")
         self.assertEqual(self.check("-Scoped"), ["chat_sources"])
         self.assertEqual(self.check("-Scoped"), [])
         self.scope("settings-layout", "chat_sources", "theme_caption", "product_search")

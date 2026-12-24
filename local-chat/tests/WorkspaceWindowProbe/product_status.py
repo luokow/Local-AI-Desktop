@@ -19,22 +19,43 @@ def contains(c, text):
     return c.req("contains", text)["contains"]
 
 
-def tasks(c, out, label, required, forbidden):
+def tasks(c, out, label, *, present=(), absent=(), invoke=None):
+    """Check the actionable task list without confusing it with history."""
     c.click("TasksDockButton")
     wait_until(c, lambda: visible(c, "ActivityDrawerSearch"))
     c.shot(out / (label + ".png"))
-    if label.startswith(("direct-", "new-")):
-        task = c.info("ActivityItem_hanhua_original")["accessibleName"]
-        assert "星港" in task and "已完成，可打开结果" in task and "月台" not in task, task
-    if label == "video-tasks":
-        assert "找不到成片" in c.info("ActivityItem_video_video-history")["accessibleName"]
-        assert "已有成片" in c.info("ActivityItem_video_video-same-title")["accessibleName"]
-    for text in required:
-        assert contains(c, text), ("missing", text, label)
-    for text in forbidden:
-        assert not contains(c, text), ("unexpected", text, label)
+    bounds = c.req("interactive-rects")["bounds"]
+    for item in present:
+        assert item in bounds, ("missing task", item, label, bounds.keys())
+    for item in absent:
+        assert item not in bounds, ("completed history leaked into tasks", item, label)
+    if invoke is not None:
+        assert "找不到成片" in c.info(invoke)["accessibleName"]
+        c.click(invoke)
+        wait_until(c, lambda: not visible(c, "ActivityDrawerClose"))
+        return
     c.click("ActivityDrawerClose")
     wait_until(c, lambda: not visible(c, "ActivityDrawerClose"))
+
+
+def open_history(c, entry, picker, session_id, expected):
+    """Use the visible history rail or its compact menu to recover a result."""
+    bounds = c.req("interactive-rects")["bounds"]
+    if entry in bounds:
+        c.click(entry)
+    elif "CompactHistoryButton" in bounds:
+        compact = entry.replace("RailHistory_", "CompactHistory_")
+        c.click("CompactHistoryButton")
+        wait_until(c, lambda: visible(c, compact))
+        c.click(compact)
+    else:
+        # The session picker remains the history control in the workbench.
+        c.select(picker, session_id)
+    wait_until(c, lambda: c.req("selected", picker)["id"] == session_id)
+    if expected == "VideoPreview":
+        wait_for_playable_preview(c)
+    else:
+        wait_until(c, lambda: visible(c, expected))
 
 
 def verify_game(exe, out, root, mode):
@@ -83,10 +104,13 @@ def verify_game(exe, out, root, mode):
             if mode != "legacy":
                 assert receipts[0]["SourcePath"] == str(first)
                 assert len(rows) == 2 and any(s["SourcePath"] == str(second) and not s.get("JobId") for s in rows)
-                tasks(c, out, tag + "-tasks", [first.name, "已完成，可打开结果"], ["已完成，可复核"])
+                # The completed original belongs to history. The task centre is
+                # for work that needs attention, even while another draft is open.
+                tasks(c, out, tag + "-tasks", absent=("ActivityItem_hanhua_original",))
             if reopen:
                 if mode == "new":
-                    c.select("HanhuaSessionPicker", "original")
+                    open_history(c, "RailHistory_Hanhua_original", "HanhuaSessionPicker", "original",
+                                 "OpenHanhuaOutputButton")
                 else:
                     choose_folder(c, first)
                 wait_until(c, lambda: visible(c, "OpenHanhuaOutputButton"))
@@ -98,7 +122,7 @@ def verify_game(exe, out, root, mode):
                     # Switching type after a finished job creates a *blank* draft.
                     # Its single-image picker lives in the shared home menu.
                     wait_until(c, lambda: visible(c, "BeginHanhuaStudio"))
-                    assert "漫画" in c.req("value", "SourceHint")["value"]
+                    assert "图片" in c.req("value", "SourceHint")["value"]
                     c.click("StudioHomeMore")
                     c.click("StudioSingleImage")
                     assert run.drive_native_file_picker(c) == "cancelled"
@@ -154,17 +178,27 @@ def verify_video(exe, out, root):
         button, preview = boxes["RelocateVideoOutputButton"], boxes["VideoPreviewSurface"]
         assert preview["y"] <= button["y"] < preview["y"] + preview["h"], (button, preview)
         assert not contains(c, "待生成") and not contains(c, "生成完成")
-        tasks(c, out, "video-tasks", ["已有成片", "找不到成片"], [])
-        c.select("VideoSessionPicker", "video-same-title")
-        wait_until(c, lambda: visible(c, "OpenVideoOutputButton"))
+        # First choose the healthy result from history. It must stay out of Tasks.
+        open_history(c, "RailHistory_Video_video-same-title", "VideoSessionPicker", "video-same-title",
+                     "VideoPreview")
         assert not visible(c, "RelocateVideoOutputButton")
-        c.select("VideoSessionPicker", "video-history")
+        # From a different active result, Tasks must jump to the missing clip's
+        # exact session. This keeps the actionable exception discoverable.
+        c.click("ChatModeItem")
+        tasks(c, out, "video-tasks", present=("ActivityItem_video_video-history",),
+              absent=("ActivityItem_video_video-same-title",),
+              invoke="ActivityItem_video_video-history")
+        assert c.req("selected", "VideoSessionPicker")["id"] == "video-history"
         wait_until(c, lambda: visible(c, "RelocateVideoOutputButton"))
         c.click("RelocateVideoOutputButton")
         drive_native_file_picker(c, moved)
         player = wait_for_playable_preview(c)
         assert not visible(c, "RelocateVideoOutputButton")
-        tasks(c, out, "recovered", ["已有成片"], ["找不到成片"])
+        tasks(c, out, "recovered", absent=("ActivityItem_video_video-history", "ActivityItem_video_video-same-title"))
+        open_history(c, "RailHistory_Video_video-history", "VideoSessionPicker", "video-history",
+                     "VideoPreview")
+        open_history(c, "RailHistory_Video_video-same-title", "VideoSessionPicker", "video-same-title",
+                     "VideoPreview")
         normal_close(c)
         return player
     finally:

@@ -8,6 +8,43 @@ CARDS = {"chat": "ChatComposerSurface", "video": "StudioHomeCard", "hanhua": "St
 ACTIONS = {"chat": "SendButton", "video": "BeginVideoStudio", "hanhua": "BeginHanhuaStudio"}
 
 
+def recent_route_errors(page, bounds):
+    if "ResumeRecentChat" in bounds and any(key.startswith("RailHistory_") for key in bounds):
+        return [f"{page}: recent items appear in both the rail and the landing page"]
+    return []
+
+
+def action_route_errors(page, bounds, menu):
+    """Check commands that lead to the same object and outcome, including open flyouts."""
+    visible = set(bounds) | set(menu)
+    errors = recent_route_errors(page, bounds)
+    def one(action, *keys):
+        found = sorted(visible.intersection(keys))
+        if len(found) != 1:
+            errors.append(f"{page}: expected one {action} route, found {found}")
+
+    if page == "chat":
+        one("new chat", "NewSessionButton", "NewChatFromComposer")
+        one("clips", "OpenClipsButton", "ClipsFromComposer")
+        one("delete chat", "DeleteSessionButton", "DeleteChatFromComposer")
+        one("all chats", "SessionPicker", "BrowseRecentChats", "ChatHistoryMenu")
+        if "ReferenceHistoryButton" not in visible:
+            errors.append("chat: referencing a prior chat must stay separate from opening it")
+    elif "StudioHomeCard" in bounds:
+        one("new session", "NewSessionButton", "StudioHomeNew")
+        one("history", "BrowseRecentChats", "StudioHomeHistory")
+        if page == "hanhua" and "StudioSingleImage" not in visible:
+            errors.append("hanhua: single image missing")
+    elif page == "hanhua":
+        one("glossary", "HanhuaGlossaryQuickButton", "HanhuaMoreGlossaryItem", "HanhuaComposerGlossaryMenuItem")
+        one("guidance", "HanhuaComposerInfoButton", "HanhuaMoreInfoItem", "HanhuaComposerInfoMenuItem")
+        if {"HanhuaResultToolsButton", "HanhuaInlineReviewButton", "HanhuaMoreOptionsItem"} & visible:
+            errors.append("hanhua: redundant result, review or task option command")
+        if {"HanhuaComposerMoreButton", "HanhuaMoreButton"} <= visible:
+            errors.append("hanhua: two task menus")
+    return errors
+
+
 def home_errors(frame, page):
     b = frame["bounds"]
     host = b.get("WorkspaceLayoutHost")
@@ -26,9 +63,14 @@ def home_errors(frame, page):
         if abs(card["w"] - 840) > 2:
             errors.append(f"{page}: expected a shared 840-DIP home")
         art, title = b.get("ChapterArtwork"), b.get("ChapterTitle")
-        if art and title and art["h"] >= 160 and title["h"] <= 65:
-            if abs(card["y"] - title["y"] - title["h"] - 44) > 4:
-                errors.append(f"{page}: unexpected gap between title and card")
+        introduction = b.get("ChatEmptyState" if page == "chat" else "StudioIntroduction")
+        # The title's required clearance must not depend only on the measured
+        # illustration: shrinking it by a few pixels used to bypass this check.
+        if art and title and title["h"] <= 65 and (art["h"] >= 160 or
+                (introduction and introduction["h"] >= 235)):
+            gap = card["y"] - title["y"] - title["h"]
+            if abs(gap - 44) > 4:
+                errors.append(f"{page}: expected 44 DIP between title and card, measured {gap:.1f}")
         strip = b.get("RecentChatStrip")
         if strip and any(abs(strip[k]-card[k]) > 2 for k in ("x","w")):
             errors.append(f"{page}: recents diverged from the card")
@@ -99,10 +141,110 @@ def video_header_errors(b):
     return []
 
 
+def session_header_errors(page, b, *, local=True, new_in_bar=True, expect_notice=False):
+    """Compare session controls and the one visible model block for a workspace."""
+    from itertools import combinations
+    from geometry import contains, intersects, right
+    picker, remove = {
+        "chat": ("SessionPicker", "DeleteSessionButton"),
+        "video": ("VideoSessionPicker", "VideoSessionMenuButton"),
+        "hanhua": ("HanhuaSessionPicker", "DeleteHanhuaSessionButton"),
+    }[page]
+    model = "VideoModelSummaryText" if page == "video" else "TextModelSummaryText"
+    required = [picker, remove]
+    if page == "chat":
+        required.append("OpenClipsButton")
+    if new_in_bar:
+        required.append("NewSessionButton")
+    bar = b.get("WorkspaceSessionBar")
+    if not bar:
+        return [f"{page}: missing work header"]
+    errors = []
+    for key in required:
+        if key not in b or min(b[key]["w"], b[key]["h"]) < 1 or not contains(bar, b[key]):
+            errors.append(f"{page}: {key} missing or outside header")
+    for a, c in combinations([k for k in required if k in b], 2):
+        if intersects(b[a], b[c]):
+            errors.append(f"{page}: {a} overlaps {c}")
+
+    # Lifecycle detail belongs in the selected-model control's hover/accessible
+    # state, not as a permanently visible line or a second power command.
+    # Chat keeps the compact model block in the input card while it fits;
+    # video and hanhua use the aligned footer.
+    model_required = [model]
+    group = b.get("WorkspaceModelsHost")
+    footer = b.get("WorkspaceModelFooter")
+    if not group:
+        errors.append(f"{page}: missing model work block")
+    else:
+        if intersects(bar, group):
+            errors.append(f"{page}: model block must not overlap session header")
+        owner = footer
+        if page == "chat" and not footer:
+            owner = b.get("ChatComposerSurface")
+        if not owner:
+            errors.append(f"{page}: missing model footer")
+        else:
+            if page == "chat":
+                card = b.get("ChatComposerSurface")
+                if footer and (not card or any(abs(footer[axis] - card[axis]) > 2 for axis in ("x", "w"))):
+                    errors.append("chat: model footer detached from reading column")
+            for key in model_required:
+                if key not in b or min(b[key]["w"], b[key]["h"]) < 1 or not contains(owner, b[key]):
+                    errors.append(f"{page}: {key} missing or outside model work block")
+        for key in model_required:
+            if key in b and not contains(group, b[key]):
+                errors.append(f"{page}: {key} detached from model work block")
+        if all(key in b for key in model_required):
+            for left, next_item in zip(model_required, model_required[1:]):
+                if right(b[left]) > b[next_item]["x"] + 1:
+                    errors.append(f"{page}: model name, feedback and action must read left to right")
+                # Text and the action have different heights, so compare their
+                # center lines instead of their top edges.
+                left_center = b[left]["y"] + b[left]["h"] / 2
+                right_center = b[next_item]["y"] + b[next_item]["h"] / 2
+                if abs(left_center - right_center) > max(b[left]["h"], b[next_item]["h"]) / 2:
+                    errors.append(f"{page}: model name, feedback and action are not on one row")
+        if "WorkspaceSignal" in b and not contains(group, b["WorkspaceSignal"]):
+            errors.append(f"{page}: model indicator detached from model work block")
+    for key in ("StartTextModelPageButton", "StartVideoModelPageButton"):
+        if key in b:
+            errors.append(f"{page}: obsolete independent model power command {key}")
+    for key in ("QwenStatusText", "VideoModelStatusText", "QwenStatusBorder", "VideoStatusBorder"):
+        if key in b:
+            errors.append(f"{page}: model lifecycle status must be hover-only, not a persistent {key}")
+    if page == "chat":
+        card = b.get("ChatComposerSurface")
+        if "ComposerModelName" in b:
+            errors.append("chat: duplicate model name in composer")
+        if "ChatHomeModelStatus" in b:
+            errors.append("chat: duplicate home model status")
+        if model in b and "ComposerModelButton" not in b:
+            errors.append("chat: model name must remain in the composer model button")
+        if all(key in b for key in ("ComposerModelButton", model)) and not contains(b["ComposerModelButton"], b[model]):
+            errors.append("chat: model name detached from composer model button")
+        if expect_notice and not {"ChatTaskStatusSurface", "ChatWorkspaceStatus"} <= b.keys():
+            errors.append("chat: missing active notice")
+        for key in ("WorkspaceSessionBar", "ChatTaskStatusSurface", "ChatCommandSurface"):
+            if key in b and (not card or any(abs(card[axis]-b[key][axis])>2 for axis in ("x","w"))):
+                errors.append(f"chat: {key} detached from reading column")
+        for key in ("ChatWorkspaceStatus", "ChatNoticeAction"):
+            if key in b and (not card or "ChatTaskStatusSurface" not in b or not contains(b["ChatTaskStatusSurface"], b[key])
+                             or abs(b[key]["x"]-card["x"])>2 and key == "ChatWorkspaceStatus"):
+                errors.append(f"chat: {key} not aligned to reading column")
+    if page in ("video", "hanhua") and model in b and "ComposerModelButton" not in b:
+        errors.append(f"{page}: model name must remain in the composer model button")
+    if model in b and "ComposerModelButton" in b and not contains(b["ComposerModelButton"], b[model]):
+        errors.append(f"{page}: model name detached from composer model button")
+    return errors
+
+
 def work_errors(page,b):
     if page == "video" and (errors := video_header_errors(b)):
         return errors
     if page=="hanhua":
+        if "InspectorGlossaryLabel" in b and "HanhuaGlossaryQuickButton" in b:
+            return ["hanhua: duplicate glossary heading above the named action"]
         kind=b.get("HanhuaGameSegment")
         directory=b.get("HanhuaPickFolderSurface")
         caption = b.get("HanhuaFolderCaption", directory)
@@ -115,9 +257,7 @@ def work_errors(page,b):
             if any(key not in b for key in ("SourceLineNumber0","SourceSampleCount","HanhuaSourceNameText")):
                 return ["hanhua: missing numbering, count or source name"]
     if page=="chat":
-        bar, card = b.get("WorkspaceSessionBar"), b.get("ChatComposerSurface")
-        if not bar or not card or any(abs(bar[k]-card[k])>2 for k in ("x","w")):
-            return ["chat: session controls do not match reading column"]
+        return session_header_errors(page, b)
     if page in ("video","hanhua") and b.get("WorkspaceLayoutHost",{}).get("w",0)>=1180:
         stage, panel = (("VideoPreviewSurface","VideoComposerSurface") if page=="video"
                         else ("HanhuaPrimarySurface","HanhuaComposerSurface"))
@@ -155,6 +295,21 @@ def type_errors(size, line, *, role='question', custom=None, compact=False):
     if abs(size-target) > .1 or abs(line-leading) > .2:
         return [f"chat: expected {role} {target}/{leading:.1f}, observed {size}/{line}"]
     return []
+
+
+def short_composer_errors(frame, page):
+    bounds = frame["bounds"]
+    keys = (["VideoPromptInput", "VideoShotPreviewButton", "StartVideoButton"]
+            if page == "video" else ["HanhuaPickFolderSurface", "HanhuaComposerStartButton"])
+    errors = []
+    for key in keys:
+        box = bounds.get(key)
+        if not box or box["h"] < 1 or box["y"] + box["h"] > frame["height"] + 1:
+            errors.append(f"{page}: short composer missing or clipped {key}")
+    for first, second in zip(keys, keys[1:]):
+        if first in bounds and second in bounds and bounds[first]["y"] + bounds[first]["h"] > bounds[second]["y"] + 1:
+            errors.append(f"{page}: {first} overlaps {second}")
+    return errors
 
 
 def compact_work_errors(frame, page):

@@ -513,7 +513,8 @@ Require-Equal '{StaticResource WorkspaceColumnWidth}' $workspaceLayoutHost.MaxWi
 Require-Equal 'Stretch' $workspaceLayoutHost.HorizontalAlignment 'The shared desktop workspace must stretch until its common maximum width.'
 Require-Equal '24,14,24,16' $workspaceLayoutHost.Margin 'The shared desktop workspace must keep its content margins.'
 $pageRows = $mainPage.SelectNodes('/xaml:Page/xaml:Grid/xaml:Grid/xaml:Grid.RowDefinitions/xaml:RowDefinition', $pageNs)
-if ($pageRows.Count -ne 5) { throw 'Shared chat/video shell must use five rows.' }
+if ($pageRows.Count -ne 6) { throw 'The workspace must reserve an adaptive row for model controls.' }
+Require-Equal 'Auto' $pageRows[5].Height 'The model footer must collapse when the picker fits in the composer.'
 Require-Equal 'Auto' $pageRows[2].Height 'Composer row must follow the bounded adaptive editor height.'
 Require-Equal '0' $pageRows[3].Height 'Chat landing tail row must collapse outside an empty chat.'
 Require-Equal '{StaticResource WorkspaceCommandAreaHeight}' $pageRows[4].Height 'Footer budget must use the shared command-area metric.'
@@ -715,7 +716,16 @@ $workspacePrimary = $appXaml.SelectSingleNode("//xaml:Style[@x:Key='WorkspacePri
 Require-Equal '{StaticResource PrimaryButtonStyle}' $workspacePrimary.BasedOn 'Composer actions must inherit the approved primary colors and metrics.'
 Require-Equal '1' $workspacePrimary.SelectNodes('xaml:Setter', $appNs).Count 'Only the workspace action template may vary.'
 Require-Equal '{StaticResource WorkspaceActionButtonTemplate}' $workspacePrimary.SelectSingleNode("xaml:Setter[@Property='Template']", $appNs).Value 'Composer actions must share the workspace button states.'
-Require-Equal '{StaticResource WorkspaceActionButtonTemplate}' $mainPage.SelectSingleNode("//xaml:Button[@x:Name='NewSessionButton']", $pageNs).Template 'New session must share the workspace press feedback.'
+$sessionAppearance = $baseline.interaction.sessionCommands
+$sessionCommands = $mainPage.SelectSingleNode("//xaml:Style[@x:Key='$($sessionAppearance.style)']", $pageNs)
+Require-Equal '{StaticResource ToolbarButtonStyle}' $sessionCommands.BasedOn 'Session commands use the standard hover, press and disabled feedback.'
+Require-Equal ("{StaticResource " + $sessionAppearance.fill + "}") $sessionCommands.SelectSingleNode("xaml:Setter[@Property='Background']", $pageNs).Value 'Secondary session commands share the frosted input material.'
+Require-Equal ("{StaticResource " + $sessionAppearance.border + "}") $sessionCommands.SelectSingleNode("xaml:Setter[@Property='BorderBrush']", $pageNs).Value 'Session actions use the composer edge.'
+foreach ($key in @('NewSessionButton', 'OpenClipsButton')) {
+    $command = $mainPage.SelectSingleNode("//xaml:Button[@x:Name='$key']", $pageNs)
+    Require-Equal ("{StaticResource " + $sessionAppearance.style + "}") $command.Style "$key must match other session actions."
+    if ($command.HasAttribute('Template') -or $command.HasAttribute('Background')) { throw "$key overrides the shared command face." }
+}
 Require-Equal ("{StaticResource " + $primaryActionAppearance.fill + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='Background']", $appNs).Value 'Primary action fill must remain bound to the approved neutral brush.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.border + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='BorderBrush']", $appNs).Value 'Primary action border must remain bound to the approved neutral brush.'
 Require-Equal ("{StaticResource " + $primaryActionAppearance.foreground + "}") $primaryButtonStyle.SelectSingleNode("xaml:Setter[@Property='Foreground']", $appNs).Value 'Primary action foreground must use the approved dark neutral brush.'
@@ -862,13 +872,16 @@ if ($null -ne $chatIntroduction.SelectSingleNode(".//xaml:Button[@Click='StudioF
 if ($null -eq $mainPage.SelectSingleNode("//*[@x:Name='ResumeRecentChat']", $pageNs)) {
     throw 'Chat must expose a named recent-chat continuation entry.'
 }
-if ($mainPageSource -notmatch 'bool showRecent = landing && !PinnedDock && ResumeRecentChat\.Tag is not null' -or
+if ($mainPageSource -notmatch 'bool hasRecent = CompactRail && !PinnedDock && ResumeRecentChat\.Tag is not null' -or
+    $mainPageSource -notmatch 'bool showRecent = landing && hasRecent' -or
+    $mainPageSource -notmatch 'room < 302 \+ typeScale \|\| room >= 350 \+ typeScale' -or
+    $mainPageSource -notmatch 'StarterController\.ItemsFor\(starterWorkspace\)' -or
     $mainPageSource -notmatch 'RecentChatStrip\.Visibility = showRecent' -or
     $mainPageSource -notmatch '\.Where\(session => session != active && WorkspaceHistoryPolicy\.HasConversationContent\(session\)\)' -or
     $navigationSource -notmatch 'WorkspaceHistoryPolicy\.MostRecent\(_sessions\.Sessions' -or
     $navigationSource -notmatch 'WorkspaceHistoryPolicy\.HasVideoWork' -or
     $navigationSource -notmatch 'WorkspaceHistoryPolicy\.HasHanhuaWork') {
-    throw 'Recent-chat continuation must be visible only for an empty landing chat with a distinct session containing actual history.'
+    throw 'Show recent items only on an empty landing page with real history and no expanded history rail.'
 }
 if ($mainPageSource -match '新会话已开始。可在顶栏切换或新建会话') {
     throw 'A new chat session must use the visual empty state rather than inserting a synthetic SYSTEM transcript entry.'
@@ -984,14 +997,18 @@ Require-Equal 'Center' $workspaceStatusActionsStyle.SelectSingleNode("xaml:Sette
 $videoStatusActions = $videoTaskStatusSurface.SelectSingleNode("xaml:Grid/xaml:StackPanel[@Grid.Column='1']", $videoNs)
 if ($null -eq $videoStatusActions) { throw 'Video status actions container is missing.' }
 Require-Equal '{StaticResource WorkspaceStatusActionsStyle}' $videoStatusActions.Style 'Video progress and error actions must use the shared status-actions layout.'
-if ($mainPageSource -notmatch 'NoticeText\.Visibility\s*=\s*chat\s*\?\s*Visibility\.Visible') {
-    throw 'Chat notice text must remain hidden outside the chat workspace.'
+if ($mainPageSource -notmatch 'bool chat\s*=\s*SelectedWorkspace == ChatModeItem' -or
+    $mainPageSource -notmatch 'bool notice\s*=\s*chat\s*&&' -or
+    $mainPageSource -notmatch 'NoticeText\.Visibility\s*=\s*notice\s*\?\s*Visibility\.Visible' -or
+    $mainPageSource -notmatch 'ChatTaskStatusSurface\.Visibility\s*=\s*notice\s*\?\s*Visibility\.Visible' -or
+    $null -ne $mainPage.SelectSingleNode("//*[@x:Name='ChatHomeModelStatus' or @x:Name='ComposerModelName']", $pageNs)) {
+    throw 'Reserve the chat notice for actionable feedback. Model status and name each have one owner.'
 }
 foreach ($handler in @(
-    @{ Name = 'NewVideoSessionButton_Click'; Owner = 'VideoPanel'; Helper = 'NewVideoSession' },
+    @{ Name = 'NewVideoSession'; Owner = 'VideoPanel' },
     @{ Name = 'DeleteVideoSessionButton_Click'; Owner = 'VideoPanel' },
     @{ Name = 'VideoSessionPicker_SelectionChanged'; Owner = 'VideoPanel' },
-    @{ Name = 'NewHanhuaSessionButton_Click'; Owner = 'HanhuaPanel'; Helper = 'NewHanhuaSession' },
+    @{ Name = 'NewHanhuaSession'; Owner = 'HanhuaPanel' },
     @{ Name = 'DeleteHanhuaSessionButton_Click'; Owner = 'HanhuaPanel' },
     @{ Name = 'HanhuaSessionPicker_SelectionChanged'; Owner = 'HanhuaPanel' }
 )) {
@@ -1001,12 +1018,20 @@ foreach ($handler in @(
         throw "Workspace session handler '$($handler.Name)' must not write the chat-only NoticeText."
     }
     $ownerFeedback = $match.Value -match "$($handler.Owner)\.Show(?:Workspace|Background)Notice\s*\("
-    if (-not $ownerFeedback -and $handler.Helper) {
-        $helper = [regex]::Match($mainPageSource, "(?ms)^    private\s+(?:async\s+)?void\s+$($handler.Helper)\b.*?(?=^    private\s|\z)")
-        $ownerFeedback = $helper.Success -and $helper.Value -match "$($handler.Owner)\.Show(?:Workspace|Background)Notice\s*\("
-    }
     if (-not $ownerFeedback) {
         throw "Workspace session handler '$($handler.Name)' must send its feedback to $($handler.Owner)."
+    }
+}
+$workspaceNewRoute = [regex]::Match($navigationSource, "(?ms)^    private void NewWorkspaceSession\b.*?(?=^    private\s|\z)")
+if (!$workspaceNewRoute.Success -or $workspaceNewRoute.Value -notmatch 'SelectedWorkspace == VideoModeItem' -or
+    $workspaceNewRoute.Value -notmatch 'NewVideoSession\s*\(\s*\)' -or
+    $workspaceNewRoute.Value -notmatch 'SelectedWorkspace == HanhuaModeItem' -or
+    $workspaceNewRoute.Value -notmatch 'NewHanhuaSession\s*\(\s*\)') {
+    throw 'The single New command must route to the matching workspace session helper.'
+}
+foreach ($obsolete in @('NewVideoSessionButton', 'NewHanhuaSessionButton', 'NewVideoSessionButton_Click', 'NewHanhuaSessionButton_Click')) {
+    if ($mainPage.OuterXml -match $obsolete -or $mainPageSource -match "\b$obsolete\b") {
+        throw "Obsolete duplicate workspace New control remains: $obsolete"
     }
 }
 foreach ($panelContract in @(
@@ -1030,12 +1055,12 @@ foreach ($automationId in @('VideoOutputFormatSetting', 'VideoCodecSetting')) {
 }
 foreach ($removedId in @('StartTextModelButton', 'StartVideoModelButton')) {
     if ($null -ne $settingsPanel.SelectSingleNode("//*[@AutomationProperties.AutomationId='$removedId']", $settingsNs)) {
-        throw "High-frequency model start action must not remain hidden in settings: $removedId"
+        throw "Do not add a duplicate start action in settings: $removedId"
     }
 }
-foreach ($frontId in @('StartTextModelPageButton', 'StartVideoModelPageButton')) {
-    if ($null -eq $mainPage.SelectSingleNode("//*[@AutomationProperties.AutomationId='$frontId']", $pageNs)) {
-        throw "Each main mode must expose its current model start action: $frontId"
+foreach ($obsolete in @('StartTextModelPageButton','StartVideoModelPageButton','ModelStartFromComposer')) {
+    if ($null -ne $mainPage.SelectSingleNode("//*[@AutomationProperties.AutomationId='$obsolete']", $pageNs)) {
+        throw "Use the model context menu instead of duplicating the lifecycle action: $obsolete"
     }
 }
 foreach ($entry in @('UseMemosSetting','SaveChatLogsSetting','OpenLogsDirectorySetting')) {
@@ -1074,10 +1099,26 @@ if ($settingsPanelSource -notmatch 'StartupPage\s*=\s*preservedVideo\.StartupPag
     $settingsPanelSource -notmatch 'EnforceTextVideoModelExclusivity\s*=\s*preservedVideo\.EnforceTextVideoModelExclusivity') {
     throw 'Resetting a text module must retain the current General startup and residency draft.'
 }
+$models = $mainPage.SelectSingleNode("//*[@x:Name='WorkspaceModelFooter']/*[@x:Name='WorkspaceModelsHost']", $pageNs)
+if ($null -eq $models -or $null -ne $mainPage.SelectSingleNode("//*[@x:Name='WorkspaceSessionBar']//*[@x:Name='WorkspaceModelsHost']", $pageNs)) {
+    throw 'The compact model group belongs below the workspace, outside the session header.'
+}
+$picker = $models.SelectSingleNode("xaml:Button[@x:Name='ComposerModelButton' and @Click='ComposerModel_Click']", $pageNs)
+if ($null -eq $picker -or $null -eq $picker.SelectSingleNode("xaml:Button.ContextFlyout/xaml:MenuFlyout[@Opening='ModelPicker_Opening']", $pageNs)) {
+    throw 'The model name must open settings on click and expose a profile context menu.'
+}
 foreach ($summaryName in @('TextModelSummaryText', 'VideoModelSummaryText')) {
-    $summary = $mainPage.SelectSingleNode("//xaml:TextBlock[@x:Name='$summaryName']", $pageNs)
-    if ($null -eq $summary) { throw "Mode toolbar must expose the selected model identity: $summaryName" }
-    Require-Equal 'Right' $summary.HorizontalAlignment "Selected model identity '$summaryName' must remain visually secondary."
+    if ($null -eq $picker.SelectSingleNode(".//xaml:TextBlock[@x:Name='$summaryName']", $pageNs)) {
+        throw "The model picker must display the selected profile: $summaryName"
+    }
+}
+if ($models.SelectSingleNode(".//*[@x:Name='QwenStatusText' or @x:Name='VideoModelStatusText' or @x:Name='QwenStatusBorder' or @x:Name='VideoStatusBorder']", $pageNs)) {
+    throw 'A persistent service label duplicates the model selector. Show its state on hover.'
+}
+if ($models.SelectNodes(".//xaml:Button", $pageNs).Count -ne 1 -or
+    !$picker.SelectSingleNode(".//xaml:ProgressRing[@x:Name='ComposerModelProgress']", $pageNs) -or
+    !$picker.SelectSingleNode(".//*[@x:Name='ModelStatusMark']", $pageNs)) {
+    throw 'The model picker must own idle, running and progress feedback in one control.'
 }
 $videoProgress = $videoPanel.SelectSingleNode("//xaml:ProgressBar[@x:Name='VideoJobProgress']", $videoNs)
 Require-Equal 'Collapsed' $videoProgress.Visibility 'Idle video progress must not occupy a visible line.'
@@ -1256,13 +1297,15 @@ if ($hanhuaPanelSource -notmatch 'WorkspaceContextChanged' -or
     $mainPageSource -notmatch 'RefreshHanhuaModelChrome\(') {
     throw 'Cloud game translation must refresh the workspace model chrome instead of presenting a local fill-model action.'
 }
-if ($mainPageSource -notmatch 'StartTextModelPageButton\.Visibility\s*=\s*Visibility\.Collapsed' -or
-    $mainPageSource -notmatch '(?s)StartTextModelPageButton_Click\([^}]+?if\s*\(IsCloudGameHanhua\(\)\)\s*\{[^}]+?return;') {
-    throw 'Cloud game translation must hide and defensively reject the local fill-model launch action.'
-}
-if ($mainPageSource -notmatch '(?s)void RefreshHanhuaModelChrome\(\)\s*\{[^}]+?ShowWorkspaceModel\(\);\s*if \(IsCloudGameHanhua\(\)\)' -or
-    $mainPageSource -notmatch 'StartTextModelPageButton\.Visibility = Visibility\.Visible;\s*SetStatus\(QwenStatusText, text, color\);') {
-    throw 'Leaving the cloud engine must restore the local model name and the chat model action.'
+$switchSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.ModelSwitch.cs')
+$signalSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'src\QwenLocalChat.WinUI\WorkspaceSignals.cs')
+if ($switchSource -notmatch 'AppendModelCommands\(menu,' -or
+    $mainPageSource -notmatch '(?s)void AppendModelCommands\(.+?if \(!IsCloudGameHanhua\(\)\).+?"QuickModel_Action"' -or
+    $mainPageSource -notmatch '(?s)Task RunModelCommandAsync\(.+?if \(IsCloudGameHanhua\(\).+?return;' -or
+    $mainPageSource -notmatch '"QuickModel_FreeVideo"' -or $mainPageSource -notmatch '"QuickModel_Settings"' -or
+    $signalSource -notmatch 'SetItemStatus\(ComposerModelButton,' -or
+    $signalSource -notmatch 'SetToolTip\(ComposerModelButton,') {
+    throw 'The current model needs an accessible status, settings, and local-only lifecycle commands. Video memory and server controls are distinct.'
 }
 if ($null -eq $hanhuaPanel.SelectSingleNode("//xaml:Button[@x:Name='ComposerStartButton']", $hanhuaNs)) {
     throw 'Hanhua composer must keep the single start button next to the folder picker.'
@@ -1448,12 +1491,12 @@ if ($settingsStoreSource -notmatch 'public const string Starter = "starter"' -or
     $settingsPanelSource -notmatch 'StarterSettingsSection\.Visibility') {
     throw 'Starter modules must have a persisted selector kind and their own visibility route.'
 }
-foreach ($automationId in @('StarterModulePicker', 'NewStarterModuleButton', 'StarterModuleNameSetting', 'StarterModulePromptSetting', 'SaveStarterModuleButton', 'DiscardStarterModuleButton', 'DeleteStarterModuleButton', 'ConfirmDeleteStarterModuleButton', 'CancelDeleteStarterModuleButton', 'StarterBuiltinPicker', 'RestoreStarterModuleButton', 'ConfirmRestoreStarterModuleButton', 'CancelRestoreStarterModuleButton', 'StarterModuleFeedback')) {
+foreach ($automationId in @('StarterWorkspacePicker', 'StarterActionPicker', 'StarterModulePicker', 'NewStarterModuleButton', 'StarterModuleNameSetting', 'StarterModulePromptSetting', 'SaveStarterModuleButton', 'DiscardStarterModuleButton', 'DeleteStarterModuleButton', 'ConfirmDeleteStarterModuleButton', 'CancelDeleteStarterModuleButton', 'StarterBuiltinPicker', 'RestoreStarterModuleButton', 'ConfirmRestoreStarterModuleButton', 'CancelRestoreStarterModuleButton', 'StarterModuleFeedback')) {
     if ($null -eq $starterSettingsView.SelectSingleNode("//*[@AutomationProperties.AutomationId='$automationId']", $starterSettingsNs)) {
         throw "Starter-module control is missing: $automationId"
     }
 }
-foreach ($fragment in @('StarterController.Items', 'StarterController.Save', 'StarterController.Remove', 'StarterController.Restore', 'HasDraftChanges')) {
+foreach ($fragment in @('StarterController.ItemsFor(_workspace)', 'StarterController.Save(_workspace', 'StarterController.Remove(_workspace', 'StarterController.Restore(_workspace', 'HasDraftChanges')) {
     if ($starterSettingsViewSource -notmatch [regex]::Escape($fragment)) { throw "Starter-module API route is missing: $fragment" }
 }
 foreach ($automationId in @('AppearanceIconPicker', 'AppearanceImportIconButton', 'AppearanceFollowThemeIconButton', 'AppearanceArtworkPicker', 'AppearanceImportArtworkButton', 'AppearanceNoArtworkButton', 'AppearanceArtworkPlacement', 'AppearanceRailColorPicker', 'AppearanceCanvasColorPicker', 'AppearanceAccentColorPicker', 'AppearanceApplyCustomColorsButton', 'AppearanceNewStyleButton', 'AppearanceStyleName', 'AppearanceStyleRailColor', 'AppearanceStyleCanvasColor', 'AppearanceStyleAccentColor', 'AppearanceStylePlacement', 'AppearanceStyleIconPicker', 'AppearanceStyleArtworkPicker', 'AppearanceSaveStyleButton', 'AppearanceCancelStyleEditorButton', 'AppearanceLibraryExpander', 'AppearanceFeedback')) {
@@ -1546,8 +1589,8 @@ if ($videoPanelSource -notmatch 'ComfyUiWorkflowVideoClient' -or $videoPanelSour
 if ($videoPanelSource -notmatch 'RestoreActiveSessionPreviewAsync' -or $videoPanelSource -notmatch 'VideoPreviewHistory\.ResolveSessionPreview') {
     throw 'Video UI must restore the bound clip of the active video window, not the newest file in the output folder.'
 }
-if ($mainPageSource -notmatch 'VideoSessionPicker' -or $mainPageSource -notmatch 'NewVideoSessionButton' -or $videoPanelSource -notmatch 'ClearActiveSessionAsync') {
-    throw 'Video mode must reuse chat session chrome: picker, new window, and clear current window.'
+if ($mainPageSource -notmatch 'VideoSessionPicker' -or $navigationSource -notmatch 'NewWorkspaceSession' -or $videoPanelSource -notmatch 'ClearActiveSessionAsync') {
+    throw 'Video mode must reuse the shared session chrome: picker, New route, and clear current window.'
 }
 if ($mainPage.OuterXml -match 'MINIMAX H3') {
     throw 'The mode toolbar must render its video model name from the selected profile.'

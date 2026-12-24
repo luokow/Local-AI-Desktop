@@ -104,7 +104,9 @@ internal static class ModelFixture
             var size = trace ? Int32.Parse(File.ReadAllText(windowPath), CultureInfo.InvariantCulture) : 8192;
             json = "{\"default_generation_settings\":{\"n_ctx\":" + size + "}}";
         }
-        else if (path == "/slots") json = "[]";
+        else if (path == "/free") File.WriteAllText(Path.Combine(root, "video-free-request"), body);
+        else if (path == "/slots") json = File.Exists(Path.Combine(root, "private-text-job"))
+            ? "[{\"is_processing\":true}]" : "[]";
         else if (trace && (path == "/apply-template" || path == "/v1/chat/completions/input_tokens"))
         {
             var messages = System.Text.RegularExpressions.Regex.Matches(body, "\"role\"\\s*:").Count;

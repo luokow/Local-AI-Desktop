@@ -210,7 +210,7 @@ public static class HanhuaProgressStatus
 
     public static string StartBanner(HanhuaKind kind, bool unity = false, HanhuaEngine engine = HanhuaEngine.LocalQwen)
         => kind == HanhuaKind.Image
-            ? "漫画图片分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。"
+            ? "图片汉化分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。"
             : unity
                 ? "正在准备 Unity 汉化。完成后点「启动汉化版」，游玩时自动收集并翻译新出现的文字。"
                 : engine == HanhuaEngine.Aliyun

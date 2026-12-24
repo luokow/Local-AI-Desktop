@@ -210,7 +210,20 @@ def file_versions(exe):
         end = time.monotonic() + 8
         while time.monotonic() < end and not c.req("contains", "新选")["contains"]:
             time.sleep(.1)
-        replaced = complete(c, doc, req, "RegenerateUserMessageButton", ["改过原件-19:30", "项目乙-16:30"], ["项目甲"])
+        # The replacement is a snapshot, not a path. Restore it even if the
+        # source has changed again, without committing it to the old turn.
+        c.set_value("EditUserMessageInput", "换过附件的改稿")
+        c.click("NewSessionButton")
+        c.select("SessionPicker", "A")
+        run.wait_value(c, "EditUserMessageInput", "换过附件的改稿")
+        assert "19:30" not in find(run.get(doc))["history"][0]["content"]
+        f.write_text("后来又改成21:00", encoding="utf-8")
+        normal_close(c)
+        restart(c)
+        run.wait_value(c, "EditUserMessageInput", "换过附件的改稿")
+        replaced = complete(c, doc, req, "RegenerateUserMessageButton",
+                            ["换过附件的改稿", "改过原件-19:30", "项目乙-16:30"], ["项目甲", "21:00"])
+        assert not find(run.get(doc)).get("questionDraft")
         c.click("EditUserMessageButton")
         c.click("RemoveEditFile")
         reduced = complete(c, doc, req, "RegenerateUserMessageButton", ["项目乙-16:30"], ["19:30", "09:30"])
@@ -252,6 +265,73 @@ def queued_close(exe):
         return dict(interrupted=a["draftInput"], draft=b["draftInput"], queued=pending[0]["input"])
 
 
+def stream_stop(exe):
+    """Stopping a visible stream must not overwrite a newer draft in another chat."""
+    from chat_stream_reading import reset_stream_gate, start_chat_fixture, wait_for_file
+
+    prompt = "流式首段后停止的甲问题"
+    newer_draft = "乙会话在后台生成期间写下的新草稿"
+
+    def configure(root):
+        (root / "one-stream-fragment").touch()
+        settings = root / "local-chat/data/settings.json"
+        run.put(settings, dict(run.get(settings), stream_responses=True))
+        (root / "enable-stream-reading").touch()
+        return [session("A", []), session("B", ["同名旧问题", "乙会话旧回答"], draftInput="乙会话原草稿")]
+
+    with fixture(exe, configure) as (c, root, doc, req):
+        start_chat_fixture(c)
+        reset_stream_gate(root)
+        c.set_value("MessageInput", prompt)
+        c.click("SendButton")
+        assert request(req)[-1]["content"] == prompt
+        wait_for_file(root / "stream-awaiting-finish")
+
+        deadline = time.monotonic() + 5
+        while not c.req("contains", "第 001 段流式内容")["contains"]:
+            if time.monotonic() >= deadline:
+                raise AssertionError("The first stream fragment never became visible in chat A")
+            time.sleep(.05)
+        assert not find(run.get(doc))["history"]
+        assert "停止" in c.info("SendButton")["accessibleName"]
+
+        c.select("SessionPicker", "B")
+        run.wait_value(c, "MessageInput", "乙会话原草稿")
+        c.set_value("MessageInput", newer_draft)
+        status_b_before = c.req("value", "ChatWorkspaceStatus")["value"]
+        assert "后台" in status_b_before and "停止" not in c.info("SendButton")["accessibleName"], status_b_before
+        assert "乙会话旧回答" in status_b_before and "原草稿" not in status_b_before and newer_draft not in status_b_before, status_b_before
+
+        c.select("SessionPicker", "A")
+        assert c.req("selected", "SessionPicker")["id"] == "A"
+        c.click("SendButton")
+        saved = find(wait_json(doc, lambda data: len(find(data, "A").get("history", [])) == 2), "A")
+        partial = saved["history"][1]["content"]
+        assert "第 001 段流式内容" in partial and "最终一段。" not in partial, partial
+
+        # Let the cancelled service finish. Its delayed final event must not replace A's partial reply.
+        (root / "stream-continue").touch()
+        time.sleep(.35)
+        after_late_event = find(run.get(doc), "A")["history"]
+        assert len(after_late_event) == 2 and after_late_event[1]["content"] == partial, after_late_event
+
+        c.select("SessionPicker", "B")
+        run.wait_value(c, "MessageInput", newer_draft)
+        status_b_after = (c.req("value", "ChatWorkspaceStatus")["value"]
+                          if "ChatWorkspaceStatus" in c.req("rects")["bounds"] else "")
+        assert "生成" not in status_b_after and "Generating" not in status_b_after, status_b_after
+        restart(c)
+        assert c.req("selected", "SessionPicker")["id"] == "B"
+        run.wait_value(c, "MessageInput", newer_draft)
+        restored = run.get(doc)
+        assert find(restored, "B")["draftInput"] == newer_draft
+        answer = find(restored, "A")["history"][1]["content"]
+        assert answer == partial and "最终一段。" not in answer, answer
+        return dict(partial=partial, activeAfterRestart=restored["activeId"],
+                    newerDraft=find(restored, "B")["draftInput"],
+                    backgroundStatusBefore=status_b_before, backgroundStatusAfter=status_b_after)
+
+
 def legacy(exe):
     from chat_reference import read, choose
     messages = ["再给我一个方案", "甲方案采用松木框架。", "换成蓝色", "蓝色已经保留。"]
@@ -285,7 +365,7 @@ def legacy(exe):
 
 
 CASES = {"legacy": legacy, "cancel": stop_and_reopen, "different": lambda exe: stop_and_reopen(exe, True),
-         "files": file_versions, "earlier": earlier_edit, "queue": queued_close}
+         "files": file_versions, "earlier": earlier_edit, "queue": queued_close, "stream_stop": stream_stop}
 
 
 def run_cases(cases):

@@ -84,6 +84,16 @@ class OriginalDesignTests(unittest.TestCase):
         start["hanhua"]["bounds"]["HanhuaPrimarySurface"]=rect(0,0,200,200)
         self.assertTrue(design.home_errors(start["hanhua"],"hanhua"))
 
+    def test_wide_short_window_keeps_title_gap_when_art_is_fitted(self):
+        for page, card in design.CARDS.items():
+            intro = "ChatEmptyState" if page == "chat" else "StudioIntroduction"
+            bounds = {"WorkspaceLayoutHost":rect(0,93,1440,623), intro:rect(300,105,840,239),
+                      "ChapterArtwork":rect(572,111,296,148),"ChapterTitle":rect(548,267,344,55),
+                      card:rect(300,366,840,146), design.ACTIONS[page]:rect(976,437,118,40)}
+            self.assertFalse(design.home_errors({"bounds":bounds},page))
+            bounds["ChapterTitle"]["y"] += 14
+            self.assertTrue(design.home_errors({"bounds":bounds},page))
+
     def test_enlarged_studio_header_needs_room_for_both_actions(self):
         b = {"StudioDescriptionLabel":rect(699,315,112,26),
              "StudioInsertTemplate":rect(767,311,197,32), "StudioExpandPrompt":rect(968,311,32,32)}
@@ -144,10 +154,50 @@ class OriginalDesignTests(unittest.TestCase):
         v["VideoComposerSurface"]["w"]+=20
         v["StudioArtwork"]=rect(32,52,892,446)
         self.assertTrue(design.work_errors("video",v))
-        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180)}
+        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180),
+              "SessionPicker":rect(200,4,295,40), "DeleteSessionButton":rect(505,4,40,40),
+              "OpenClipsButton":rect(552,4,80,40), "NewSessionButton":rect(1128,4,112,40),
+              "WorkspaceModelFooter":rect(200,764,1040,32), "WorkspaceModelsHost":rect(200,764,1040,32),
+              "ComposerModelButton":rect(216,764,230,32), "TextModelSummaryText":rect(232,770,150,20),
+              "ChatTaskStatusSurface":rect(200,50,1040,35),"ChatWorkspaceStatus":rect(200,56,800,22)}
         self.assertTrue(design.work_errors("chat",chat))
         chat["WorkspaceSessionBar"]=rect(200,0,1040,50)
         self.assertFalse(design.work_errors("chat",chat))
+        for defect in (dict(ChatTaskStatusSurface=rect(0,50,1440,35)),
+                       dict(ChatWorkspaceStatus=rect(204,56,800,22)),
+                       dict(DeleteSessionButton=rect(535,4,40,40)),
+                       dict(WorkspaceModelFooter=rect(0,764,1440,32)),
+                       # .75's persistent lifecycle line must be rejected even
+                       # when its geometry itself looks otherwise reasonable.
+                       dict(QwenStatusText=rect(492,770,190,20)),
+                       dict(ComposerModelName=rect(232,774,150,20)),
+                       dict(ChatHomeModelStatus=rect(200,764,180,20))):
+            self.assertTrue(design.work_errors("chat", chat | defect), defect)
+        # Wide chat uses the exact same block in its input-card tool row;
+        # compact chat moves it to the aligned footer above.
+        wide = chat.copy()
+        for key in ("WorkspaceModelFooter",):
+            del wide[key]
+        wide.update({"WorkspaceModelsHost":rect(216,724,980,32),
+                     "ComposerModelButton":rect(216,724,230,32),
+                     "TextModelSummaryText":rect(232,730,150,20)})
+        self.assertFalse(design.work_errors("chat", wide))
+        self.assertTrue(design.work_errors("chat", wide | {"WorkspaceModelsHost":rect(200,4,1040,40)}))
+
+    def test_video_and_hanhua_keep_one_footer_model_block(self):
+        for page, picker, remove, model in (
+                ("video", "VideoSessionPicker", "VideoSessionMenuButton", "VideoModelSummaryText"),
+                ("hanhua", "HanhuaSessionPicker", "DeleteHanhuaSessionButton", "TextModelSummaryText")):
+            bounds = {"WorkspaceSessionBar":rect(200,0,1040,50), picker:rect(200,4,295,40),
+                      remove:rect(505,4,40,40), "NewSessionButton":rect(1128,4,112,40),
+                      "WorkspaceModelFooter":rect(200,764,1040,32), "WorkspaceModelsHost":rect(200,764,1040,32),
+                      "ComposerModelButton":rect(216,764,230,32), model:rect(232,770,180,20)}
+            self.assertFalse(design.session_header_errors(page, bounds), page)
+            self.assertTrue(design.session_header_errors(page, bounds | {model:rect(440,774,180,20)}), page)
+            old_status = "VideoModelStatusText" if page == "video" else "QwenStatusText"
+            self.assertTrue(design.session_header_errors(page, bounds | {old_status:rect(492,770,190,20)}), page)
+            obsolete_power = "StartVideoModelPageButton" if page == "video" else "StartTextModelPageButton"
+            self.assertTrue(design.session_header_errors(page, bounds | {obsolete_power:rect(452,764,32,32)}), page)
 
 
 class LandingContinuityLayoutTests(unittest.TestCase):

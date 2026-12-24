@@ -65,7 +65,7 @@ public sealed partial class VideoGenerationPanel
     private void ShowShotPreview()
     {
         if (_detaching || _applyingSession || _profileProvider is null || VideoShotPreviewButton is null) return;
-        var view = DescribeShot();
+        var view = DescribeShot(inline: true);
         var action = view.EditAction ?? (view.Story is { Scenes.Length: > 1 } movie
             ? UiLanguage.Pick($"生成 {movie.Scenes.Length} 镜", $"Make {movie.Scenes.Length} shots") : UiLanguage.Pick("生成视频", "Generate video"));
         StartVideoButton.Content = WorkspaceLayoutMetrics.NeedsShortComposerLabels(VideoComposerSurface.ActualWidth)
@@ -103,7 +103,7 @@ public sealed partial class VideoGenerationPanel
         return VideoPromptComposer.ForSubmission(text, duration, _conditioningMode).ReplaceLineEndings("\n");
     }
 
-    internal VideoShotView DescribeShot(string? expanded = null)
+    internal VideoShotView DescribeShot(string? expanded = null, bool inline = false)
     {
         if (DescribeEdit(expanded ?? ComposerText) is { } edit) return EditView(edit);
         var creation = CreationFor(expanded ?? ComposerText);
@@ -150,7 +150,7 @@ public sealed partial class VideoGenerationPanel
         if (creation is not null) files = CreationDetails(files, creation);
         if (story is { Error: VideoEditReason.None, Scenes.Length: > 0 } && creation is not null)
             return StoryView(story, creation, files, warning, changed?.Current != null && AudioTagsReady, cameraConflict);
-        return new(shot.Prompt, ShotCaption(shot, creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds(), creation), files, warning,
+        return new(shot.Prompt, ShotCaption(shot, creation?.SuggestedSettings.DurationSeconds ?? CurrentDurationSeconds(), creation, inline), files, warning,
             changed?.Current is not null && AudioTagsReady, cameraConflict, DurationConflict: lengthIssue.Length != 0);
     }
 
@@ -162,9 +162,17 @@ public sealed partial class VideoGenerationPanel
         FlushActiveDraft();
     }
 
-    private string ShotCaption(VideoShotRequirements shot, int seconds, VideoCreationPlan? creation)
+    private string ShotCaption(VideoShotRequirements shot, int seconds, VideoCreationPlan? creation, bool inline)
     {
-        var parts = new List<string> { UiLanguage.IsEnglish ? $"{seconds} s" : $"{seconds} 秒" };
+        var parts = new List<string>();
+        // In the draft, the time belongs to the controls and timeline. Keep
+        // the full plan in the expanded editor and flag conflicting values.
+        bool sameDraft = inline && !HasClip && VideoPreviewTimelineSurface.Visibility == Visibility.Visible
+            && seconds == CurrentDurationSeconds();
+        if (inline && !_automaticDuration && creation?.RequestedDurationSeconds is int requested && requested != seconds)
+            parts.Add(UiLanguage.Pick($"文字 {requested} 秒，手动 {seconds} 秒", $"Text {requested} s, manual {seconds} s"));
+        else if (!sameDraft)
+            parts.Add(UiLanguage.IsEnglish ? $"{seconds} s" : $"{seconds} 秒");
         var route = _conditioningMode switch
         {
             VideoConditioningMode.FirstLastFrame => UiLanguage.Pick("图 1 → 图 2", "Image 1 → 2"),
@@ -188,15 +196,21 @@ public sealed partial class VideoGenerationPanel
         // Enhancement notes follow the user's own description. Keep the subject
         // and action in the compact preview, even after a continuity note is added.
         var action = (creation is null ? narrative.LastOrDefault() : narrative.FirstOrDefault()) ?? body;
-        var clauses = action.Split(['，','。','；',',',';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        static string[] Clauses(string text) => text.Split(['，','。','；',',',';'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var clauses = Clauses(action);
         // Retain linked clauses ("先固定，随后推进") and a separate style followed by the action.
         var visible = clauses.Where(item => item != shot.Sound && item != shot.Music &&
             !(creation != null && Regex.IsMatch(item, @"^(?:(?:生成|拍|制作|做)(?:一个|个)?|时长|片长)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*秒(?:的)?(?:短片|视频|片子)?$|^(?:正方形画幅|横屏|竖屏)$")) &&
             !(shot.Music == "N/A" && item is "无配乐" or "无音乐" or "不要配乐" or "不要音乐") &&
             (camera.Length == 0 || (!item.StartsWith("镜头", StringComparison.Ordinal) &&
-                item is not ("固定机位" or "固定镜头" or "不要推进")))).Distinct();
+                item is not ("固定机位" or "固定镜头" or "不要推进")))).Distinct().ToArray();
         var excerpt = string.Join(UiLanguage.IsEnglish ? ", " : "，", visible);
-        if (excerpt.Length > 0) parts.Add(Brief(excerpt, 40));
+        // Leave the user's verbatim sentence in the editor. Keep extracted
+        // actions and the full narrative in the expanded plan.
+        var repeatsInput = inline && !HasAppliedTemplate && VideoPromptInput.Visibility == Visibility.Visible
+            && visible.SequenceEqual(Clauses(ComposerText));
+        if (excerpt.Length > 0 && !repeatsInput) parts.Add(Brief(excerpt, 40));
         if (camera.Length > 0) parts.Add(camera);
         if (shot.Sound.Length > 0)
             parts.Add(shot.Sound switch
@@ -212,7 +226,13 @@ public sealed partial class VideoGenerationPanel
         if (SupportsH3Lora)
         {
             var job = creation?.SuggestedSettings ?? ReadJobOverrides().ApplyTo(CurrentSettings);
-            parts.Add(WorkflowCaption(job));
+            if (!sameDraft || VideoPreviewMetricText.Text != $"{job.Width} × {job.Height}")
+                parts.Add(WorkflowCaption(job));
+            else
+            {
+                if (job.Workflow is { } workflow) parts.Add(workflow.Name);
+                parts.Add(UiLanguage.Pick($"{job.Steps} 步", $"{job.Steps} steps"));
+            }
             if (creation?.ReducedForMemory == true) parts.Add(UiLanguage.Pick("已减小画幅","Reduced size"));
             if (creation?.WaitEstimate is { } estimate) parts.Add(EstimateLabel(estimate));
         }

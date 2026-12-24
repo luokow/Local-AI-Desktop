@@ -84,18 +84,18 @@ public sealed class QwenServiceManager(
         await _startGate.WaitAsync(cancellationToken);
         try
         {
-            if (await IsHealthyTargetAsync(cancellationToken))
-            {
-                await RefreshEffectiveContextSizeAsync(cancellationToken);
-                await ModelServiceLifecycleLog.AppendAsync(options, "reuse", "qwen_local_start", IdentityAuditResult(), OwnedProcessId, cancellationToken: cancellationToken);
-                return new ModelAvailability(_ownedProcess is null, OwnedProcessId);
-            }
-
             if (_ownedProcess is { HasExited: true })
             {
                 await _ownedProcess.DisposeAsync();
                 _ownedProcess = null;
             }
+            if (await IsHealthyTargetAsync(cancellationToken))
+            {
+                await ConfirmAvailabilityAsync(cancellationToken);
+                await ModelServiceLifecycleLog.AppendAsync(options, "reuse", "qwen_local_start", IdentityAuditResult(), OwnedProcessId, cancellationToken: cancellationToken);
+                return new ModelAvailability(_ownedProcess is null, OwnedProcessId);
+            }
+
             if (_ownedProcess is null && string.IsNullOrWhiteSpace(options.StartLockFile) && await IsPortOccupiedAsync(cancellationToken))
                 throw new InvalidOperationException($"端口 {options.BindHost}:{options.Port} 已被占用，但没有返回健康且身份匹配的文本模型服务；已停止自动启动，未终止占用端口的进程");
 
@@ -111,7 +111,7 @@ public sealed class QwenServiceManager(
                     cancellationToken);
                 if (crossProcessLock is null)
                 {
-                    await RefreshEffectiveContextSizeAsync(cancellationToken);
+                    await ConfirmAvailabilityAsync(cancellationToken);
                     await ModelServiceLifecycleLog.AppendAsync(options, "reuse", "qwen_local_start", IdentityAuditResult(), cancellationToken: cancellationToken);
                     return new ModelAvailability(true, null);
                 }
@@ -121,7 +121,7 @@ public sealed class QwenServiceManager(
             {
                 if (await IsHealthyTargetAsync(cancellationToken))
                 {
-                    await RefreshEffectiveContextSizeAsync(cancellationToken);
+                    await ConfirmAvailabilityAsync(cancellationToken);
                     await ModelServiceLifecycleLog.AppendAsync(options, "reuse", "qwen_local_start", IdentityAuditResult(), cancellationToken: cancellationToken);
                     return new ModelAvailability(true, null);
                 }
@@ -137,7 +137,7 @@ public sealed class QwenServiceManager(
                         throw new InvalidOperationException($"文本模型服务进程已退出，请查看日志：{options.LogFile}");
                     if (await IsHealthyTargetAsync(cancellationToken))
                     {
-                        await RefreshEffectiveContextSizeAsync(cancellationToken);
+                        await ConfirmAvailabilityAsync(cancellationToken);
                         await ModelServiceLifecycleLog.AppendAsync(options, "start", "qwen_local_start", IdentityAuditResult(), _ownedProcess.Id, cancellationToken: cancellationToken);
                         return new ModelAvailability(false, _ownedProcess.Id);
                     }
@@ -231,6 +231,16 @@ public sealed class QwenServiceManager(
         {
             return true;
         }
+    }
+
+    private async Task ConfirmAvailabilityAsync(CancellationToken cancellationToken)
+    {
+        // Metadata is optional. A child exiting while metadata was being read
+        // is not a successful launch, even when the first health check passed.
+        await RefreshEffectiveContextSizeAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_ownedProcess is { HasExited: true })
+            throw new InvalidOperationException($"文本模型服务进程已退出，请查看日志：{options.LogFile}");
     }
 
     /// <summary>Read live n_ctx from llama-server /props (best-effort).</summary>

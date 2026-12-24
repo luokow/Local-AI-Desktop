@@ -32,7 +32,9 @@ def _seed(client, root, document):
     answer = "前文不带走。" + excerpt + "后文也不带走。"
     style = "请沿用这份样文的节奏。"
     seeded = session("A", ["请整理通知。", answer], draftInput="这份输入不能被改写。",
-                     draftAttachmentPaths=[str(note), str(image)],
+                     # A restored path need not be spelled the way the loader
+                     # expands it (e.g. a Windows short temp-directory name).
+                     draftAttachmentPaths=[str(root / "local-chat" / ".." / note.name), str(image)],
                      systemInstruction="语气保持简明。")
     def reference(key, title, row, text, purpose):
         return dict(sessionId=key, title=title, row=row, turnId=None, speaker="AI", excerpt=text,
@@ -61,10 +63,12 @@ def verify(client, root, out):
     # Compact attachments expose a real preview; neither preview changes input.
     client.click("PreviewChatAttachment_0")
     assert read(client, "ChatAttachmentPreviewText", "附件正文") == note.read_text(encoding="utf-8")
+    assert Path(read(client, "ChatAttachmentPath")).samefile(note)
     choose(client, "cancel")
     client.click("PreviewChatAttachment_1")
     # Dialog content belongs to the transient popup root, not the window root.
     wait_until(client, lambda: "ChatAttachmentPreviewImage" in client.req("interactive-rects")["bounds"])
+    assert Path(read(client, "ChatAttachmentPath")).samefile(root / "预览图.png")
     choose(client, "cancel")
     assert read(client, "MessageInput") == "这份输入不能被改写。"
 

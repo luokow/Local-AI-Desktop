@@ -58,14 +58,23 @@ public sealed partial class MainPage
         WorkspaceLayoutHost.Margin = new Thickness(inset, _reading.NavigationDock == "top" ? 7 : 36, inset + (docked ? 268 : 0),
             _reading.NavigationDock == "bottom" ? 6 : 16);
         var width = ActualWidth - railWidth - WorkspaceLayoutHost.Margin.Left - WorkspaceLayoutHost.Margin.Right;
+        ArrangeSessionHeader(Math.Min(width, WorkspaceSessionBar.MaxWidth));
+    }
+
+    private void ArrangeSessionHeader(double width)
+    {
+        if (width <= 0) return;
+        // The reading column, a pinned drawer or a side rail can each be the
+        // limiting width, even when the outer window is maximized.
         var extra = Math.Max(0, _reading.UiFontSize - 14);
-        var modelWidth = UiLanguage.IsEnglish ? 364 + 9 * extra : 320 + 5 * extra;
-        SeparateModelRow.IsActive = SelectedWorkspace != ChatModeItem && width < modelWidth + (Across ? 370 : 255);
-        var sessionWidth = SeparateModelRow.IsActive ? width : width - modelWidth;
+        var newWidth = Across && !double.IsNaN(NewSessionButton.Width) ? NewSessionButton.Width : 0;
+        var sessionWidth = width - newWidth - (Across ? WorkspaceLayoutMetrics.SessionCommandGap : 0);
+        VideoSessionPicker.MaxWidth = HanhuaSessionPicker.MaxWidth = Math.Clamp(sessionWidth - 154, 105, 380);
+        OpenClipsText.Visibility = sessionWidth >= 276 + 5 * extra ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceCrumb.Visibility = Visibility.Collapsed;
         SessionGlyph.Glyph = SelectedWorkspace == VideoModeItem ? "\uE714"
             : SelectedWorkspace == HanhuaModeItem ? "\uE8C1" : "\uE8BD";
-        SessionGlyph.Visibility = sessionWidth >= 316 ? Visibility.Visible : Visibility.Collapsed;
+        SessionGlyph.Visibility = sessionWidth >= 254 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string? CurrentWorkspaceKey => SelectedWorkspace == ChatModeItem ? "chat"
@@ -76,8 +85,8 @@ public sealed partial class MainPage
         var workspaces = _reading.Workspaces;
         // Hiding Chat changes the studio navigation. Keep already-open chat
         // windows usable until their drafts have been saved and closed.
-        var target = IsStudio ? workspaces.Resolve(preferred) : "chat";
-        ChatModeItem.Visibility = !IsStudio || workspaces.ChatVisible ? Visibility.Visible : Visibility.Collapsed;
+        var target = workspaces.Resolve(preferred);
+        ChatModeItem.Visibility = workspaces.ChatVisible ? Visibility.Visible : Visibility.Collapsed;
         VideoModeItem.Visibility = workspaces.VideoVisible ? Visibility.Visible : Visibility.Collapsed;
         foreach (var entry in TranscriptItems) entry.SetVideoAvailable(workspaces.VideoVisible);
         HanhuaModeItem.Visibility = workspaces.HanhuaVisible ? Visibility.Visible : Visibility.Collapsed;
@@ -334,13 +343,6 @@ public sealed partial class MainPage
 
     private void OpenHistoryItem(RailHistoryItem item)
     {
-        if (!IsStudio && item.Workspace is RailHistoryWorkspace.Video or RailHistoryWorkspace.Hanhua)
-        {
-            BringStudioForward();
-            if (!_studio.SettingsPanel.IsHitTestVisible && !_studio.ExpandedEditorOverlay.IsHitTestVisible)
-                _studio.OpenHistoryItem(item);
-            return;
-        }
         if (!_reading.Workspaces.IsVisible(item.Workspace.ToString().ToLowerInvariant())) return;
         switch (item.Workspace)
         {
@@ -403,11 +405,33 @@ public sealed partial class MainPage
         NewChatSession();
     }
 
-    private void StarterPrompt_Click(object sender, RoutedEventArgs e)
+    private async void StarterPrompt_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: StarterModule item } || InputBox.Text.Length > 0) return;
-        InputBox.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine) + Environment.NewLine;
-        InputBox.Focus(FocusState.Keyboard);
-        InputBox.SelectionStart = InputBox.Text.Length;
+        if (sender is not FrameworkElement { Tag: StarterModule item }) return;
+        switch (item.Action)
+        {
+            case "video-prompt" when SelectedWorkspace == VideoModeItem:
+                if (!VideoPanel.TrySelectTextMode()) return;
+                if (string.IsNullOrWhiteSpace(StudioPrompt.Text) && !string.IsNullOrWhiteSpace(item.Prompt))
+                    StudioPrompt.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine);
+                EnterVideo_Click(sender, e);
+                break;
+            case "video-image" or "video-frames" when SelectedWorkspace == VideoModeItem:
+                var chosen = item.Action == "video-image" ? await PickStudioSourceAsync(true) : await PickStudioFramesAsync();
+                if (chosen && string.IsNullOrWhiteSpace(VideoPanel.HomePrompt) && !string.IsNullOrWhiteSpace(item.Prompt))
+                    VideoPanel.BeginStudioDraft(item.Prompt.ReplaceLineEndings(Environment.NewLine));
+                break;
+            case "hanhua-game" or "hanhua-image" when SelectedWorkspace == HanhuaModeItem:
+                await PickStudioSourceAsync(false, kind: item.Action == "hanhua-game" ? HanhuaKind.Game : HanhuaKind.Image);
+                break;
+            case "hanhua-single-image" when SelectedWorkspace == HanhuaModeItem:
+                await PickStudioSourceAsync(false, single: true);
+                break;
+            case "prompt" when SelectedWorkspace == ChatModeItem && InputBox.Text.Length == 0:
+                InputBox.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine) + Environment.NewLine;
+                InputBox.Focus(FocusState.Keyboard);
+                InputBox.SelectionStart = InputBox.Text.Length;
+                break;
+        }
     }
 }

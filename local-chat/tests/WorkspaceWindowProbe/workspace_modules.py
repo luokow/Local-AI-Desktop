@@ -15,7 +15,7 @@ from footer_actions import wait_until
 from theme_caption import native_frame
 
 ITEMS = ["ChatModeItem", "VideoModeItem", "HanhuaModeItem"]
-LABELS = ["对话", "视频创作", "游戏汉化"]
+LABELS = ["对话", "视频", "汉化"]
 
 
 def visible_slots(frame, regions):
@@ -83,9 +83,9 @@ def verify(client, root, out, report, phase):
         check_labels(LABELS)
         client.shot(out / "before.png")
         rename(ITEMS[1], "片场")
-        check_labels(["对话", "片场", "游戏汉化"])
+        check_labels(["对话", "片场", "汉化"])
         rename(ITEMS[0], "不应保存", False)
-        check_labels(["对话", "片场", "游戏汉化"])
+        check_labels(["对话", "片场", "汉化"])
         client.shot(out / "renamed.png")
         def drag(src, dest):
             assert not press(src, "begin")["cue"]
@@ -163,6 +163,10 @@ def verify(client, root, out, report, phase):
         choose(ITEMS[2],"ResetName")
         choose(ITEMS[1],"ResetName")
         check_labels(LABELS)
+    elif phase == "legacy-name":
+        check_labels(["视频", "视频工作区", "汉化"])
+        choose(ITEMS[0], "ResetName")
+        check_labels(LABELS)
     elif phase == "side":
         layout([0,2],0,"y")
         hold(2)
@@ -193,18 +197,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--suite-owns-desktop", action="store_true",
+                        help="Run as a child of the installed release suite, which already holds the desktop mutex.")
     args = parser.parse_args()
     exe, out = args.exe.resolve(strict=True), args.out.resolve()
-    assert exe.parent != Path(os.environ["LOCALAPPDATA"]) / "Programs/Local AI"
-    mutex = win32event.CreateMutex(None, False, r"Local\LocalAI-InstalledRelease-Probes")
-    if win32event.WaitForSingleObject(mutex, 0) not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
-        raise RuntimeError("Another window probe is active")
+    mutex = None
+    if not args.suite_owns_desktop:
+        assert exe.parent != Path(os.environ["LOCALAPPDATA"]) / "Programs/Local AI"
+        mutex = win32event.CreateMutex(None, False, r"Local\LocalAI-InstalledRelease-Probes")
+        if win32event.WaitForSingleObject(mutex, 0) not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
+            mutex.Close()
+            raise RuntimeError("Another window probe is active")
     out.mkdir(exist_ok=False)
     report = dict(executable=str(exe), sha=run.sha(exe), status="FAIL", labels=[], foreground=False, samples=0)
     try:
         with tempfile.TemporaryDirectory(prefix="module-nav-") as folder:
             root = Path(folder)
-            for phase in ["initial", "reopen", "side", "side-reopen"]:
+            for phase in ["initial", "reopen", "legacy-name", "side", "side-reopen"]:
+                if phase == "legacy-name":
+                    run.put(root / "local-chat/data/reading-layout.json", dict(Workspaces=dict(Navigation=dict(Chat="视频"))))
                 if phase == "side":
                     data = root / "local-chat/data"
                     run.put(data / "reading-layout.json", dict(NavigationDock="left", InterfaceMotion=False,
@@ -241,8 +252,9 @@ def main():
         report["error"] = traceback.format_exc()
         raise
     finally:
-        win32event.ReleaseMutex(mutex)
-        mutex.Close()
+        if mutex is not None:
+            win32event.ReleaseMutex(mutex)
+            mutex.Close()
         (out / "receipt.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(report["status"], out)
 

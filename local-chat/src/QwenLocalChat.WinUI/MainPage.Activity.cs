@@ -13,6 +13,9 @@ public sealed partial class MainPage
     // An excerpt is deliberately an in-memory holding area. The actual draft remains
     // owned and persisted by ConversationSession through CaptureActiveSession.
     private readonly Dictionary<string, List<ActivityDrawerClip>> _activityClips = new(StringComparer.Ordinal);
+    // A generation failure belongs to this run, unlike the restored draft
+    // which can outlive it. Stopping or cancelling is not a failure.
+    private readonly HashSet<string> _failedChatGenerations = new(StringComparer.Ordinal);
     private ActivitySelection? _activitySelection;
     private FrameworkElement? _activityDrawerReturnFocus;
     private bool _clipTrayRequested;
@@ -91,7 +94,6 @@ public sealed partial class MainPage
         _activitySelection = _passage is { } passage && PassageIsCurrent(passage)
             ? new ActivitySelection(passage.Owner.Id, passage.Excerpt.Trim())
             : null;
-        ActivityDrawer.UpdateLocalizedText();
         ActivityDrawer.SetView(view);
         _clipTrayRequested = view == ActivityDrawerView.Clips;
         UpdateRailLayout();
@@ -107,6 +109,7 @@ public sealed partial class MainPage
         var pinned = _clipTrayRequested && !double.IsNaN(ActivityDrawer.Width);
         _clipTrayRequested = false;
         ActivityDrawer.Close(MotionEnabled && !pinned);
+        if (_activityDrawerView == ActivityDrawerView.Clips) UpdateClipButtonLabel();
         if (pinned) UpdateRailLayout();
         if (!focusReturn) return;
         var returnFocus = _activityDrawerReturnFocus;
@@ -127,7 +130,10 @@ public sealed partial class MainPage
         {
             // Compute the labels against the whole task list before filtering.
             // A unique search hit can still be one of two identically named jobs.
-            entries = AddActivityDistinguishers(AllActivityItems(_activityDrawerView == ActivityDrawerView.Tasks).ToArray());
+            var tasks = _activityDrawerView == ActivityDrawerView.Tasks;
+            var items = AllActivityItems(tasks);
+            if (tasks) items = items.OrderBy(item => item.Kind);
+            entries = AddActivityDistinguishers(items.ToArray());
             if (query.Length > 0)
                 entries = entries.Where(item => MatchesSearch(query, item.Title) || MatchesSearch(query, item.Detail)
                     || MatchesSearch(query, SearchChoiceSummary(item))).ToArray();
@@ -137,12 +143,21 @@ public sealed partial class MainPage
         UpdateChatClipState();
     }
 
+    private void UpdateClipButtonLabel()
+    {
+        var label = UiLanguage.Pick("摘录夹", "Clips");
+        if (!_clipTrayRequested && _sessions.Sessions.Count > 0
+            && _activityClips.TryGetValue(_sessions.Active.Id, out var clips) && clips.Count > 0)
+            label += $" · {clips.Count}";
+        OpenClipsText.Text = label;
+    }
+
     private void UpdateChatClipState()
     {
         if (_sessions.Sessions.Count == 0) return;
         _activityClips.TryGetValue(_sessions.Active.Id, out var clips);
         ActivityDrawer.SetClips(clips ?? []);
-        OpenClipsText.Text = UiLanguage.Pick("摘录夹", "Clips") + (clips is { Count: > 0 } ? $" · {clips.Count}" : "");
+        UpdateClipButtonLabel();
         foreach (var entry in TranscriptItems)
             if (entry.IsAssistant)
                 entry.SetClipped(clips?.Any(clip => string.Equals(clip.Text, entry.Text.Trim(), StringComparison.Ordinal)) == true);
@@ -176,25 +191,32 @@ public sealed partial class MainPage
     {
         if (_reading.Workspaces.ChatVisible)
         {
-            foreach (var session in WorkspaceHistoryPolicy.MostRecent(_sessions.Sessions,
-                WorkspaceHistoryPolicy.HasConversationContent, value => value.UpdatedAt, int.MaxValue))
+            // The first request can be in flight before the chat has a saved turn.
+            foreach (var session in _sessions.Sessions.OrderByDescending(value => value.UpdatedAt))
             {
                 var position = _shared.ChatQueue.Position(session.Id);
                 var generating = FindGeneration(session.Id) is not null;
-                var state = generating
-                    ? UiLanguage.Pick("正在生成", "Generating")
-                    : position is int place
-                        ? UiLanguage.Pick(place == 1 ? "排队中" : $"排队中，前方 {place - 1} 项", place == 1 ? "Queued" : $"Queued, {place - 1} ahead")
-                        : string.IsNullOrWhiteSpace(session.DraftInput)
-                            ? UiLanguage.Pick("对话记录", "Conversation")
-                            : UiLanguage.Pick("有未发送草稿", "Unsent draft");
-                if (tasksOnly && !generating && position is null) continue;
+                var kind = generating ? ActivityKind.Running
+                    : position.HasValue ? ActivityKind.Queued
+                    : _failedChatGenerations.Contains(session.Id) ? ActivityKind.Attention : ActivityKind.History;
+                if (kind == ActivityKind.History && (tasksOnly || !WorkspaceHistoryPolicy.HasConversationContent(session)))
+                    continue;
+                var state = kind switch
+                {
+                    ActivityKind.Running => UiLanguage.Pick("正在生成", "Generating"),
+                    ActivityKind.Queued when position is > 1 => UiLanguage.Pick($"排队中，前方 {position - 1} 项", $"Queued, {position - 1} ahead"),
+                    ActivityKind.Queued => UiLanguage.Pick("排队中", "Queued"),
+                    ActivityKind.Attention => UiLanguage.Pick("生成失败，返回对话重试", "Generation failed. Return to chat to retry."),
+                    _ => string.IsNullOrWhiteSpace(session.DraftInput)
+                        ? UiLanguage.Pick("对话记录", "Conversation")
+                        : UiLanguage.Pick("有未发送草稿", "Unsent draft")
+                };
                 yield return new ActivityDrawerItem
                 {
-                    Workspace = "chat", SessionId = session.Id, Title = DisplayConversationTitle(session), Detail = state,
+                    Workspace = "chat", SessionId = session.Id, Title = DisplayConversationTitle(session), Detail = state, Kind = kind,
                     AutomationId = $"ActivityItem_chat_{session.Id}",
                     AutomationName = $"{DisplayConversationTitle(session)}  {state}",
-                    Glyph = "\uE8BD", ReplyText = session.Id == _sessions.Active.Id && !generating
+                    Glyph = "\uE8BD", ReplyText = !tasksOnly && session.Id == _sessions.Active.Id && !generating
                         ? session.Transcript.LastOrDefault(turn => TranscriptPresentationPolicy.IsAssistant(turn.Label))?.Text : null
                 };
             }
@@ -207,18 +229,17 @@ public sealed partial class MainPage
         if (VideoPanel is not null && _reading.Workspaces.VideoVisible)
         {
             foreach (var session in WorkspaceHistoryPolicy.MostRecent(VideoPanel.Sessions,
-                WorkspaceHistoryPolicy.HasVideoWork, value => value.UpdatedAt, int.MaxValue))
+                value => tasksOnly || WorkspaceHistoryPolicy.HasVideoWork(value), value => value.UpdatedAt, int.MaxValue))
             {
                 var running = VideoPanel.IsRunning(session.Id);
                 var queued = VideoPanel.IsQueued(session.Id);
-                if (tasksOnly && !running && !queued && string.IsNullOrWhiteSpace(session.LastOutputPath)
-                    && string.IsNullOrWhiteSpace(session.LastError)) continue;
                 var state = VideoActivityState(session, running, queued);
+                if (tasksOnly && state.Kind == ActivityKind.History) continue;
                 yield return new ActivityDrawerItem
                 {
-                    Workspace = "video", SessionId = session.Id, Title = DisplayVideoTitle(session), Detail = state,
+                    Workspace = "video", SessionId = session.Id, Title = DisplayVideoTitle(session), Detail = state.Text, Kind = state.Kind,
                     AutomationId = $"ActivityItem_video_{session.Id}",
-                    AutomationName = $"{DisplayVideoTitle(session)}  {state}", Glyph = "\uE714"
+                    AutomationName = $"{DisplayVideoTitle(session)}  {state.Text}", Glyph = "\uE714"
                 };
             }
         }
@@ -228,17 +249,17 @@ public sealed partial class MainPage
         if (HanhuaPanel is not null && _reading.Workspaces.HanhuaVisible)
         {
             foreach (var session in WorkspaceHistoryPolicy.MostRecent(HanhuaPanel.Sessions,
-                WorkspaceHistoryPolicy.HasHanhuaWork, value => value.UpdatedAt, int.MaxValue))
+                value => tasksOnly || WorkspaceHistoryPolicy.HasHanhuaWork(value), value => value.UpdatedAt, int.MaxValue))
             {
                 var running = HanhuaPanel.IsRunning(session.Id);
                 var queued = HanhuaPanel.IsQueued(session.Id);
-                if (tasksOnly && !running && !queued && (session.ResultStatus is null || !IsTranslationResultCurrent(session))) continue;
                 var state = TranslationActivityState(session, running, queued);
+                if (tasksOnly && state.Kind == ActivityKind.History) continue;
                 yield return new ActivityDrawerItem
                 {
-                    Workspace = "hanhua", SessionId = session.Id, Title = DisplayHanhuaTitle(session), Detail = state,
+                    Workspace = "hanhua", SessionId = session.Id, Title = DisplayHanhuaTitle(session), Detail = state.Text, Kind = state.Kind,
                     AutomationId = $"ActivityItem_hanhua_{session.Id}",
-                    AutomationName = $"{DisplayHanhuaTitle(session)}  {state}", Glyph = "\uE8C1"
+                    AutomationName = $"{DisplayHanhuaTitle(session)}  {state.Text}", Glyph = "\uE8C1"
                 };
             }
         }
@@ -248,16 +269,6 @@ public sealed partial class MainPage
     {
         if (!_reading.Workspaces.IsVisible(item.Workspace)) return;
         if (!Enum.TryParse<RailHistoryWorkspace>(item.Workspace, true, out var workspace)) return;
-        var destination = workspace is RailHistoryWorkspace.Video or RailHistoryWorkspace.Hanhua
-            ? _studio : OtherOwner(item.SessionId) ?? this;
-        if (destination != this)
-        {
-            CloseActivityDrawer(focusReturn: false);
-            destination.HostWindow?.BringToFront();
-            if (!destination.SettingsPanel.IsHitTestVisible && !destination.ExpandedEditorOverlay.IsHitTestVisible)
-                destination.OpenActivityItem(item);
-            return;
-        }
         OpenHistoryItem(new RailHistoryItem(workspace, item.SessionId, item.Title, item.Glyph, false));
         FocusActivitySearchResult(item);
         CloseActivityDrawer(focusReturn: false);

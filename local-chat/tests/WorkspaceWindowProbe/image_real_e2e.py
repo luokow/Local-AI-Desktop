@@ -65,8 +65,7 @@ def wait_for_job(path, seconds):
 
 
 def verify_empty_glossary(client):
-    client.click("HanhuaMoreButton")
-    client.click("HanhuaMoreGlossaryItem")
+    client.open_hanhua_glossary()
     value = client.req("value", "HanhuaGlossaryText").get("value", "")
     assert not value.strip(), "real image test must run with an empty glossary"
     return value

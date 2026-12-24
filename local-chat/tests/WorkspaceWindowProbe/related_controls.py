@@ -429,6 +429,12 @@ def _observe(run, app, out, data):
     capture("history-stacked")
     app.resize(1210,780,allow_offscreen=True)
     capture("history-wide")
+    # An interrupted task has one recovery instruction. It is not a log event.
+    status = app.req("value", "HanhuaJobStatus")["value"]
+    assert "上次汉化未完成" in status, status
+    if "JobLogText" in app.req("rects")["bounds"]:
+        assert status not in app.req("value", "JobLogText")["value"], "recovery instruction repeated in log"
+    data["recoveryNoticeOnlyInStatus"] = True
     data['hover'] = observe_hover(app, out)
 
 
@@ -451,7 +457,7 @@ def _narrow(run, app, out, language):
         b = app.req('rects')['bounds']
         content = run.COMPOSER_INNER[mode][0]
         pages[mode] = dict(composer=b[card],inner=dict(content=b[content],action=b[action],
-            tools=b.get(run.COMPOSER_TOOLS[mode]),outerScroller='HanhuaComposerScrollViewer' in b))
+            **run.composer_tools(mode, b),outerScroller='HanhuaComposerScrollViewer' in b))
         app.shot(out / f'{language}-{mode}.png')
         if mode == 'chat':
             landing = [e for e in app.req('visual-peers') if e['region'] == 'landing']

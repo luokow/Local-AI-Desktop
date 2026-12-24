@@ -16,7 +16,7 @@ EXTRAS = ("InsertVideoPromptTemplateButton", "VideoWorkflowsButton")
 PRIMARY = "StartVideoButton"
 WORKBENCH_STAGES = {"video": "VideoPreviewSurface", "hanhua": "HanhuaPrimarySurface"}
 HANHUA_SETTINGS = ("HanhuaGameSegment", "HanhuaImageSegment", "HanhuaLocalSegment",
-                   "HanhuaCloudSegment", "HanhuaGlossaryQuickButton", "HanhuaComposerMoreButton")
+                   "HanhuaCloudSegment", "HanhuaGlossaryQuickButton", "HanhuaComposerMoreButton", "HanhuaComposerInfoButton")
 
 def snapshot(client, out, name, errors, *, capture=False, english=False):
     result = {}
@@ -32,7 +32,7 @@ def snapshot(client, out, name, errors, *, capture=False, english=False):
             "workspace": rects.get("WorkspaceLayoutHost"),
             "stage": rects.get(WORKBENCH_STAGES.get(mode, "ChatEmptyState")),
             "inner": {"content": rects[content], "action": rects[action],
-                      "tools": rects.get(tool_id)}
+                      **run.composer_tools(mode, rects)}
         }
         if panel["footer"] and run.geometry.bottom(rects[card]) > panel["footer"]["y"] + 1:
             errors.append(f"{mode} footer overlaps composer")

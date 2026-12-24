@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import run
 import translation_memory_review as review
-from operations import wait_for_workspace
+from operations import wait_for_workspace, click_model_action, wait_model_action
 from first_question import close_test_server
 from hanhua_queue import wait_until
 from image_single_file_export import _dialog
@@ -82,10 +82,8 @@ def run_test(args):
         client.resize(955,710)
         wait_for_workspace(client)
         if args.legacy and args.vision:
-            from operations import wait_button
-            wait_button(client,"StartTextModelPageButton","启动模型")
-            client.click("StartTextModelPageButton")
-            wait_button(client,"StartTextModelPageButton","关闭模型")
+            click_model_action(client, "提前加载模型")
+            wait_model_action(client, "释放当前模型")
         client.click("HanhuaModeItem")
         result["loaded"]=round(time.monotonic()-start,3)
         if args.menu:

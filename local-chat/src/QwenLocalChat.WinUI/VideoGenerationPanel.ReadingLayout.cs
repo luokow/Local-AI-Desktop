@@ -64,18 +64,20 @@ public sealed partial class VideoGenerationPanel
     {
         if (StudioControls || _sharedComposerHeight is not { } composerHeight)
         {
-            VideoComposerSurface.ClearValue(FrameworkElement.HeightProperty);
+            VideoComposerSurface.ClearValue(FrameworkElement.MinHeightProperty);
             VideoPromptInput.ClearValue(FrameworkElement.HeightProperty);
             VideoPromptInput.MaxHeight = 188;
             UpdatePromptLayout();
             return;
         }
 
-        VideoComposerSurface.Height = composerHeight;
+        // A saved chat height can be shorter than a prompt, shot plan and actions.
+        // Let the Auto row grow to fit those controls without changing the ratio.
+        VideoComposerSurface.MinHeight = composerHeight;
         var minimum = Math.Max(VideoPromptInput.MinHeight, Math.Ceiling(_readingLayout.InputFontSize * 1.6) + 18);
         VideoPromptInput.MaxHeight = double.PositiveInfinity;
         var chrome = Math.Max(0, VideoComposerSurface.ActualHeight - VideoPromptInput.ActualHeight);
-        VideoPromptInput.Height = Math.Max(minimum, composerHeight - chrome);
+        VideoPromptInput.Height = chrome > 0 ? Math.Max(minimum, composerHeight - chrome) : minimum;
     }
 
     private bool UseNarrowVideoComposer()

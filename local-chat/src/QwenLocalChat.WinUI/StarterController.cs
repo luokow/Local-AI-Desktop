@@ -1,53 +1,145 @@
 using QwenLocalChat.Core;
+using Microsoft.UI.Xaml.Controls;
 
 namespace QwenLocalChat_WinUI;
 
+[Flags]
+internal enum ShortcutFields { None = 0, Name = 1, Prompt = 2, Action = 4 }
+
 internal static class StarterController
 {
-    private static StarterModuleStore? _store;
-    private static StarterModuleStore Store => _store ?? throw new InvalidOperationException(UiLanguage.Pick("快捷模块还未加载。", "Shortcuts have not loaded."));
-    private static IReadOnlyList<StarterModule> Originals => _store?.Defaults ?? StarterCatalog.Defaults;
-    private static StarterModule? OriginalFor(string? id) => Originals.FirstOrDefault(item => item.Id == id);
-    public static IReadOnlyList<StarterModule> Defaults => Originals.Select(Display).ToArray();
-    public static StarterModule? DefaultFor(string id) => OriginalFor(id) is { } item ? Display(item) : null;
-    private static IReadOnlyList<StarterModule> _stored = StarterCatalog.Defaults;
-    public static IReadOnlyList<StarterModule> Items { get; private set; } = Defaults;
-    public static string? Warning { get; private set; }
+    private static string? _dataDirectory;
+    private static readonly Dictionary<StarterWorkspace, StarterModuleStore> Stores = [];
+    private static readonly Dictionary<StarterWorkspace, IReadOnlyList<StarterModule>> Stored = [];
+    private static readonly Dictionary<StarterWorkspace, IReadOnlyList<StarterModule>> Original = [];
+    private static readonly Dictionary<StarterWorkspace, string?> Warnings = [];
     public static event Action? Changed;
 
     public static void Initialize(string root)
     {
-        _store = new StarterModuleStore(Path.Combine(root, "data"));
-        Reload();
+        _dataDirectory = Path.Combine(root, "data"); Stores.Clear(); Stored.Clear(); Original.Clear(); Warnings.Clear();
+        Reload(StarterWorkspace.Chat);
+    }
+    public static string? WarningFor(StarterWorkspace workspace) { Ensure(workspace); return Warnings.GetValueOrDefault(workspace); }
+    // A successful reload replaces only this workspace's failure, including saves from Settings.
+    public static void ReportUpdateFailure(StarterWorkspace workspace, Exception error)
+        => Warnings[workspace] = UiLanguage.Pick("快捷模块未更新。", "Shortcut update failed. ") + error.Message;
+    public static IReadOnlyList<StarterModule> ItemsFor(StarterWorkspace workspace)
+    {
+        Ensure(workspace); return Stored[workspace].Select(item => Display(workspace, item)).ToArray();
+    }
+    public static IReadOnlyList<StarterModule> DefaultsFor(StarterWorkspace workspace)
+    {
+        Ensure(workspace); return Original[workspace].Select(item => Display(workspace, item)).ToArray();
+    }
+    public static StarterModule? DefaultFor(StarterWorkspace workspace, string id) => DefaultsFor(workspace).FirstOrDefault(item => item.Id == id);
+    public static StarterModule? DefaultFor(string id) => DefaultFor(StarterWorkspace.Chat, id);
+
+    public static void ConfigureActions(ComboBox picker, StarterWorkspace workspace, StarterModule? item)
+    {
+        picker.Items.Clear();
+        if (workspace == StarterWorkspace.Chat) return;
+        foreach (var action in DefaultsFor(workspace))
+            picker.Items.Add(new ComboBoxItem { Tag = action.Action, Content = action.Name });
+        picker.SelectedItem = picker.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(choice => (string?)choice.Tag == item?.Action) ?? picker.Items[0];
     }
 
-    private static void Reload()
+    private static StarterModuleStore Store(StarterWorkspace workspace)
     {
-        _stored = Store.Load(out var warning);
-        Items = _stored.Select(Display).ToArray();
-        Warning = warning;
-        Changed?.Invoke();
+        if (_dataDirectory is null) throw new InvalidOperationException(UiLanguage.Pick("快捷模块还未加载。", "Shortcuts have not loaded."));
+        if (!Stores.TryGetValue(workspace, out var store)) Stores[workspace] = store = new StarterModuleStore(_dataDirectory, workspace);
+        return store;
     }
-
-    public static StarterModule Save(string? id, string name, string prompt)
+    private static void Ensure(StarterWorkspace workspace)
     {
-        if (UiLanguage.IsEnglish && OriginalFor(id) is { } original
-            && _stored.FirstOrDefault(item => item.Id == id) is { } stored)
+        if (Stored.ContainsKey(workspace)) return;
+        // Landing layout can query its items while startup is still connecting
+        // services. Show catalog defaults until Initialize supplies a data root.
+        if (_dataDirectory is null)
         {
-            var displayed = Display(stored);
+            Stored[workspace] = StarterCatalog.For(workspace);
+            Original[workspace] = StarterCatalog.For(workspace);
+            Warnings[workspace] = null;
+            return;
+        }
+        Reload(workspace, notify: false);
+    }
+    private static void Reload(StarterWorkspace workspace, bool notify = true)
+    {
+        if (_dataDirectory is null)
+        {
+            Stored[workspace] = Original[workspace] = StarterCatalog.For(workspace);
+            Warnings[workspace] = null;
+            return;
+        }
+        var store = Store(workspace); var values = store.Load(out var warning);
+        Stored[workspace] = values; Original[workspace] = store.Defaults; Warnings[workspace] = warning;
+        if (notify) Changed?.Invoke();
+    }
+    // All windows share the UI dispatcher and this catalog. Compare each field
+    // with the version that opened the editor before committing either form.
+    public static (StarterModule Draft, ShortcutFields Conflicts) Merge(
+        StarterModule original, StarterModule edited, StarterModule latest)
+    {
+        if (original.Id != latest.Id || edited.Id != original.Id)
+            throw new ArgumentException("Mismatched shortcut identities.");
+        var conflicts = ShortcutFields.None;
+        string Pick(ShortcutFields field, string before, string draft, string saved)
+        {
+            if (draft == before) return saved;
+            if (before != saved && draft != saved) conflicts |= field;
+            return draft;
+        }
+
+        var merged = latest with
+        {
+            Name = Pick(ShortcutFields.Name, original.Name, edited.Name, latest.Name),
+            Prompt = Pick(ShortcutFields.Prompt, original.Prompt.ReplaceLineEndings("\n"),
+                edited.Prompt.ReplaceLineEndings("\n"), latest.Prompt.ReplaceLineEndings("\n")),
+            Action = Pick(ShortcutFields.Action, original.Action, edited.Action, latest.Action)
+        };
+        return (merged, conflicts);
+    }
+
+    public static string DescribeConflict(StarterWorkspace workspace, StarterModule saved, ShortcutFields conflicts)
+    {
+        var fields = new List<string>();
+        if (conflicts.HasFlag(ShortcutFields.Name))
+            fields.Add(UiLanguage.Pick("名称：", "Name: ") + saved.Name);
+        if (conflicts.HasFlag(ShortcutFields.Prompt))
+            fields.Add(UiLanguage.Pick("提示词：", "Prompt: ") + saved.Prompt);
+        if (conflicts.HasFlag(ShortcutFields.Action))
+        {
+            var action = DefaultsFor(workspace).First(item => item.Action == saved.Action);
+            fields.Add(UiLanguage.Pick("操作：", "Action: ") + action.Name);
+        }
+        return UiLanguage.Pick("两处都改了以下内容。当前已保存的版本为", "Both editors changed these fields. Currently saved:")
+            + Environment.NewLine + string.Join(Environment.NewLine, fields);
+    }
+
+    public static StarterModule Save(StarterWorkspace workspace, string? id, string name, string prompt, string? action = null)
+    {
+        Ensure(workspace);
+        var original = Original[workspace].FirstOrDefault(item => item.Id == id);
+        var stored = Stored[workspace].FirstOrDefault(item => item.Id == id);
+        if (UiLanguage.IsEnglish && original is not null && stored is not null)
+        {
+            var displayed = Display(workspace, stored);
             if (name == displayed.Name && stored.Name == original.Name) name = original.Name;
             if (prompt == displayed.Prompt && stored.Prompt == original.Prompt) prompt = original.Prompt;
         }
-        var result = Store.Save(id, name, prompt);
-        Reload();
-        return Display(result);
+        var result = Store(workspace).Save(id, name, prompt, action); Reload(workspace); return Display(workspace, result);
     }
-
-    // Apply translations only to the untouched fields of shipped shortcuts.
-    // User prompts, including prompts with the same name on a custom ID, are data.
-    private static StarterModule Display(StarterModule item)
+    // Apply translations only to untouched defaults. Saved/custom data stays literal.
+    private static StarterModule Display(StarterWorkspace workspace, StarterModule item)
     {
-        if (!UiLanguage.IsEnglish || OriginalFor(item.Id) is not { } original) return item;
+        if (!UiLanguage.IsEnglish) return item;
+        if (workspace == StarterWorkspace.Video && StarterCatalog.VideoDefaults.FirstOrDefault(i => i.Id == item.Id) is { } video)
+            return item with { Name = item.Name == video.Name ? item.Id switch { "video-prompt" => "Text to video", "video-image" => "Image to video", _ => "First and last frames" } : item.Name };
+        if (workspace == StarterWorkspace.Hanhua && StarterCatalog.HanhuaDefaults.FirstOrDefault(i => i.Id == item.Id) is { } hanhua)
+            return item with { Name = item.Name == hanhua.Name ? item.Id switch { "hanhua-game" => "Game folder", "hanhua-image" => "Image folder", _ => "Single image" } : item.Name };
+        if (Original.GetValueOrDefault(workspace)?.FirstOrDefault(i => i.Id == item.Id) is not { } original) return item;
         var (name, prompt) = item.Id switch
         {
             "organize" when original.Name == "整理笔记" => ("Organize notes", "Organize these notes using only the source. Put each point under either Key points or Action items. Use Key points for discussions, proposals and progress, even when a person or team is mentioned. Use Action items only for explicit assignments, requests or next steps. Preserve the original action and its object. Include a date or owner only when explicitly linked to that action. Omit missing details."),
@@ -57,13 +149,11 @@ internal static class StarterController
             "compare" => ("Write a video prompt", "Turn the material below into a ready-to-use video-generation prompt. Start with one coherent shot description covering the subject, action, setting, light, camera movement and duration. Mark unspecified details as optional; do not invent people or brands."),
             _ => (original.Name, original.Prompt)
         };
-        return item with { Name = item.Name == original.Name ? name : item.Name,
-                           Prompt = item.Prompt == original.Prompt ? prompt : item.Prompt };
+        return item with { Name = item.Name == original.Name ? name : item.Name, Prompt = item.Prompt == original.Prompt ? prompt : item.Prompt };
     }
-
-    public static void Remove(string id) { Store.Remove(id); Reload(); }
-    public static void Restore(string builtinId) { Store.Restore(builtinId); Reload(); }
-    public static void SetPinned(string id, bool pinned) { Store.SetPinned(id, pinned); Reload(); }
-    public static void Move(string id, int delta) { Store.Move(id, delta); Reload(); }
-    public static void Reorder(IEnumerable<string> ids) { Store.Reorder(ids); Reload(); }
+    public static void Remove(StarterWorkspace workspace, string id) { Store(workspace).Remove(id); Reload(workspace); }
+    public static void Restore(StarterWorkspace workspace, string id) { Store(workspace).Restore(id); Reload(workspace); }
+    public static void SetPinned(StarterWorkspace workspace, string id, bool pinned) { Store(workspace).SetPinned(id, pinned); Reload(workspace); }
+    public static void Move(StarterWorkspace workspace, string id, int delta) { Store(workspace).Move(id, delta); Reload(workspace); }
+    public static void Reorder(StarterWorkspace workspace, IEnumerable<string> ids) { Store(workspace).Reorder(ids); Reload(workspace); }
 }

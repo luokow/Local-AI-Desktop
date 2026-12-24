@@ -22,7 +22,7 @@ def wait_for(client, identifier):
 def check(exe, out):
     name = "LocalAIReconnect" + run.uuid.uuid4().hex[:8]
     desktop = (name, run.svc.CreateDesktop(name, 0, run.con.MAXIMUM_ALLOWED, None))
-    report = {"status": "FAIL", "checks": []}
+    report = {"status": "FAIL", "checks": [], "sha": run.sha(exe)}
     try:
         with tempfile.TemporaryDirectory(prefix="localai-relocate-workspace-", ignore_cleanup_errors=True) as temp:
             root = run.picker_root(temp)
@@ -73,16 +73,13 @@ def check(exe, out):
                 assert Path(pointer.read_text(encoding="utf-8-sig").strip()) == moved
                 # The connection changed after launch. The old recovery instance must
                 # own the new path before a second launch can write to those stores.
-                from task_windows import WindowsClient
+                from task_windows import recall
                 import os
                 client.launch_environment = dict(os.environ, LOCAL_AI_USER_ROOT=str(user), LOCAL_AI_RELEASE_TEST="1")
                 client.launch_environment.pop("QWEN_LOCAL_CHAT_ROOT", None)
-                WindowsClient.relaunch(client)
-                deadline = time.monotonic()+8
-                while len(client.req("windows")["windows"]) != 2:
-                    assert time.monotonic() < deadline, "recovered instance did not take ownership"
-                    time.sleep(.1)
-                report["checks"].append("the moved workspace accepts a second window in its original owning process")
+                recall(client)
+                run.wait_value(client, "MessageInput", "搬迁前写好的提问", seconds=8)
+                report["checks"].append("reopening the moved workspace restores its owning window with the original draft")
                 client.stop()
                 client.start()
                 run.wait_value(client, "MessageInput", "搬迁前写好的提问", seconds=10)

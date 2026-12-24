@@ -104,6 +104,7 @@ def composer_errors(pages, common_vertical=True):
             elif not contains(composer, child):
                 errors.append(f'{name} composer {key} is clipped')
         tools = inner.get('tools')
+        tool_items = inner.get('toolItems')
         if tools is None:
             # Translation settings are deliberately housed in the main right
             # card, not a separate toolbar row.
@@ -122,7 +123,16 @@ def composer_errors(pages, common_vertical=True):
             action_heights.append(inner['action']['h'])
             if intersects(inner['content'], inner['action']):
                 errors.append(f'{name} composer content overlaps primary action')
-            if inner.get('tools') and intersects(inner['tools'], inner['action']):
+            if tool_items is not None:
+                # Translation's submit-actions grid deliberately contains the
+                # primary action. Test its visible helper controls instead of
+                # comparing that parent grid with its own child button.
+                for item in tool_items:
+                    if not contains(composer, item):
+                        errors.append(f'{name} composer tool is clipped')
+                    elif intersects(item, inner['action']):
+                        errors.append(f'{name} composer tools overlap primary action')
+            elif inner.get('tools') and intersects(inner['tools'], inner['action']):
                 errors.append(f'{name} composer tools overlap primary action')
             if inner['action']['w'] < 72 or inner['action']['h'] < 40:
                 errors.append(f'{name} primary action is below the minimum target size')
@@ -257,6 +267,17 @@ def self_test():
     inner_errors = composer_errors(old_inner)
     if not any('outer composer scrollbar' in error for error in inner_errors):
         raise AssertionError(f'Old outer scrollbar was accepted: {inner_errors}')
+    parent_grid = {'hanhua': {'composer': {'x': 10, 'y': 10, 'w': 300, 'h': 120},
+                              'inner': {'content': {'x': 34, 'y': 30, 'w': 212, 'h': 24},
+                                        'tools': {'x': 34, 'y': 70, 'w': 212, 'h': 40},
+                                        'toolItems': [],
+                                        'action': {'x': 34, 'y': 70, 'w': 212, 'h': 40}}}}
+    if composer_errors(parent_grid):
+        raise AssertionError('A submit-actions parent was misread as a sibling toolbar')
+    overlapping_tool = json.loads(json.dumps(parent_grid))
+    overlapping_tool['hanhua']['inner']['toolItems'] = [{'x': 34, 'y': 70, 'w': 32, 'h': 32}]
+    if not any('composer tools overlap primary action' in error for error in composer_errors(overlapping_tool)):
+        raise AssertionError('An overlapping visible translation helper was accepted')
     old_transition = json.loads((fixtures / 'old-transition.json').read_text(encoding='utf-8'))
     transition_required = ('chat-manual', 'restart-manual', 'restored-automatic', 'restart-automatic')
     old_transition_errors = (

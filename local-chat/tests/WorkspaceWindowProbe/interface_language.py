@@ -46,8 +46,8 @@ def verify(client, root, out):
     client.click("CloseSettingsButton")
     for nav, content, expected_workspace in (
         ("ChatModeItem", "ChatComposerSurface", "Chat"),
-        ("VideoModeItem", "StudioHomePrompt", "Video creation"),
-        ("HanhuaModeItem", "SourceHint", "Game translation"),
+        ("VideoModeItem", "StudioHomePrompt", "Video"),
+        ("HanhuaModeItem", "SourceHint", "Translation"),
     ):
         client.click(nav)
         # Welcome pages no longer expose a session picker as a selectable

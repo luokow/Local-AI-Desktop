@@ -10,8 +10,7 @@
             <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="WindowBackgroundBrush" />
             <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="SurfaceBrush" />
         </StackPanel.Resources>
-        <TextBlock x:Uid="StarterSettingsViewTextBlockSelectAShortcutInChatTo" Text="聊天页点击模块会填入这里保存的提示词。未保存的编辑会留在这里，切换模块前需要先保存或放弃。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,0" />
-
+        <TextBlock x:Uid="StarterSettingsViewTextBlockSelectAShortcutInChatTo" Text="分别管理对话、视频和汉化首页的快捷模块。切换前请保存或放弃当前编辑。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,8,0,0" />
         <Grid x:Name="StarterColumns" SizeChanged="StarterColumns_SizeChanged" RowSpacing="10" ColumnDefinitions="*,0" RowDefinitions="Auto,Auto">
             <StackPanel Spacing="10">
                 <toolkit:SettingsCard CornerRadius="12" BorderThickness="1" BorderBrush="{StaticResource WorkspaceRuleBrush}" Background="{StaticResource WorkspacePanelBrush}" x:Uid="StarterSettingsViewSettingsCardCurrentShortcut"
@@ -21,17 +20,19 @@
                     ContentAlignment="Vertical"
                     HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="6">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                        <Grid ColumnSpacing="8" ColumnDefinitions="Auto,*,Auto">
+                            <ComboBox x:Uid="StarterSettingsViewWorkspace" x:Name="StarterWorkspacePicker" VerticalAlignment="Center" Width="112" MinWidth="0" AutomationProperties.Name="工作区" SelectionChanged="StarterWorkspacePicker_SelectionChanged" AutomationProperties.AutomationId="StarterWorkspacePicker">
+                                <ComboBoxItem x:Uid="StarterSettingsViewChat" Content="对话" Tag="Chat" />
+                                <ComboBoxItem x:Uid="StarterSettingsViewVideo" Content="视频" Tag="Video" />
+                                <ComboBoxItem x:Uid="StarterSettingsViewHanhua" Content="汉化" Tag="Hanhua" />
+                            </ComboBox>
                             <ComboBox x:Uid="StarterSettingsViewStarterModulePicker" x:Name="StarterModulePicker"
+                                      Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
                                       MinWidth="0"
                                       SelectionChanged="StarterModulePicker_SelectionChanged"
                                       AutomationProperties.AutomationId="StarterModulePicker"
                                       AutomationProperties.Name="当前快捷模块" />
-                            <Button x:Uid="StarterSettingsViewNewStarterModuleButton" Grid.Column="1"
+                            <Button x:Uid="StarterSettingsViewNewStarterModuleButton" Grid.Column="2"
                                     Content="新建"
                                     Click="NewStarterModuleButton_Click"
                                     Style="{StaticResource SecondaryButtonStyle}"
@@ -49,16 +50,22 @@
                 <toolkit:SettingsCard CornerRadius="12" BorderThickness="1" BorderBrush="{StaticResource WorkspaceRuleBrush}" Background="{StaticResource WorkspacePanelBrush}" x:Uid="StarterSettingsViewSettingsCardEditShortcut"
                     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
                     Header="编辑模块"
-                    Description="名称显示在聊天首页。提示词会原样填入输入框，发送前仍可修改。"
+                    Description="名称显示在首页。点击快捷模块后仍可编辑或取消。"
                     ContentAlignment="Vertical"
                     HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="8">
-                        <TextBox x:Uid="StarterSettingsViewStarterModuleNameBox" x:Name="StarterModuleNameBox" Background="{StaticResource WindowBackgroundBrush}"
-                                 BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8"
-                                 Header="名称"
-                                 TextChanged="StarterModuleDraft_TextChanged"
-                                 AutomationProperties.AutomationId="StarterModuleNameSetting"
-                                 AutomationProperties.Name="快捷模块名称" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox x:Uid="StarterSettingsViewStarterModuleNameBox" x:Name="StarterModuleNameBox" Background="{StaticResource WindowBackgroundBrush}"
+                                     BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8"
+                                     Header="名称"
+                                     TextChanged="StarterModuleDraft_TextChanged"
+                                     AutomationProperties.AutomationId="StarterModuleNameSetting"
+                                     AutomationProperties.Name="快捷模块名称" />
+                            <ComboBox x:Uid="StarterSettingsViewAction" x:Name="StarterActionPicker" Header="操作" Grid.Column="1" Margin="10,0,0,0"
+                                      HorizontalAlignment="Left" MinWidth="168" Visibility="Collapsed"
+                                      AutomationProperties.AutomationId="StarterActionPicker"
+                                      SelectionChanged="StarterActionPicker_SelectionChanged" />
+                        </Grid>
                         <TextBox x:Uid="StarterSettingsViewStarterModulePromptBox" x:Name="StarterModulePromptBox" Background="{StaticResource WindowBackgroundBrush}"
                                  BorderBrush="{StaticResource StrongBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8"
                                  Header="提示词"
@@ -68,7 +75,20 @@
                                  TextChanged="StarterModuleDraft_TextChanged"
                                  AutomationProperties.AutomationId="StarterModulePromptSetting"
                                  AutomationProperties.Name="快捷模块提示词" />
-                        <TextBlock x:Name="StarterDraftStatusText"
+                        <StackPanel x:Name="StarterConflictPanel" Visibility="Collapsed" Spacing="8">
+                            <TextBlock x:Name="StarterConflictSummary" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="StarterConflictSummary"
+                                       Style="{StaticResource SettingsSectionHintStyle}" />
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <Button x:Name="UseSavedShortcutFields" Click="UseSavedShortcutFields_Click"
+                                        AutomationProperties.AutomationId="UseSavedShortcutFields"
+                                        Style="{StaticResource SecondaryButtonStyle}" MinWidth="0" HorizontalAlignment="Stretch" />
+                                <Button x:Name="KeepDraftShortcutFields" Click="KeepDraftShortcutFields_Click" Grid.Column="1"
+                                        AutomationProperties.AutomationId="KeepDraftShortcutFields"
+                                        Style="{StaticResource SecondaryButtonStyle}" MinWidth="0" HorizontalAlignment="Stretch" />
+                            </Grid>
+                        </StackPanel>
+                        <TextBlock x:Name="StarterDraftStatusText" TextWrapping="Wrap"
                                    Style="{StaticResource SettingsSectionHintStyle}"
                                    AutomationProperties.AutomationId="StarterModuleDraftStatus" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -102,7 +122,7 @@
                                 Padding="10"
                                 Visibility="Collapsed">
                             <StackPanel Spacing="8">
-                                <TextBlock x:Uid="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat" Text="删除后聊天首页不再显示这个模块。是否继续？" />
+                                <TextBlock x:Uid="StarterSettingsViewTextBlockRemoveThisShortcutFromTheChat" Text="要从当前工作区首页删除这个模块吗？" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button x:Uid="StarterSettingsViewConfirmDeleteStarterModuleButton" Content="确认删除"
                                             MinWidth="0"
@@ -126,7 +146,7 @@
                 <toolkit:SettingsCard CornerRadius="12" BorderThickness="1" BorderBrush="{StaticResource WorkspaceRuleBrush}" Background="{StaticResource WorkspacePanelBrush}" x:Uid="StarterSettingsViewSettingsCardHomePageDisplayOrder"
                     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
                     Header="首页显示顺序"
-                    Description="置顶模块会优先显示在聊天首页，窄窗口也会优先保留。"
+                    Description="置顶模块优先显示在当前首页，窄窗口也会优先保留。"
                     ContentAlignment="Vertical"
                     HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="8">
@@ -134,8 +154,8 @@
                                    FontWeight="SemiBold" Style="{StaticResource ComposerTitleTextStyle}" />
                         <ToggleSwitch x:Uid="StarterSettingsViewStarterPinnedToggle" x:Name="StarterPinnedToggle" HorizontalAlignment="Left" OffContent="未置顶" OnContent="已置顶" Toggled="StarterPinnedToggle_Toggled" AutomationProperties.AutomationId="StarterPinnedSetting" AutomationProperties.Name="快捷模块置顶" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Uid="StarterSettingsViewMoveStarterModuleUpButton" Content="上移" Click="MoveStarterModuleUpButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleUpButton" />
-                            <Button x:Uid="StarterSettingsViewMoveStarterModuleDownButton" Content="下移" Click="MoveStarterModuleDownButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleDownButton" />
+                            <Button x:Uid="StarterSettingsViewMoveStarterModuleUpButton" x:Name="MoveStarterModuleUpButton" Content="上移" Click="MoveStarterModuleUpButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleUpButton" />
+                            <Button x:Uid="StarterSettingsViewMoveStarterModuleDownButton" x:Name="MoveStarterModuleDownButton" Content="下移" Click="MoveStarterModuleDownButton_Click" Style="{StaticResource SecondaryButtonStyle}" AutomationProperties.AutomationId="MoveStarterModuleDownButton" />
                         </StackPanel>
                     </StackPanel>
                 </toolkit:SettingsCard>
@@ -163,6 +183,7 @@
                         </Grid.ColumnDefinitions>
                         <ComboBox x:Uid="StarterSettingsViewStarterBuiltinPicker" x:Name="StarterBuiltinPicker"
                                   MinWidth="0"
+                                  SelectionChanged="StarterBuiltinPicker_SelectionChanged"
                                   AutomationProperties.AutomationId="StarterBuiltinPicker"
                                   AutomationProperties.Name="要恢复的内置快捷模块" />
                         <Button x:Uid="StarterSettingsViewRestoreStarterModuleButton" Grid.Column="1"

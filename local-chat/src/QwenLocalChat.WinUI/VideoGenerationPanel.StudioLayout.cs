@@ -62,6 +62,17 @@ public sealed partial class VideoGenerationPanel
     }
 
     /// <summary>Enters the real editor without queuing or submitting a generation.</summary>
+    internal bool TrySelectTextMode()
+    {
+        if (!VideoConditioningModeBox.Items.OfType<ComboBoxItem>().Any(item => item.Tag is VideoMode.Text))
+        {
+            ShowWorkspaceNotice(UiLanguage.Pick("当前视频模型不支持文生视频。", "This model does not support text to video."));
+            return false;
+        }
+        SelectStudioMode(VideoMode.Text);
+        return true;
+    }
+
     internal void BeginStudioDraft(string? prompt)
     {
         var session = ActiveSession;
@@ -94,6 +105,28 @@ public sealed partial class VideoGenerationPanel
 
         SelectStudioMode(VideoMode.FirstFrame);
         _firstFramePath = path;
+        _studioEntrySessions.Add(ActiveSession.Id);
+        UpdateMediaPathLabels();
+        DispatcherQueue.TryEnqueue(() => VideoPromptInput.Focus(FocusState.Programmatic));
+        return true;
+    }
+
+    /// <summary>Collects real first and last frame inputs without starting a generation.</summary>
+    internal async Task<bool> BeginStudioFirstLastFramesAsync()
+    {
+        if (_profileProvider is null || !VideoConditioningModeBox.Items.OfType<ComboBoxItem>()
+                .Any(item => item.Tag is VideoMode.FirstLastFrame))
+        {
+            ShowWorkspaceNotice(UiLanguage.Pick("当前视频模型不支持首尾帧图片。", "The current video model does not support first and last frames."));
+            return false;
+        }
+        var sessionId = ActiveSession.Id;
+        var first = await PickImagePathAsync();
+        if (string.IsNullOrWhiteSpace(first) || !IsLoaded || ActiveSession.Id != sessionId) return false;
+        var last = await PickImagePathAsync();
+        if (string.IsNullOrWhiteSpace(last) || !IsLoaded || ActiveSession.Id != sessionId) return false;
+        SelectStudioMode(VideoMode.FirstLastFrame);
+        _firstFramePath = first; _lastFramePath = last;
         _studioEntrySessions.Add(ActiveSession.Id);
         UpdateMediaPathLabels();
         DispatcherQueue.TryEnqueue(() => VideoPromptInput.Focus(FocusState.Programmatic));
@@ -226,7 +259,9 @@ public sealed partial class VideoGenerationPanel
         // Both headings share the 32 DIP tools row, including when the left row has no clip buttons.
         VideoPreviewCaption.MinHeight = IsVideoStudioSplitLayout ? 32 + VideoPreviewCaption.Padding.Bottom : 0;
         VideoPreviewTimelineSurface.Margin = new Thickness(0,stacked ? 2 : 8,0,0);
-        VideoComposerSurface.Padding = stacked ? new Thickness(12,8,12,10) : new Thickness(20,16,20,16);
+        VideoComposerSurface.Padding = VideoLayoutRoot.ActualHeight is > 0 and < 260
+            ? new Thickness(12,4,12,4)
+            : stacked ? new Thickness(12,8,12,10) : new Thickness(20,16,20,16);
         if (stacked) VideoLandingTailRow.Height = new GridLength(0);
         // Use the actual workspace artwork and placement. A custom text or
         // disabled header must survive a theme switch and a resize.
@@ -330,6 +365,25 @@ public sealed partial class VideoGenerationPanel
                 return;
             }
         }
+    }
+
+    // A finished clip describes the previous take. Never use its dimensions
+    // to suppress the settings for the next draft.
+    private void UpdateParameterLabels()
+    {
+        var width = VideoActionRow.ActualWidth;
+        var big = _readingLayout.UiFontSize >= 18;
+        var showDetails = IsVideoStudioSplitLayout && width >= (UiLanguage.IsEnglish ? 286 : 270) + (big ? 42 : 0);
+        bool onPreview = !HasClip && VideoPreviewCaption.Visibility == Visibility.Visible
+            && VideoPreviewMetricText.Text == VideoPresetText.Text;
+        VideoPresetText.Visibility = showDetails && !onPreview ? Visibility.Visible : Visibility.Collapsed;
+        // A custom duration such as 8 seconds has no selected quick button.
+        bool onSelector = StudioCompactChoices.Visibility == Visibility.Visible
+            || VideoStudioQuickSettings.Visibility == Visibility.Visible && StudioDurationGroup.Children
+                .OfType<Button>().Any(b => b.Tag is string tag && int.TryParse(tag, out var n) && n == VideoJobDurationBox.Value);
+        VideoDurationSummaryText.Visibility = showDetails && !onSelector && width >= 298 + (big ? 50 : 0)
+            ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(VideoJobParametersToggle, $"{VideoParameterLabel.Text}  {VideoPresetText.Text}  {VideoDurationSummaryText.Text}");
     }
 
     private void UpdateStudioModeButtons()

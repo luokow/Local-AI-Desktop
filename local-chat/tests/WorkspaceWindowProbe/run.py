@@ -22,12 +22,21 @@ COMPOSER_INNER={
 COMPOSER_TOOLS={
  'chat':'ChatComposerTools',
  'video':'VideoComposerTools',
- 'hanhua':'HanhuaComposerTools'}
+ 'hanhua':'HanhuaSubmitActions'}
 COMPOSER_TOOL_ITEMS={
  'chat':('AttachChatFileButton','ExpandChatInputButton','ChatInputInfoButton'),
  'video':('VideoConditioningMode','VideoJobParametersExpander','ExpandVideoInputButton',
           'InsertVideoPromptTemplateButton','VideoComposerMoreButton'),
- 'hanhua':('HanhuaKind','HanhuaEngine','HanhuaComposerInfoButton')}
+ 'hanhua':('HanhuaComposerMoreButton','HanhuaComposerInfoButton')}
+
+
+def composer_tools(mode, bounds):
+    tools = {"tools": bounds.get(COMPOSER_TOOLS[mode])}
+    if mode == "hanhua":
+        tools["toolItems"] = [bounds[key] for key in COMPOSER_TOOL_ITEMS[mode] if key in bounds]
+    return tools
+
+
 def put(f,obj):
     f.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf-8')
 def get(f):return json.loads(f.read_text(encoding='utf-8'))
@@ -362,7 +371,7 @@ class Client:
             gui.PostMessage(site, con.WM_CHAR, ord(char), 1)
     def click(self,id):
         home_actions={'NewSessionButton':'NewChatFromComposer','DeleteSessionButton':'DeleteChatFromComposer',
-                      'StartTextModelPageButton':'ModelStartFromComposer','OpenClipsButton':'ClipsFromComposer'}
+                      'OpenClipsButton':'ClipsFromComposer'}
         if id in ('NewSessionButton','DeleteVideoSessionButton','DeleteHanhuaSessionButton','HanhuaPickFolderSurface'):
             bounds=self.req('rects')['bounds']
             if id not in bounds and 'StudioHomeCard' in bounds:
@@ -381,6 +390,20 @@ class Client:
                 self.click('MoreActionsButton')
                 id=home_actions[id]
         result=self.req('click',id);time.sleep(.28);return result
+    def open_hanhua_glossary(self):
+        """Open the one glossary entry reachable in the current layout."""
+        bounds=self.req('rects')['bounds']
+        if 'HanhuaGlossaryQuickButton' in bounds:
+            self.click('HanhuaGlossaryQuickButton')
+        elif 'HanhuaComposerMoreButton' in bounds:
+            self.click('HanhuaComposerMoreButton')
+            self.click('HanhuaMoreGlossaryItem')
+        elif 'HanhuaMoreButton' in bounds:
+            self.click('HanhuaMoreButton')
+            self.click('HanhuaMoreGlossaryItem')
+        else:
+            raise AssertionError('No reachable task glossary entry')
+        return self.req('rects')['bounds']
     def toggle(self,id):
         result=self.req('toggle',id);time.sleep(.28);return result
     def toggle_state(self,id):
@@ -419,8 +442,11 @@ class Client:
         if id in ('VideoSessionPicker','HanhuaSessionPicker'):
             bounds=self.req('rects')['bounds']
             if 'StudioHomeCard' in bounds and id not in bounds:
-                self.click('StudioHomeMore')
-                self.click('StudioHomeHistory')
+                if 'BrowseRecentChats' in bounds:
+                    self.click('BrowseRecentChats')
+                else:
+                    self.click('StudioHomeMore')
+                    self.click('StudioHomeHistory')
                 self.click(('BrowseVideo_' if id=='VideoSessionPicker' else 'BrowseHanhua_')+value)
                 selected=self.req('selected',id)
                 if selected['id']!=value:
@@ -555,7 +581,7 @@ def inspect(client,out,record,label,dense,baseline=False):
         panel={s:b.get(id) for s,id in zip(('status','primary','composer','footer','action'),ids)}
         content_id, action_id = COMPOSER_INNER[mode]
         panel['inner']=dict(content=b.get(content_id),action=b.get(action_id),
-                            tools=b.get(COMPOSER_TOOLS[mode]),
+                            **composer_tools(mode, b),
                             outerScroller='HanhuaComposerScrollViewer' in b if mode=='hanhua' else False)
         for k,id in [('workspace','WorkspaceLayoutHost'),('toolbar','WorkspaceModeToolbar'),('rail','WorkspaceRail'),('title','ChapterTitle'),('art','ChapterArtwork'),('label','SectionLabel')]:
             panel[k]=b.get(id)
@@ -566,7 +592,10 @@ def inspect(client,out,record,label,dense,baseline=False):
         panel.update(welcome=home,split=bool(split))
         required=['workspace','composer','action','primary','rail']
         if not home: required+=['toolbar']
-        if not home and not split and mode!='video': required+=['footer']
+        if not home and not split and mode!='video':
+            if mode=='hanhua' and not panel['footer']:
+                check(any(k in b for k in COMPOSER_TOOL_ITEMS[mode]),'hanhua lost task controls with the footer hidden')
+            else: required+=['footer']
         for key in required:
             check(panel[key] is not None,mode+' missing '+key)
         if home:
@@ -766,6 +795,8 @@ def inspect_history(client,out,record):
     for name,mode,surface,read_action,picker,empty_id,records in cases:
         client.click(mode)
         before=client.req('rects')['bounds']
+        from design_parity import recent_route_errors
+        record['errors'].extend(recent_route_errors(name, before))
         prefix='RailHistory_'+name.title()+'_'
         if any(id.startswith('RailHistory_') and not id.startswith(prefix) for id in before):
             record['errors'].append(f'history: {name} displays entries from another workspace')
@@ -842,8 +873,8 @@ def inspect_rail_guidance(client, record):
     record['states'].append(state)
     expected = {
         'ChatModeItem': ('对话', 'Ctrl+1'),
-        'VideoModeItem': ('视频创作', 'Ctrl+2'),
-        'HanhuaModeItem': ('游戏汉化', 'Ctrl+3'),
+        'VideoModeItem': ('视频', 'Ctrl+2'),
+        'HanhuaModeItem': ('汉化', 'Ctrl+3'),
     }
     expected_history = {
         'RailHistory_Hanhua_hanhua-history': ('汉化验收游戏', False),
@@ -894,8 +925,8 @@ def inspect_rail_guidance(client, record):
 
 HEIGHT_BARS={
     'chat':('ChatModeItem','ChatInputResizeHandle','ChatInputResizeReset','ChatComposerSurface'),
-    'video':('VideoModeItem','VideoInputResizeHandle','VideoInputResizeReset','VideoComposerSurface'),
-    'hanhua':('HanhuaModeItem','HanhuaInputResizeHandle','HanhuaInputResizeReset','HanhuaComposerSurface'),
+    'video':('VideoModeItem','StudioHomeResizeHandle','StudioHomeResizeReset','StudioHomeCard'),
+    'hanhua':('HanhuaModeItem','StudioHomeResizeHandle','StudioHomeResizeReset','StudioHomeCard'),
 }
 
 
@@ -937,7 +968,7 @@ def require_shared_card_geometry(client, record, phase, tolerance=2):
         client.click(tab)
         bounds=client.req('rects')['bounds']
         card=bounds.get(surface)
-        action=bounds.get(MODES[mode][-1])
+        action=bounds.get({'chat':'SendButton','video':'BeginVideoStudio','hanhua':'BeginHanhuaStudio'}[mode])
         if not card or not action:
             record['errors'].append(f'height: {phase} {mode} is missing its card or primary action')
             continue

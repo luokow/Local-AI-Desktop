@@ -362,8 +362,7 @@ def _boxes_overlap(box: list[int], other: list[int]) -> bool:
 
 
 def skip_as_art(
-    ocr_text: str, box: list[int] | None = None, *, overlay: bool = True,
-    translated_dialogue: bool = False,
+    ocr_text: str, box: list[int] | None = None, *, overlay: bool = True
 ) -> bool:
     """SFX / stutter / そして drawn as art. Dialogue like ね♥ / あとで / えっ must not match."""
     compact = "".join((ocr_text or "").split())
@@ -397,7 +396,7 @@ def skip_as_art(
             r"第[0-9０-９]+[話话]|[0-9０-９]+[話话Pｐp頁页人円]", compact
         ):
             return True
-    if overlay and not translated_dialogue:
+    if overlay:
         for match in re.finditer(r"(.{2,})\1", compact):
             if re.search(r"[\u4e00-\u9fff]", match.group(1)):
                 return True
@@ -535,32 +534,6 @@ def iou(a: list[int], b: list[int]) -> float:
     area_b = max(0, bx2 - bx1) * max(0, by2 - by1)
     union = area_a + area_b - inter
     return inter / union if union else 0.0
-
-
-def split_predicates(rows, regions):
-    """Two neighbouring source boxes and one detector agree on a split negative."""
-    for i, (head, (l, t, r, b)) in enumerate(rows):
-        if not head.rstrip().endswith(("こと", "事")):
-            continue
-        following = next(((s, rect) for s, rect in rows[i+1:i+4] if not skip_as_art(s, rect)), None)
-        if not following:
-            continue
-        tail, rect = following
-        if not re.fullmatch(r"(?:が|は)?(?:でき|出来)(?:ません|ない|なかった)(?:でした|です|よ|よね)?[。！!？?…]*", tail.strip()):
-            continue
-        x, y, right, bottom = rect
-        if not (0 < bottom-y < b-t < r-l and abs(y-b) <= (bottom-y)*.75
-                and l-(r-l)*.1 <= x <= l+(r-l)*.25 and right <= r and bottom > b):
-            continue
-        # Require one independent detection spanning both lines, not just adjacency.
-        def covered(region):
-            box = region.get("xyxy")
-            return (isinstance(box, list) and len(box) == 4 and
-                    all(isinstance(v, (int, float)) for v in box) and
-                    overlap_frac(box, [l,t,r,b]) >= .65 and overlap_frac(box, rect) >= .65)
-        if not any(covered(region) for region in regions):
-            continue
-        yield head, [l,t,r,b], tail, rect
 
 
 def overlap_frac(a: list[int], b: list[int]) -> float:
@@ -2202,9 +2175,6 @@ def restore_source_art(work: Path, stems: list[str] | None = None, *, generated=
     stored = load_json(recall_path(work), {})
     if not isinstance(stored, dict):
         stored = {}
-    translations = load_json(work / "translations.json", {})
-    if not isinstance(translations, dict):
-        translations = {}
     restored = 0
     from image_text_review import protected_pages
     protected = protected_pages(work) - set(generated)
@@ -2222,46 +2192,29 @@ def restore_source_art(work: Path, stems: list[str] | None = None, *, generated=
                 break
         if out_img is None:
             continue
-        # Sidecar rows are the original OCR pass.  Recall rows remain
-        # conservative candidates and must never gain this exception.
-        rows: list[tuple[str, list[int], bool]] = [
-            (text, box, True) for text, box in sidecar_labeled_boxes(work, img.stem)
-        ]
+        rows: list[tuple[str, list[int]]] = list(sidecar_labeled_boxes(work, img.stem))
         rec = stored.get(img.stem)
         regions = rec.get("regions") if isinstance(rec, dict) else None
         if isinstance(regions, list):
             for row in regions:
                 if needs_confirmation(row):
                     continue
-                rows.append((
-                    str(row.get("text") or ""), row.get("xyxy") or [0, 0, 1, 1], False
-                ))
+                rows.append(
+                    (str(row.get("text") or ""), row.get("xyxy") or [0, 0, 1, 1])
+                )
         if not rows:
             continue
         original = Image.open(img).convert("RGB")
         page = Image.open(out_img).convert("RGB")
         changed = False
         pasted: list[list[int]] = []
-        for text, raw_box, is_primary_ocr in rows:
+        for text, raw_box in rows:
             box = clamp_box(raw_box, page.size[0], page.size[1])
             if any(_boxes_overlap(box, prev) for prev in pasted):
                 continue
             pen = local_qwen.keep_source_art(text)
             if not pen:
                 if is_contents_entry(text) or not skip_as_art(text, box):
-                    continue
-                target = local_qwen.mapped_translation(translations, text)
-                # The overlay-only duplicated-CJK guard protects uncertain
-                # OCR.  A primary sidecar reading with a valid translation is
-                # stronger evidence of dialogue, provided it is not also a
-                # recognised SFX/art pattern without that overlay guard.
-                if (
-                    is_primary_ocr
-                    and target
-                    and local_qwen.translation_ok(text, target)
-                    and (not skip_as_art(text, box, translated_dialogue=True)
-                         or local_qwen.exact_measure(text, target))
-                ):
                     continue
                 if _box_area(box) >= HUGE_BOX_AREA:
                     continue
@@ -2300,12 +2253,11 @@ def select_pages(work: Path, stems: list[str] | None) -> list[Path]:
 
 def recall_pages(work: Path, stems: list[str] | None = None) -> dict:
     from vision_ocr import BatchReader
-    from manga_assist import HayaiReader
-    with BatchReader() as reader, HayaiReader(pack_root()) as hayai:
-        return _recall_pages(work, stems, reader, hayai)
+    with BatchReader() as reader:
+        return _recall_pages(work, stems, reader)
 
 
-def _recall_pages(work, stems, reader, hayai):
+def _recall_pages(work, stems, reader):
     from PIL import Image
     from ocr_extract_local import load_translations
     from rm_text_review import _atomic_json
@@ -2319,9 +2271,6 @@ def _recall_pages(work, stems, reader, hayai):
     session = _session(model)
     ocr = _ocr_engine()
     pages = select_pages(work, stems)
-    # Never change the identity of an existing review or a hand-corrected page.
-    allow_assist = not (work / "图片复核.json").exists()
-    finished = {p.stem.casefold() for p in local_qwen.list_image_files(work / "out")}
     added = 0
     for img in pages:
         prev = stored.get(img.stem)
@@ -2367,22 +2316,8 @@ def _recall_pages(work, stems, reader, hayai):
                 evidence = []
             for row in extra:
                 compare_reading(row, evidence)
-                if (not prev and allow_assist and img.stem.casefold() not in finished
-                        and hayai.enabled and row["text"] not in mapping and row["recheck"] == "differs"):
-                    # Without a reliable independent read, the third reader cannot resolve a tie.
-                    candidate = dict(row, text=row["local_reading"])
-                    compare_reading(candidate, evidence)
-                    if needs_confirmation(candidate):
-                        continue
-                    alternative = hayai.read(_crop(page, row["xyxy"]))
-                    if alternative and not skip_as_art(alternative, row["xyxy"]):
-                        candidate["text"] = alternative
-                        compare_reading(candidate, evidence)
-                        if not needs_confirmation(candidate):
-                            row.update(candidate, manga_reading=row["text"],
-                                       covered=sidecar_covers(alternative, known))
         for row in extra:
-            if row.get("covered") or needs_confirmation(row):
+            if needs_confirmation(row):
                 continue
             text = row["text"]
             if text not in mapping:
@@ -2396,15 +2331,6 @@ def _recall_pages(work, stems, reader, hayai):
             "mtime": img.stat().st_mtime,
             "regions": regions,
         }
-        if (not prev and allow_assist and img.stem.casefold() not in finished
-                and hayai.enabled):
-            reads_before = hayai.count
-            from manga_assist import confirm_gaps
-            confirmed = confirm_gaps(work, img, page, extra, hayai, mapping)
-            if hayai.count > reads_before:
-                stored[img.stem]["reread_count"] = hayai.count - reads_before
-            if confirmed:
-                stored[img.stem]["confirmed_readings"] = confirmed
         print(
             f"recall {img.stem} bubbles={len(regions)} missed={sum(1 for r in regions if not r['covered'])}",
             flush=True,
@@ -2415,8 +2341,6 @@ def _recall_pages(work, stems, reader, hayai):
     _atomic_json(recall_path(work), stored)
     if added or not trans.exists():
         _atomic_json(trans, mapping)
-    if hayai.count:
-        print(f"Hayai 本机复读 {hayai.count} 处", flush=True)
     print(f"recall added_keys={added} -> {recall_path(work)}", flush=True)
     return stored
 

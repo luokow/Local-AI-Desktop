@@ -32,10 +32,6 @@
                         <AdaptiveTrigger MinWindowWidth="0" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="HanhuaTaskOptions.Spacing" Value="4" />
-                        <Setter Target="HanhuaComposerTools.Spacing" Value="4" />
-                        <Setter Target="HanhuaComposerInfoButton.Visibility" Value="Collapsed" />
-                        <Setter Target="HanhuaComposerMoreButton.Visibility" Value="Visible" />
                         <Setter Target="KindBox.MinWidth" Value="82" />
                         <Setter Target="KindBox.Width" Value="82" />
                         <Setter Target="KindBox.Padding" Value="2,0,0,0" />
@@ -182,7 +178,6 @@
                                    Style="{StaticResource ComposerHintTextStyle}"/>
                         <StackPanel x:Name="HanhuaResultHeaderActions" Grid.Column="1" Orientation="Horizontal" Spacing="6">
                             <Button x:Uid="HanhuaPanelHanhuaCompareButton" x:Name="HanhuaCompareButton" AutomationProperties.AutomationId="HanhuaCompareButton" AutomationProperties.Name="对照原图和译图" Content="原译对照" Click="ResultPreviewButton_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" ToolTipService.ToolTip="并排查看当前任务的原图和译图；可点译图气泡直接改译" />
-                            <Button x:Uid="HanhuaPanelHanhuaInlineReviewButton" x:Name="HanhuaInlineReviewButton" AutomationProperties.AutomationId="HanhuaInlineReviewButton" AutomationProperties.Name="复核当前汉化结果" Click="ReviewGame_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
                             <ToggleButton x:Uid="HanhuaPanelJobLogWrapToggle" x:Name="JobLogWrapToggle" AutomationProperties.AutomationId="HanhuaLogWrap" AutomationProperties.Name="日志自动换行" Content="自动换行" Checked="JobLogWrapToggle_Changed" Unchecked="JobLogWrapToggle_Changed" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Foreground="{StaticResource TextPrimaryBrush}" MinHeight="32" Padding="10,4">
                             </ToggleButton>
                             <Button x:Uid="HanhuaPanelGoToLatestLogButton" x:Name="GoToLatestLogButton" AutomationProperties.AutomationId="HanhuaLogLatest" AutomationProperties.Name="回到最新日志" Content="回到最新" Click="GoToLatestLogButton_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed" />
@@ -258,8 +253,8 @@
                     <TextBlock x:Uid="HanhuaPanelInspectorKindLabel" x:Name="InspectorKindLabel" Text="汉化类型" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" />
                     <Grid ColumnSpacing="6" CornerRadius="11" Padding="3" Background="{StaticResource ChoiceTrackBrush}">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Button x:Uid="HanhuaPanelHanhuaGameSegment" x:Name="HanhuaGameSegment" Padding="6,6" ContentTemplate="{StaticResource TranslationModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaGameSegment" Tag="game" Content="游戏文本" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
-                        <Button x:Uid="HanhuaPanelHanhuaImageSegment" x:Name="HanhuaImageSegment" Padding="6,6" ContentTemplate="{StaticResource ImageModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaImageSegment" Grid.Column="1" Tag="image" Content="漫画图片" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
+                        <Button x:Uid="HanhuaPanelHanhuaGameSegment" x:Name="HanhuaGameSegment" Padding="6,6" ContentTemplate="{StaticResource TranslationModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaGameSegment" Tag="game" Content="游戏汉化" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
+                        <Button x:Uid="HanhuaPanelHanhuaImageSegment" x:Name="HanhuaImageSegment" Padding="6,6" ContentTemplate="{StaticResource ImageModeLabelTemplate}" AutomationProperties.AutomationId="HanhuaImageSegment" Grid.Column="1" Tag="image" Content="图片汉化" Click="KindSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                     </Grid>
                 </StackPanel>
                 <StackPanel x:Name="HanhuaInspectorAdvancedChoices" Grid.Row="3" Spacing="9">
@@ -269,7 +264,6 @@
                         <Button x:Uid="HanhuaPanelHanhuaLocalSegment" x:Name="HanhuaLocalSegment" AutomationProperties.AutomationId="HanhuaLocalSegment" Tag="local" Content="本机" Click="EngineSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                         <Button x:Uid="HanhuaPanelHanhuaCloudSegment" x:Name="HanhuaCloudSegment" AutomationProperties.AutomationId="HanhuaCloudSegment" Grid.Column="1" Tag="aliyun" Content="云端" Click="EngineSegment_Click" Style="{StaticResource HanhuaSegmentButtonStyle}" />
                     </Grid>
-                    <TextBlock x:Uid="HanhuaPanelInspectorGlossaryLabel" x:Name="InspectorGlossaryLabel" Text="术语表" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" />
                     <Button x:Uid="HanhuaPanelHanhuaGlossaryQuickButton" x:Name="HanhuaGlossaryQuickButton" Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource WorkspaceRuleBrush}" HorizontalAlignment="Stretch" Padding="12,7" AutomationProperties.AutomationId="HanhuaGlossaryQuickButton" AutomationProperties.Name="编辑本任务术语表" Content="编辑本任务术语表" Click="HanhuaGlossaryButton_Click" Style="{StaticResource ComposerSecondaryButtonStyle}" HorizontalContentAlignment="Left">
                         <Button.ContentTemplate><DataTemplate><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <FontIcon Glyph="&#xE8A5;" FontSize="14" VerticalAlignment="Center" />
@@ -281,8 +275,8 @@
                     <!-- Existing selectors remain the data source for saved sessions and compact layouts. -->
                     <StackPanel x:Name="CompactHanhuaOptions" Orientation="Horizontal" Spacing="5" Grid.Row="1" Visibility="Collapsed">
                         <ComboBox x:Uid="HanhuaPanelKindBox" x:Name="KindBox" AutomationProperties.AutomationId="HanhuaKind" AutomationProperties.Name="汉化种类" MinWidth="112" SelectionChanged="KindBox_SelectionChanged">
-                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemGameText" x:Name="GameTextKind" Content="游戏文本" Tag="game" />
-                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemImageTranslation" x:Name="ImageKind" Content="漫画图片" Tag="image" />
+                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemGameText" x:Name="GameTextKind" Content="游戏汉化" Tag="game" />
+                            <ComboBoxItem x:Uid="HanhuaPanelComboBoxItemImageTranslation" x:Name="ImageKind" Content="图片汉化" Tag="image" />
                         </ComboBox>
                     </StackPanel>
                     <StackPanel x:Name="CompactHanhuaEngineOptions" Orientation="Horizontal" Spacing="5" Grid.Row="3" Visibility="Collapsed">
@@ -318,25 +312,16 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel x:Name="HanhuaComposerTools" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed">
-                        <StackPanel x:Name="HanhuaTaskOptions" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" />
-                        <Button x:Uid="HanhuaPanelHanhuaComposerInfoButton" x:Name="HanhuaComposerInfoButton" AutomationProperties.AutomationId="HanhuaComposerInfoButton" AutomationProperties.Name="汉化目录说明" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
+                    <Grid x:Name="HanhuaSubmitActions" Grid.ColumnSpan="2" ColumnSpacing="10" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Button x:Uid="HanhuaPanelHanhuaComposerInfoButton" x:Name="HanhuaComposerInfoButton" AutomationProperties.AutomationId="HanhuaComposerInfoButton" AutomationProperties.Name="汉化目录说明" ToolTipService.ToolTip="汉化目录说明" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
                             <FontIcon Glyph="&#xE946;" FontSize="14" />
                             <Button.Flyout>
                                 <Flyout Placement="Top"><TextBlock x:Uid="HanhuaPanelHanhuaComposerHint" x:Name="HanhuaComposerHint" TextWrapping="Wrap" Text="Unity 会提前翻译可读取的文字，启动汉化版后自动补译新句。" Style="{StaticResource ComposerHintTextStyle}" MaxWidth="320" /></Flyout>
                             </Button.Flyout>
                         </Button>
-                    </StackPanel>
-                    <Grid x:Name="HanhuaSubmitActions" Grid.ColumnSpan="2" ColumnSpacing="10" VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Button x:Uid="HanhuaPanelHanhuaComposerMoreButton" x:Name="HanhuaComposerMoreButton" AutomationProperties.AutomationId="HanhuaComposerMoreButton" AutomationProperties.Name="汉化更多工具" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0" ToolTipService.ToolTip="更多汉化工具">
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
-                            <Button.Flyout>
-                                <MenuFlyout Placement="Top">
-                                    <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaComposerGlossaryMenuItem" Text="本任务术语表" Click="HanhuaGlossaryButton_Click" AutomationProperties.AutomationId="HanhuaComposerGlossaryMenuItem" />
-                                    <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaComposerInfoMenuItem" Text="汉化目录说明" Click="ShowHanhuaComposerInfoFromMore_Click" AutomationProperties.AutomationId="HanhuaComposerInfoMenuItem" />
-                                </MenuFlyout>
-                            </Button.Flyout>
                         </Button>
                         <Button x:Uid="HanhuaPanelComposerStartButton" x:Name="ComposerStartButton" CornerRadius="12" Grid.Column="1" AutomationProperties.AutomationId="HanhuaComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource WorkspacePrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                             <Button.Resources>
@@ -364,26 +349,23 @@
                     <Button x:Uid="HanhuaPanelOpenHanhuaOutputButton" x:Name="OpenHanhuaOutputButton" AutomationProperties.AutomationId="OpenHanhuaOutputButton" AutomationProperties.Name="打开汉化结果" Content="打开结果" Click="OpenOutputButton_Click" IsEnabled="False" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Name="HanhuaSaveImageButton" AutomationProperties.AutomationId="HanhuaSaveImageButton" Visibility="Collapsed" Click="SaveImageButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                     <Button x:Name="HanhuaReviewButton" AutomationProperties.AutomationId="HanhuaReviewButton" Visibility="Collapsed" Click="ReviewGame_Click" Style="{StaticResource ToolbarButtonStyle}" />
-                    <Button x:Uid="HanhuaPanelHanhuaResultToolsButton" x:Name="HanhuaResultToolsButton" AutomationProperties.AutomationId="HanhuaResultToolsButton" AutomationProperties.Name="汉化结果操作" Content="结果操作" Visibility="Collapsed" Click="HanhuaResultToolsButton_Click" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="启动、复核、检查术语影响或撤回当前游戏副本" />
                     <Button x:Uid="HanhuaPanelCatchUpHanhuaButton" x:Name="CatchUpHanhuaButton" AutomationProperties.AutomationId="HanhuaCatchUpButton" AutomationProperties.Name="补翻译" Content="补翻译" Click="CatchUpButton_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="为图片补未译对白和缺页，或为旧版 Unity 汉化补填已有记录。" />
                     <Button x:Uid="HanhuaPanelCancelHanhuaButton" x:Name="CancelHanhuaButton" AutomationProperties.AutomationId="CancelHanhuaButton" AutomationProperties.Name="取消汉化" Content="取消" Click="StartOrCancel_Click" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Button x:Uid="HanhuaPanelHanhuaMoreButton" x:Name="HanhuaMoreButton" AutomationProperties.AutomationId="HanhuaMoreButton" AutomationProperties.Name="汉化操作" Content="汉化操作" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="术语表、任务选项和结果操作">
+                    <Button x:Uid="HanhuaPanelHanhuaMoreButton" x:Name="HanhuaMoreButton" AutomationProperties.AutomationId="HanhuaMoreButton" AutomationProperties.Name="汉化操作" Content="汉化操作" Style="{StaticResource ToolbarButtonStyle}" ToolTipService.ToolTip="查看任务说明和可用操作">
                         <Button.Flyout>
                             <MenuFlyout Placement="Top">
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreGlossaryItem" x:Name="HanhuaMoreGlossaryItem" AutomationProperties.AutomationId="HanhuaMoreGlossaryItem" Text="编辑本任务术语表" Click="HanhuaGlossaryButton_Click" />
-                                <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreOptionsItem" x:Name="HanhuaMoreOptionsItem" AutomationProperties.AutomationId="HanhuaMoreOptionsItem" Text="设置本任务选项" Click="FocusHanhuaTaskOptions_Click" />
-                                <MenuFlyoutSeparator />
                                 <MenuFlyoutItem x:Name="HanhuaStoryItem" AutomationProperties.AutomationId="HanhuaStoryItem" Visibility="Collapsed" Click="ReviewStory_Click" />
                                 <MenuFlyoutItem x:Name="HanhuaScreenshotItem" AutomationProperties.AutomationId="HanhuaScreenshotItem" Visibility="Collapsed" Click="ReviewGame_Click" />
                                 <MenuFlyoutItem x:Name="HanhuaUnityInspectItem" AutomationProperties.AutomationId="HanhuaUnityInspectItem" Visibility="Collapsed" Click="UnityAction_Click" />
                                 <MenuFlyoutItem x:Name="HanhuaUnityCatchUpItem" AutomationProperties.AutomationId="HanhuaUnityCatchUpItem" Visibility="Collapsed" Click="CatchUpButton_Click" />
                                 <MenuFlyoutItem x:Name="HanhuaUnityTermsItem" AutomationProperties.AutomationId="HanhuaUnityTermsItem" Visibility="Collapsed" Click="UnityAction_Click" />
                                 <MenuFlyoutItem x:Name="HanhuaUnityRestoreItem" AutomationProperties.AutomationId="HanhuaUnityRestoreItem" Visibility="Collapsed" Click="UnityAction_Click" />
-                                <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreResultItem" x:Name="HanhuaMoreResultItem" AutomationProperties.AutomationId="HanhuaMoreResultItem" Text="打开已有结果" Click="OpenOutputButton_Click" />
+                                <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreResultItem" x:Name="HanhuaMoreResultItem" AutomationProperties.AutomationId="HanhuaMoreResultItem" Text="打开结果目录" Click="OpenOutputButton_Click" />
                                 <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreLogItem" x:Name="HanhuaMoreLogItem" AutomationProperties.AutomationId="HanhuaMoreLogItem" Text="查看任务日志" Click="FocusHanhuaJobLog_Click" />
-                                <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreInfoItem" AutomationProperties.AutomationId="HanhuaMoreInfoItem" Text="汉化目录说明" Click="ShowHanhuaComposerInfoFromMore_Click" />
+                                <MenuFlyoutItem x:Uid="HanhuaPanelHanhuaMoreInfoItem" x:Name="HanhuaMoreInfoItem" AutomationProperties.AutomationId="HanhuaMoreInfoItem" Text="汉化目录说明" Click="ShowHanhuaComposerInfoFromMore_Click" />
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>

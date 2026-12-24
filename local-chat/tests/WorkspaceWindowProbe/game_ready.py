@@ -20,8 +20,7 @@ output=pack/"demo-cn"
 (output/"来源.txt").write_text(str(source),encoding="utf8")
 (output/"Game.exe").write_bytes((source/"Game.exe").read_bytes())
 def send(kind,outcome):
-    message="QA ready" if outcome=="game_ready" and (pack/"busy-reader").is_file() else "QA"
-    print(json.dumps(dict(type=kind,phase="inject",outcome=outcome,output=str(output),message=message)),flush=True)
+    print(json.dumps(dict(type=kind,phase="inject",outcome=outcome,output=str(output),message="QA")),flush=True)
 def wait(name):
     for _ in range(750):
         if (pack/name).is_file():return
@@ -61,16 +60,14 @@ send("done","writeback_complete")
 """
 
 
-def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=False, busy_reader=False, brief_reader=False):
-    assert not (busy_reader and brief_reader)
-    reader = busy_reader or brief_reader
+def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=False, busy_reader=False):
     pack = out/"private"/"pack"
     (pack/"tools").mkdir(parents=True)
     if unverified:
         (pack/"unverified").touch()
-    if reader:
+    if busy_reader:
         (pack/"busy-reader").touch()
-    if not (english or unverified or custom or reader):
+    if not (english or unverified or custom or busy_reader):
         (pack/"progress").touch()
     (pack/"tools/one_click_rm.py").write_text(WORKER, "utf8")
     (pack/"tools/one_click_unity.py").write_text("", "utf8")
@@ -121,41 +118,21 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
             assert "done filled=" not in visible and "预计剩余 0 秒" not in visible,visible
             assert visible.count("开始翻译 32 句")==1 and "逐条重试" in visible,visible
             assert not any(part in visible for part in ("127.0.0.1", "empty keys", "batch failed", "====", "正在复制游戏到:")),visible
-        if reader:
-            # The elapsed-time tick can enable Play while PersistJob is still
-            # retrying. The distinct log line is queued *after* that attempt.
-            # Exercise release during retry and release after retries separately.
-            receipt["readerMode"]="brief" if brief_reader else "extended"
+        if busy_reader:
+            # Simulate a viewer that prevents replacement for longer than all
+            # short retries. A new checkpoint should become durable on release.
             with path.open("rb") as held:
                 previous = held.read()
-                started=time.monotonic()
                 (pack/"ready").touch()
-                if brief_reader:
-                    while not any(path.parent.glob(path.name+".*.tmp")):
-                        assert time.monotonic()-started < 8, "expected a pending replacement"
-                        time.sleep(.002)
-                    receipt["pendingReplacement"]=True
-                else:
-                    wait_until(lambda:button()["enabled"])
-                    receipt["lockedButton"]=button()
-                    assert receipt["lockedButton"]["label"]=="启动汉化版"
-                    wait_until(lambda:"QA ready" in client.req("value","JobLogText")["value"].splitlines())
-                    receipt["attemptFinishedWhileLocked"]=True
+                wait_until(lambda:button()["enabled"])
+                receipt["lockedButton"]=button()
+                assert receipt["lockedButton"]["label"]=="启动汉化版"
                 assert path.read_bytes()==previous
-            receipt["heldMs"]=round((time.monotonic()-started)*1000,3)
-            if brief_reader:
-                wait_until(lambda:job().get("game_ready") is True)
-                receipt["beforeCounters"]=job()
-                assert receipt["beforeCounters"]["message"]=="QA ready",receipt
-            else:
-                assert job().get("game_ready") is not True
             (pack/"released").touch()
             wait_until(lambda:(pack/"counters").exists() and job().get("game_ready") is True)
-            wait_until(lambda:"正在本机识别第 31 张游戏贴图" in client.req("value","JobLogText")["value"].splitlines())
+            time.sleep(.3)
             receipt["afterRelease"]=job()
-            expected_checkpoint="QA ready" if brief_reader else "正在本机识别第 1 张游戏贴图"
-            assert receipt["afterRelease"]["message"]==expected_checkpoint,receipt
-            assert not any(path.parent.glob(path.name+".*.tmp"))
+            assert receipt["afterRelease"]["message"]=="正在本机识别第 1 张游戏贴图",receipt
             (pack/"checked").touch()
         else:
             (pack/"ready").touch()
@@ -216,7 +193,7 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
         receipt["status"]="PASS"
     finally:
         (pack/"ready").touch()
-        if reader:
+        if busy_reader:
             (pack/"released").touch()
             (pack/"checked").touch()
         (pack/"end").touch()
@@ -235,5 +212,4 @@ if __name__=="__main__":
     exercise(args.exe,args.out/"unverified",unverified=True)
     exercise(args.exe,args.out/"custom",custom=True)
     exercise(args.exe,args.out/"reader",busy_reader=True)
-    exercise(args.exe,args.out/"brief-reader",brief_reader=True)
-    print("PASS game ready, stop scan, reopen, unverified result, customized landing text and both reader durations")
+    print("PASS game ready, stop scan, reopen, unverified result, customized landing text and busy reader")

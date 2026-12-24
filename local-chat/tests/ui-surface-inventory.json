@@ -172,13 +172,6 @@
       "group": "dialogs"
     },
     {
-      "id": "menu-flyout-65f6e85231f4",
-      "path": "HanhuaPanel.Game.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout",
-      "group": "popups"
-    },
-    {
       "id": "content-dialog-21baaf30d1ee",
       "path": "HanhuaPanel.VisualReview.cs",
       "kind": "content-dialog",
@@ -190,13 +183,6 @@
       "path": "HanhuaPanel.xaml",
       "kind": "xaml-menu-flyout",
       "locator": "<MenuFlyout",
-      "group": "popups"
-    },
-    {
-      "id": "xaml-menu-flyout-0afe86a9dfe3",
-      "path": "HanhuaPanel.xaml",
-      "kind": "xaml-menu-flyout",
-      "locator": "<MenuFlyout [occurrence 2]",
       "group": "popups"
     },
     {
@@ -515,6 +501,13 @@
       "group": "popups"
     },
     {
+      "id": "xaml-menu-flyout-9c2a65e2de2b",
+      "path": "MainPage.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout [occurrence 3]",
+      "group": "popups"
+    },
+    {
       "id": "xaml-flyout-fdd3cb288f44",
       "path": "MainPage.xaml",
       "kind": "xaml-flyout",
@@ -617,6 +610,13 @@
       "path": "RuntimeSettingsPanel.Profiles.cs",
       "kind": "flyout",
       "locator": "new Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-d7288b470008",
+      "path": "RuntimeSettingsPanel.SettingsOrder.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
       "group": "popups"
     },
     {
@@ -953,13 +953,6 @@
       "path": "../hanhua/tools/one_click_unity.py",
       "kind": "tool-window",
       "locator": "Tk",
-      "group": "reviews"
-    },
-    {
-      "id": "tool-window-ca1e1e02d85f",
-      "path": "../hanhua/tools/player_window.py",
-      "kind": "tool-window",
-      "locator": "Toplevel",
       "group": "reviews"
     },
     {

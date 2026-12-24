@@ -179,3 +179,4 @@ public sealed partial class MainPage
         return true;
     }
 }
+

@@ -224,11 +224,27 @@ public sealed partial class VideoGenerationPanel : UserControl
         SessionsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private string? _modelError;
+
+    internal void ClearModelError()
+    {
+        if (_modelError is not { } error) return;
+        _modelError = null;
+        if (VideoJobStatus.Text == error && !IsActiveSessionGenerating && !IsActiveSessionQueued && string.IsNullOrWhiteSpace(_fullError))
+        {
+            VideoJobStatus.Text = _idleStatus;
+            VideoJobStatus.Visibility = string.IsNullOrWhiteSpace(_idleStatus) ? Visibility.Collapsed : Visibility.Visible;
+            UpdateVideoWorkspaceChrome();
+        }
+    }
+
     /// <summary>
     /// Shows a session-management or lifecycle notice on the video page without
     /// displacing its queued, active generation or terminal error status.
     /// </summary>
-    public void ShowWorkspaceNotice(string message)
+    public void ShowWorkspaceNotice(string message) => ShowWorkspaceNotice(message, modelError: false);
+
+    internal void ShowWorkspaceNotice(string message, bool modelError)
     {
         if (string.IsNullOrWhiteSpace(message)
             || IsActiveSessionGenerating
@@ -236,6 +252,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             || !string.IsNullOrWhiteSpace(_fullError))
             return;
 
+        if (modelError) _modelError = message;
         VideoJobStatus.Text = message;
         VideoJobStatus.Visibility = Visibility.Visible;
         UpdateVideoWorkspaceChrome();
@@ -827,7 +844,12 @@ public sealed partial class VideoGenerationPanel : UserControl
             RefreshAudioSources();
             RememberShotSources();
         }
-        if (!resuming)
+        // A manually selected frame mode cannot be submitted without its
+        // required pictures. Do not wait for analysis of the other picture.
+        // Automatic routing can still choose a different mode. Keep the
+        // common validation below so parameter errors retain priority.
+        if (!resuming && (_automaticMedia || !ReadMediaInputs().ValidateIssues(CurrentProfile.EffectiveMedia)
+            .Any(issue => issue.Target is VideoMediaValidationTarget.FirstFrame or VideoMediaValidationTarget.LastFrame)))
         {
             var sessionId = ActiveSession.Id;
             var input = AuthoredTags;
@@ -1882,6 +1904,17 @@ public sealed partial class VideoGenerationPanel : UserControl
         ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
     }
 
+    // Unlike ReleaseModelAsync, profile selection may never unload a reused
+    // listener. The manager also checks ComfyUI's remote queue while holding its
+    // ownership gate, so a local empty queue alone is not sufficient.
+    public async Task<bool> ReleaseOwnedModelForQuickSwitchAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsGenerating || HasPendingWork || _serviceManager is not { OwnsModel: true }) return false;
+        if (!await _serviceManager.TryStopOwnedIdleAsync(cancellationToken)) return false;
+        ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
+        return true;
+    }
+
     /// <summary>
     /// Stops the service for an explicit user close action. This deliberately
     /// differs from <see cref="ReleaseModelAsync"/>, which is GPU arbitration
@@ -2210,6 +2243,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoPresetText.Text = $"{settings.Width} × {settings.Height}";
         if (_clipSeconds <= 0) UpdatePreviewMetric(settings.DurationSeconds);
         VideoDurationSummaryText.Text = L($"{settings.DurationSeconds} 秒", $"{settings.DurationSeconds} sec");
+        UpdateParameterLabels();
         SyncDraftChoices();
         ScheduleShotPreview();
     }
@@ -2423,7 +2457,9 @@ public sealed partial class VideoGenerationPanel : UserControl
         if (!HasRunningJob || IsActiveSessionGenerating || IsActiveSessionQueued
             || (!string.IsNullOrWhiteSpace(VideoJobStatus.Text) && VideoJobStatus.Text != _idleStatus)
             || _idleStatus != UiLanguage.Pick("就绪", "Ready")) return;
-        _backgroundNotice = UiLanguage.Pick("另一窗口仍在生成。", "Another video is still generating.");
+        _backgroundNotice = _cancelOnReceipt
+            ? UiLanguage.Pick("上一项视频正在取消，新任务会排队。", "Cancelling the previous video. New tasks will queue.")
+            : UiLanguage.Pick("上一项视频仍在生成，新任务会排队。", "Another video is still generating. New tasks will queue.");
         ShowWorkspaceNotice(_backgroundNotice);
     }
 
@@ -3287,14 +3323,10 @@ public sealed partial class VideoGenerationPanel : UserControl
         VideoParameterLabel.Visibility = VideoJobParametersChevron.Visibility = width > (UiLanguage.IsEnglish ? 250 : 205) || header
             ? Visibility.Visible : Visibility.Collapsed;
         VideoParameterIcon.Visibility = Visibility.Visible;
-        var labelWidth = UiLanguage.IsEnglish ? 286 : 270;
-        var showDetails = wide && width >= labelWidth + (big ? 42 : 0);
-        VideoPresetText.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
-        VideoDurationSummaryText.Visibility = showDetails && width >= 298 + (big ? 50 : 0) ? Visibility.Visible : Visibility.Collapsed;
+        UpdateParameterLabels();
         VideoJobParametersToggle.HorizontalContentAlignment = HorizontalAlignment.Left;
         VideoJobParametersToggle.Padding = new Thickness(4,0,4,0);
         VideoJobParametersToggle.Width = wide ? Math.Max(84, width - 2) : double.NaN;
-        ToolTipService.SetToolTip(VideoJobParametersToggle, $"{VideoParameterLabel.Text}  {VideoPresetText.Text}  {VideoDurationSummaryText.Text}");
         bool showInlineTemplate = !header && width >= (UiLanguage.IsEnglish ? 300 : 250) + (big ? 55 : 0) + (inline ? 122 : 0);
         MoveToPanel(InsertVideoPromptTemplateButton, showInlineTemplate ? VideoInlineActions : VideoOverflowActions, 1);
         InsertVideoPromptTemplateButton.Visibility = !header && CanInsertPromptTemplate ? Visibility.Visible : Visibility.Collapsed;

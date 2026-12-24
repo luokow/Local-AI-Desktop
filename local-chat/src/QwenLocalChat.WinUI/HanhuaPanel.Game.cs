@@ -58,20 +58,9 @@ public sealed partial class HanhuaPanel
             : review ? UiLanguage.Pick("复核正文", "Review text") : UiLanguage.Pick("查看清单", "View report");
         HanhuaReviewButton.Content = title;
         AutomationProperties.SetName(HanhuaReviewButton, title);
-        // These are aliases for the existing review workflow, not a parallel or mock review state.
+        // Comparing a pair of images and editing the review album are separate actions.
         HanhuaCompareButton.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         HanhuaCompareButton.IsEnabled = image && HanhuaReviewButton.IsEnabled;
-        HanhuaInlineReviewButton.Visibility = HanhuaReviewButton.Visibility;
-        HanhuaInlineReviewButton.IsEnabled = HanhuaReviewButton.IsEnabled;
-        HanhuaInlineReviewButton.Content = title;
-        AutomationProperties.SetName(HanhuaInlineReviewButton, title);
-        if (HanhuaResultToolsButton is not null)
-        {
-            HanhuaResultToolsButton.Content = UiLanguage.Pick("结果操作", "Result actions");
-            HanhuaResultToolsButton.Visibility = hasOutput && displayed?.Kind == HanhuaKind.Game
-                ? Visibility.Visible : Visibility.Collapsed;
-            HanhuaResultToolsButton.IsEnabled = !busy && !_managingGame && !_reviewRendering && !playing;
-        }
         void SetItem(MenuFlyoutItem item, string label, bool visible, bool enabled = true)
         {
             item.Text = label;
@@ -94,33 +83,6 @@ public sealed partial class HanhuaPanel
         SetItem(HanhuaUnityCatchUpItem, UiLanguage.Pick("补翻译", "Fill missing text"), play && CatchUpTarget() != null, !playing);
         SetItem(HanhuaUnityTermsItem, UiLanguage.Pick("查看术语影响", "Check glossary changes"), trace);
         SetItem(HanhuaUnityRestoreItem, UiLanguage.Pick("撤回本次汉化", "Undo translation"), installed, !playing && !IsBusy);
-    }
-
-    private void HanhuaResultToolsButton_Click(object sender, RoutedEventArgs e)
-    {
-        var job = DisplayedJob();
-        if (job is not { Kind: HanhuaKind.Game, OutputPath.Length: > 0 } || !MatchesGameSelection(job)) return;
-        var menu = new MenuFlyout();
-        MenuFlyoutItem Add(string id, string text, RoutedEventHandler click, bool enabled = true)
-        {
-            var item = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
-            AutomationProperties.SetAutomationId(item, id);
-            if (enabled) item.Click += click;
-            menu.Items.Add(item);
-            return item;
-        }
-        Add("HanhuaResultToolsOpen", UiLanguage.Pick("启动或打开当前副本", "Launch or open this copy"), OpenOutputButton_Click,
-            OpenHanhuaOutputButton.IsEnabled);
-        if (HanhuaReviewButton.Visibility == Visibility.Visible)
-            Add("HanhuaResultToolsReview", HanhuaReviewButton.Content?.ToString() ?? UiLanguage.Pick("复核", "Review"), ReviewGame_Click,
-                HanhuaReviewButton.IsEnabled);
-        if (HanhuaUnityTermsItem.Visibility == Visibility.Visible)
-            Add("HanhuaResultToolsTerms", HanhuaUnityTermsItem.Text, async (_, _) => await ManageUnityAsync("--terms-impact"),
-                HanhuaUnityTermsItem.IsEnabled);
-        if (HanhuaUnityRestoreItem.Visibility == Visibility.Visible)
-            Add("HanhuaResultToolsRestore", HanhuaUnityRestoreItem.Text, async (_, _) => await ManageUnityAsync("--restore"),
-                HanhuaUnityRestoreItem.IsEnabled);
-        menu.ShowAt(HanhuaResultToolsButton);
     }
 
     private async Task<ContentDialogResult> GameDialogAsync(string title, string message,

@@ -121,3 +121,4 @@ public sealed partial class MainPage
         catch (InvalidOperationException ex) { SetNotice(ex.Message,WarningText); }
     }
 }
+

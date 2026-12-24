@@ -8,8 +8,11 @@ using Windows.System;
 
 namespace QwenLocalChat_WinUI;
 
+internal enum ActivityKind { Running, Queued, Attention, History }
+
 public sealed record class ActivityDrawerItem
 {
+    internal ActivityKind Kind { get; init; } = ActivityKind.History;
     public required string Workspace { get; init; }
     public required string SessionId { get; init; }
     public required string Title { get; init; }
@@ -85,26 +88,34 @@ public sealed partial class ActivityDrawer : UserControl
         DrawerTitle.Text = _view switch
         {
             ActivityDrawerView.Tasks => UiLanguage.Pick("任务中心", "Task center"),
-            ActivityDrawerView.Clips => UiLanguage.Pick("摘录夹", "Excerpt tray"),
+            ActivityDrawerView.Clips => ClipDrawerTitle(),
             _ => UiLanguage.Pick("搜索会话", "Search sessions")
         };
         DrawerHint.Text = _view switch
         {
-            ActivityDrawerView.Tasks => UiLanguage.Pick("查看进行中、排队和已结束的任务", "Only real running, queued, or saved-result tasks are shown"),
-            ActivityDrawerView.Clips => UiLanguage.Pick("仅本次打开有效，退出应用后清空。点选摘录可追加到当前草稿。", "Clips clear when the app closes. Select one to append it to this draft."),
+            ActivityDrawerView.Tasks => UiLanguage.Pick("进行中、排队中和需要处理的任务", "Running, queued and needs attention"),
+            ActivityDrawerView.Clips => UiLanguage.Pick("点选摘录可追加到草稿。退出应用后清空。", "Select a clip to append it to your draft. Clips clear when you exit."),
             _ => UiLanguage.Pick("查标题、正文、状态、提示词或文件路径", "Find titles, messages, status, prompts or file paths")
         };
-        SearchBox.PlaceholderText = UiLanguage.Pick("搜索标题、正文、提示或文件", "Search title, text, prompt, or file");
-        ClipsTitle.Text = UiLanguage.Pick("本对话摘录", "This chat's excerpts");
-        ClipsCountText.Text = _clips.Count == 0 ? string.Empty
-            : UiLanguage.IsEnglish ? $"{_clips.Count} saved" : $"已收集 " + _clips.Count + " 条";
-        ClipsCountText.Visibility = _clips.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        SearchBox.PlaceholderText = _view == ActivityDrawerView.Tasks
+            ? UiLanguage.Pick("筛选任务", "Filter tasks") : UiLanguage.Pick("输入关键词", "Type keywords");
         EmptyClipsLabel.Text = UiLanguage.Pick("尚未收进摘录。", "No excerpts collected yet.");
         ActivityEmptyLabel.Text = _view == ActivityDrawerView.Tasks
-            ? UiLanguage.Pick("暂无正在运行、排队或已有结果的任务。", "No running, queued, or saved-result tasks.")
-            : UiLanguage.Pick("没有匹配的会话。", "No matching sessions.");
+            ? EmptyTasksText
+            : UiLanguage.Pick("没有匹配项。", "No matching items.");
         ToolTipService.SetToolTip(CloseButton, UiLanguage.Pick("关闭", "Close"));
         ToolTipService.SetToolTip(ClipSelectionButton, UiLanguage.Pick("临时摘录，退出后清空", "Clip until you exit"));
+    }
+
+    private static string EmptyTasksText => UiLanguage.Pick(
+        "当前没有待处理的任务。已完成的项目可在各页历史中查看。",
+        "No pending tasks. Find completed work in each workspace’s history.");
+
+    private string ClipDrawerTitle()
+    {
+        var title = UiLanguage.Pick("本对话摘录", "Chat clips");
+        if (_clips.Count == 0) return title;
+        return UiLanguage.IsEnglish ? $"{title} · {_clips.Count}" : $"{title} · {_clips.Count} 条";
     }
 
     public void SetView(ActivityDrawerView view)
@@ -125,8 +136,8 @@ public sealed partial class ActivityDrawer : UserControl
     {
         if (_view == ActivityDrawerView.Tasks)
             ActivityEmptyLabel.Text = string.IsNullOrWhiteSpace(SearchBox.Text)
-                ? UiLanguage.Pick("暂无正在运行、排队或已有结果的任务。", "No running, queued, or saved-result tasks.")
-                : UiLanguage.Pick("没有匹配的任务，换个关键词或清空搜索。", "No matching tasks. Try another term or clear the search.");
+                ? EmptyTasksText
+                : UiLanguage.Pick("没有匹配的任务。", "No matching tasks.");
         var next = items.ToArray();
         if (_items.Count != 0 && next.Length == _items.Count &&
             next.Zip(_items).All(pair => pair.First.SessionId == pair.Second.SessionId && pair.First.Workspace == pair.Second.Workspace
@@ -142,9 +153,7 @@ public sealed partial class ActivityDrawer : UserControl
         _clips.Clear();
         foreach (var clip in clips) _clips.Add(clip);
         EmptyClipsLabel.Visibility = _clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClipsCountText.Text = _clips.Count == 0 ? string.Empty
-            : UiLanguage.IsEnglish ? $"{_clips.Count} saved" : $"已收集 {_clips.Count} 条";
-        ClipsCountText.Visibility = _clips.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_view == ActivityDrawerView.Clips) DrawerTitle.Text = ClipDrawerTitle();
     }
 
     public void SetSelectionAvailable(bool available)

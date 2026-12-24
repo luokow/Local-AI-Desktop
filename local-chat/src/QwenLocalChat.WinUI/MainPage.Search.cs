@@ -1,3 +1,7 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
 using QwenLocalChat.Core;
 
 namespace QwenLocalChat_WinUI;
@@ -11,11 +15,23 @@ public sealed partial class MainPage
     {
         // Keep the original title/status route. Full-text search augments it; it
         // must not make queued, failed, or ready work undiscoverable.
+        var firstMessageHits = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in AllActivityItems(tasksOnly: false))
         {
             if (!MatchesSearch(query, item.Title) && !MatchesSearch(query, item.Detail)) continue;
+            // A title taken from the first question and that question describe
+            // one hit. Keep the actual jump target and the session's status.
+            var index = -1;
+            if (item.Workspace == "chat" && MatchesSearch(query, item.Title)
+                && _sessions.Find(item.SessionId)?.Transcript.FirstOrDefault() is { } first
+                && TranscriptPresentationPolicy.CanEdit(first.Label) && MatchesSearch(query, first.Text)
+                && (item.Title == first.Text || item.Title == ConversationSession.ShortTitle(first.Text)))
+            {
+                firstMessageHits.Add(item.SessionId);
+                index = 0;
+            }
             yield return SearchItem(item.Workspace, item.SessionId, item.Title, item.Glyph, SearchUpdatedAt(item),
-                item.Detail, SearchChoiceSummary(item), -1, query);
+                item.Detail, SearchChoiceSummary(item), index, query);
         }
 
         if (_reading.Workspaces.ChatVisible)
@@ -35,7 +51,7 @@ public sealed partial class MainPage
                         && (SystemNoticePolicy.IsModelLifecycleNotice(turn.Text)
                             || SystemNoticePolicy.IsEmptySessionPlaceholder(turn.Label, turn.Text)))
                         continue;
-                    if (MatchesSearch(query, turn.Text))
+                    if ((visibleIndex != 0 || !firstMessageHits.Contains(session.Id)) && MatchesSearch(query, turn.Text))
                         yield return SearchItem("chat", session.Id, title, "\uE8BD", session.UpdatedAt,
                             TranscriptPresentationPolicy.IsAssistant(turn.Label) ? UiLanguage.Pick("AI 回复", "AI reply") : UiLanguage.Pick("你的消息", "Your message"),
                             turn.Text, visibleIndex, query);
@@ -58,7 +74,7 @@ public sealed partial class MainPage
                     (UiLanguage.Pick("任务提示", "Task note"), session.LastError));
                 if (match is { } found)
                     yield return SearchItem("video", session.Id, DisplayVideoTitle(session), "\uE714", session.UpdatedAt,
-                        $"{VideoActivityState(session, VideoPanel.IsRunning(session.Id), VideoPanel.IsQueued(session.Id))}  {found.Label}", found.Text, -1, query);
+                        $"{VideoActivityState(session, VideoPanel.IsRunning(session.Id), VideoPanel.IsQueued(session.Id)).Text}  {found.Label}", found.Text, -1, query);
             }
 
         if (_shared.Paths is not null && _shared.ModelProfiles is not null && _reading.Workspaces.HanhuaVisible)
@@ -84,7 +100,7 @@ public sealed partial class MainPage
                 var match = FirstSearchMatch(query, fields.ToArray());
                 if (match is { } found)
                     yield return SearchItem("hanhua", session.Id, DisplayHanhuaTitle(session), "\uE8C1", session.UpdatedAt,
-                        $"{TranslationActivityState(session, HanhuaPanel.IsRunning(session.Id), HanhuaPanel.IsQueued(session.Id))}  {found.Label}", found.Text, -1, query);
+                        $"{TranslationActivityState(session, HanhuaPanel.IsRunning(session.Id), HanhuaPanel.IsQueued(session.Id)).Text}  {found.Label}", found.Text, -1, query);
             }
     }
 
@@ -92,7 +108,15 @@ public sealed partial class MainPage
         DateTimeOffset updatedAt, string source, string? text, int transcriptIndex, string query, string? key = null)
     {
         var suffix = key ?? (transcriptIndex >= 0 ? transcriptIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) : "session");
-        var detail = $"{SearchPreview(text, query)}  {source}  {WorkspaceSearchLabel(workspace)}  {updatedAt.LocalDateTime:g}";
+        var preview = SearchPreview(text, query);
+        var kind = WorkspaceSearchLabel(workspace);
+        var context = workspace == "chat" && source == UiLanguage.Pick("对话记录", "Conversation")
+            ? kind : $"{source}  {kind}";
+        if (preview == title || text == title)
+        {
+            preview = transcriptIndex < 0 ? "" : UiLanguage.Pick($"第 {transcriptIndex + 1} 条", $"Message {transcriptIndex + 1}");
+        }
+        var detail = $"{preview}  {context}  {updatedAt.LocalDateTime:g}".TrimStart();
         return new ActivityDrawerItem
         {
             Workspace = workspace, SessionId = sessionId, Title = title, Detail = detail, Glyph = glyph,
@@ -173,7 +197,62 @@ public sealed partial class MainPage
     {
         if (item.Workspace != "chat" || item.TranscriptIndex < 0 || _sessions.Active.Id != item.SessionId) return;
         var target = item.TranscriptIndex < TranscriptItems.Count ? TranscriptItems[item.TranscriptIndex] : null;
-        if (target is not null) ScrollTranscriptToQuestion(target);
+        if (target is null) return;
+        var query = _activitySearch.Trim();
+        var revision = _transcriptRevision;
+        var request = ++_transcriptJumpHighlightRequestId;
+        ScrollTranscriptToQuestion(target);
+        // ScrollIntoView realizes a virtualized message, but only brings its
+        // leading edge into view. Locate the actual typeset word after layout.
+        void Reveal(int remaining)
+        {
+            if (_disposed || revision != _transcriptRevision || request != _transcriptJumpHighlightRequestId ||
+                _sessions.Active.Id != item.SessionId || _transcriptViewport is not { } viewport) return;
+            TranscriptList.UpdateLayout();
+            if (TranscriptList.ContainerFromItem(target) is FrameworkElement row &&
+                TranscriptList.IndexFromContainer(row) == item.TranscriptIndex &&
+                FindSearchLine(row, query, viewport) is { } line)
+            {
+                if (line.Top < 0 || line.Bottom > viewport.ViewportHeight)
+                    viewport.ChangeView(null, Math.Clamp(viewport.VerticalOffset + line.Top -
+                        viewport.ViewportHeight / 3, 0, viewport.ScrollableHeight), null, true);
+                return;
+            }
+            if (remaining > 0)
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Reveal(remaining - 1));
+        }
+        if (query.Length != 0)
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Reveal(2));
+    }
+
+    private static Windows.Foundation.Rect? FindSearchLine(DependencyObject node, string query, ScrollViewer viewport)
+    {
+        if (node is UIElement { Visibility: Visibility.Collapsed }) return null;
+        if (node is RichTextBlock text && text.ActualHeight > 0)
+        {
+            foreach (var paragraph in text.Blocks.OfType<Paragraph>())
+            foreach (var run in TextRuns(paragraph.Inlines))
+            {
+                var index = run.Text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
+                if (index < 0) continue;
+                var pointer = run.ContentStart.GetPositionAtOffset(index, LogicalDirection.Forward);
+                if (pointer is null) continue;
+                var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
+                if (!rect.IsEmpty && rect.Height > 0)
+                    return text.TransformToVisual(viewport).TransformBounds(rect);
+            }
+        }
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindSearchLine(VisualTreeHelper.GetChild(node, i), query, viewport) is { } line) return line;
+        return null;
+
+        static IEnumerable<Run> TextRuns(InlineCollection inlines)
+        {
+            foreach (var inline in inlines)
+                if (inline is Run run) yield return run;
+                else if (inline is Span span)
+                    foreach (var child in TextRuns(span.Inlines)) yield return child;
+        }
     }
 
     private DateTimeOffset SearchUpdatedAt(ActivityDrawerItem item) => item.Workspace switch
@@ -213,6 +292,7 @@ public sealed partial class MainPage
             SearchUpdatedAt, item => summaries.GetValueOrDefault($"{item.Workspace}\0{item.SessionId}"));
         return details.Count == 0 ? items : items.Select(item =>
             details.TryGetValue($"{item.Workspace}\0{item.SessionId}", out var detail)
+                && !item.Detail.Contains(detail, StringComparison.Ordinal) && item.Title != detail
                 ? item with { Detail = $"{item.Detail}  {ActivityDetailLabel(item.Workspace)}{detail}",
                     AutomationName = $"{item.AutomationName}  {ActivityDetailLabel(item.Workspace)}{detail}" }
                 : item).ToArray();

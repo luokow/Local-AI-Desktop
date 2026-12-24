@@ -39,7 +39,26 @@ public sealed record ReadingLayoutPreferences
     public int ChatReadingWidth { get; init; } = 1040;
     public bool WrapCode { get; init; } = true;
     public bool WideSettings { get; init; }
+    // A stable, comma-separated list keeps record equality meaningful while
+    // allowing old preference files to gain the new navigation order safely.
+    public string SettingsSectionOrder { get; init; } = DefaultSettingsSectionOrder;
     public WorkspacePreferences Workspaces { get; init; } = new();
+
+    public const string DefaultSettingsSectionOrder = "general,text,video,hanhua,reading,appearance,starter";
+
+    public static string NormalizeSettingsSectionOrder(string? value)
+    {
+        var known = DefaultSettingsSectionOrder.Split(',');
+        var selected = new List<string>();
+        foreach (var candidate in (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var key = candidate.ToLowerInvariant();
+            if (known.Contains(key, StringComparer.Ordinal) && !selected.Contains(key, StringComparer.Ordinal)) selected.Add(key);
+        }
+
+        selected.AddRange(known.Where(key => !selected.Contains(key, StringComparer.Ordinal)));
+        return string.Join(',', selected);
+    }
 
     public ReadingLayoutPreferences ResetWorkspace(string key) => key switch
     {
@@ -84,6 +103,7 @@ public sealed record ReadingLayoutPreferences
             LineSpacingPercent = Math.Clamp(LineSpacingPercent, 85, 135),
             ChatReadingWidth = ChatReadingWidth switch { 0 => 0, 720 => 720, _ => 1040 },
             NavigationDock = NormalizeNavigationDock(NavigationDock),
+            SettingsSectionOrder = NormalizeSettingsSectionOrder(SettingsSectionOrder),
             ManualInputRatio = sharedComposerRatio,
             VideoInputRatio = null,
             HanhuaInputRatio = null,

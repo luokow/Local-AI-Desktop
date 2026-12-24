@@ -54,8 +54,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
-                        <TextBlock x:Uid="ActivityDrawerDrawerTitle" x:Name="DrawerTitle" FontSize="20" FontWeight="SemiBold" Text="活动" Style="{StaticResource ComposerTitleTextStyle}" />
-                        <TextBlock x:Uid="ActivityDrawerDrawerHint" x:Name="DrawerHint" Text="搜索会话、查看任务或收进摘录" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Uid="ActivityDrawerDrawerTitle" x:Name="DrawerTitle" FontSize="20" FontWeight="SemiBold" Text="搜索会话" Style="{StaticResource ComposerTitleTextStyle}" />
+                        <TextBlock x:Uid="ActivityDrawerDrawerHint" x:Name="DrawerHint" Text="查标题、正文、状态、提示词或文件路径" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <Button x:Uid="ActivityDrawerCloseButton" x:Name="CloseButton" Grid.Column="1" Click="CloseButton_Click" Style="{StaticResource ToolbarButtonStyle}"
                             AutomationProperties.AutomationId="ActivityDrawerClose" AutomationProperties.Name="关闭活动抽屉" ToolTipService.ToolTip="关闭">
@@ -68,7 +68,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Uid="ActivityDrawerSearchBox" x:Name="SearchBox" TextChanged="SearchBox_TextChanged" KeyDown="SearchBox_KeyDown"
-                                    PlaceholderText="搜索会话" AutomationProperties.AutomationId="ActivityDrawerSearch" AutomationProperties.Name="搜索会话" />
+                                    PlaceholderText="输入关键词" AutomationProperties.AutomationId="ActivityDrawerSearch" AutomationProperties.Name="搜索会话和任务" />
                     <Button x:Uid="ActivityDrawerClipSelectionButton" x:Name="ClipSelectionButton" Grid.Column="1" Click="ClipSelectionButton_Click" Style="{StaticResource ToolbarButtonStyle}"
                             AutomationProperties.AutomationId="ActivityDrawerClipSelection" AutomationProperties.Name="临时摘录，退出后清空" ToolTipService.ToolTip="临时摘录，退出后清空">
                         <FontIcon Glyph="&#xE8A5;" />
@@ -109,19 +109,11 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-                <TextBlock x:Uid="ActivityDrawerActivityEmptyLabel" x:Name="ActivityEmptyLabel" Text="没有匹配的会话。" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Uid="ActivityDrawerActivityEmptyLabel" x:Name="ActivityEmptyLabel" Text="没有匹配项。" Style="{StaticResource ComposerHintTextStyle}" TextWrapping="Wrap" />
                 </Grid>
-                <Grid x:Name="ClipsContent" Grid.Row="2" RowSpacing="8" Visibility="Collapsed">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Uid="ActivityDrawerClipsTitle" x:Name="ClipsTitle" Text="本对话摘录" Style="{StaticResource ComposerTitleTextStyle}" />
-                            <TextBlock x:Name="ClipsCountText" Grid.Column="1" Style="{StaticResource ComposerHintTextStyle}" VerticalAlignment="Center" Visibility="Collapsed" />
-                        </Grid>
-                    </Border>
+                <Grid x:Name="ClipsContent" Grid.Row="2" Visibility="Collapsed">
                     <ListView x:Uid="ActivityDrawerClipList" x:Name="ClipList" IsItemClickEnabled="True" ItemClick="ClipList_ItemClick" SelectionMode="None"
-                              Grid.Row="1" AutomationProperties.AutomationId="ActivityDrawerClips" AutomationProperties.Name="本对话摘录">
+                              AutomationProperties.AutomationId="ActivityDrawerClips" AutomationProperties.Name="本对话摘录">
                         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/></Style></ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
@@ -139,7 +131,7 @@
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
-                    <TextBlock x:Uid="ActivityDrawerEmptyClipsLabel" x:Name="EmptyClipsLabel" Grid.Row="1" Text="尚未收进摘录。" Style="{StaticResource ComposerHintTextStyle}" />
+                    <TextBlock x:Uid="ActivityDrawerEmptyClipsLabel" x:Name="EmptyClipsLabel" Text="尚未收进摘录。" Style="{StaticResource ComposerHintTextStyle}" />
                 </Grid>
             </Grid>
         </Border>

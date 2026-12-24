@@ -86,11 +86,6 @@ public sealed partial class MainPage
         try
         {
             _readingStore?.Save(_reading);
-            foreach (var other in OtherEditors)
-            {
-                other._layoutSaveTimer.Stop();
-                if (other._reading != _reading) other.ApplyReadingLayout(_reading);
-            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -100,7 +95,7 @@ public sealed partial class MainPage
 
     // Use only the two resizable rows: the header and footer stay accessible at every window size.
     private double ChatLayoutBudget => Math.Max(0, WorkspaceLayoutHost.ActualHeight
-        - WorkspaceLayoutHost.RowDefinitions[0].ActualHeight - WorkspaceFooterRow.ActualHeight);
+        - WorkspaceLayoutHost.RowDefinitions[0].ActualHeight - WorkspaceFooterRow.ActualHeight - ModelFooterRow.ActualHeight);
 
     // All three cards fill this column at the narrow breakpoint. A collapsed
     // chat card can still report the previous width when another page resizes.
@@ -199,20 +194,43 @@ public sealed partial class MainPage
     private void UpdateChatComposerToolOverflow()
     {
         var width = ChatComposerHost.ActualWidth;
-        var modelThreshold = (UiLanguage.IsEnglish ? 645 : 568) + Math.Max(0, _reading.UiFontSize - 14) * 14;
-        var modelVisible = width >= modelThreshold;
-        ChatComposerTools.Spacing = width >= modelThreshold + 160 ? 6 : 2;
-        ComposerModelButton.Visibility = modelVisible ? Visibility.Visible : Visibility.Collapsed;
-        // On a wide composer card the model can use its spare space; at the
-        // compact threshold we keep the action controls protected.
-        ComposerModelName.MaxWidth = modelVisible
-            ? Math.Clamp(width - (UiLanguage.IsEnglish ? 600 : 570) - Math.Max(0, _reading.UiFontSize - 14) * 14, 112, 280)
-            : 112;
+        ChatComposerTools.Spacing = width >= 790 ? 6 : 2;
         WorkspaceLayoutMetrics.ArrangeComposerActions(width, ChatComposerGrid, ChatComposerTools, ChatSubmitActions);
         var compactTools = width > 0 && width < 495;
         ChatAttachLabel.Visibility = ChatExpandLabel.Visibility = Visibility.Collapsed;
         ChatInstructionLabel.Visibility = compactTools ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private static string ModelPickerHelp => UiLanguage.Pick("左键打开设置，右键切换或管理模型", "Click for settings, right-click to switch or manage models");
+
+    private void ArrangeModelTools(bool chat, bool studioHome, double columnWidth)
+    {
+        var width = Math.Min(WorkspaceLayoutHost.ActualWidth, chat || studioHome ? columnWidth : double.PositiveInfinity);
+        var extra = Math.Max(0, _reading.UiFontSize - 14);
+        // Reserve the attachment, instruction, info and send controls before
+        // allocating space for a profile name of arbitrary length.
+        var free = width - (UiLanguage.IsEnglish ? 450 : 400) - 10 * extra;
+        bool fits = free >= 273 + 6 * extra;
+        bool inline = chat && fits;
+        var slot = inline ? ChatModelSlot : WorkspaceModelFooter;
+        if (WorkspaceModelsHost.Parent is Grid old && old != slot)
+        {
+            old.Children.Remove(WorkspaceModelsHost);
+            slot.Children.Add(WorkspaceModelsHost);
+        }
+        ChatModelSlot.Visibility = inline ? Visibility.Visible : Visibility.Collapsed;
+        // On the compact landing pages the same space below recents keeps
+        // the art and editor stationary, even on pages without a local action.
+        WorkspaceModelsHost.Visibility = studioHome ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceModelFooter.Visibility = inline || (studioHome && fits) ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceModelFooter.MaxWidth = chat ? columnWidth : double.PositiveInfinity;
+        var budget = Math.Max(1, inline ? free : width);
+        WorkspaceModelsHost.MaxWidth = budget;
+        RefreshModelSignal();
+    }
+
+    private static string CloudModelHelp => UiLanguage.Pick("开始任务时连接云端，无需启动本机模型。点击打开汉化设置。",
+        "Connects to the cloud when the task starts. No local model needed. Click for localization settings.");
 
     private void ResizeSharedComposer(double delta)
     {

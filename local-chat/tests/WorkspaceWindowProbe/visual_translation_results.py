@@ -53,11 +53,17 @@ def exercise_image(client, root, out):
         client.click("HanhuaResultPreviewButton")
         button = "ReviewBubble_" + target["id"]
         wait_until(client, lambda: button in client.req("interactive-rects")["bounds"], seconds=15)
-        bounds = client.req("interactive-rects")["bounds"]
+        frame = client.req("interactive-rects")
+        bounds = frame["bounds"]
         upper, lower = bounds["ReviewBubble_" + first["id"]], bounds[button]
         assert {key for key in bounds if key.startswith("ReviewBubble_")} == {"ReviewBubble_" + first["id"], button}
         # Both text boxes are on the same vertical line in the translated half.
-        assert upper["x"] == lower["x"] > 480 and lower["w"] > 0 and lower["h"] > 0, (upper, lower)
+        # The requested window width includes the non-client frame. Coordinates
+        # here are in DIPs relative to the actual XAML content area.
+        assert upper["x"] == lower["x"] and all(
+            frame["width"] / 2 < r["x"] < r["x"] + r["w"] <= frame["width"]
+            and 0 <= r["y"] < r["y"] + r["h"] <= frame["height"]
+            for r in (upper, lower)), (frame["width"], upper, lower)
         assert upper["y"] + upper["h"] < lower["y"], (upper, lower)
         client.req("capture-dialog")
         shutil.copyfile(client.dir / "frame.png", out / "compare-images.png")
@@ -78,7 +84,7 @@ def exercise_image(client, root, out):
         shutil.copyfile(client.dir / f"review-{review.window_id}.png", out / "native-image-review.png")
         review.close()
         assert sample.state.review_path.read_bytes() == before
-        return {**actual, "bubbleBounds": [upper, lower], "reviewUnchanged": True}
+        return {**actual, "contentWidth": frame["width"], "bubbleBounds": [upper, lower], "reviewUnchanged": True}
     except Exception:
         try:
             client.req("capture-dialog")
@@ -96,22 +102,21 @@ def exercise_game(client, root, out):
     wait_for_workspace(client)
     client.resize(960, 740)
     client.click("HanhuaModeItem")
-    client.click("HanhuaMoreButton")
-    client.click("HanhuaMoreGlossaryItem")
+    client.open_hanhua_glossary()
     client.set_value("HanhuaGlossaryText", "ミルノア = 米露诺娅")
     client.click("HanhuaGlossaryClose")
-    client.click("HanhuaResultToolsButton")
-    wait_until(client, lambda: client.info("HanhuaResultToolsTerms")["enabled"])
-    client.click("HanhuaResultToolsTerms")
+    client.click("HanhuaMoreButton")
+    wait_until(client, lambda: client.info("HanhuaUnityTermsItem")["enabled"])
+    client.click("HanhuaUnityTermsItem")
     pack = root / "tool pack"
     wait_until(client, (pack / "terms-impact.json").is_file)
     args, terms = run.get(pack / "terms-impact.json")
     assert args == ["--terms-impact", str(root / "Demo")] and terms == "ミルノア = 米露诺娅", (args, terms)
     wait_until(client, lambda: "CloseButton" in client.req("interactive-rects")["bounds"])
     client.click("CloseButton")
-    client.click("HanhuaResultToolsButton")
-    wait_until(client, lambda: client.info("HanhuaResultToolsRestore")["enabled"])
-    client.click("HanhuaResultToolsRestore")
+    client.click("HanhuaMoreButton")
+    wait_until(client, lambda: client.info("HanhuaUnityRestoreItem")["enabled"])
+    client.click("HanhuaUnityRestoreItem")
     client.req("dialog-choice", "cancel")
     assert not (pack / "restore.json").exists()
     return dict(termsForCurrentCopy=True, restoreCancelled=True)

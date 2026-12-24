@@ -10,6 +10,7 @@ import time
 
 import run
 from footer_actions import open_settings, wait_until
+from operations import wait_for_workspace
 
 
 READING = {
@@ -68,21 +69,37 @@ def _wait_layout(root: Path, predicate, label: str) -> dict:
 
 
 def _assert_workspace_unchanged(layout: dict, expected: dict):
-    if layout.get("Workspaces") != expected:
+    # Legacy files lack Navigation. On the first write only the built-in
+    # order may appear. Never drop an existing alias/order from comparison.
+    persisted = {"Navigation": {"Order": "chat,video,hanhua"}, **expected}
+    if layout.get("Workspaces") != persisted:
         raise AssertionError(
-            f"Reading reset changed General-owned workspace preferences: {layout.get('Workspaces')}")
+            f"Reading edit/reset changed workspace preferences: expected {persisted}, got {layout.get('Workspaces')}")
 
 
 def verify(client, root: Path):
     """Exercise shared height, selected-page, and whole-layout restores."""
+    result = _verify_resets(client, root, READING["Workspaces"])
+    custom = {**READING["Workspaces"], "Navigation": {
+        "Chat": "写作", "Video": "片场", "Order": "video,hanhua,chat"}}
+    client.stop()
+    client.start(configure=lambda directory: run.put(
+        _layout_path(directory), {**READING, "Workspaces": custom}))
+    wait_for_workspace(client)
+    client.resize(960, 740)
+    result["customNavigation"] = _verify_resets(client, root, custom)
+    return result
+
+
+def _verify_resets(client, root, expected):
     open_settings(client, "ReadingSettingsSectionItem", "ReadingBodyFontSizeSetting")
     initial = _read_layout(root)
     workspace_preferences = initial.get("Workspaces")
     if (initial.get("ManualInputRatio"), initial.get("ChatReadingWidth"),
             initial.get("WideSettings")) != (.48, 0, False):
         raise AssertionError(f"Reading scope fixture did not load as expected: {initial}")
-    if not isinstance(workspace_preferences, dict):
-        raise AssertionError(f"Reading layout did not preserve a workspace preference object: {initial}")
+    if workspace_preferences != expected:
+        _assert_workspace_unchanged(initial, expected)
 
     # These are deliberate normal-entry mutations.  The initial fixture is
     # non-default, then the panel writes each changed value to its own store.
@@ -160,6 +177,7 @@ def verify(client, root: Path):
         raise AssertionError(f"Whole Reading reset did not restore page-local defaults: {all_defaults}")
 
     return {
+        "navigation": all_defaults["Workspaces"]["Navigation"],
         "sharedHeightResetOnlyClearsManualRatio": True,
         "settingsResetIsScoped": True,
         "chatResetIsScoped": True,

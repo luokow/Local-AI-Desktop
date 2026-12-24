@@ -65,6 +65,7 @@ public sealed partial class HanhuaPanel : UserControl
     public HanhuaPanel()
     {
         InitializeComponent();
+        HanhuaComposerMoreButton.Flyout = HanhuaMoreButton.Flyout;
         HanhuaComposerHost.SizeChanged += (_, e) =>
         {
             ArrangeHanhuaActions(e.NewSize.Width);
@@ -125,7 +126,21 @@ public sealed partial class HanhuaPanel : UserControl
 
     private string? _backgroundNotice;
 
-    public void ShowWorkspaceNotice(string message)
+    private (string Session, string Text)? _modelError;
+
+    internal void ClearModelError()
+    {
+        if (_modelError is not { } error) return;
+        _modelError = null;
+        if (!_sessionStatus.TryGetValue(error.Session, out var text) || text != error.Text) return;
+        _sessionStatus.Remove(error.Session);
+        if (_sessions.Active.Id == error.Session && !ViewingRunning && DisplayedJob() is null && HanhuaStatusBox.Text == text)
+            SetIdleStatus(_idleStatus);
+    }
+
+    public void ShowWorkspaceNotice(string message) => ShowWorkspaceNotice(message, modelError: false);
+
+    internal void ShowWorkspaceNotice(string message, bool modelError)
     {
         if (string.IsNullOrWhiteSpace(message) || _sessions.Sessions.Count == 0) return;
 
@@ -134,6 +149,7 @@ public sealed partial class HanhuaPanel : UserControl
         if (ViewingRunning || DisplayedJob() is not null) return;
 
         var text = OneLine(message);
+        if (modelError) _modelError = (_sessions.Active.Id, text);
         _sessionStatus[_sessions.Active.Id] = text;
         SetIdleStatus(text);
     }
@@ -210,8 +226,9 @@ public sealed partial class HanhuaPanel : UserControl
         // The selected folder, both segmented controls and the glossary button
         // already carry their names. In a short stack reserve the first source row.
         HanhuaInspectorHeader.Visibility = HanhuaInspectorChoices.Visibility = HanhuaInspectorAdvancedChoices.Visibility = tall ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTaskMenuLayout();
         HanhuaFolderCaption.Visibility = tall && labels ? Visibility.Visible : Visibility.Collapsed;
-        InspectorKindLabel.Visibility = InspectorEngineLabel.Visibility = InspectorGlossaryLabel.Visibility =
+        InspectorKindLabel.Visibility = InspectorEngineLabel.Visibility =
             labels ? Visibility.Visible : Visibility.Collapsed;
         HanhuaReviewSurface.Padding = stacked || shortJob ? new Thickness(12, 8, 12, 8) : new Thickness(20, 18, 20, 20);
         JobLogHeader.Margin = new Thickness(0, 0, 0, stacked || shortJob || _compactDensity ? 4 : 16);
@@ -224,7 +241,6 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaComposerHost.Padding = shortJob || stacked ? new Thickness(12,9,12,10) : spacious ? new Thickness(20,18,20,18) : tall ? new Thickness(18) : WorkspaceLayoutMetrics.ComposerPadding(_compactDensity);
         HanhuaComposerHost.Margin = stacked ? new Thickness(0,12,0,0) : new Thickness(0);
         RefreshSegmentedSelectors();
-        HanhuaComposerHost.MinHeight = inspector ? 170 : 0;
     }
 
     private void ResizeInputArea(double delta)
@@ -315,14 +331,13 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (HanhuaGameSegment is null) return;
         var image = SelectedKind == HanhuaKind.Image;
-        HanhuaGameSegment.Content = UiLanguage.Pick("游戏文本", "Game text");
-        HanhuaImageSegment.Content = UiLanguage.Pick("漫画图片", "Manga images");
+        HanhuaGameSegment.Content = UiLanguage.Pick("游戏汉化", "Game translation");
+        HanhuaImageSegment.Content = UiLanguage.Pick("图片汉化", "Image translation");
         HanhuaLocalSegment.Content = UiLanguage.Pick("本机", "Local");
         HanhuaCloudSegment.Content = UiLanguage.Pick("云端", "Cloud");
         InspectorTitle.Text = UiLanguage.Pick("汉化设置", "Translation settings");
         InspectorEngineLabel.Text = UiLanguage.Pick("翻译引擎", "Engine");
         InspectorKindLabel.Text = UiLanguage.Pick("汉化类型", "Content type");
-        InspectorGlossaryLabel.Text = UiLanguage.Pick("术语表", "Glossary");
         HanhuaFolderCaption.Text = image ? UiLanguage.Pick("图片或目录", "Images or folder") : UiLanguage.Pick("原文目录", "Source folder");
         HanhuaGlossaryQuickButton.Content = UiLanguage.Pick("编辑本任务术语表", "Edit task glossary");
         HanhuaGameSegment.IsEnabled = HanhuaImageSegment.IsEnabled = KindBox.IsEnabled;
@@ -419,16 +434,15 @@ public sealed partial class HanhuaPanel : UserControl
             ? Visibility.Collapsed : Visibility.Visible;
         if (confirming || WideHanhuaLayout.IsActive || StackedInspector || _sharedComposerHeight is null)
         {
-            HanhuaComposerHost.ClearValue(FrameworkElement.HeightProperty);
+            HanhuaComposerHost.MinHeight = WideHanhuaLayout.IsActive ? 170 : 0;
             HanhuaComposerRow.Height = GridLength.Auto;
             return;
         }
 
-        // Row heights include the surface margin; setting the card itself keeps its
-        // visible outer height aligned with Chat and Video. The row remains Auto so
-        // the landing tail and command strip retain their normal flow.
+        // Keep the shared size unless the source and actions need more space.
+        // The Auto row measures the localized controls at their current width.
         HanhuaComposerRow.Height = GridLength.Auto;
-        HanhuaComposerHost.Height = _sharedComposerHeight.Value;
+        HanhuaComposerHost.MinHeight = _sharedComposerHeight.Value;
     }
 
     private void ArrangeDuplicateConfirmActions(double cardWidth)
@@ -483,15 +497,29 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaTaskProgressSurface.Visibility = !sourceReady && (!landing || !IsIdleStatusText(HanhuaStatusBox.Text))
             ? Visibility.Visible
             : Visibility.Collapsed;
-        // New tasks expose all useful controls inside the settings card.  The
-        // legacy command strip only contains result actions at this point and
-        // otherwise sits on top of the primary action.
-        HanhuaCommandSurface.Visibility = (landing || sourceReady) && (WideHanhuaLayout.IsActive || StackedInspector) ? Visibility.Collapsed : Visibility.Visible;
+        // A source may already have a recoverable translation even before this task runs.
+        bool showCommands = !landing && !sourceReady || CatchUpHanhuaButton.Visibility == Visibility.Visible;
+        HanhuaCommandSurface.Visibility = showCommands ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTaskMenuLayout();
         HanhuaLayoutRoot.RowDefinitions[4].Height = new GridLength(
             HanhuaCommandSurface.Visibility == Visibility.Collapsed ? 0 : WorkspaceLayoutMetrics.CommandAreaHeight);
         JobLogTitle.Text = landing || sourceReady ? UiLanguage.Pick("原译文校对", "Review translation") : UiLanguage.Pick("译文日志", "Translation log");
         JobLogHeader.Visibility = !WideHanhuaLayout.IsActive && !StackedInspector && (landing || sourceReady) ? Visibility.Collapsed : Visibility.Visible;
         HanhuaResultHeaderActions.Visibility = landing || sourceReady ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void UpdateTaskMenuLayout()
+    {
+        // Use one menu, anchored in the card only when the command strip isn't present.
+        // The source can provide extra tools, e.g. checking a Unity installation.
+        bool inline = HanhuaCommandSurface.Visibility != Visibility.Visible;
+        bool directGlossary = HanhuaInspectorAdvancedChoices.Visibility == Visibility.Visible;
+        HanhuaMoreGlossaryItem.Visibility = directGlossary ? Visibility.Collapsed : Visibility.Visible;
+        bool onlyGuidance = directGlossary && HanhuaMoreButton.Flyout is MenuFlyout menu
+            && !menu.Items.Any(item => item.Visibility == Visibility.Visible && item != HanhuaMoreInfoItem);
+        HanhuaComposerMoreButton.Visibility = inline && !onlyGuidance ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaComposerInfoButton.Visibility = inline && onlyGuidance ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaSubmitActions.ColumnSpacing = inline ? 10 : 0;
     }
 
     private void UpdateLandingTail()
@@ -782,11 +810,8 @@ public sealed partial class HanhuaPanel : UserControl
 
     private void RestoreRecoveredJobState(string sessionId, HanhuaJob job, string status)
     {
-        _sessionLogs[sessionId] = [status];
         _sessionStatus[sessionId] = status;
         if (_sessions.Active.Id != sessionId || DisplayedJob()?.Id != job.Id) return;
-        _log.Clear();
-        _log.Add(status);
         RenderJobLog(resetScroll: true);
         SetIdleStatus(status);
     }
@@ -826,8 +851,7 @@ public sealed partial class HanhuaPanel : UserControl
             DismissGlossary();
             return;
         }
-        _glossaryReturn = ReferenceEquals(sender, HanhuaMoreGlossaryItem) ? HanhuaMoreButton
-            : ReferenceEquals(sender, HanhuaGlossaryQuickButton) ? HanhuaGlossaryQuickButton : HanhuaComposerMoreButton;
+        _glossaryReturn = ReferenceEquals(sender, HanhuaGlossaryQuickButton) ? HanhuaGlossaryQuickButton : TaskMenuAnchor;
         GlossaryBackdrop.Visibility = HanhuaGlossaryEditor.Visibility = Visibility.Visible;
         RefreshGlossaryEntries();
         // The native menu restores focus to its anchor when it closes.
@@ -856,29 +880,17 @@ public sealed partial class HanhuaPanel : UserControl
         GlossaryBackdrop.Visibility = HanhuaGlossaryEditor.Visibility = Visibility.Collapsed;
         if (_glossaryReturn?.Focus(FocusState.Programmatic) != true
             && !HanhuaGlossaryQuickButton.Focus(FocusState.Programmatic))
-            HanhuaComposerMoreButton.Focus(FocusState.Programmatic);
+            TaskMenuAnchor.Focus(FocusState.Programmatic);
         _glossaryReturn = null;
     }
+
+    private Button TaskMenuAnchor => HanhuaCommandSurface.Visibility == Visibility.Visible
+        ? HanhuaMoreButton : HanhuaComposerMoreButton;
 
     private void ShowHanhuaComposerInfoFromMore_Click(object sender, RoutedEventArgs e)
     {
         if (HanhuaComposerInfoButton.Flyout is Flyout flyout)
-            flyout.ShowAt(HanhuaComposerMoreButton);
-    }
-
-    private void FocusHanhuaTaskOptions_Click(object sender, RoutedEventArgs e)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!KindBox.IsEnabled) return;
-            if (HanhuaInspectorChoices.Visibility == Visibility.Visible)
-            {
-                HanhuaGameSegment.Focus(FocusState.Programmatic);
-                return;
-            }
-            KindBox.Focus(FocusState.Programmatic);
-            KindBox.IsDropDownOpen = true;
-        });
+            flyout.ShowAt(TaskMenuAnchor);
     }
 
     private void FocusHanhuaJobLog_Click(object sender, RoutedEventArgs e)
@@ -2207,7 +2219,8 @@ public sealed partial class HanhuaPanel : UserControl
         var scanning = busy && _job?.GameReady == true;
         var queued = IsActiveSessionQueued();
         RefreshQueueNotice(updateStatus: false);
-        CancelHanhuaButton.Visibility = (busy && !scanning) || queued ? Visibility.Visible : Visibility.Collapsed;
+        // During a run the primary button already cancels. A queued draft needs both update and cancel.
+        CancelHanhuaButton.Visibility = queued ? Visibility.Visible : Visibility.Collapsed;
         var primaryAction = busy
             ? scanning ? UiLanguage.Pick("停止扫描", "Stop scan") : UiLanguage.Pick("取消", "Cancel")
             : queued
@@ -2269,22 +2282,19 @@ public sealed partial class HanhuaPanel : UserControl
             }
         }
         if (playing && !busy) ComposerStartButton.IsEnabled = false;
-        HanhuaMoreResultItem.Text = displayed?.Kind == HanhuaKind.Game
-            ? UiLanguage.Pick("打开结果目录", "Open result folder") : UiLanguage.Pick("打开已有结果", "Open existing result");
         if (CatchUpHanhuaButton is not null)
             CatchUpHanhuaButton.Visibility = !busy && !play && CatchUpTarget() is not null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         HanhuaMoreGlossaryItem.IsEnabled = !busy;
         HanhuaGlossaryBox.IsReadOnly = busy;
-        HanhuaMoreOptionsItem.IsEnabled = !busy;
-        HanhuaMoreResultItem.IsEnabled = canOpenOutput;
-        HanhuaMoreResultItem.Visibility = canOpenOutput ? Visibility.Visible : Visibility.Collapsed;
+        // Opening the folder is a separate action only when the primary command launches a game.
+        HanhuaMoreResultItem.Visibility = canOpenOutput && (play || copy is not null) ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSaveImageButton.Content = UiLanguage.Pick("另存译图", "Save image as");
         HanhuaSaveImageButton.Visibility = canOpenOutput && !busy && displayed is { Kind: HanhuaKind.Image, Status: HanhuaJobStatus.Succeeded }
             && SelectedKind == HanhuaKind.Image && HanhuaCatchUp.SameSource(displayed.SourcePath, SourcePath)
             && HanhuaImageFiles.IsSingleImage(SourcePath) ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaMoreLogItem.IsEnabled = _log.Count > 0;
+        HanhuaMoreLogItem.Visibility = _log.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateGameActions(matches && TranslationResults.Exists(displayed?.OutputPath) ? displayed : null, busy, play);
         RefreshLandingChrome();
     }
