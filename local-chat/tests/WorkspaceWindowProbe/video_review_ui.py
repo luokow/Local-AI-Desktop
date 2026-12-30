@@ -39,8 +39,7 @@ def exercise(args):
             doc=run.get(store)
             return next(s for s in doc['sessions'] if s['id']==doc['activeId'])
         def review(label):
-            wait_until(c,lambda:'ReviewVideoButton' in c.req('rects')['bounds'],seconds=10)
-            c.click('ReviewVideoButton')
+            c.click_clip_action('ReviewVideoButton', seconds=10)
             wait_until(c,lambda:c.req('video-review')['open'],seconds=20)
             point=c.req('video-review')
             point['summary']=state(c,'VideoReviewSummary')
@@ -55,12 +54,13 @@ def exercise(args):
             c.resize(820 if args.english else 1180,760 if args.english else 880)
             if 'VideoPromptInput' not in c.req('rects')['bounds']:c.click('VideoModeItem')
             report['open']=play(c)
+            c.edit_video_draft()
             s=current()
             draft=state(c,'VideoPromptInput')
             c.shot(args.out/'toolbar.png')
             one,two=s['versions']
             assert s['selectedVersionId']==one['id']
-            report['clipDetail']=state(c,'VideoResultDetailText')
+            report['clipDetail']=c.clip_metadata()[1]
             assert '4 ' in report['clipDetail'],report['clipDetail']
             damaged=review('damaged')
             names=[x['name'].lower() for x in damaged['points']]
@@ -77,7 +77,8 @@ def exercise(args):
             c.select('VideoVersionPicker',two['id'])
             wait_until(c,lambda:current()['selectedVersionId']==two['id'])
             report['second']=play(c)
-            report['secondDetail']=state(c,'VideoResultDetailText')
+            c.edit_video_draft()
+            report['secondDetail']=c.clip_metadata()[1]
             assert '5.167 ' in report['secondDetail'],report['secondDetail']
             second=review('people')
             assert '96 ' not in second['summary'] and second['summary']!=damaged['summary']

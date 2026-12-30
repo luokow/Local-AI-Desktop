@@ -175,28 +175,27 @@ public static partial class ChatReferenceSearch
         IEnumerable<ConversationSession> sessions)
     {
         if (string.IsNullOrWhiteSpace(text) || TextTask.IsMatch(text)) return [];
-        var direct=ParseAll(text);
+        var direct=ParseNamed(text,out var command);
         if (direct.Count==0 && !RecallCue.IsMatch(text) && !ReuseCue.IsMatch(text) && !WantsReuse(text)) return [];
         var names=Eligible(owner,sessions).ToArray();
         var unquoted=QuotedText.Replace(text,m=>
         {
             var inner=m.Value[1..^1];
             if (inner.Length is >1 and <=160 && !m.Value.StartsWith((char)96)
-                && !direct.Any(d=>d.Query==inner) && !ReuseCue.IsMatch(inner) && !RejectsSource(inner)
+                && !IsAssignedText(text,m.Index,m.Index+m.Length)
+                && !direct.Any(d=>d.Intent.Query.Equals(inner.Trim(),StringComparison.OrdinalIgnoreCase))
+                && !ReuseCue.IsMatch(inner) && !RejectsSource(inner)
                 && names.Any(s=>s.Title.Contains(inner,StringComparison.OrdinalIgnoreCase)))
                 return " "+inner+" ";
             return new string(' ',m.Length);
         });
         var found=new List<(int Index,ChatReferenceIntent Intent)>();
-        foreach(var intent in direct)
+        foreach(var (offset,intent) in direct)
         {
-            var offset=text.IndexOf(intent.Query,StringComparison.OrdinalIgnoreCase);
-            if (offset < 0) continue;
-            var begin = text.LastIndexOfAny(['，',',','。','！','？','；',';','\n'],offset) + 1;
-            var clause = Boundaries.Split(text[begin..], 3);
+            var begin = command.LastIndexOfAny(['，',',','。','.','！','？','!','?','；',';','\r','\n'],offset) + 1;
+            var clause = Boundaries.Split(command[begin..], 3);
             if (RejectsSource(clause[0]) || RejectsPrevious(clause.ElementAtOrDefault(1))) continue;
-            var action=clause[0].Replace(intent.Query," ",StringComparison.OrdinalIgnoreCase);
-            var purpose=RequestedUse(intent.Purpose,action,clause.ElementAtOrDefault(1)) ?? intent.Purpose;
+            var purpose=RequestedUse(intent.Purpose,clause[0],clause.ElementAtOrDefault(1)) ?? intent.Purpose;
             found.Add((offset,ResolveNamed(intent with { Purpose=purpose },names,Subjects(unquoted))));
         }
         var clauses=Boundaries.Split(unquoted);
@@ -388,12 +387,11 @@ public static partial class ChatReferenceSearch
         {
             result.Add((chat.Id,row));
             var question=chat.Transcript[row];
-            if (!TranscriptPresentationPolicy.CanEdit(question.Label) || !IsRequest(question.Text.Trim())
-                || row+1>=chat.Transcript.Count) continue;
-            var reply=chat.Transcript[row+1];
-            if (TranscriptPresentationPolicy.IsAssistant(reply.Label) &&
-                (question.TurnId is null || reply.TurnId is null || question.TurnId==reply.TurnId))
-                result.Add((chat.Id,row+1));
+            if (!TranscriptPresentationPolicy.CanEdit(question.Label) || !IsRequest(question.Text.Trim())) continue;
+            var next=Neighbor(chat.Transcript,row,1);
+            if (next>=0 && TranscriptPresentationPolicy.IsAssistant(chat.Transcript[next].Label)
+                && SameExchange(chat.Transcript,row,next))
+                result.Add((chat.Id,next));
         }
         return result;
     }

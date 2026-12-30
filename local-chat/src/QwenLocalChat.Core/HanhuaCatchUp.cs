@@ -17,12 +17,21 @@ public static class HanhuaCatchUp
         if (job.Kind == HanhuaKind.Game)
             return HanhuaCommand.LooksLikeUnity(job.SourcePath)
                 && HanhuaCommand.UnityHasDump(job.SourcePath);
-        if (job.Kind != HanhuaKind.Image)
-            return false;
-        if (string.IsNullOrWhiteSpace(job.WorkPath) || !Directory.Exists(job.WorkPath))
-            return false;
-        return File.Exists(Path.Combine(job.WorkPath, "translations.json"));
+        return job.Kind == HanhuaKind.Image && HasTranslations(job.WorkPath);
     }
+
+    private static bool HasTranslations(string? workPath) =>
+        !string.IsNullOrWhiteSpace(workPath) && Directory.Exists(workPath)
+        && File.Exists(Path.Combine(workPath, "translations.json"));
+
+    // Queue admission replaces the old receipt. When the target is no longer
+    // in the bounded job list, only reuse the submitted image's own workspace.
+    public static HanhuaJob? QueuedImageTarget(HanhuaQueuedStart submission, HanhuaJob? pending)
+        => submission is { CatchUp: true, Kind: HanhuaKind.Image, CatchUpJobId.Length: > 0 }
+            && pending is { Status: HanhuaJobStatus.Queued, Kind: HanhuaKind.Image }
+            && submission.Engine == pending.Engine && SameSource(submission.SourcePath, pending.SourcePath)
+            && HasTranslations(submission.CatchUpWorkPath)
+                ? pending with { Id = submission.CatchUpJobId, WorkPath = submission.CatchUpWorkPath } : null;
 
     public static HanhuaJob? UnityFromSource(string sourcePath)
     {
@@ -61,17 +70,26 @@ public static class HanhuaCatchUp
         HanhuaKind kind,
         string sourcePath,
         HanhuaJob? currentJob,
-        IEnumerable<HanhuaJob> jobs)
+        IEnumerable<HanhuaJob> jobs,
+        HanhuaQueuedStart? waiting = null)
     {
         ArgumentNullException.ThrowIfNull(jobs);
         if (string.IsNullOrWhiteSpace(sourcePath))
             return false;
         if (kind != HanhuaKind.Image)
             return false;
+        if (waiting?.IsImageCatchUpFor(kind, sourcePath) == true)
+            return true;
+        if (waiting is not null && waiting.ResumesImage(currentJob) && SameSource(waiting.SourcePath, sourcePath))
+            return false;
         if (currentJob is { CanResume: true, Kind: HanhuaKind.Image }
             && SameSource(currentJob.SourcePath, sourcePath))
             return false;
-        return Latest(jobs.Where(job => SameSource(job.SourcePath, sourcePath))) is not null;
+        var history = jobs as IReadOnlyList<HanhuaJob> ?? jobs.ToArray();
+        if (currentJob is { Kind: HanhuaKind.Image } && SameSource(currentJob.SourcePath, sourcePath)
+            && !history.Any(job => job.Id == currentJob.Id) && CanCatchUp(currentJob))
+            return true;
+        return Latest(history.Where(job => job.Kind == kind && SameSource(job.SourcePath, sourcePath))) is not null;
     }
 
     public static IReadOnlyList<string> ListImageFiles(string folder)

@@ -247,32 +247,24 @@ public static class ModelSettingsCards
     public static bool SameText(
         IReadOnlyDictionary<string, TextModelSettingsCard>? left,
         IReadOnlyDictionary<string, TextModelSettingsCard>? right)
-        => Same(NormalizeText(left), NormalizeText(right), static (card, other) => card == other);
+        => SameNormalized(NormalizeText(left), NormalizeText(right));
 
     public static bool SameVideo(
         IReadOnlyDictionary<string, VideoGenerationSettings>? left,
         IReadOnlyDictionary<string, VideoGenerationSettings>? right)
-        => Same(NormalizeVideo(left), NormalizeVideo(right), static (card, other) => card == other);
+        => SameNormalized(NormalizeVideo(left), NormalizeVideo(right));
 
     public static bool UnselectedChanged(LocalChatSettings left, LocalChatSettings right)
     {
-        if (!string.Equals(left.SelectedTextProfileId, right.SelectedTextProfileId, StringComparison.Ordinal)
-            && !SameText(left.TextModelCards, right.TextModelCards))
+        var textSwitched = left.SelectedTextProfileId != right.SelectedTextProfileId;
+        var videoSwitched = left.SelectedVideoProfileId != right.SelectedVideoProfileId;
+        if (textSwitched && !SameText(left.TextModelCards, right.TextModelCards)) return true;
+        if (videoSwitched && !SameVideo(left.VideoModelCards, right.VideoModelCards)) return true;
+        if (!textSwitched && !SameText(left.TextModelCards, right.TextModelCards)
+            && Card(left.TextModelCards, left.SelectedTextProfileId) == Card(right.TextModelCards, right.SelectedTextProfileId))
             return true;
-        if (!string.Equals(left.SelectedVideoProfileId, right.SelectedVideoProfileId, StringComparison.Ordinal)
-            && !SameVideo(left.VideoModelCards, right.VideoModelCards))
-            return true;
-        if (string.Equals(left.SelectedTextProfileId, right.SelectedTextProfileId, StringComparison.Ordinal)
-            && !SameText(left.TextModelCards, right.TextModelCards)
-            && Card<TextModelSettingsCard>(left.TextModelCards, left.SelectedTextProfileId)
-                == Card<TextModelSettingsCard>(right.TextModelCards, right.SelectedTextProfileId))
-            return true;
-        if (string.Equals(left.SelectedVideoProfileId, right.SelectedVideoProfileId, StringComparison.Ordinal)
-            && !SameVideo(left.VideoModelCards, right.VideoModelCards)
-            && Card<VideoGenerationSettings>(left.VideoModelCards, left.SelectedVideoProfileId)
-                == Card<VideoGenerationSettings>(right.VideoModelCards, right.SelectedVideoProfileId))
-            return true;
-        return false;
+        return !videoSwitched && !SameVideo(left.VideoModelCards, right.VideoModelCards)
+            && Card(left.VideoModelCards, left.SelectedVideoProfileId) == Card(right.VideoModelCards, right.SelectedVideoProfileId);
     }
 
     public static LocalChatSettings ApplySelected(LocalChatSettings settings)
@@ -297,18 +289,16 @@ public static class ModelSettingsCards
         return card;
     }
 
-    private static bool Same<T>(
-        IReadOnlyDictionary<string, T>? left,
-        IReadOnlyDictionary<string, T>? right,
-        Func<T, T, bool> equal)
+    // NormalizeText and NormalizeVideo represent an empty set of cards as null.
+    internal static bool SameNormalized<T>(
+        IReadOnlyDictionary<string, T>? left, IReadOnlyDictionary<string, T>? right)
+        where T : IEquatable<T>
     {
-        var leftEmpty = left is null || left.Count == 0;
-        var rightEmpty = right is null || right.Count == 0;
-        if (leftEmpty || rightEmpty) return leftEmpty && rightEmpty;
-        if (left!.Count != right!.Count) return false;
+        if (left is null || right is null) return left is null && right is null;
+        if (left.Count != right.Count) return false;
         foreach (var pair in left)
         {
-            if (!right.TryGetValue(pair.Key, out var other) || !equal(pair.Value, other))
+            if (!right.TryGetValue(pair.Key, out var other) || !pair.Value.Equals(other))
                 return false;
         }
         return true;

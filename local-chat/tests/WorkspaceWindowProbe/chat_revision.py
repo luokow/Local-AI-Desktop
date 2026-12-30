@@ -109,7 +109,12 @@ def selection(exe):
         return [session("A", ["给对方写一封短信", before], draftInput="已有草稿")]
     with fixture(exe, configure) as (c, root, doc, req):
         assert c.req("select-rich-range", "", chosen)["selected"] == chosen
-        c.click("ReviseAssistantMessage")
+        actions = c.req("rects")["bounds"]
+        assert "ReviseSelectedText" in actions, "The selection has no local edit action"
+        anchor = actions["ReviseSelectedText"]
+        view = actions["TranscriptList"]
+        assert view["y"] <= anchor["y"] and anchor["y"] + anchor["h"] <= view["y"] + view["h"], anchor
+        c.click("ReviseSelectedText")
         shown = flat(read(c, "ChatRevisionDraft", chosen))
         assert shown == chosen, shown
         c.set_value("ChatRevisionDraft", replacement)
@@ -132,6 +137,169 @@ def selection(exe):
         a = find(wait_json(doc, lambda d: not find(d).get("revisions")))
         assert pairs(a)[1][1] == before
         return dict(before=before, selected=chosen, preview=expected, undo=pairs(a)[1][1])
+
+
+def selection_context(exe):
+    """A visible selection must never splice another sentence or a hidden URL."""
+    before = ("第一处 **北门**，午后。第二处 北门，傍晚。\n\n"
+              "手写 星河\\! 故事。旁白 星河! 保留。\n\n"
+              "题头 **North**-Gate。\n\n[地图](https://example.org/North-Gate)\n\n"
+              "> 停船。放稳。\n\n│ 停船。\n\n---\n\n旁白 ──────────────── 结束。\n\n"
+              "- 停靠。\n\n• 停靠。保留\n\n只改这一句。")
+    after = before.removesuffix("只改这一句。") + "只改这一行。"
+    other = "乙的独立回复。"
+    files = {}
+
+    def configure(root):
+        for key in ("A", "B"):
+            note = root / (key + ".txt")
+            note.write_text(key, encoding="utf-8")
+            files[key] = [str(note)]
+        return [session("A", ["甲的问题", before], draftInput="甲未发", draftAttachmentPaths=files["A"]),
+                session("B", ["乙的问题", other], draftInput="乙未发", draftAttachmentPaths=files["B"])]
+
+    def check_saved(data, expected):
+        assert sorted(s["id"] for s in data["sessions"]) == ["A", "B"]
+        for key, question, answer, draft in (("A", "甲的问题", expected, "甲未发"),
+                                              ("B", "乙的问题", other, "乙未发")):
+            item = find(data, key)
+            assert pairs(item) == [("你", question), ("AI", answer)], item
+            assert [m["content"] for m in item["history"]] == [question, answer], item
+            assert item["draftInput"] == draft and item["draftAttachmentPaths"] == files[key], item
+
+    with fixture(exe, configure) as (c, root, doc, req):
+        spans = []
+
+        def select(paragraph, prefix, chosen):
+            c.req("scroll-transcript-top" if len(spans) < 3 else "scroll-transcript-bottom")
+            span = c.req("select-rich-context", paragraph, chosen)
+            assert span["selected"] == chosen and span["prefix"] == prefix, span
+            assert span["actualStart"] == span["requestedStart"] and span["actualEnd"] == span["requestedEnd"], span
+            spans.append(span)
+            c.click("ReviseSelectedText")
+            return flat(read(c, "ChatRevisionDraft", chosen))
+
+        wrong = []
+        for paragraph, prefix, chosen in (
+                ("第一处 北门，午后。第二处 北门，傍晚。", "第一处 ", "北门，"),
+                ("手写 星河! 故事。旁白 星河! 保留。", "手写 ", "星河!"),
+                ("题头 North-Gate。", "题头 ", "North-Gate"),
+                ("│ 停船。放稳。", "", "│ 停船。"),
+                ("────────────────", "", "────────────────"),
+                ("• 停靠。", "", "• 停靠。")):
+            shown = select(paragraph, prefix, chosen)
+            if shown != before:
+                wrong.append(dict(selection=spans[-1], editor=shown))
+            choose(c, "cancel")
+        check_saved(run.get(doc), before)
+        assert not wrong, ("Ambiguous selection must open the complete Markdown reply", wrong)
+
+        # Formatting elsewhere in this reply must not disable editing unambiguous plain text.
+        assert select("只改这一句。", "只改", "这一句") == "这一句"
+        c.set_value("ChatRevisionDraft", "这一行")
+        choose(c)
+        check_saved(wait_json(doc, lambda d: len(find(d).get("revisions", [])) == 1), after)
+        c.select("SessionPicker", "B")
+        assert read(c, "MessageInput", "乙未发") == "乙未发"
+        c.select("SessionPicker", "A")
+        assert read(c, "MessageInput", "甲未发") == "甲未发"
+        restart(c)
+        c.click("ReviseAssistantMessage")
+        assert flat(read(c, "ChatRevisionDraft", "这一行")) == after
+        choose(c, "secondary")
+        assert flat(read(c, "ChatRevisionBefore", "这一句")) == before
+        choose(c)
+        check_saved(wait_json(doc, lambda d: not find(d).get("revisions")), before)
+        assert not req.exists()
+        return dict(selections=spans, original=before, saved=after, undoAfterRestart=True, other=other)
+
+
+def selection_links(exe):
+    """Opening the full source for an ambiguous selection must not expand the edit."""
+    prompt = "列出会议和提醒。"
+    before = "周五评审会 09:30 在 312 室开始。\n周五评审会提醒 09:15，提前１５分钟。\n\n09:`30`"
+    manual = before.replace("09:30", "16:30")
+    linked = manual.replace("提醒 09:15", "提醒 16:15")
+    other = "乙稿仍在 09:30 开始。"
+    files = {}
+
+    def configure(root):
+        for key in ("A", "B"):
+            files[key] = root / (key + ".txt")
+            files[key].write_text(key, encoding="utf-8")
+        return [session(key, [prompt, reply], draftInput=key + "的手改稿", draftAttachmentPaths=[str(files[key])])
+                for key, reply in (("A", before), ("B", other))]
+
+    with fixture(exe, configure) as (c, root, doc, req):
+        def saved(expected, count):
+            data = wait_json(doc, lambda d: len(find(d).get("revisions", [])) == count)
+            for key, reply in (("A", expected), ("B", other)):
+                item = find(data, key)
+                assert pairs(item) == [("你", prompt), ("AI", reply)], item
+                assert [m["content"] for m in item["history"]] == [prompt, reply]
+                assert item["draftInput"] == key + "的手改稿" and item["draftAttachmentPaths"] == [str(files[key])]
+                assert files[key].read_text(encoding="utf-8") == key
+            assert not find(data, "B").get("revisions") and not req.exists()
+
+        # Only the first clock occupies one Run. The final clock spans prose and inline code.
+        assert c.req("select-rich-range", "", "09:30")["selected"] == "09:30"
+        c.click("ReviseSelectedText")
+        assert flat(read(c, "ChatRevisionDraft", "09:15")) == before
+        c.set_value("ChatRevisionDraft", manual)
+        choose(c)
+        saved(manual, 1)
+        c.select("SessionPicker", "B")
+        assert read(c, "MessageInput", "B的手改稿") == "B的手改稿"
+        c.select("SessionPicker", "A")
+        restart(c)
+        c.click("ReviseAssistantMessage")
+        assert flat(read(c, "ChatRevisionDraft", "16:30")) == manual
+        choose(c, "secondary")
+        assert flat(read(c, "ChatRevisionBefore", "09:30")) == before
+        choose(c)
+        saved(before, 0)
+
+        # The identical full-answer edit, started without a selection, still links the reminder.
+        c.click("ReviseAssistantMessage")
+        c.set_value("ChatRevisionDraft", manual)
+        read(c, "ChatAutoAdjustments", "16:15")
+        assert c.req("check", "ChatAutoLink")["isChecked"]
+        choose(c)
+        saved(linked, 1)
+        return dict(before=before, selected=manual, full=linked, undoAfterRestart=True, other=other)
+
+
+def selection_toolbar(exe):
+    chosen = "站台上只剩一把蓝伞。"
+    repeated = "末班车已经开走了。"
+    original = chosen + "\n\n" + "\n\n".join(f"第{i}段。{repeated}雨落在站台的玻璃棚上。" for i in range(2, 27))
+    with fixture(exe, lambda _: [session("A", ["续写", original], draftInput="别动底稿")]) as (c, root, doc, req):
+        checks = []
+        for width in (1130, 545):
+            c.resize(width, 765)
+            c.req("scroll-transcript-top")
+            span = c.req("select-rich-range", "", chosen)
+            assert span["selected"] == chosen
+            actions = c.req("rects")["bounds"]
+            view = actions["TranscriptList"]
+            assert actions["ReviseAssistantMessage"]["y"] > view["y"] + view["h"]
+            for name in ("ReviseSelectedText", "QuoteSelectedText", "ConfirmSelectedText",
+                         "AddSelectedTextToManuscript", "SendSelectedTextToVideo"):
+                b = actions[name]
+                assert b["y"] + b["h"] <= span["top"] or b["y"] >= span["bottom"], (width, name, b, span)
+                assert view["x"] <= b["x"] and b["x"] + b["w"] <= view["x"] + view["w"] + 1
+            c.click("ReviseSelectedText")
+            assert read(c, "ChatRevisionDraft", chosen) == chosen
+            choose(c, "cancel")
+            assert read(c, "MessageInput") == "别动底稿"
+            checks.append(dict(width=width, selection=span, edit=actions["ReviseSelectedText"]))
+        c.req("scroll-transcript-top")
+        c.req("select-rich-range", "", repeated)
+        c.click("ReviseSelectedText")
+        assert flat(read(c, "ChatRevisionDraft", chosen)) == original
+        choose(c, "cancel")
+        assert not req.exists() and find(run.get(doc))["history"][1]["content"] == original
+        return dict(positions=checks, repeated="full context", cancelled=True)
 
 
 def money(exe):
@@ -318,7 +486,9 @@ def advice(exe):
         return dict(status=status, selected=chosen, cancel=True, request=messages, schema=schema)
 
 
-CASES = {"edit": revision, "meeting": meeting, "selection": selection, "money": money, "project": project, "general": general, "advice": advice}
+CASES = {"edit": revision, "meeting": meeting, "selection": selection, "selection_context": selection_context,
+         "selection_toolbar": selection_toolbar, "selection_links": selection_links,
+         "money": money, "project": project, "general": general, "advice": advice}
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ public static class ConversationEdit
         string? LastFinishReason,
         LongFormPlan? LongFormPlan)
     {
+        internal string? EditedTurnId { get; init; }
         public ChatEditRetry? Retry { get; init; }
     }
 
@@ -33,6 +34,9 @@ public static class ConversationEdit
             session.LastFinishReason,
             session.LongFormPlan);
 
+    public static RegenerationRollback CaptureRollback(ConversationSession session, string? turnId, ChatTurnInput input)
+        => CaptureRollback(session) with { EditedTurnId = turnId, Retry = ChatEditRetry.Create(turnId, input) };
+
     public static void RestoreRollback(ConversationSession session, RegenerationRollback rollback)
     {
         session.History = rollback.History.ToList();
@@ -40,6 +44,9 @@ public static class ConversationEdit
         session.LastFinishReason = rollback.LastFinishReason;
         session.LongFormPlan = rollback.LongFormPlan;
         if (rollback.Retry is { } retry) session.RetryEdit = retry;
+        // A text-only attempt returns to the composer. Retire only this turn's earlier materials.
+        else if (session.RetryEdit is { } previous && previous.TurnId == rollback.EditedTurnId)
+            session.RetryEdit = null;
         session.UpdatedAt = DateTimeOffset.Now;
     }
 

@@ -18,6 +18,8 @@ public sealed record VideoFinish(
     public const string RecordedH3 = "minimax-h3-recording";
     [JsonIgnore] public bool HasVoice => AutoVoice || !string.IsNullOrWhiteSpace(Narration);
     [JsonIgnore] public bool HasText => AutoCaptions || !string.IsNullOrWhiteSpace(Captions);
+    internal bool VoiceFromCaptions => AutoVoice && HasText && string.IsNullOrWhiteSpace(Narration);
+    internal bool UpdatesCaptionVoice => HasText && (!HasVoice || VoiceFromCaptions);
     [JsonIgnore] public bool HasEffects => HasText || HasVoice || Upscale || FrameRate != null || Denoise || Silent
         || MusicPath != null || SourceGain != 1 || VoiceGain != 1 || MusicGain != .22;
 }
@@ -28,8 +30,8 @@ public static class VideoFinishParser
     private static Regex Pattern(string value) => new(value, Options, TimeSpan.FromMilliseconds(100));
     private static readonly Regex Parts = Pattern(@"(?:[^，,。；;！!?\n“「『""]|“[^”]*”|「[^」]*」|『[^』]*』|""[^""]*"")+");
     private static readonly Regex Prefix = Pattern(@"^(?:(?:请帮我|帮我|请|给|把|将|为|麻烦|这(?:一)?(?:版|条|段)(?:成片|片子|视频)?|当前(?:版本|成片|视频)|please\b|this (?:clip|version)\b)\s*)+");
-    private static readonly Regex Text = Pattern(@"^(?:并|再|同时|然后)?(?:自动|加上|加个|加入|添加|配上|加|带上|带|生成|烧录|add\s+|with\s+)?(?<kind>字幕|旁白|配音|解说|captions?|subtitles?|voice[ -]?over|narration)(?:内容)?(?:为|是|说)?\s*[：:]?\s*(?:[“「『""](?<text>.*)[”」』""])?$");
-    private static readonly Regex Both = Pattern(@"^(?:并|再|同时)?(?:自动|加上|加|配上|添加|生成|带)?(?:配音|旁白)(?:加|和|并加|并|与|及|并配|带|、)(?:同步)?字幕\s*[：:]?\s*(?:[“「『""](?<text>.*)[”」』""])?$");
+    private static readonly Regex Text = Pattern(@"^(?:并|再|同时|然后)?(?:自动|加上|加个|加入|添加|配上|加|带上|带|生成|烧录|add\s+|with\s+)?(?<kind>字幕|旁白|配音|解说|captions?|subtitles?|voice[ -]?over|narration)(?:内容)?(?:为|是|说)?\s*[：:]?\s*(?:[“「『""](?<text>(?s:.*))[”」』""])?$");
+    private static readonly Regex Both = Pattern(@"^(?:并|再|同时)?(?:自动|加上|加|配上|添加|生成|带)?(?:配音|旁白)(?:加|和|并加|并|与|及|并配|带|、)(?:同步)?字幕\s*[：:]?\s*(?:[“「『""](?<text>(?s:.*))[”」』""])?$");
     private static readonly Regex FrameRate = Pattern(@"^(?:(?:运动|智能)?补帧|插帧|interpolate)(?:到|至|为|成|\s+to)?\s*(?<fps>\d{1,4})?\s*(?:fps|帧(?:每秒|/秒)?)?$");
     private static readonly Regex DoubleSize = Pattern(@"^(?:(?:AI|智能|视频)?\s*(?:2\s*[x倍×]\s*)?(?:超分(?:辨率)?|放大(?:到)?两倍|upscale)(?:放大|到)?\s*(?:两倍|二倍|2\s*[x倍×])?)$");
     private static readonly Regex Music = Pattern(@"^(?:(?:用|把)(?:这段|所选|选中的)?(?:音频|音乐|录音)(?:当作|作为|作|做)|加上|加入|添加|配上|加|混入|add )(?:(?:所选|这段|选中的|the selected )?)(?:背景音乐|配乐|音乐|BGM|background music)$");
@@ -54,6 +56,30 @@ public static class VideoFinishParser
 
     private static readonly Regex AudioKept = Pattern(@"^(?:保留|留住|保持|不动|keep )(?:全部|所有|视频|原本的|the )?(?:原声|原音|环境声|现场声|声音|original audio)(?:不变)?$");
 
+    // Join has already validated the list. Expand only adjacent numbers joined
+    // by a range marker. An explicit repeat after a range is another take.
+    private static int[] JoinOrder(string list)
+    {
+        const int maxTakes = 1000;
+        var order = new List<int>();
+        int previousEnd = 0;
+        foreach (Match token in Numbers.Matches(list))
+        {
+            if (VideoCreationIntent.ParseNumber(token.Value) is not int number || number <= 0 || order.Count >= maxTakes)
+                return [];
+            if (order.Count > 0 && list.AsSpan(previousEnd, token.Index - previousEnd).IndexOfAny('到','至') >= 0)
+            {
+                var previous = order[^1];
+                var count = number - previous;
+                if (count <= 0 || count > maxTakes - order.Count) return [];
+                order.AddRange(Enumerable.Range(previous + 1, count));
+            }
+            else order.Add(number);
+            previousEnd = token.Index + token.Length;
+        }
+        return order.ToArray();
+    }
+
     public static VideoEditPlan? Edit(string request, VideoEditContext context)
     {
         var input = Prefix.Replace(request.Trim(), "").Trim();
@@ -71,7 +97,7 @@ public static class VideoFinishParser
             && (input.Count(c => c is '「' or '“' or '『') != input.Count(c => c is '」' or '”' or '』')
                 || input.Count(c => c == '"') % 2 != 0))
             return new(VideoEditIntentKind.Ambiguous, Reason: VideoEditReason.MissingScript);
-        var parsed = Parse(input, context.ReplacementAudioPath, editing: true);
+        var parsed = Parse(input, context.ReplacementAudioPath, editing: true, currentVoice:context.CurrentVoice);
         if (!parsed.Recognized) return null;
         if (parsed.Error != VideoEditReason.None || parsed.Scene.Length > 0)
             return new(VideoEditIntentKind.Ambiguous, Reason: parsed.Error == VideoEditReason.None
@@ -85,6 +111,9 @@ public static class VideoFinishParser
     }
 
     public static Parsed Parse(string request, string? audioPath, bool editing)
+        => Parse(request,audioPath,editing,null);
+
+    private static Parsed Parse(string request, string? audioPath, bool editing, VideoFinish? currentVoice)
     {
         var result = new VideoFinish();
         var remaining = new List<string>();
@@ -92,6 +121,15 @@ public static class VideoFinishParser
         int[]? versions = null;
         var error = VideoEditReason.None;
         bool seen = false, keep = false, mute = false, silent = false, addMusic = false;
+        // An explicit default still names a track. Resolve the levels after
+        // parsing all layers, since the request can name a level first.
+        double? sourceLevel = null, musicLevel = null, voiceLevel = null;
+        bool conflictingLevels = false;
+        void SetLevel(ref double? level, double value)
+        {
+            if (level.HasValue && level != value) conflictingLevels = true;
+            level = value;
+        }
         var tokens = Parts.Matches(request).Select(m => m.Value.Trim()).Where(s => s.Length > 0).ToArray();
         foreach (var original in tokens)
         {
@@ -108,13 +146,8 @@ public static class VideoFinishParser
             else if (editing && Join.Match(part) is { Success: true } join && Regex.IsMatch(part, @"拼|合并|合成|连|接|串", Options))
             {
                 if (versions != null) error = VideoEditReason.InvalidTimeline;
-                versions = Numbers.Matches(join.Groups["list"].Value).Select(m => VideoCreationIntent.ParseNumber(m.Value) ?? 0).ToArray();
-                if (versions.Any(v => v <= 0) || versions.Length < 2) error = VideoEditReason.InvalidTimeline;
-                if (versions.Length == 2 && Regex.IsMatch(join.Groups["list"].Value, "到|至"))
-                {
-                    if (versions[1] <= versions[0] || versions[1] - versions[0] > 999) error = VideoEditReason.InvalidTimeline;
-                    else versions = Enumerable.Range(versions[0], versions[1] - versions[0] + 1).ToArray();
-                }
+                versions = JoinOrder(join.Groups["list"].Value);
+                if (versions.Length < 2) error = VideoEditReason.InvalidTimeline;
             }
             else if (Both.Match(part) is { Success: true } both)
             {
@@ -157,12 +190,12 @@ public static class VideoFinishParser
             {
                 var amount = int.Parse(gain.Groups["value"].Value, CultureInfo.InvariantCulture) / 100d;
                 if (amount > 1) error = VideoEditReason.CannotDetermine;
-                result = gain.Groups["track"].Value switch
+                switch (gain.Groups["track"].Value)
                 {
-                    "原声" or "原音" => result with { SourceGain = amount, KeepLevel = true },
-                    "旁白" or "配音" => result with { VoiceGain = amount },
-                    _ => result with { MusicGain = amount }
-                };
+                    case "原声" or "原音": SetLevel(ref sourceLevel, amount); break;
+                    case "旁白" or "配音": SetLevel(ref voiceLevel, amount); break;
+                    default: SetLevel(ref musicLevel, amount); break;
+                }
             }
             else if (AudioKept.IsMatch(part)) { keep = true; instructions.Add(original); continue; }
             else if (part is "全片静音" or "静音" or "全部静音" or "无声" or "mute" or "silent")
@@ -178,10 +211,26 @@ public static class VideoFinishParser
         }
         if (editing && remaining.Count > 0 && remaining[0] == tokens.FirstOrDefault() && !inputTargetsEdit(request))
             return new(request, new(), null, false, VideoEditReason.None);
-        if (silent && (result.HasVoice || addMusic || keep) || mute && keep || result.SourceGain == 0 && keep)
+        var keepLevel = sourceLevel.HasValue || (keep && result.HasVoice);
+        if (keepLevel || musicLevel.HasValue || voiceLevel.HasValue)
+            result = result with { SourceGain = sourceLevel ?? result.SourceGain, KeepLevel = keepLevel,
+                MusicGain = musicLevel ?? result.MusicGain, VoiceGain = voiceLevel ?? result.VoiceGain };
+        if (editing && (conflictingLevels || musicLevel.HasValue && !addMusic || voiceLevel.HasValue && !result.HasVoice
+            || (silent || mute) && sourceLevel > 0 || keep && sourceLevel == 0))
+            error = VideoEditReason.CannotDetermine;
+        else if (silent && (result.HasVoice || addMusic || keep) || mute && keep || result.SourceGain == 0 && keep
+            || result.MusicGain != .22 && !addMusic || result.VoiceGain != 1 && !result.HasVoice)
             error = VideoEditReason.MixedAudio;
-        if (result.MusicGain != .22 && !addMusic || result.VoiceGain != 1 && !result.HasVoice) error = VideoEditReason.MixedAudio;
         if (mute) result = result with { SourceGain = 0 };
+        // A bare "keep" preserves the existing source level. An explicit 100%
+        // must still override a quieter voice, before default levels lose that distinction.
+        if (versions == null && result.UpdatesCaptionVoice && currentVoice is { VoiceFromCaptions:true })
+        {
+            if (keep && !sourceLevel.HasValue)
+                result = result with { KeepLevel=true, SourceGain=currentVoice.SourceGain };
+            if (result.AutoVoice && !voiceLevel.HasValue)
+                result = result with { VoiceGain=currentVoice.VoiceGain };
+        }
         return new(seen ? string.Join("，", remaining) : request, result with { Silent = silent }, versions, seen, error)
         {
             Instructions = seen && instructions.Count > 0 ? string.Join("，", instructions) : null

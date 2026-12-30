@@ -75,6 +75,7 @@ class ReviewWindow:
         tree.configure(yscrollcommand=scroll.set)
         details = ttk.Frame(page)
         details.grid(row=2, column=0, sticky="ew", pady=(8, 6))
+        self.same_button = ttk.Button(details, text="下一处同句", command=self.next_occurrence)
         self.control_button = ttk.Button(details, text="重译控制符异常", command=self.retry_controls)
         ttk.Label(details, textvariable=self.info, width=1, foreground=c["muted"], anchor="w").pack(
             side="left", fill="x", expand=True)
@@ -217,6 +218,7 @@ class ReviewWindow:
         selected = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
         self.displayed.clear()
+        self.visible_occurrences = {}
         query, mode = self.search.get().casefold().strip(), self.mode.get()
         if mode == "待复核" and self.engine == "local":
             self.control_button.pack(side="right", padx=(6, 0))
@@ -256,6 +258,8 @@ class ReviewWindow:
             if key in self.drafts: label = "编辑中"
             self.tree.insert("", "end", iid=key, values=(one_line(source),one_line(text), row["speaker"] or "",where,label))
             self.displayed[key]=row
+            if len(self.state.locations[source]) > 1:
+                self.visible_occurrences.setdefault(source, []).append(key)
         self.count.set(f"显示 {len(self.displayed)}/{len(rows)} 处  ·  全作待复核 {issues}")
         restore = [x for x in selected if x in self.displayed] or list(self.displayed)[:1]
         if restore:
@@ -266,6 +270,20 @@ class ReviewWindow:
     def selected(self):
         return [self.displayed[k] for k in self.tree.selection() if k in self.displayed]
 
+    def next_occurrence(self):
+        selected = self.selected()
+        if len(selected) != 1:
+            return
+        row = selected[0]
+        ids = self.visible_occurrences.get(row["source"], ())
+        if len(ids) < 2 or row["id"] not in ids:
+            return
+        self.keep_draft()
+        target = ids[(ids.index(row["id"]) + 1) % len(ids)]
+        self.tree.selection_set([target])
+        self.tree.see(target)
+        self.select()
+
     def select(self, _event=None):
         self.keep_draft()
         selected = self.selected()
@@ -275,10 +293,17 @@ class ReviewWindow:
         self.note.set("")
         self.action_button.state(["disabled"])
         self.info.set("未找到匹配的正文。")
+        self.same_button.pack_forget()
         if selected:
             row=selected[0]
             key=row["id"]
             summary = [place(row), row["speaker"] or "无说话人", f"已选 {len(selected)} 处"]
+            siblings = self.visible_occurrences.get(row["source"], ())
+            occurrences = len(self.state.locations[row["source"]])
+            if len(selected) == 1 and occurrences > 1:
+                summary.insert(0, f"同原文 {occurrences} 处 · 当前列表 {len(siblings)} 处")
+                if len(siblings) > 1:
+                    self.same_button.pack(side="right", padx=(6, 0))
             if row["action"]:
                 summary.extend([row["action_label"], row["action_reason"]])
                 if row.get("action_term"):
@@ -295,6 +320,12 @@ class ReviewWindow:
             if row["after"]: self.context.insert("end", "\n选项  " + " / ".join(map(str,row["after"])), "near")
             if row["source"] in self.unmatched:
                 self.context.insert("end", "\n旧版改译，位置待确认  " + " / ".join(self.unmatched[row["source"]]), "near")
+            if len(selected) == 1 and len(siblings) > 1:
+                other = self.displayed[siblings[(siblings.index(key) + 1) % len(siblings)]]
+                who = other["speaker"] or place(other)
+                text = one_line(self.drafts.get(other["id"], other["translation"]))
+                suffix = "（编辑中）" if other["id"] in self.drafts else ""
+                self.context.insert("end", f"\n另一处 · {who}{suffix}  {text[:80]}", "near")
             if key in self.candidates:
                 self.context.insert("end", "\n候选  " + self.candidates[key])
                 self.context.see("end")

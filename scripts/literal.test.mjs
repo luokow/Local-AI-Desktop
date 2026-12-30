@@ -8,6 +8,34 @@ function evaluate(q, raw) {
   return evidence && quotedValue(q,evidence,traces);
 }
 
+test("a direct correction may inherit the preceding venue only in the same conversation", () => {
+  const q = "海松读书会平时在哪里碰头？只答地点。";
+  const event = {id:"a", ts:1, sessionId:"one", userText:"海松读书会以后固定在南楼碰头。"};
+  const update = {id:"b", ts:3, sessionId:"one", userText:"改一下，以后固定在北楼碰头，其余安排不变。请只回复收到。"};
+  function value(traces) {
+    const e = recentUserEvidence(q,traces);
+    return e && quotedValue(q,e,traces)?.value;
+  }
+  assert.equal(value([update,event]),"北楼");
+  assert.equal(value([event,{...update,sessionId:"two"}]),"南楼");
+  assert.equal(value([event, {...event,id:"x",ts:2,userText:"明天只讨论另一家店。"},update]),"南楼");
+  assert.equal(value([event,{...update,userText:"改一下，仅这次在北楼碰头。"}]),"南楼");
+  assert.equal(value([event,{...update,userText:"改一下，以后固定在北楼碰头吗？"}]),"南楼");
+  assert.equal(value([event,{...update,userText:"改一下，别的活动以后固定在北楼碰头。"}]),"南楼");
+  assert.notEqual(value([{...event,sessionId:null},{...update,sessionId:null}]),"南楼");
+});
+
+test("a named standing correction supersedes earlier venues but preserves the initial decision", () => {
+  const q = "青屿读书会平时在哪里碰头？只答地点。";
+  const first = "青屿读书会以后固定在南楼碰头。请只回复收到。";
+  const later = "更正，青屿读书会从现在起一律在北楼碰头。请只回复收到。";
+  assert.deepEqual(evaluate(q, [first, later]), {source:"1",value:"北楼"});
+  assert.deepEqual(evaluate(q, [first, "青屿读书会以后固定在西楼碰头。", later,
+    "青屿读书会仅这一次在东楼碰头。"]), {source:"2",value:"北楼"});
+  assert.deepEqual(evaluate(q.replace("平时", "最初"), [first, later]), {source:"0",value:"南楼"});
+  assert.deepEqual(evaluate(q, [first, later.replace("青屿","海松")]), {source:"0",value:"南楼"});
+});
+
 const q = "松洲项目下周的周报该用什么文件格式？只写一种。";
 const raw = ["松洲项目周报默认交 PDF 文件。","松洲项目的周报以后改发 Excel 文件，本周临时发纯文本。"];
 test("quote the unique literal from the chosen source and scope", () => {

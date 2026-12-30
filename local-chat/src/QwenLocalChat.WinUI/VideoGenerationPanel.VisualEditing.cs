@@ -17,7 +17,8 @@ public sealed partial class VideoGenerationPanel
         var width = (int)Math.Round(VideoJobWidthBox.Value);
         var height = (int)Math.Round(VideoJobHeightBox.Value);
         VideoAspectSummaryText.Text = width > 0 && height > 0
-            ? UiLanguage.Pick($"当前 {width} × {height}", $"Current {width} × {height}") : "";
+            ? IsApiVideoDraft ? UiLanguage.Pick("提交 ", "Send ") + DraftFrameLabel(width, height)
+                : UiLanguage.Pick($"当前 {width} × {height}", $"Current {width} × {height}") : "";
         UpdateStudioAspectFrame(VideoStudioEmptyPreview.Visibility == Visibility.Visible);
     }
 
@@ -112,7 +113,7 @@ public sealed partial class VideoGenerationPanel
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title, Content = image,
             CloseButtonText = UiLanguage.Pick("关闭", "Close")
         };
-        _ = dialog.ShowAsync();
+        _ = DialogAppearance.AllowPreviewDismiss(dialog).ShowAsync();
     }
 
     private void SwapVideoFramesButton_Click(object sender, RoutedEventArgs e)
@@ -122,6 +123,8 @@ public sealed partial class VideoGenerationPanel
             ShowWorkspaceNotice(UiLanguage.Pick("选择首帧和尾帧后才能交换。", "Choose both frames before swapping."));
             return;
         }
+        RememberPendingReferences();
+        ActiveSession.SwapTransferredFrames();
         (_firstFramePath, _lastFramePath) = (_lastFramePath, _firstFramePath);
         UpdateMediaPathLabels();
         ShowWorkspaceNotice(UiLanguage.Pick("已交换首尾帧。", "First and last frames swapped."));
@@ -148,11 +151,21 @@ public sealed partial class VideoGenerationPanel
         body.Children.Add(status);
         if (!string.IsNullOrWhiteSpace(view.Warning))
             body.Children.Add(new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = view.Warning, TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(cards);
         var group = "video/shots/" + Guid.NewGuid().ToString("N");
         var dirty = false;
+        var review = new CheckBox
+        {
+            IsChecked = originalDraft.ReviewEachShot,
+            Content = new TextBlock { Text = UiLanguage.Pick("每拍完一镜先停下查看，再决定是否继续",
+                "Pause after each shot for review"), TextWrapping = TextWrapping.Wrap }
+        };
+        AutomationProperties.SetAutomationId(review,"VideoReviewEachShot");
+        review.Checked += (_,_) => dirty = true;
+        review.Unchecked += (_,_) => dirty = true;
+        body.Children.Add(review);
+        body.Children.Add(cards);
         VideoStoryboardDraft? pending = null;
-        VideoStoryboardDraft Edited() => originalDraft with { Shots = shots.ToArray() };
+        VideoStoryboardDraft Edited() => originalDraft with { Shots = shots.ToArray(), ReviewEachShot = review.IsChecked == true };
         void Summary()
         {
             var total = shots.Sum(s => s.Seconds);
@@ -265,7 +278,9 @@ public sealed partial class VideoGenerationPanel
                 Field("Reference", UiLanguage.Pick("参考提示，如 <Picture 1>，沿用已选素材", "Reference cue, e.g. <Picture 1> from selected files"),
                     record.Reference, (shot, text) => shot with { Reference = text });
                 var scene = preview?.Scenes.ElementAtOrDefault(i);
+                var opening = scene is { OpeningFrame: not null } ? OpeningFrameLabel(scene) : "";
                 var route = scene is null ? UiLanguage.Pick("待检查", "Check shot")
+                    : opening.Length > 0 ? UiLanguage.Pick($"指定首帧：{opening}", $"Selected opening: {opening}")
                     : scene.FreshLocation ? UiLanguage.Pick("重新取景", "New location")
                     : scene.SubjectReference ? UiLanguage.Pick("沿用主体参考", "Subject reference")
                     : i == 0 ? UiLanguage.Pick("起拍", "Opening")
@@ -340,6 +355,15 @@ public sealed partial class VideoGenerationPanel
         }
         VideoPromptInput.Text = pending.ToPrompt(UiLanguage.IsEnglish);
         _storyboardDraft = pending;
+        // Board cards follow their shot when the user reorders the storyboard.  Ordinary
+        // legacy drafts have no cards and retain their existing media choice unchanged.
+        if (pending.TryUpdateOpening(originalDraft, _conditioningMode, _firstFramePath, out var opening))
+        {
+            _firstFramePath = opening;
+            _conditioningMode = string.IsNullOrWhiteSpace(_firstFramePath)
+                ? VideoConditioningMode.Text : VideoConditioningMode.FirstFrame;
+            UpdateMediaPathLabels();
+        }
         FlushActiveDraft();
         RefreshShotPreview();
         VideoPromptInput.Focus(FocusState.Programmatic);

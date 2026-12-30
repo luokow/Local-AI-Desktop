@@ -15,6 +15,9 @@ CHILD = r'''
 import json, hashlib, traceback, os, runpy, time, ctypes
 from pathlib import Path
 from tkinter import ttk, messagebox
+def fail(*a,**kw): raise AssertionError(a)
+messagebox.showerror=messagebox.showwarning=messagebox.showinfo=fail
+messagebox.askyesno=messagebox.askokcancel=messagebox.askyesnocancel=fail
 import sys
 import win32gui, win32ui
 from PIL import Image
@@ -62,8 +65,6 @@ def check_bounds(win):
     return {x.cget("text"):x for x in buttons}
 def inspect(self):
     main=self.root
-    def fail(*a,**kw):raise AssertionError(a)
-    messagebox.showerror=fail
     main.report_callback_exception=lambda t,e,b:proof.update(callback_error="".join(traceback.format_exception(t,e,b)))
     try:
         proof["theme"]=self.theme["id"]
@@ -299,7 +300,7 @@ def main(args):
         if args.kind=="image" and args.render:
             saved=args.out/"导出的译图.png"
             client.click("HanhuaSaveImageButton")
-            _dialog(client,saved)
+            _dialog(client,saved,saving=True)
             result["exported"]=wait_for_export(client, saved, result["new_hash"])
             run.put(args.out/"receipt.json",result)
         for path in (private/"pack").glob("*.png"):

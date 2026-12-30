@@ -31,9 +31,19 @@ public static partial class ChatReferenceSearch
             RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
 
     public static ChatReference? ForRequest(ChatReference? draft,string request)
+        => ForRequest(draft,request,null);
+
+    public static ChatReference? ForRequest(ChatReference? draft,string request,
+        IReadOnlyList<ChatReferenceIntent>? intents)
     {
         if (draft is not { Count:1, InferPurpose:true }) return draft;
-        var purpose = RequestedUse(Purpose(request),request,null);
+        // Use the same source key and request order as Missing. A later style
+        // example must not turn an already selected passage into a second example.
+        var named = intents ?? ParseAll(request);
+        var purpose = named.Count == 0 ? RequestedUse(Purpose(request),request,null)
+            : named.FirstOrDefault(i => MatchesSelection(i, draft))?.Purpose;
+        if (intents is null && named.Count == 1 && purpose == "method")
+            purpose = RequestedUse(purpose,request,null);
         return purpose is null ? draft : draft with { Purpose=purpose };
     }
 

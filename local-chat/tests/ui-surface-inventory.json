@@ -31,7 +31,7 @@
     },
     {
       "id": "shell",
-      "owner": "三工作区共用壳层",
+      "owner": "工作区共用壳层",
       "shared_relation": "页面、用户控件和覆盖层保持既有工作区几何、文字和可达性。",
       "independent_purpose": "保留对应任务状态和关闭语义。",
       "real_window": "tests/WorkspaceWindowProbe/run.py"
@@ -172,13 +172,6 @@
       "group": "dialogs"
     },
     {
-      "id": "menu-flyout-65f6e85231f4",
-      "path": "HanhuaPanel.Game.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout",
-      "group": "popups"
-    },
-    {
       "id": "content-dialog-21baaf30d1ee",
       "path": "HanhuaPanel.VisualReview.cs",
       "kind": "content-dialog",
@@ -190,13 +183,6 @@
       "path": "HanhuaPanel.xaml",
       "kind": "xaml-menu-flyout",
       "locator": "<MenuFlyout",
-      "group": "popups"
-    },
-    {
-      "id": "xaml-menu-flyout-0afe86a9dfe3",
-      "path": "HanhuaPanel.xaml",
-      "kind": "xaml-menu-flyout",
-      "locator": "<MenuFlyout [occurrence 2]",
       "group": "popups"
     },
     {
@@ -239,6 +225,77 @@
       "path": "MainPage.ChatFiles.cs",
       "kind": "dialog-factory-call",
       "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
+      "id": "content-dialog-069d2c36a8d6",
+      "path": "MainPage.ImageCreation.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "content-dialog-factory-b36184196928",
+      "path": "MainPage.ImageCreation.cs",
+      "kind": "content-dialog-factory",
+      "locator": "ContentDialog ArtDialog(",
+      "group": "dialogs",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "workspace-menu-call-5a027457fa69",
+      "path": "MainPage.ImageCreation.cs",
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(ImagePickMore,",
+      "group": "popups",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "workspace-menu-call-cc9982031ed2",
+      "path": "MainPage.ImageCreation.cs",
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(ImageMoreIdeas,",
+      "group": "popups",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "content-dialog-b41c1f29cdb2",
+      "path": "MainPage.ImageExport.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "content-dialog-426d23688f78",
+      "path": "MainPage.ImageGuide.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "content-dialog-12a22a1a8865",
+      "path": "MainPage.ImageParameters.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "real_window": "tests/WorkspaceWindowProbe/image_generation.py"
+    },
+    {
+      "id": "workspace-menu-call-5a3c845a7e28",
+      "path": "MainPage.ImageResults.cs",
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(ImageActions,",
+      "group": "popups",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "content-dialog-d692813a9fd2",
+      "path": "MainPage.Images.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
       "group": "dialogs"
     },
     {
@@ -305,11 +362,12 @@
       "group": "popups"
     },
     {
-      "id": "menu-flyout-db9f69bff80a",
+      "id": "workspace-menu-call-7d1e9fb368ea",
       "path": "MainPage.Navigation.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout [occurrence 2]",
-      "group": "popups"
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(CompactHistoryButton,",
+      "group": "popups",
+      "real_window": "tests/WorkspaceWindowProbe/customization.py"
     },
     {
       "id": "dialog-factory-call-02b41a7554e5",
@@ -480,11 +538,12 @@
       "group": "popups"
     },
     {
-      "id": "menu-flyout-ecef59f8596b",
+      "id": "workspace-menu-call-af5f09fb3d71",
       "path": "MainPage.Welcome.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout [occurrence 2]",
-      "group": "popups"
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(target,",
+      "group": "popups",
+      "real_window": "tests/WorkspaceWindowProbe/menu_keyboard.py"
     },
     {
       "id": "dialog-factory-call-de354f0f9c54",
@@ -512,6 +571,13 @@
       "path": "MainPage.xaml",
       "kind": "xaml-menu-flyout",
       "locator": "<MenuFlyout [occurrence 2]",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-menu-flyout-9c2a65e2de2b",
+      "path": "MainPage.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout [occurrence 3]",
       "group": "popups"
     },
     {
@@ -550,6 +616,46 @@
       "group": "shell"
     },
     {
+      "id": "workspace-navigation-422d37240988",
+      "path": "MainPage.xaml",
+      "kind": "workspace-navigation",
+      "locator": "ModeSelector/ChatModeItem",
+      "group": "shell",
+      "real_window": "tests/WorkspaceWindowProbe/workspace_modules.py"
+    },
+    {
+      "id": "workspace-navigation-569a77d10cc5",
+      "path": "MainPage.xaml",
+      "kind": "workspace-navigation",
+      "locator": "ModeSelector/VideoModeItem",
+      "group": "shell",
+      "real_window": "tests/WorkspaceWindowProbe/workspace_modules.py"
+    },
+    {
+      "id": "workspace-navigation-c995b8aa9623",
+      "path": "MainPage.xaml",
+      "kind": "workspace-navigation",
+      "locator": "ModeSelector/HanhuaModeItem",
+      "group": "shell",
+      "real_window": "tests/WorkspaceWindowProbe/workspace_modules.py"
+    },
+    {
+      "id": "workspace-navigation-3b541bc2e45a",
+      "path": "MainPage.xaml",
+      "kind": "workspace-navigation",
+      "locator": "ModeSelector/ImageDockButton",
+      "group": "shell",
+      "real_window": "tests/WorkspaceWindowProbe/workspace_modules.py"
+    },
+    {
+      "id": "overlay-cd25f347ec8f",
+      "path": "MainPage.xaml",
+      "kind": "overlay",
+      "locator": "x:Name=\"ImageStudioOverlay\"",
+      "group": "shell",
+      "real_window": "tests/WorkspaceWindowProbe/image_generation.py"
+    },
+    {
       "id": "overlay-c589d0f720c5",
       "path": "MainPage.xaml",
       "kind": "overlay",
@@ -578,11 +684,12 @@
       "group": "popups"
     },
     {
-      "id": "menu-flyout-e1b327580b75",
-      "path": "MainPage.xaml.cs",
-      "kind": "menu-flyout",
-      "locator": "new MenuFlyout [occurrence 2]",
-      "group": "popups"
+      "id": "workspace-menu-call-c0fec8cf607a",
+      "path": "MainPage.Welcome.cs",
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(anchor,",
+      "group": "popups",
+      "real_window": "tests/WorkspaceWindowProbe/image_generation.py"
     },
     {
       "id": "window-c1c9653ed242",
@@ -617,6 +724,13 @@
       "path": "RuntimeSettingsPanel.Profiles.cs",
       "kind": "flyout",
       "locator": "new Flyout",
+      "group": "popups"
+    },
+    {
+      "id": "menu-flyout-d7288b470008",
+      "path": "RuntimeSettingsPanel.SettingsOrder.cs",
+      "kind": "menu-flyout",
+      "locator": "new MenuFlyout",
       "group": "popups"
     },
     {
@@ -725,6 +839,27 @@
       "group": "settings-navigation"
     },
     {
+      "id": "embedded-editor-confirm-9887ab693917",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<StackPanel x:Name=\"ChatApiEditor\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-3163efcfc89e",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<StackPanel x:Name=\"ChatApiConfirmation\"",
+      "group": "shell"
+    },
+    {
+      "id": "embedded-editor-confirm-fd05fe7510a2",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "embedded-editor-confirm",
+      "locator": "<StackPanel x:Name=\"ChatApiTryConfirmation\"",
+      "group": "shell"
+    },
+    {
       "id": "embedded-editor-confirm-4b5d535c7d72",
       "path": "RuntimeSettingsPanel.xaml",
       "kind": "embedded-editor-confirm",
@@ -806,6 +941,13 @@
       "path": "VideoGenerationPanel.xaml",
       "kind": "xaml-flyout",
       "locator": "<Flyout [occurrence 3]",
+      "group": "popups"
+    },
+    {
+      "id": "xaml-flyout-78e7c8393cb2",
+      "path": "VideoGenerationPanel.xaml",
+      "kind": "xaml-flyout",
+      "locator": "<Flyout [occurrence 4]",
       "group": "popups"
     },
     {
@@ -1045,6 +1187,688 @@
       "kind": "tool-window",
       "locator": "Toplevel",
       "group": "reviews"
+    },
+    {
+      "id": "settings-selector-efb4262690fa",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-selector",
+      "locator": "<SelectorBarItem local:ReadingTypography.InterfaceSize=\"14\" x:Name=\"ImageSettingsSectionItem\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "settings-section-7f8109203979",
+      "path": "RuntimeSettingsPanel.xaml",
+      "kind": "settings-section",
+      "locator": "x:Name=\"ImageSettingsSection\"",
+      "group": "settings-navigation"
+    },
+    {
+      "id": "content-dialog-factory-4ed151a230cd",
+      "path": "AppearanceTheme.cs",
+      "kind": "content-dialog-factory",
+      "locator": "ContentDialog AllowPreviewDismiss(",
+      "group": "dialogs",
+      "real_window": "tests/WorkspaceWindowProbe/overlay_theme.py",
+      "purpose": "只读预览的外点入口，表单和确认默认不启用"
+    },
+    {
+      "id": "dialog-factory-call-4d027401811e",
+      "path": "MainPage.ImageBoard.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Series\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-4ffcdfb14026",
+      "path": "MainPage.ImageBoard.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"People\")",
+      "group": "dialogs",
+      "purpose": "只读查看或定位，外点返回",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-66cb4e2f366c",
+      "path": "MainPage.ImageBoard.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Mark\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-8e5c86de39bc",
+      "path": "MainPage.ImageBoardExport.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"BoardExport\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-23e2dfb6488d",
+      "path": "MainPage.ImageCreation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Inputs\")",
+      "group": "dialogs",
+      "purpose": "只读查看或定位，外点返回",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "dialog-factory-call-5d77778cc2f4",
+      "path": "MainPage.ImageDirection.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Camera\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "dialog-factory-call-c78912cccff6",
+      "path": "MainPage.ImageFitting.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Fitting\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-49d00199b495",
+      "path": "MainPage.ImageMaterials.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Part\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "dialog-factory-call-a2f8ca1b257f",
+      "path": "MainPage.ImageMaterials.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Materials\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "dialog-factory-call-618caa625970",
+      "path": "MainPage.ImageSelections.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Repair\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "dialog-factory-call-7214c74a8f06",
+      "path": "MainPage.ImageSequence.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Proof\")",
+      "group": "dialogs",
+      "purpose": "只读查看或定位，外点返回",
+      "real_window": "tests/WorkspaceWindowProbe/image_continuous.py"
+    },
+    {
+      "id": "dialog-factory-call-e09b76506035",
+      "path": "MainPage.LocalEdit.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"LocalEdit\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-8a5cda157495",
+      "path": "MainPage.LocalEdit.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"LocalPreview\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-e39791d04c24",
+      "path": "MainPage.LocalPicture.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"PickIllustration\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-19da060be1dc",
+      "path": "MainPage.LocalPicture.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"FitPicture\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
+    },
+    {
+      "id": "dialog-factory-call-728897b08700",
+      "path": "MainPage.Studio.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioProblem\")",
+      "group": "dialogs",
+      "purpose": "只读查看或定位，外点返回",
+      "real_window": "tests/WorkspaceWindowProbe/offline_preservation.py"
+    },
+    {
+      "id": "dialog-factory-call-f32c670d2098",
+      "path": "MainPage.Studio.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(",
+      "group": "dialogs",
+      "purpose": "按实际 StudioSheet 用途区分浏览和筛选"
+    },
+    {
+      "id": "dialog-factory-call-52a792efc3ad",
+      "path": "MainPage.Studio.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Studio\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/offline_preservation.py"
+    },
+    {
+      "id": "dialog-factory-call-009fba3bffa3",
+      "path": "MainPage.Studio.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Passages\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-72d356382a3e",
+      "path": "MainPage.StudioBoard.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"BoardPick\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-5e50c95cef02",
+      "path": "MainPage.StudioBoard.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioBoard\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-eced943cb545",
+      "path": "MainPage.StudioBoard.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"BoardRetry\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-a0e7a4d010bc",
+      "path": "MainPage.StudioDialogue.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"GameLine\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-373cb30bb522",
+      "path": "MainPage.StudioDialogue.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioCommitLine\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-b5de81b08988",
+      "path": "MainPage.StudioImages.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSplit\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-cd15cb1ba582",
+      "path": "MainPage.StudioImages.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioUndoSplit\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-bf491678a042",
+      "path": "MainPage.StudioReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Trips\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/search_sources.py"
+    },
+    {
+      "id": "dialog-factory-call-846d45425531",
+      "path": "MainPage.StudioReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Trip\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/search_sources.py"
+    },
+    {
+      "id": "dialog-factory-call-c0f60e5ce82b",
+      "path": "MainPage.StudioReview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Review\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-d19527efceed",
+      "path": "MainPage.StudioSend.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSend\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/offline_preservation.py"
+    },
+    {
+      "id": "dialog-factory-call-8148a4a3d874",
+      "path": "MainPage.StudioSend.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioTextOnly\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/offline_preservation.py"
+    },
+    {
+      "id": "dialog-factory-call-4109bd2eb74d",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"TranslationNew\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/offline_preservation.py"
+    },
+    {
+      "id": "dialog-factory-call-24a39081ca00",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Translations\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-527317d34ecc",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Translation\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作",
+      "real_window": "tests/WorkspaceWindowProbe/offline_preservation.py"
+    },
+    {
+      "id": "dialog-factory-call-2930b9a6677d",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Subtitle\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-28ef4c233e8b",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"CueSaved\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-eff205b11c4a",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"TrackConflict\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-de825c5effd7",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"CaptionSaved\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-7abdd27229ba",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"CaptionExport\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-ce5b4023b45d",
+      "path": "MainPage.StudioTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"CaptionSrt\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-4e0b32d60770",
+      "path": "MainPage.WorkCards.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"WorkNote\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-52d96045012a",
+      "path": "MainPage.WorkCards.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Item\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-89c5e4149cb7",
+      "path": "MainPage.WorkCards.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-19ab7a2e27c7",
+      "path": "MainPage.WorkCards.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"CardChange\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-323f47243397",
+      "path": "MainPage.WorkIndex.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Browse\")",
+      "group": "dialogs",
+      "purpose": "作品筛选，保留未提交的查询",
+      "real_window": "tests/WorkspaceWindowProbe/search_sources.py"
+    },
+    {
+      "id": "dialog-factory-call-ffd5976b4e93",
+      "path": "MainPage.WorkIndex.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"WorkLocation\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/search_sources.py"
+    },
+    {
+      "id": "dialog-factory-call-d94f843f706b",
+      "path": "MainPage.Works.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Collect\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-2352ff52ad13",
+      "path": "MainPage.Works.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"WorkMaterial\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作"
+    },
+    {
+      "id": "dialog-factory-call-e92f20bdfd54",
+      "path": "MainPage.Works.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"Keep\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-f303f7fafc4f",
+      "path": "MainPage.Works.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Works\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/search_sources.py"
+    },
+    {
+      "id": "dialog-factory-call-e60ae064595a",
+      "path": "MainPage.Works.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"NewWork\")",
+      "group": "dialogs",
+      "purpose": "选择、编辑或确认，保留显式操作"
+    },
+    {
+      "id": "dialog-factory-call-48edfea51c5c",
+      "path": "MainPage.Works.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"Work\")",
+      "group": "dialogs",
+      "purpose": "浏览或选择动作，外点不触发动作",
+      "real_window": "tests/WorkspaceWindowProbe/search_sources.py"
+    },
+    {
+      "id": "preview-dismiss-eda659fc3e90",
+      "path": "HanhuaPanel.Game.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "无输入、无主次命令的游戏提示，保留确认和输入框"
+    },
+    {
+      "id": "preview-dismiss-ef93e69f0881",
+      "path": "HanhuaPanel.VisualReview.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "查看原译图，外点不跳到复核工具"
+    },
+    {
+      "id": "preview-dismiss-95c78d0f3e91",
+      "path": "MainPage.ChatFiles.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "预览附件，保留对话输入和附件"
+    },
+    {
+      "id": "preview-dismiss-652d3f6c14f6",
+      "path": "MainPage.ImageCreation.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "查看本次用图、处理依据、人物或失败说明，编辑内容保留显式确认"
+    },
+    {
+      "id": "preview-dismiss-d2e282477ae1",
+      "path": "MainPage.Images.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "查看原图，外点不打开应用或文件夹"
+    },
+    {
+      "id": "preview-dismiss-82e534f669f5",
+      "path": "MainPage.Manuscript.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "只读稿件对照，关闭后保留稿件"
+    },
+    {
+      "id": "preview-dismiss-d712b04e7781",
+      "path": "MainPage.Studio.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "由每个操作列表声明，筛选和未提交输入不启用"
+    },
+    {
+      "id": "preview-dismiss-712e071912dd",
+      "path": "ReviewSession.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "复核提示，排除确认和文件选择"
+    },
+    {
+      "id": "preview-dismiss-144317cbffc6",
+      "path": "VideoGenerationPanel.HistoryVisual.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "浏览历史素材，保留当前视频"
+    },
+    {
+      "id": "preview-dismiss-4a1904a24b14",
+      "path": "VideoGenerationPanel.VisualEditing.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "浏览首尾帧和参考素材，不应用拍摄稿"
+    },
+    {
+      "id": "preview-dismiss-7efc53fffcd3",
+      "path": "VideoReviewDialog.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "查阅成片诊断，保留原片"
+    },
+    {
+      "id": "dialog-factory-call-d1b9b9979bd6",
+      "path": "HanhuaPanel.Api.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"HanhuaApiSend\")",
+      "group": "dialogs",
+      "purpose": "提交本稿的待译文字及术语给已选服务"
+    },
+    {
+      "id": "dialog-factory-call-c3abf618ffb5",
+      "path": "MainPage.ImageApi.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ImageApiSend\")",
+      "group": "dialogs",
+      "purpose": "核对提示词、素材、张数与生图收件方"
+    },
+    {
+      "id": "dialog-factory-call-340c14731b3b",
+      "path": "MainPage.Images.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDeleteImage\")",
+      "group": "dialogs",
+      "purpose": "删除生图记录，保留成图"
+    },
+    {
+      "id": "workspace-menu-call-53c09f1e93b8",
+      "path": "MainPage.ModelSwitch.cs",
+      "kind": "workspace-menu-call",
+      "locator": "QueueWorkspaceMenu(target,",
+      "group": "popups",
+      "purpose": "在模型栏打开当前稿的模型与 API 选择"
+    },
+    {
+      "id": "dialog-factory-call-0b0ff3961efe",
+      "path": "MainPage.WorkspaceApiEditor.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"WorkspaceApiReset\")",
+      "group": "dialogs",
+      "purpose": "只清除当前用途无法解密的连接"
+    },
+    {
+      "id": "dialog-factory-call-1a7a98f66ca4",
+      "path": "MainPage.WorkspaceApiEditor.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "按用途管理服务和模型，在稿件内另选是否应用"
+    },
+    {
+      "id": "dialog-factory-call-c4a93bb40840",
+      "path": "MainPage.WorkspaceApiEditor.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"WorkspaceApiDelete\")",
+      "group": "dialogs",
+      "purpose": "删除指定模型或其整个服务"
+    },
+    {
+      "id": "xaml-menu-flyout-7b97cd1df9e3",
+      "path": "MainPage.xaml",
+      "kind": "xaml-menu-flyout",
+      "locator": "<MenuFlyout [occurrence 4]",
+      "group": "popups",
+      "purpose": "当前模型的右键菜单，按实际工作区展开"
+    },
+    {
+      "id": "dialog-factory-call-f6104a865f51",
+      "path": "MainPage.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmClearChat\")",
+      "group": "dialogs",
+      "purpose": "仅清空当前对话"
+    },
+    {
+      "id": "dialog-factory-call-723b992a5841",
+      "path": "MainPage.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDeleteChat\")",
+      "group": "dialogs",
+      "purpose": "删除所选对话"
+    },
+    {
+      "id": "dialog-factory-call-e80967ab9434",
+      "path": "MainPage.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmClearVideo\", \"ConfirmDeleteVideo\")",
+      "group": "dialogs",
+      "purpose": "清空当前视频窗口或删除记录，保留成片"
+    },
+    {
+      "id": "dialog-factory-call-d1e3fe5297d9",
+      "path": "MainPage.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDeleteTranslation\")",
+      "group": "dialogs",
+      "purpose": "删除选中的汉化历史，保留输出"
+    },
+    {
+      "id": "dialog-factory-call-cc87fbdf8814",
+      "path": "MainPage.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDeleteInstruction\")",
+      "group": "dialogs",
+      "purpose": "删除明确选中的指令预设"
+    },
+    {
+      "id": "dialog-factory-call-098c9e6254e2",
+      "path": "VideoGenerationPanel.Api.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"VideoApiForget\")",
+      "group": "dialogs",
+      "purpose": "结束本机跟踪，不能取消远端计费"
+    },
+    {
+      "id": "dialog-factory-call-169ffebf02ed",
+      "path": "VideoGenerationPanel.Api.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"VideoApiSend\")",
+      "group": "dialogs",
+      "purpose": "核对单镜头参数、图像和服务后发送"
+    },
+    {
+      "id": "dialog-factory-call-0d165006468e",
+      "path": "VideoGenerationPanel.xaml.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDeleteVideoPreset\")",
+      "group": "dialogs",
+      "purpose": "删除所选视频生成预设"
     }
   ]
 }

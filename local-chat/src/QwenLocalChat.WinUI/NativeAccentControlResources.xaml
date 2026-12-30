@@ -10,6 +10,9 @@
     -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+            <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="AccentBrush" />
+            <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="PrimaryActionTextBrush" />
+            <StaticResource x:Key="ToggleButtonBorderBrushChecked" ResourceKey="PrimaryActionBorderBrush" />
             <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="AccentBrush" />
             <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="AccentBrush" />
             <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="PrimaryActionTextBrush" />
@@ -29,6 +32,9 @@
             <StaticResource x:Key="ComboBoxItemPillFillBrush" ResourceKey="AccentBrush" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
+            <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="AccentBrush" />
+            <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="PrimaryActionTextBrush" />
+            <StaticResource x:Key="ToggleButtonBorderBrushChecked" ResourceKey="PrimaryActionBorderBrush" />
             <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="AccentBrush" />
             <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="AccentBrush" />
             <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="PrimaryActionTextBrush" />

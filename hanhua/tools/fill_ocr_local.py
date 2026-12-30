@@ -420,6 +420,8 @@ def translate_mapping(
                 last_exc = None
                 break
             except Exception as exc:  # noqa: BLE001
+                if engine != "local" and "HANHUA_API_SCOPE" in os.environ:
+                    raise
                 last_exc = exc
                 wait = 2 ** attempt
                 print(f"retry {attempt+1} after {wait}s: {type(exc).__name__}: {exc}")
@@ -521,7 +523,10 @@ def translate_mapping(
         remaining = [k for k in keys if k not in paired]
         for batch in _iter_batches(remaining, chunk, line_sources, separate, pages, query_for_key):
             run_batch(batch)
-    for round_i in range(2):
+    # A provider can bill an empty or rejected result. Leave those entries
+    # pending for an explicit follow-up instead of retrying them here.
+    managed = engine != "local" and "HANHUA_API_SCOPE" in os.environ
+    for round_i in range(0 if managed else 2):
         leftover = empty_dest_keys(
             data, originals, line_sources=line_sources, strict=leftover_only
         )

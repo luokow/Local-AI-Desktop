@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,7 +8,10 @@ public sealed record ConversationSessionLoadResult(
     bool Restored,
     int SessionCount,
     string? Warning,
-    string? CorruptBackupPath);
+    string? CorruptBackupPath)
+{
+    public string? PreservedEditsPath { get; init; }
+}
 
 /// <summary>
 /// Persists multi-session workspace (history, transcript, drafts, active id) under data/sessions.json.
@@ -24,36 +28,68 @@ public sealed class ConversationSessionStore(string path)
     };
 
     public string Path { get; } = path;
+    private bool _readPending;
+    public bool HasIdentityConflict { get; private set; }
 
     public ConversationSessionLoadResult LoadInto(ConversationSessionWorkspace workspace)
+        => LoadInto(workspace, backupOnError: true);
+
+    public ConversationSessionLoadResult LoadInto(ConversationSessionWorkspace workspace, bool backupOnError)
     {
-        if (!File.Exists(Path))
+        // File.Exists also returns false for denied access. Only a missing file is a first run.
+        var previouslyUnread = _readPending;
+        _readPending = true;
+        HasIdentityConflict = false;
+        string? json = null;
+        try
         {
+            // Keep the same read handle for the exceptional raw copy, including any BOM.
+            using var source = File.OpenRead(Path);
+            using var reader = new StreamReader(source);
+            json = reader.ReadToEnd();
+            var document = JsonSerializer.Deserialize<SessionsDocument>(json, JsonOptions)
+                ?? throw new JsonException("会话文件内容为空");
+            if (document.Sessions is not { Count: > 0 })
+                throw new JsonException("会话列表为空");
+            HistoryIdentity.RequireUnique(document.Sessions.Select(s => s?.Id), "对话");
+            var activeId = HistoryIdentity.ActiveId(document.Sessions.Select(s => s.Id!), document.ActiveId, "对话");
+            string? preserved = null;
+            foreach (var session in document.Sessions)
+            {
+                var (question, retry) = AmbiguousEdits(session);
+                if (!question && !retry) continue;
+                // ToSession drops invalid drafts. Preserve the entire input before either
+                // kind of edit can be discarded, including during a non-destructive retry.
+                preserved ??= PreserveEdits(source);
+                if (question) session.QuestionDraft = null;
+                if (retry) session.RetryEdit = null;
+            }
+            var sessions = document.Sessions.Select(ToSession).ToList();
+            workspace.ReplaceAll(sessions, activeId);
+            workspace.LoadRules(document.ChatRules ?? []);
+            _readPending = false;
+            return new(true, sessions.Count, null, null) { PreservedEditsPath = preserved };
+        }
+        catch (HistoryIdentityException error)
+        {
+            HasIdentityConflict = true;
+            if (!backupOnError) throw;
+            workspace.EnsureBootstrap();
+            return new(false, workspace.Sessions.Count, error.Message, null);
+        }
+        catch (Exception error) when (json is null && !previouslyUnread && error is (FileNotFoundException or DirectoryNotFoundException))
+        {
+            _readPending = false;
             workspace.EnsureBootstrap();
             return new(false, workspace.Sessions.Count, null, null);
         }
-
-        try
+        catch (Exception error) when (json is null && backupOnError && error is (IOException or UnauthorizedAccessException or ArgumentException))
         {
-            var document = JsonSerializer.Deserialize<SessionsDocument>(File.ReadAllText(Path), JsonOptions)
-                ?? throw new JsonException("会话文件内容为空");
-            var sessions = document.Sessions
-                .Select(ToSession)
-                .Where(s => s is not null)
-                .Cast<ConversationSession>()
-                .ToList();
-            if (sessions.Count == 0)
-                throw new JsonException("会话列表为空");
-
-            var activeId = document.ActiveId;
-            if (string.IsNullOrWhiteSpace(activeId) || sessions.All(s => s.Id != activeId))
-                activeId = sessions[0].Id;
-
-            workspace.ReplaceAll(sessions, activeId);
-            workspace.LoadRules(document.ChatRules ?? []);
-            return new(true, sessions.Count, null, null);
+            // A different process can deny reads but still allow renaming the original file.
+            workspace.EnsureBootstrap();
+            return new(false, workspace.Sessions.Count, $"暂时无法读取会话文件，原文件未移动。{error.Message}", null);
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (backupOnError && error is (JsonException or ArgumentException))
         {
             string? backup = null;
             try
@@ -69,17 +105,96 @@ public sealed class ConversationSessionStore(string path)
                     $"会话文件无法读取且备份失败：{backupError.Message}", null);
             }
 
+            _readPending = false;
             workspace.EnsureBootstrap();
             return new(false, workspace.Sessions.Count,
                 $"会话文件损坏，已恢复空会话：{error.Message}", backup);
         }
     }
 
+    private static (bool Question, bool Retry) AmbiguousEdits(SessionDto session)
+    {
+        // The same user turn normally occurs once in each list, alongside its answer.
+        bool Repeated(string? id) => !string.IsNullOrWhiteSpace(id) &&
+            (session.History?.Where(m => m.TurnId == id && m.Role?.Trim() == "user").Skip(1).Any() == true
+             || session.Transcript?.Where(t => t.TurnId == id && t.Label?.Trim() == "你").Skip(1).Any() == true);
+        var questionId = session.QuestionDraft?.TurnId;
+        var retryId = session.RetryEdit?.TurnId;
+        var question = Repeated(questionId);
+        return (question, retryId == questionId ? question : Repeated(retryId));
+    }
+
+    private static void RejectLinks(string path)
+    {
+        var parts = new Stack<string>();
+        for (string? part = System.IO.Path.GetFullPath(path); part != null; part = System.IO.Path.GetDirectoryName(part))
+            parts.Push(part);
+        foreach (var part in parts)
+            if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
+                throw new HistoryIdentityException("对话");
+    }
+
+    private static string PreserveEdits(FileStream source)
+    {
+        try
+        {
+            source.Position = 0;
+            var backup = $"{source.Name}.ambiguous-{Convert.ToHexStringLower(SHA256.HashData(source))}";
+            RejectLinks(source.Name);
+            if (!File.Exists(backup))
+            {
+                // Publish only a complete copy. A second reader may have won the race.
+                string? temporary = $"{source.Name}.{Guid.NewGuid():N}.tmp";
+                var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                try
+                {
+                    using (output)
+                    {
+                        source.Position = 0;
+                        source.CopyTo(output);
+                        output.Flush(flushToDisk: true);
+                    }
+                    try
+                    {
+                        File.Move(temporary, backup, overwrite: false);
+                        temporary = null;
+                    }
+                    catch (IOException) when (File.Exists(backup)) { }
+                }
+                finally { if (temporary != null) File.Delete(temporary); }
+            }
+
+            // Neither a matching name nor an existing file proves that the edits survived.
+            RejectLinks(backup);
+            using var copy = File.OpenRead(backup);
+            if (copy.Length != source.Length) throw new HistoryIdentityException("对话编辑");
+            source.Position = 0;
+            Span<byte> expected = stackalloc byte[8192];
+            Span<byte> actual = stackalloc byte[8192];
+            int count;
+            while ((count = source.Read(expected)) != 0)
+            {
+                copy.ReadExactly(actual[..count]);
+                if (!expected[..count].SequenceEqual(actual[..count]))
+                    throw new HistoryIdentityException("对话编辑");
+            }
+            return backup;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Security.SecurityException)
+        {
+            throw new HistoryIdentityException("对话编辑");
+        }
+    }
+
     public void Save(ConversationSessionWorkspace workspace)
     {
         if (workspace.Sessions.Count == 0) return;
+        if (HasIdentityConflict) throw new HistoryIdentityException("对话");
+        if (_readPending) throw new IOException("请先重新读取原会话文件。");
 
         var snapshot = workspace.ForPersistence();
+        HistoryIdentity.RequireUnique(snapshot.Sessions.Select(s => s?.Id), "对话");
         var document = new SessionsDocument
         {
             Version = CurrentVersion,
@@ -87,6 +202,8 @@ public sealed class ConversationSessionStore(string path)
             ChatRules = workspace.ChatRules.ToList(),
             Sessions = snapshot.Sessions.Select(ToDto).ToList(),
         };
+        if (document.Sessions.Any(session => AmbiguousEdits(session) != (false, false)))
+            throw new HistoryIdentityException("对话编辑");
 
         var directory = System.IO.Path.GetDirectoryName(Path)
             ?? throw new InvalidOperationException("会话路径缺少目录");
@@ -106,6 +223,24 @@ public sealed class ConversationSessionStore(string path)
         }
     }
 
+    internal static ConversationSession Branch(ConversationSession source, string title)
+    {
+        // Reuse the round-trip contract, including nested source lists, revision
+        // maps and manuscript undo. No mutable part of the two editors is shared.
+        var snapshot = JsonSerializer.Deserialize<SessionDto>(
+            JsonSerializer.SerializeToUtf8Bytes(ToDto(source), JsonOptions), JsonOptions)!;
+        var fresh = ConversationSession.Create(title);
+        snapshot.Id = fresh.Id;
+        snapshot.Title = fresh.Title;
+        snapshot.IsDefaultTitle = fresh.IsDefaultTitle;
+        snapshot.CreatedAt = fresh.CreatedAt;
+        snapshot.UpdatedAt = fresh.UpdatedAt;
+        snapshot.MemosSessionId = fresh.MemosSessionId;
+        // Keep per-turn provenance, never inherit the authority to send new messages.
+        snapshot.ApiScopeId = null;
+        return ToSession(snapshot);
+    }
+
     private static SessionDto ToDto(ConversationSession session) => new()
     {
         Id = session.Id,
@@ -114,6 +249,7 @@ public sealed class ConversationSessionStore(string path)
         CreatedAt = session.CreatedAt,
         UpdatedAt = session.UpdatedAt,
         MemosSessionId = session.MemosSessionId,
+        ApiScopeId = session.ApiScopeId,
         LastFinishReason = session.LastFinishReason,
         SystemInstruction = session.SystemInstruction,
         DraftInput = session.DraftInput,
@@ -124,6 +260,7 @@ public sealed class ConversationSessionStore(string path)
         Manuscript = session.Manuscript is {HasWork:true} ? session.Manuscript : null,
         TaskProgress = session.TaskProgress is {IsEmpty:false} ? session.TaskProgress : null,
         RetryEdit = session.RetryEdit,
+        QuestionDraft = session.QuestionDraft,
         Project = session.Project,
         SkippedRuleIds = session.SkippedRuleIds.ToList(),
         Revisions = session.Revisions.ToList(),
@@ -138,7 +275,7 @@ public sealed class ConversationSessionStore(string path)
             })
             .ToList(),
         History = session.History
-            .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content, TurnId = m.TurnId, Sources = m.Sources })
+            .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content, TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId })
             .ToList(),
         Transcript = session.Transcript
             .Select(t => new TranscriptTurnDto { Label = t.Label, Text = t.Text, TurnId = t.TurnId })
@@ -155,10 +292,9 @@ public sealed class ConversationSessionStore(string path)
             },
     };
 
-    private static ConversationSession? ToSession(SessionDto dto)
+    private static ConversationSession ToSession(SessionDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.Id)) return null;
-        var id = dto.Id.Trim();
+        var id = dto.Id!;
         var memos = string.IsNullOrWhiteSpace(dto.MemosSessionId)
             ? $"qwen-local-chat-{id}"
             : dto.MemosSessionId.Trim();
@@ -166,7 +302,7 @@ public sealed class ConversationSessionStore(string path)
         var updated = dto.UpdatedAt == default ? created : dto.UpdatedAt;
         var history = (dto.History ?? [])
             .Where(m => !string.IsNullOrWhiteSpace(m.Role))
-            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty) { TurnId = m.TurnId, Sources = m.Sources })
+            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty) { TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId })
             .ToList();
         var transcript = (dto.Transcript ?? [])
             .Where(t => !string.IsNullOrWhiteSpace(t.Label) && !string.IsNullOrWhiteSpace(t.Text))
@@ -187,6 +323,7 @@ public sealed class ConversationSessionStore(string path)
             CreatedAt = created,
             UpdatedAt = updated,
             MemosSessionId = memos,
+            ApiScopeId = dto.ApiScopeId,
             LastFinishReason = dto.LastFinishReason,
             SystemInstruction = dto.SystemInstruction ?? string.Empty,
             DraftInput = dto.DraftInput ?? string.Empty,
@@ -200,6 +337,13 @@ public sealed class ConversationSessionStore(string path)
             SkippedRuleIds = (dto.SkippedRuleIds ?? []).ToHashSet(),
             Revisions = (dto.Revisions ?? []).Where(r => r is { Id.Length: > 0, TurnId.Length: > 0,
                 Before: not null, AfterHash.Length: > 0 }).ToList(),
+            QuestionDraft = dto.QuestionDraft is { Prompt: not null } draft
+                && !string.IsNullOrWhiteSpace(draft.TurnId)
+                && history.Count(m => m.Role == "user" && m.TurnId == draft.TurnId) == 1
+                && transcript.Count(t => t.Label == "你" && t.TurnId == draft.TurnId) == 1
+                && (draft.Replacement is null || (draft.SourcesChanged && draft.Replacement.TurnId == draft.TurnId
+                    && draft.Replacement is { Sources: not null, Message: not null }))
+                ? draft : null,
             RetryEdit = dto.RetryEdit is { Sources: not null, Message: not null } retry
                 && history.Any(m => m.Role == "user" && m.TurnId == retry.TurnId && !string.IsNullOrWhiteSpace(retry.TurnId))
                 ? retry : null,
@@ -207,6 +351,7 @@ public sealed class ConversationSessionStore(string path)
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .ToList(),
             PendingRecoveries = (dto.PendingRecoveries ?? [])
+                .Where(recovery => recovery is not null)
                 .Select(recovery => ConversationDraftRecovery.FromSubmission(
                     recovery.Input ?? string.Empty,
                     recovery.AttachmentPaths,
@@ -244,18 +389,51 @@ public sealed class ConversationSessionStore(string path)
         var rows = transcript.Select((turn, index) => (turn, index))
             .Where(row => row.turn.Label == "你" || TranscriptPresentationPolicy.IsAssistant(row.turn.Label)).ToArray();
         if (rows.Length != history.Count) return;
+        bool Aligned(int i) => rows[i].turn.Label == "你" && TranscriptPresentationPolicy.IsAssistant(rows[i + 1].turn.Label)
+            && history[i].Role == "user" && history[i + 1].Role == "assistant"
+            && history[i + 1].Content == rows[i + 1].turn.Text;
+
+        // Old chats may have kept the prompt and the displayed filename but lost the file body.
+        // Only a unique, exact prompt can own an edit. A missing file or a short reply alone is ambiguous.
+        bool MissingFileMatches(int index, ChatTurnInput input, bool partialLegacyFiles)
+        {
+            if (history[index].Sources is not null || input is not { Missing: true, Files: [var file] }
+                || string.IsNullOrWhiteSpace(input.Prompt) || (!partialLegacyFiles && input.Prompt != history[index].Content)
+                || string.IsNullOrWhiteSpace(file.FileName) || file.FileName.AsSpan().IndexOfAny('\r', '\n') >= 0)
+                return false;
+            var lf = input.Prompt + "\n\n附件：";
+            var crlf = input.Prompt + "\r\n\r\n附件：";
+            var visible = rows[index].turn.Text;
+            if (visible != lf + file.FileName && visible != crlf + file.FileName) return false;
+            // A shifted display row can hide a second copy of the prompt in the saved file blocks.
+            var attachedPrefix = partialLegacyFiles
+                ? input.Prompt + Environment.NewLine + Environment.NewLine + "<attached_file name=\"" : null;
+            for (var i = 0; i < rows.Length; i += 2)
+            {
+                if (!Aligned(i)) return false;
+                if (i == index) continue;
+                var other = rows[i].turn.Text;
+                if (history[i].Content == input.Prompt || other == input.Prompt
+                    || (attachedPrefix is not null && (history[i].Sources?.Prompt == input.Prompt
+                        || history[i].Content.StartsWith(attachedPrefix, StringComparison.Ordinal)))
+                    || other.StartsWith(lf, StringComparison.Ordinal) || other.StartsWith(crlf, StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
         for (var i = 0; i < rows.Length; i += 2)
         {
             var (question, q) = rows[i];
             var (answer, a) = rows[i + 1];
             if (question.TurnId is not null || answer.TurnId is not null
                 || history[i].TurnId is not null || history[i + 1].TurnId is not null
-                || question.Label != "你" || !TranscriptPresentationPolicy.IsAssistant(answer.Label)
-                || history[i].Role != "user" || history[i + 1].Role != "assistant"
-                || history[i + 1].Content != answer.Text) continue;
-            if (history[i].Content != question.Text
-                && ChatTurnInput.Restore(question.Text, history[i]) is not { Missing: false, Files.Count: > 0 })
-                continue;
+                || !Aligned(i)) continue;
+            if (history[i].Content != question.Text)
+            {
+                var input = ChatTurnInput.Restore(question.Text, history[i], out var partialLegacyFiles);
+                if (input is not { Missing: false, Files.Count: > 0 } && !MissingFileMatches(i, input, partialLegacyFiles)) continue;
+            }
             var id = Guid.NewGuid().ToString("N");
             history[i] = history[i] with { TurnId = id };
             history[i + 1] = history[i + 1] with { TurnId = id };
@@ -269,7 +447,7 @@ public sealed class ConversationSessionStore(string path)
         [JsonPropertyName("version")]
         public int Version { get; set; } = CurrentVersion;
 
-        [JsonPropertyName("activeId")]
+        [JsonPropertyName("activeId"), JsonConverter(typeof(HistoryIdConverter))]
         public string ActiveId { get; set; } = string.Empty;
 
         [JsonPropertyName("sessions")]
@@ -281,7 +459,7 @@ public sealed class ConversationSessionStore(string path)
 
     private sealed class SessionDto
     {
-        [JsonPropertyName("id")]
+        [JsonPropertyName("id"), JsonConverter(typeof(HistoryIdConverter))]
         public string? Id { get; set; }
 
         [JsonPropertyName("title")]
@@ -295,6 +473,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("updatedAt")]
         public DateTimeOffset UpdatedAt { get; set; }
+
+        [JsonPropertyName("apiScopeId")]
+        public string? ApiScopeId { get; set; }
 
         [JsonPropertyName("memosSessionId")]
         public string? MemosSessionId { get; set; }
@@ -325,6 +506,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("taskProgress")]
         public ChatProgress? TaskProgress { get; set; }
+
+        [JsonPropertyName("questionDraft")]
+        public ChatQuestionDraft? QuestionDraft { get; set; }
 
         [JsonPropertyName("retryEdit")]
         public ChatEditRetry? RetryEdit { get; set; }
@@ -388,6 +572,9 @@ public sealed class ConversationSessionStore(string path)
     {
         [JsonPropertyName("sources")]
         public ChatSourceMap? Sources { get; set; }
+
+        [JsonPropertyName("apiScopeId")]
+        public string? ApiScopeId { get; set; }
 
         [JsonPropertyName("turnId")]
         public string? TurnId { get; set; }

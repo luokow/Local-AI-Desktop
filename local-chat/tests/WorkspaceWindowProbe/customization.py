@@ -46,7 +46,7 @@ def _workspace_checkbox_mark(client, identifier):
 
 def _assert_workspace_checkbox_glyphs(client):
     checked = {}
-    for identifier in ("ShowChatWorkspace", "ShowVideoWorkspace", "ShowHanhuaWorkspace"):
+    for identifier in ("ShowChatWorkspace", "ShowVideoWorkspace", "ShowHanhuaWorkspace", "ShowImageWorkspace"):
         assert client.toggle_state(identifier)["isOn"], f"{identifier} must start checked"
         mark = _workspace_checkbox_mark(client, identifier)
         # A tick occupies several rows. The observed one-row horizontal bar
@@ -225,6 +225,9 @@ def navigation(client, root):
     assert "HanhuaSessionPicker" in bounds or {"BeginHanhuaStudio", "SourceHint"} <= bounds.keys()
     open_settings(client, "GeneralSettingsSectionItem", "ShowHanhuaWorkspace")
     client.toggle("ShowHanhuaWorkspace")
+    assert client.info("CloseSettingsButton")["enabled"]
+    assert client.req("selected", "ModeSelector")["selectedElementId"] == "ImageDockButton"
+    client.toggle("ShowImageWorkspace")
     assert not client.info("CloseSettingsButton")["enabled"]
     client.stop()
     client.history = False
@@ -234,7 +237,7 @@ def navigation(client, root):
     wait_until(client, lambda: not client.info("CloseSettingsButton")["enabled"])
     assert client.req("settings-layout").get("selectedTab") == "GeneralSettingsSectionItem", (
         "All-hidden startup did not route directly to the General settings page")
-    assert all(not client.toggle_state(w)["isOn"] for w in ("ShowChatWorkspace", "ShowVideoWorkspace", "ShowHanhuaWorkspace"))
+    assert all(not client.toggle_state(w)["isOn"] for w in ("ShowChatWorkspace", "ShowVideoWorkspace", "ShowHanhuaWorkspace", "ShowImageWorkspace"))
     assert client.toggle_state("VideoCtrlEnterSetting")["isOn"] and not client.toggle_state("ChatCtrlEnterSetting")["isOn"]
     client.toggle("ShowHanhuaWorkspace")
     client.click("CloseSettingsButton")
@@ -248,6 +251,7 @@ def navigation(client, root):
     open_settings(client, "GeneralSettingsSectionItem", "ShowChatWorkspace")
     client.toggle("ShowChatWorkspace")
     client.toggle("ShowVideoWorkspace")
+    client.toggle("ShowImageWorkspace")
     client.click("CloseSettingsButton")
     client.click("ChatModeItem")
     client.click("RailHistory_Chat_chat-same-title")
@@ -312,6 +316,8 @@ def main(exe, out, section=None):
         seeds = {}
         if "reading_scope" in modules:
             seeds["reading_scope"] = modules["reading_scope"].seed
+        if "visual_reading" in modules:
+            seeds["visual_reading"] = modules["visual_reading"].seed
         if "media_customization" in modules:
             seeds["media_customization"] = modules["media_customization"]._seed_missing_last_frame
         if "toggle_theme" in modules:

@@ -18,6 +18,24 @@ SAMPLES = {
 }
 
 
+def check_dialog_surface(client, *, preview):
+    """Private window hit test + the actual dismissal decision, never a Close-button proxy."""
+    wait_until(client, lambda: client.req("dialog-surface", "count")["count"] == 1)
+    card = client.req("dialog-surface", "card")
+    assert card["adapter"] and card["inHost"] and not card["outsideCard"] and card["inside"] and not card["dismissed"], card
+    backdrop = client.req("dialog-surface", "backdrop")
+    assert backdrop["adapter"] and backdrop["inHost"] and backdrop["outsideCard"] and not backdrop["inside"], backdrop
+    # WinUI can host the dimming rectangle outside a modal dialog. A preview
+    # must own a real target. A protected form may have no XAML hit there.
+    if preview:
+        assert backdrop["hit"] in ("SmokeLayerBackground", "LayoutRoot", "Container"), backdrop
+    else:
+        assert backdrop["hit"] in (None, "SmokeLayerBackground", "LayoutRoot", "Container"), backdrop
+    assert backdrop["dismissed"] is preview, backdrop
+    wait_until(client, lambda: client.req("dialog-surface", "count")["count"] == (0 if preview else 1))
+    return {"inside": card, "outside": backdrop, "method": "WinUI hit-test and dismissal adapter"}
+
+
 def inspect(client, out, name, kind):
     if kind == 'FlyoutPresenter':
         record = client.req("flyout-surface")
@@ -130,6 +148,8 @@ def check(exe, out, desktop=None):
                 results[key] = inspect(client, out, key, 'ContentDialog')
                 assert next(a for a in results[key]['actions'] if a['id']=='PrimaryButton')['enabled']
                 results[key]['blankBlocked'] = True
+                results[key]['protected'] = check_dialog_surface(client, preview=False)
+                assert client.req("value", "VideoGenerationPresetName")["value"] == "独立主题检查"
                 results[key]['cancelled'] = client.req("dialog-choice", "cancel")['result'] == 'None'
                 wait_until(client, lambda: 'VideoGenerationPresetName' not in client.req('interactive-rects')['bounds'])
                 client.click('CloseVideoJobParametersButton')

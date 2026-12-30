@@ -166,8 +166,20 @@ def inspect(client, config, out, receipt, open_appearance):
     client.select("AppearanceStyleArtworkPicker", "folio")
     client.select("AppearanceStyleIconPicker", "cinema")
     client.click("AppearanceStylePlacementBackground")
+    # The draft must visibly use its own palette and placement without writing
+    # appearance.json.  Before the live-preview change this kept the saved
+    # Apricot/header preview until the Save button was pressed.
+    wait_until(client, lambda: "AppearancePreviewArtwork" not in client.req("rects")["bounds"])
+    assert client.req("value", "CurrentAppearanceText")["value"] in ("预览中，尚未保存", "Previewing, not saved")
+    draft_preview = out / "style-editor-draft.png"
+    client.shot(draft_preview)
+    with Image.open(draft_preview).convert("RGB") as image:
+        swatch = client.req("rects")["bounds"]["CurrentAccentSwatch"]
+        x = round((swatch["x"] + swatch["w"] / 2) * client.req("rects")["scale"])
+        y = round((swatch["y"] + swatch["h"] / 2) * client.req("rects")["scale"])
+        assert image.getpixel((x, y)) == ImageColor.getrgb("#713746"), "draft accent did not reach the preview"
+    assert run.get(config) == prefs, "Live preview wrote the style before Save"
     client.req("scroll-into-view", "StyleEditor")
-    client.shot(out / "style-editor.png")
     client.click("AppearanceSaveStyleButton")
     prefs = run.get(config)
     edited = item(prefs, key)
@@ -175,6 +187,14 @@ def inspect(client, config, out, receipt, open_appearance):
     assert prefs["PaletteId"] == key and len(prefs["Saved"]) == len(current["Saved"]) + 1
     assert (edited["Name"], edited["Colors"], edited["ArtworkId"], edited["IconId"], edited["Placement"]) == (
         "晚间校色", colors, "folio", "cinema", "background")
+    # Cancellation returns the visible preview to the saved combination and
+    # does not turn a temporary color into a persisted change.
+    client.click("AppearanceEditStyle_" + key)
+    field("AccentColor", "#1C5C4A")
+    wait_until(client, lambda: client.req("value", "CurrentAppearanceText")["value"] in ("预览中，尚未保存", "Previewing, not saved"))
+    client.click("AppearanceCancelStyleEditorButton")
+    assert "预览中" not in client.req("value", "CurrentAppearanceText")["value"]
+    assert run.get(config) == prefs, "Cancelling a live preview wrote the draft"
     reveal_preset(client, "AppearancePresetCoast")
     client.click("AppearancePresetCoast")
     reveal_preset(client, preset_id)

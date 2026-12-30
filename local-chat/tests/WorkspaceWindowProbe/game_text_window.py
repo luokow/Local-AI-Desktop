@@ -14,8 +14,11 @@ import sys,os,runpy,json,traceback
 from pathlib import Path
 toolroot = Path(sys.argv.pop(1))
 sys.path.insert(0, str(toolroot))
+from tkinter import ttk, messagebox
+def fail(*msg,**kw): raise AssertionError(msg)
+messagebox.showerror=messagebox.showwarning=messagebox.showinfo=fail
+messagebox.askyesno=messagebox.askokcancel=messagebox.askyesnocancel=fail
 import rm_text_window as window
-from tkinter import ttk
 result = Path("review-receipt.json")
 real = window.ReviewWindow.__init__
 def inspect(self):
@@ -30,8 +33,7 @@ def inspect(self):
         return [c["parameters"][0] for c in data["events"][1]["pages"][0]["list"] if c["code"]==401]
     try:
         buttons = {x.cget("text"):x for x in walk(main) if isinstance(x,ttk.Button)}
-        def fail(*msg,**kw): raise AssertionError(msg)
-        window.messagebox.showerror=fail
+        main.report_callback_exception=lambda t,e,b:proof.update(callback_error="".join(traceback.format_exception(t,e,b)))
         for width,height in [(820,570),(1150,730)]:
             main.geometry(f"{width}x{height}")
             main.update()
@@ -60,6 +62,7 @@ def inspect(self):
         proof["reverted"]=lines(self.state.dest)
         assert proof["reverted"]==["请等一等。"]*2
         assert lines(self.state.source)==["ミルノア、待って。"]*2
+        assert "callback_error" not in proof,proof
         proof["result"]="PASS"
     except BaseException:
         proof["error"]=traceback.format_exc()

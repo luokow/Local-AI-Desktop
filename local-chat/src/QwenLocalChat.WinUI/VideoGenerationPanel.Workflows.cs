@@ -83,8 +83,7 @@ public sealed partial class VideoGenerationPanel
         _qualityMode = value.QualityMode ?? VideoQuality.Manual; // Pre-template sessions already have concrete user choices.
         _activeWorkflow = value.Workflow;
         _automaticMedia = value.AutomaticMedia == true;
-        _automaticDuration = value.AutomaticDuration ?? (value.QualityMode == VideoQuality.Auto &&
-            value.DurationSeconds == VideoGenerationSettings.SafeDefaults.DurationSeconds);
+        _automaticDuration = value.UsesAutomaticDuration();
     }
 
     private static string WorkflowCaption(VideoGenerationSettings settings)
@@ -93,8 +92,9 @@ public sealed partial class VideoGenerationPanel
         return extra + $"{settings.Width}×{settings.Height} · {settings.Steps}" + L(" 步", " steps");
     }
 
-    private async Task UpdateAutomaticParametersAsync()
+    private async Task UpdateAutomaticParametersAsync(bool forSubmission = false)
     {
+        string Input() => forSubmission ? ComposerText : DraftComposerText;
         if (_applyingSession || _detaching || _profileProvider == null || !SupportsH3Lora || _sessions.Sessions.Count == 0) return;
         var session = ActiveSession;
         if (_automaticMedia)
@@ -102,15 +102,15 @@ public sealed partial class VideoGenerationPanel
             var active = ReadMediaInputs();
             var files = new[] { active.FirstFramePath, active.LastFramePath }.OfType<string>()
                 .Concat(active.ResolvedReferenceImages()).Concat(active.ResolvedReferenceVideos()).Concat(active.ResolvedReferenceAudios()).ToArray();
-            if (files.Length > 0 && SuggestedMode(files) != _conditioningMode)
-                AssignWorkflowMedia(files, rerouting: true);
+            if (files.Length > 0 && SuggestedMode(files, forSubmission) != _conditioningMode)
+                AssignWorkflowMedia(files, rerouting: true, forSubmission: forSubmission);
         }
-        if (DescribeEdit(ComposerText) is not null) return;
+        if (DescribeEdit(Input()) is not null) return;
         var signature = await InspectCreationMediaAsync();
         if (_detaching || _applyingSession || !IsViewingSession(session.Id) || signature != _creationSignature
-            || DescribeEdit(ComposerText) is not null) return;
+            || DescribeEdit(Input()) is not null) return;
         var current = ReadJobOverrides().ApplyTo(CurrentSettings);
-        var proposed = CreationFor(ComposerText)?.SuggestedSettings ?? current;
+        var proposed = CreationFor(Input())?.SuggestedSettings ?? current;
         if (current.Width == proposed.Width && current.Height == proposed.Height && current.Steps == proposed.Steps
             && current.DurationSeconds == proposed.DurationSeconds)
         {
@@ -135,16 +135,16 @@ public sealed partial class VideoGenerationPanel
             SetWorkflowSummary();
     }
 
-    private VideoConditioningMode SuggestedMode(IReadOnlyList<string> files)
+    private VideoConditioningMode SuggestedMode(IReadOnlyList<string> files, bool forSubmission)
     {
-        var mode = VideoWorkflowRoute.Select(files, AuthoredTags);
+        var mode = VideoWorkflowRoute.Select(files, forSubmission ? AuthoredTags : PromptTags(DraftComposerText));
         return VideoMediaCapabilities.IsReferenceFamily(mode) ? VideoConditioningMode.SingleReferenceImage : mode;
     }
 
-    private bool AssignWorkflowMedia(IReadOnlyList<string> files, bool rerouting = false)
+    private bool AssignWorkflowMedia(IReadOnlyList<string> files, bool rerouting = false, bool forSubmission = false)
     {
         if (files.Count == 0 || !SupportsH3Lora || _detaching) return false;
-        var mode = SuggestedMode(files);
+        var mode = SuggestedMode(files, forSubmission);
         var images = files.Where(f => Array.IndexOf(WorkflowMediaTypes, Path.GetExtension(f).ToLowerInvariant()) is >= 0 and < 5).ToArray();
         var videos = files.Where(f => Array.IndexOf(WorkflowMediaTypes, Path.GetExtension(f).ToLowerInvariant()) is >= 5 and < 10).ToArray();
         var audio = files.Where(f => Array.IndexOf(WorkflowMediaTypes, Path.GetExtension(f).ToLowerInvariant()) >= 10).ToArray();
@@ -156,6 +156,7 @@ public sealed partial class VideoGenerationPanel
             if (!rerouting) ShowWorkflowMessage(errors.FirstOrDefault() ?? L("请使用支持的图片、音频或视频。", "Choose supported images, audio or video."));
             return false;
         }
+        if (!rerouting) RememberPendingReferences();
         _automaticMedia = true;
         _conditioningMode = mode;
         _firstFramePath = inputs.FirstFramePath;
@@ -166,9 +167,30 @@ public sealed partial class VideoGenerationPanel
         _referenceVideoPaths.AddRange(inputs.ResolvedReferenceVideos());
         _referenceAudioPaths.Clear();
         _referenceAudioPaths.AddRange(inputs.ResolvedReferenceAudios());
-        RefreshMediaModeUi();
+        // A user pick/drop replaces the whole media set. Re-evaluating the current
+        // set, or supplying just the soundtrack requested by a clip edit, does not.
+        if (!rerouting)
+            _clipAudioSession = files.Count == 1 && audio.Length == 1 && IsClipAudioChoice(DescribeEdit(DraftComposerText))
+                ? ActiveSession.Id : null;
+        if (!rerouting && _clipAudioSession == null) ActiveSession.ReleaseTransferredImages();
+        RefreshMediaModeUi(rerouting || _clipAudioSession != null ? null : SaveWorkflowMedia);
         if (!rerouting) ShowWorkflowMessage(L("已根据素材选择拍法，可以在视频页手动切换。", "Media matched. Switch the mode on the video page if needed."));
         return true;
+    }
+
+    private static bool IsClipAudioChoice(VideoEditPlan? edit) => edit is
+        { Changes.ReplacesAudio: true } or { VoiceOnly: false, Finish.MusicPath: not null } or
+        { Reason: VideoEditReason.MusicRequired or VideoEditReason.ReplacementAudioRequired };
+
+    private void SaveWorkflowMedia(VideoSession session)
+    {
+        SaveSelectedFrames(session);
+        session.ConditioningMode = VideoMediaCapabilities.ToId(_conditioningMode);
+        session.ReferenceImagePath = _referenceImagePaths.FirstOrDefault();
+        session.ReferenceImagePaths = [.. _referenceImagePaths];
+        session.ReferenceVideoPaths = [.. _referenceVideoPaths];
+        session.ReferenceAudioPaths = [.. _referenceAudioPaths];
+        session.JobOverrides = (session.JobOverrides ?? new VideoGenerationOverrides()) with { AutomaticMedia = true };
     }
 
     private async void WorkflowAddMedia_Click(object sender, RoutedEventArgs e)
@@ -363,7 +385,8 @@ public sealed partial class VideoGenerationPanel
     private void SetWorkflowSummary()
     {
         var job = ReadJobOverrides().ApplyTo(CurrentSettings);
-        string label = ActiveSession.DraftContinuation is { } continuation && continuation.FramePath == _firstFramePath
+        string label = ActiveSession is { DraftContinuation: { } continuation, TransferredImages.FirstFrame: not null }
+            && continuation.FramePath == _firstFramePath && _conditioningMode == VideoConditioningMode.FirstFrame
             ? L("接拍", "Continue") : DisplayMediaMode(_conditioningMode);
         WorkflowSummary.Text = $"{label}  ·  {job.DurationSeconds} " + L("秒", "s") + $"  ·  {WorkflowCaption(job)}";
         var mode = VideoQuality.Intent(_qualityMode, AuthoredTags);

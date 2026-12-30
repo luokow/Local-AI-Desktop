@@ -31,6 +31,7 @@ PALETTE_MOTIFS = {
 
 
 def choose_local_file(client, path):
+    path = run.check_open_file(path)
     gui, con = run.gui, run.con
     for _ in range(100):
         for window in client.desk.EnumDesktopWindows():
@@ -44,6 +45,7 @@ def choose_local_file(client, path):
             target = next((e for e in edits if gui.GetClassName(gui.GetParent(e)) == 'ComboBox'), None)
             if target:
                 gui.SendMessage(target, con.WM_SETTEXT, 0, str(path))
+                run.check_open_file(path)
                 gui.PostMessage(gui.GetDlgItem(window, 1), con.BM_CLICK, 0, 0)
                 return
         time.sleep(.1)

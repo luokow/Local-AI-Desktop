@@ -41,13 +41,13 @@ def verify(client, root, out):
     assert "Same action as Save above." not in " ".join(captions)
     assert client.info("CloseSettingsButton")["accessibleName"] == "Back to workspace"
     labels = client.req("settings-layout")["tabLabels"]
-    assert len(labels) == 7 and all(value and not re.search(r"[\u3400-\u9fff]", value) for value in labels.values()), labels
+    assert len(labels) == 8 and all(value and not re.search(r"[\u3400-\u9fff]", value) for value in labels.values()), labels
     client.shot(out / "english-general.png")
     client.click("CloseSettingsButton")
     for nav, content, expected_workspace in (
         ("ChatModeItem", "ChatComposerSurface", "Chat"),
-        ("VideoModeItem", "StudioHomePrompt", "Video creation"),
-        ("HanhuaModeItem", "SourceHint", "Game translation"),
+        ("VideoModeItem", "StudioHomePrompt", "Video"),
+        ("HanhuaModeItem", "SourceHint", "Translation"),
     ):
         client.click(nav)
         # Welcome pages no longer expose a session picker as a selectable
@@ -72,8 +72,29 @@ def verify(client, root, out):
             assert action in compact and selector not in compact
             visible_title = client.req("value", "ChapterTitle")["value"]
             assert re.search(r"[A-Za-z]", visible_title) and not re.search(r"[\u3400-\u9fff]", visible_title), (nav, visible_title)
+    # Images selects a workspace. Back restores the previous selection.
+    selected_before_image = client.req("selected", "ModeSelector")["selectedElementId"]
+    client.resize(1290, 820, allow_offscreen=True)
+    assert client.req("value", "ImageDockLabel")["value"] == "Images"
+    assert "Ctrl+4" in client.info("ImageDockButton")["tooltip"]
+    client.click("ImageDockButton")
+    assert client.req("selected", "ModeSelector")["selectedElementId"] == "ImageDockButton"
+    home = client.req("rects")["bounds"]
+    assert "ImageHistory" not in home and "ImageStatus" not in home and "ImageBack" in home
+    assert client.info("ImageParameters")["accessibleName"] == "Parameters"
+    if "NewSessionButton" in home:
+        assert client.info("NewSessionButton")["accessibleName"] == "New image"
+    else:
+        client.click("ImageHomeMore")
+        assert client.info("StudioHomeNew")["label"] == "New image"
+        client.click("StudioHomeNew")
+    client.click("ImageBack")
+    assert client.req("selected", "ModeSelector")["selectedElementId"] == selected_before_image
     assert general() == "Interface language"
     client.resize(500, 720)
+    client.popup_select("CompactSettingsPagePicker", "ImageSettingsSectionItem")
+    assert client.info("EditImageDefaults")["label"] == "Edit parameters"
+    assert client.info("EditImageBlankDefaults")["label"] == "Edit new draft defaults"
     client.popup_select("CompactSettingsPagePicker", "StarterSettingsSectionItem")
     assert client.info("StarterModulePicker")["accessibleName"] == "Current shortcut"
     client.shot(out / "english-compact.png")
@@ -88,4 +109,6 @@ def verify(client, root, out):
     client.click("CloseSettingsButton")
     client.click("ChatModeItem")
     assert client.req("value", "ChapterTitle")["value"] == heading
+    client.resize(1210, 780, allow_offscreen=True)
+    assert client.req("value", "ImageDockLabel")["value"] == "生图"
     return {"languages": ["zh-CN", "en-US", "zh-CN"], "englishTabs": labels, "customHeadingPreserved": True}

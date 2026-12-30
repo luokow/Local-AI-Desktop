@@ -35,10 +35,17 @@ public sealed partial class VideoGenerationPanel
             VideoClipVersion before;
             VideoQueuedJob? basis;
             VideoContinuation? first = null;
+            VideoFilmReferences? references = null;
             string? last = null;
             if (edit.Kind == VideoEditIntentKind.Reshoot)
             {
                 var old = selected.Edit!.Film!;
+                if (old.BoardPreview)
+                {
+                    ShowVersionMessage(Pick("这是静帧预演。请从「作品」换这一镜的图，或新建拍摄稿。",
+                        "This is a still preview. Replace a panel in Works or start a separate shooting draft."));
+                    return;
+                }
                 var index = edit.ShotNumber!.Value-1;
                 before = Source(owner, old.Scenes[index]);
                 basis = owner.GenerationFor(before)?.Request;
@@ -55,7 +62,38 @@ public sealed partial class VideoGenerationPanel
                 }
                 var changedSetting = plan.Scenes[index].FreshLocation ||
                     old.Scenes[index].SubjectReference && old.Recipe?.Media.Mode == VideoConditioningMode.Text && UsesFrameModel();
-                if (changedSetting && basis != null)
+                if (!owner.TryResolveCreativeRetake(selected, index + 1, out var adopted, out var conflict, changes))
+                {
+                    if (conflict != null) throw new InvalidOperationException(OpeningReferenceIssue(index + 1, conflict));
+                    throw new InvalidDataException("source-changed");
+                }
+                if (adopted == null) references = await VideoFilmReferences.ReadAsync(plan, index, token, basis?.Media);
+                // An explicitly adopted visual correction is newer than the original
+                // board card.  Verify it first; a stale old card must not block its use.
+                if (adopted is not null)
+                {
+                    if (!profile.EffectiveMedia.FirstFrame || !StillAdopted(adopted) ||
+                        !CreativeShotLocator.TryResolve(_sessions,adopted.Anchor,out _,out _) ||
+                        !File.Exists(adopted.ImagePath) || !string.Equals(adopted.ImageSha256,
+                        await VideoVersionFiles.DigestAsync(adopted.ImagePath, token), StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("source-changed");
+                    first = new VideoContinuation(adopted.ImagePath, adopted.ImageSha256, adopted.Anchor.PositionSeconds, 0);
+                    if (AdoptedImage(adopted) is not { } replacement) throw new InvalidDataException("source-changed");
+                    plan.Scenes[index] = plan.Scenes[index] with
+                    {
+                        OpeningFrame = VideoOpeningFrame.FromReturn(adopted.ImagePath,replacement),
+                        FreshLocation=false,SubjectReference=false
+                    };
+                    last = null;
+                }
+                else if (plan.Scenes[index].OpeningFrame is not null)
+                {
+                    // A storyboard card is a durable selected opening.  Do not replace it
+                    // with an extracted predecessor frame, and do not add it to scratch.
+                    first = await ResolveOpeningFrameAsync(plan.Scenes[index], token);
+                    last = null;
+                }
+                else if (changedSetting && basis != null)
                 {
                     // A reference created by the application for an old location can bind this
                     // model to that place. Never discard a reference selected by the user.
@@ -63,7 +101,7 @@ public sealed partial class VideoGenerationPanel
                     plan.Scenes[index] = shot with { FreshLocation = true, SubjectReference = false };
                     basis = basis with { Media = VideoMediaInputs.TextOnly };
                 }
-                else if (basis?.Media is not { } original || !VideoMediaCapabilities.IsReferenceFamily(original.Mode))
+                else if (references == null && (basis?.Media is not { } original || !VideoMediaCapabilities.IsReferenceFamily(original.Mode)))
                 {
                     if (index > 0)
                         first = await EndFrameAsync(Source(owner, old.Scenes[index-1]), old.Scenes[index-1].Seconds, plan.Fps,token);
@@ -91,7 +129,7 @@ public sealed partial class VideoGenerationPanel
                 var count = (int)Math.Ceiling(remaining/cap.MaximumDurationSeconds);
                 var scenes = new List<VideoScene>
                 {
-                    new(SceneText(selected), "", preserve, selected.Id, selected.OutputSha256 ?? await VideoVersionFiles.DigestAsync(selected.OutputPath,token))
+                    new(VideoFinishInputs.SceneText(selected), "", preserve, selected.Id, selected.OutputSha256 ?? await VideoVersionFiles.DigestAsync(selected.OutputPath,token))
                 };
                 for (int i=0; i<count; i++)
                 {
@@ -111,14 +149,15 @@ public sealed partial class VideoGenerationPanel
             var settings = (basis?.Settings ?? requestedSettings) with { DurationSeconds = ShootSeconds(scene,cap) };
             var media = first != null
                 ? new VideoMediaInputs(last == null ? VideoConditioningMode.FirstFrame : VideoConditioningMode.FirstLastFrame, first.FramePath,last)
-                : basis!.Media.ActiveInputs();
+                : references?.Media ?? basis!.Media.ActiveInputs();
             var errors = cap.Validate(settings).Concat(media.ValidateIssues(profile.EffectiveMedia).Select(m=>m.Message)).ToArray();
             if (errors.Length > 0) throw new InvalidOperationException(string.Join(" ",errors));
-            var hashes = await VideoVersionFiles.InputsAsync(media,token);
+            var hashes = references?.Hashes ?? await VideoVersionFiles.InputsAsync(media,token);
             if (basis?.Origin is { } sourceRecipe && VideoVersionFiles.ChangedInput(sourceRecipe.MediaHashes, hashes) is not null
                 || (last != null && last == plan.ClosingFrame && hashes.GetValueOrDefault(last) != plan.ClosingHash))
                 throw new InvalidDataException("source-changed");
             var prompt = SceneSubmission(scene,settings,media.Mode);
+            CheckOpeningReferences(scene, plan.Next, prompt, media);
             plan.Scenes[plan.Next] = scene with { Submitted = prompt };
             if (!StillSelected(owner,selected) || CurrentProfile.Id != profile.Id || _detaching || token.IsCancellationRequested) return;
             prepared = new(owner.Id,prompt,settings,media)

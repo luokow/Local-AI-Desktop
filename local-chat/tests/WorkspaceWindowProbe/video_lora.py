@@ -9,6 +9,7 @@ import traceback
 from pathlib import Path
 
 import run
+from overlay_theme import enter_video_studio
 from media_customization import _ensure_job_parameters_open, _wait_for_saved_preset
 from operations import wait_for_workspace
 from window_layout import normal_close
@@ -52,6 +53,7 @@ def check(app, out, actual=None, language='zh-CN', width=1180):
         report['window']=[run.gui.GetWindowText(c.hwnd),run.gui.GetClassName(c.hwnd),c.dpi]
         assert report['window'][1]=='WinUIDesktopWin32WindowClass'
         c.click('VideoModeItem')
+        enter_video_studio(c)
         _ensure_job_parameters_open(c)
         c.req('scroll-into-view',SWITCH)
     def confirm(label):
@@ -85,11 +87,22 @@ def check(app, out, actual=None, language='zh-CN', width=1180):
                 time.sleep(.6)  # Wait for the editor to finish scrolling into view.
                 c.shot(out/'editor.png')
                 c.set_value('VideoLoraAlias','纸船自定义')
+                inside = c.req('studio-surface', 'VideoLoraAlias')
+                assert inside['adapter'] and inside['lora'] and inside['parameters'], inside
+                outside = c.req('studio-surface', 'VideoLayoutRoot')
+                assert outside['parameters'] and not outside['lora'], outside
+                confirm('HMNSFW V4')
+                assert edit(V4) == '纸船自定义'
+                report['temporaryFold'] = dict(inside=inside, outside=outside, restored=True)
                 c.click('VideoLoraSave')
                 confirm('纸船自定义')
                 assert c.toggle_state(SWITCH)['isOn']
                 assert edit(V4)=='纸船自定义'
                 c.set_value('VideoLoraAlias','不应保存')
+                c.req('studio-surface','VideoLayoutRoot')
+                assert edit(V4) == '不应保存'
+                c.click('VideoLoraCancel')
+                assert edit(V4) == '纸船自定义'
                 c.click('VideoLoraCancel')
                 confirm('纸船自定义')
                 if not actual:

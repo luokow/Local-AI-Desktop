@@ -39,13 +39,33 @@ public sealed record ReadingLayoutPreferences
     public int ChatReadingWidth { get; init; } = 1040;
     public bool WrapCode { get; init; } = true;
     public bool WideSettings { get; init; }
+    // A stable, comma-separated list keeps record equality meaningful while
+    // allowing old preference files to gain the new navigation order safely.
+    public string SettingsSectionOrder { get; init; } = DefaultSettingsSectionOrder;
     public WorkspacePreferences Workspaces { get; init; } = new();
+
+    public const string DefaultSettingsSectionOrder = "general,text,video,hanhua,reading,appearance,starter,image";
+
+    public static string NormalizeSettingsSectionOrder(string? value)
+    {
+        var known = DefaultSettingsSectionOrder.Split(',');
+        var selected = new List<string>();
+        foreach (var candidate in (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var key = candidate.ToLowerInvariant();
+            if (known.Contains(key, StringComparer.Ordinal) && !selected.Contains(key, StringComparer.Ordinal)) selected.Add(key);
+        }
+
+        selected.AddRange(known.Where(key => !selected.Contains(key, StringComparer.Ordinal)));
+        return string.Join(',', selected);
+    }
 
     public ReadingLayoutPreferences ResetWorkspace(string key) => key switch
     {
         "chat" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, ChatReadingWidth = 1040, WrapCode = true },
         "video" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, VideoPreviewActualSize = false },
         "hanhua" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, LogWrap = true, LogFollow = true },
+        "image" => this with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null },
         "settings" => this with { WideSettings = false },
         _ => this,
     };
@@ -84,6 +104,7 @@ public sealed record ReadingLayoutPreferences
             LineSpacingPercent = Math.Clamp(LineSpacingPercent, 85, 135),
             ChatReadingWidth = ChatReadingWidth switch { 0 => 0, 720 => 720, _ => 1040 },
             NavigationDock = NormalizeNavigationDock(NavigationDock),
+            SettingsSectionOrder = NormalizeSettingsSectionOrder(SettingsSectionOrder),
             ManualInputRatio = sharedComposerRatio,
             VideoInputRatio = null,
             HanhuaInputRatio = null,
@@ -108,25 +129,38 @@ public sealed class ReadingLayoutStore(string path)
 
     public string Path { get; } = path;
 
+    private bool _readPending;
+
     public ReadingLayoutLoadResult Load()
     {
-        if (!File.Exists(Path)) return new(ReadingLayoutPreferences.SafeDefaults, null, null);
         try
         {
             var preferences = JsonSerializer.Deserialize<ReadingLayoutPreferences>(File.ReadAllText(Path), JsonOptions)
                 ?? throw new JsonException("阅读布局文件内容为空");
+            _readPending = false;
             return new(preferences.Normalize(), null, null);
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (!_readPending && error is (FileNotFoundException or DirectoryNotFoundException))
+        {
+            return new(ReadingLayoutPreferences.SafeDefaults, null, null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _readPending = true;
+            return new(ReadingLayoutPreferences.SafeDefaults, $"阅读布局文件暂时无法读取，已保留原文件。请重新打开应用后再保存。{error.Message}", null);
+        }
+        catch (JsonException error)
         {
             var backup = $"{Path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}";
             try
             {
                 File.Move(Path, backup, overwrite: false);
+                _readPending = false;
                 return new(ReadingLayoutPreferences.SafeDefaults, $"阅读布局文件损坏，已恢复默认：{error.Message}", backup);
             }
             catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException)
             {
+                _readPending = true;
                 return new(ReadingLayoutPreferences.SafeDefaults, $"阅读布局文件无法读取且备份失败：{backupError.Message}", null);
             }
         }
@@ -134,19 +168,11 @@ public sealed class ReadingLayoutStore(string path)
 
     public void Save(ReadingLayoutPreferences preferences)
     {
+        if (_readPending) throw new IOException("阅读布局文件未能读取，已保留原文件。请重新打开应用后再保存。");
         ArgumentNullException.ThrowIfNull(preferences);
         var directory = System.IO.Path.GetDirectoryName(Path)
             ?? throw new InvalidOperationException("阅读布局路径缺少目录");
         Directory.CreateDirectory(directory);
-        var temporary = $"{Path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(preferences.Normalize(), JsonOptions));
-            File.Move(temporary, Path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        AtomicTextFile.Write(Path, JsonSerializer.Serialize(preferences.Normalize(), JsonOptions));
     }
 }

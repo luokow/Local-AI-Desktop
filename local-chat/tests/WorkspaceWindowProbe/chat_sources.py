@@ -4,7 +4,7 @@ from chat_continuity import fixture, session, named, find, request, run_cases, w
 import run
 
 
-def combined(exe):
+def combined(exe, *, retry=False):
     prompt = "参考《周五评审》的结论，借用《上周的通知》的口吻。"
     decision = "定在周五 16:30，到 312 室。"
     voice = "麻烦您看下，方便时回一句。"
@@ -49,7 +49,46 @@ def combined(exe):
         edited=request(req)[-1]["content"]
         assert "改成一句话" in edited and decision in edited and voice in edited
         wait_json(doc,lambda d:"改成一句话" in find(d)["history"][0]["content"])
-        return dict(body=content,edited=edited)
+        # A name left in the question does not undo a deliberate removal.
+        # Keep the hand-picked second passage and the independent footer draft.
+        c.set_value("MessageInput", "甲的另一份草稿")
+        c.click("EditUserMessageButton")
+        c.set_value("EditUserMessageInput", prompt)
+        c.click("ReviewEditQuote")
+        read(c, "ReferencePreview_0", decision)
+        c.select("ReferenceDisposition_0", "drop")
+        choose(c)
+        c.select("SessionPicker", "B")
+        c.select("SessionPicker", "A")
+        assert read(c, "EditUserMessageInput", prompt) == prompt
+        req.unlink()
+        if retry:
+            # Stop the edit after the fixture receives C without B. The old
+            # sent turn still contains both. Reopening must use the pending edit.
+            (root / "reply-to-chat").unlink()
+            c.click("RegenerateUserMessageButton")
+            interrupted = request(req)[-1]["content"]
+            assert voice in interrupted and decision not in interrupted and "内部联系人" not in interrupted
+            c.click("SendButton")
+            read(c, "EditUserMessageInput", prompt)
+            pending = find(wait_json(doc, lambda d: find(d).get("retryEdit")))
+            assert pending["retryEdit"]["sources"]["reference"] == ref["additional"][0]
+            assert pending["history"][0]["sources"]["reference"] == ref
+            (root / "reply-to-chat").touch()
+            restart(c)
+            assert read(c, "EditUserMessageInput", prompt) == prompt
+            assert read(c, "MessageInput", "甲的另一份草稿") == "甲的另一份草稿"
+            req.unlink()
+        c.click("RegenerateUserMessageButton")
+        reduced=request(req)[-1]["content"]
+        assert voice in reduced and decision not in reduced and "内部联系人" not in reduced
+        assert "旧日期" not in reduced and "甲的另一份草稿" not in reduced
+        kept=find(wait_json(doc, lambda d: find(d)["history"][0]["sources"]["reference"]["sessionId"] == "C"))
+        assert kept["history"][0]["sources"]["reference"] == ref["additional"][0]
+        assert kept["draftInput"] == "甲的另一份草稿"
+        if retry:
+            assert not kept.get("retryEdit") and interrupted == reduced
+        return dict(body=content,edited=edited,keptAfterRemoval=reduced,retried=retry)
 
 
 def add_passage(c, query, purpose):
@@ -191,6 +230,7 @@ def retained(exe):
         return dict(updated=after,kept=before,transmitted=actual)
 
 
-CASES={"mixed":mixed,"combined":combined,"conflict":conflict,"correction":correction,"retained":retained}
+CASES={"mixed":mixed,"combined":combined,"combined_retry":lambda exe:combined(exe,retry=True),
+       "conflict":conflict,"correction":correction,"retained":retained}
 if __name__=="__main__":
     run_cases(CASES)

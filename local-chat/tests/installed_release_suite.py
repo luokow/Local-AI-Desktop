@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 import win32api
 import win32event
@@ -41,13 +42,13 @@ chat_automatic export_roundtrip chat_message_copy chat_stream_reading""".split()
 GROUPS = {name: script for name, (script, _) in LEGACY.items()} | {name: name for name in TASKS}
 # These independent probes use the same private root, --exe/--out and receipt
 # contract. They are opt-in only and do not change the ordered release suite.
-SPECIALISTS = ("product_transfer", "product_starters", "product_search", "prototype_acceptance")
+SPECIALISTS = ("product_transfer", "product_starters", "product_search", "prototype_acceptance", "offline_preservation")
 
 
-def customization_sections():
+def probe_sections(script):
     # Read the dispatcher's literal registry without importing GUI code. Each
-    # non-navigation entry dynamically loads the module of the same name.
-    path = PROBE / "customization.py"
+    # customization entry except navigation has a module of the same name.
+    path = PROBE / (script + ".py")
     for node in ast.parse(path.read_bytes(), filename=str(path)).body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "SECTIONS" for t in node.targets):
             names = ast.literal_eval(node.value)
@@ -63,17 +64,103 @@ WINDOW_CHECKS = {
                 "largeFontCompactActions").split(),
     "landing": ["landing"], "related": ["related"],
 }
-CASE_GROUPS = {
-    "hanhua_submission": "draft update kind restore cancel reverse".split(),
-    "chat_continuity": "legacy cancel different files earlier queue".split(),
-    "chat_reference": "direct edit_quote title missing rich change stop retry expanded".split(),
-    "chat_sources": "mixed combined conflict correction retained".split(),
+
+
+def case_names(script):
+    # Read the registry used by run_cases without importing any desktop clients.
+    # chat_automatic also merges the two imported CASES dictionaries in order.
+    path = PROBE / (script + ".py")
+    names, imports = [], {}
+    for node in ast.parse(path.read_bytes(), filename=str(path)).body:
+        if isinstance(node, ast.ImportFrom):
+            imports.update({a.asname or a.name: node.module for a in node.names if a.name == "CASES"})
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "CASES" for t in node.targets):
+            value = node.value
+            if isinstance(value, ast.Dict):
+                names.extend(ast.literal_eval(k) for k in value.keys)
+            elif isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "dict":
+                names.extend(k.arg for k in value.keywords)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            call = node.value
+            if ast.unparse(call.func) == "CASES.update":
+                names.extend(case_names(imports[call.args[0].id]))
+    if not names or len(set(names)) != len(names) or not all(isinstance(k, str) and k for k in names):
+        raise ValueError(f"Missing or invalid cases in {path}")
+    return names
+
+
+CASE_GROUPS = {name: case_names(name) for name in (
+    "chat_continuity", "chat_reference", "chat_sources", "chat_progress", "chat_revision",
+    "chat_manuscript", "chat_automatic", "product_transfer")}
+CASE_GROUPS["hanhua_submission"] = "draft update kind restore cancel reverse running_cancel".split()
+# The dispatcher checks the observed steps independently of the desktop probe.
+# Some parts share one window and therefore one close/reopen witness.
+PRESERVATION_STEPS = {
+    "quotes": "reselected-quotes reopened-quotes",
+    "presets": "partial-preset trimmed-preset-cancel switched-preset stale-write closed-video reopened-video fresh-write",
+    "reuse": "repeat-saved restored closed-video reopened-video",
+    "profiles": "linked-profile unreadable-profile free-profile linked-before-save",
+    "transfer": ("blocked-transfer closed-video closed-transfer reopened-transfer reopened-video "
+                 "retried-transfer retry-reopened-transfer"),
+    "selection": ("blocked-selection closed-selection reopened-selection retried-selection "
+                  "returned-selection retry-reopened-selection"),
+    "draft-exit": "history-during-edit exit-refused exit-reopened",
+    "legacy-history": ("legacy-ambiguous legacy-media-limit legacy-defaults-21 legacy-reopened-limits "
+                       "legacy-defaults-22"),
+    "chat-target": ("chat-target-released chat-target-closed chat-target-reopened chat-target-retried "
+                    "chat-target-retry-reopened chat-target-end"),
+    "chat-studio": ("chat-studio-released chat-studio-closed chat-studio-reopened chat-studio-retried "
+                    "chat-studio-retry-reopened chat-studio-end"),
+    "history-read": "read-unlocked read-closed read-reopened",
+    "history-identity": "identity-open identity-veto identity-reopened",
+    "history-glossary": "glossary-open glossary-veto glossary-reopened",
+    "history-transfer": "handoff-unlocked handoff-blocked handoff-retried handoff-reopened",
 }
-SECTIONS = {"customization": customization_sections(), "window-layout": tuple(WINDOW_CHECKS), **CASE_GROUPS}
+CASE_GROUPS["offline_preservation"] = tuple(PRESERVATION_STEPS)
+# The same scripts can run alone. Full parents retain their original follow-ups
+# (including both settings detail cases in a single window).
+STARTER_CASES = ("old", "empty", "reordered")
+COMPONENTS = {
+    "customization": {"editing": "starter_editing",
+                      **{"starters_" + k: "workspace_starters." + k for k in STARTER_CASES},
+                      "shortcut_feedback": "workspace_feedback.shortcuts"},
+    "window-layout": {"modules": "workspace_modules"},
+    "chat_continuity": {"memory": "workspace_feedback.memory"},
+    "settings-layout": {"layout": "settings_layout", "appearance": "workspace_details.appearance",
+                        "feedback": "workspace_details.feedback", "order": "settings_order", "paths": "settings_paths"},
+    "workspace_reconnect": {"move": "workspace_reconnect", "tasks": "task_windows", "ownership": "window_ownership"},
+}
+NATIVE_SECTIONS = {"customization": probe_sections("customization"), "window-layout": tuple(WINDOW_CHECKS),
+                   **CASE_GROUPS, "prototype_acceptance": probe_sections("prototype_acceptance")}
+SECTIONS = dict(NATIVE_SECTIONS)
+for parent, parts in COMPONENTS.items():
+    SECTIONS[parent] = (*NATIVE_SECTIONS.get(parent, ()), *parts)
 LEDGER = TESTS.parent / "docs/ui-change-ledger.json"
-PROBES = {key: script for group, script in GROUPS.items()
-          for key in (group, *(f"{group}.{s}" for s in SECTIONS.get(group, ())))}
-PROBES.update({name: name for name in SPECIALISTS})
+PROBES = {}
+for group, script in (GROUPS | {n: n for n in SPECIALISTS}).items():
+    PROBES[group] = script
+    for section in SECTIONS.get(group, ()):
+        PROBES[f"{group}.{section}"] = COMPONENTS.get(group, {}).get(section, script).partition(".")[0]
+
+
+# A choice describes the operation. Checkpoints and retries always use the
+# original leaf names, even when one process supplies several receipts.
+STARTERS = tuple("customization.starters_" + case for case in STARTER_CASES)
+OPERATIONS = {
+    "shortcut-save": ("customization.visual_shortcuts", "product_starters",
+                      "customization.editing", *STARTERS, "customization.shortcut_feedback"),
+    "shared-return": ("window-layout.landing", "prototype_acceptance.video",
+                      "prototype_acceptance.hanhua", "prototype_acceptance.chat"),
+    "history-edit": ("edit_regeneration", "chat_continuity.files", "chat_continuity.earlier",
+                     "chat_reference.change"),
+    "window-ownership": ("workspace_reconnect", "close-prompt", "window-layout.restore"),
+    "video-history": ("offline_preservation.history-read", "offline_preservation.history-transfer",
+                      "offline_preservation.history-identity",
+                      "offline_preservation.draft-exit", "offline_preservation.legacy-history"),
+    "draft-transfer": ("offline_preservation.selection", "offline_preservation.transfer",
+                       "offline_preservation.chat-target", "offline_preservation.chat-studio",
+                       "offline_preservation.history-transfer"),
+}
 
 
 def read(path):
@@ -118,6 +205,19 @@ def display():
     return [*metrics, ctypes.windll.user32.GetDpiForSystem(), win32api.GetUserDefaultLCID()]
 
 
+# Only full parents run follow-ups. Keep their original order. Scripts with
+# an all-cases default run once, whereas workspace_feedback requires --case.
+FOLLOW_UPS = {
+    group: tuple(dict.fromkeys(case if case.startswith("workspace_feedback.") else case.partition(".")[0]
+                              for case in parts.values() if case != GROUPS[group]))
+    for group, parts in COMPONENTS.items()
+}
+
+
+def follow_ups(group):
+    return FOLLOW_UPS.get(group, ())
+
+
 def probe_inputs(names=GROUPS):
     """Discover transitive local imports, including cycles, without starting any probe."""
     modules = {p.stem: p for p in PROBE.glob("*.py")}
@@ -147,13 +247,21 @@ def probe_inputs(names=GROUPS):
     for group in names:
         script = PROBES[group]
         seen, todo = set(), {script}
+        todo.update(case.partition(".")[0] for case in follow_ups(group))
         if script == "customization":
             section = group.partition(".")[2]
-            todo.update(set((section,) if section else SECTIONS[script]) - {"navigation"})
+            todo.update(set((section,) if section else NATIVE_SECTIONS[script]) - {"navigation"})
         while todo:
             name = todo.pop()
             seen.add(name)
             refs = dependencies(name)
+            if name == "prototype_acceptance" and "." in group:
+                # Local imports in verify_send, model startup and studio captures.
+                section = group.partition(".")[2]
+                if section not in ("chat", "model"):
+                    refs = refs - {"model_start_feedback", "chat_continuity"}
+                if section not in ("chat", "video", "hanhua"):
+                    refs = refs - {"navigation_motion"}
             if name == "window_layout" and group != "window-layout":
                 # Other modules import normal_close only. The two walkthroughs
                 # are imported on demand by _add_independent_check.
@@ -163,6 +271,9 @@ def probe_inputs(names=GROUPS):
         # Hash the whole closure in each consumer, including shared helpers.
         # Changing an import edge also changes that consumer's input set.
         per_group[group] = {modules[m] for m in seen}
+        if "offline_preservation" in seen:
+            assets = TESTS.parent / "src/QwenLocalChat.WinUI/Assets"
+            per_group[group].update(require(assets / name) for name in ("BrandApricot.png", "BrandCoast.png"))
         if group == "window-layout.related":
             per_group[group].add(require(LEDGER))
 
@@ -252,15 +363,75 @@ def stamps(files):
     return result
 
 
-def validate_selection(names):
-    if (not isinstance(names, list) or not names or any(not isinstance(g, str) or g not in PROBES for g in names)
+def validate_selection(names, choices=PROBES):
+    if (not isinstance(names, list) or not names or any(not isinstance(g, str) or g not in choices for g in names)
             or len(names) != len(set(names))):
-        raise ValueError(f"Choose unique Scope.Groups from {', '.join(PROBES)}")
+        raise ValueError("Choose unique Scope.Groups from the preflight list of operations, groups or sections")
     if any("." in name and name.partition(".")[0] in names for name in names):
         raise ValueError("Select a whole group or its sections, not both")
 
 
-def candidate_scope(record, request):
+# Use the prior source already checked at the start of maintenance. A dedicated
+# owner can be compared as a file. For mixed files compare only the relevant
+# members so e.g. a new welcome title cannot schedule chat or model startup.
+SOURCE_OWNERS = {
+    "WinUI/MainPage.Welcome.cs": ("shared-return", ("AnimateScene", "SceneLayoutUpdated")),
+    "WinUI/StarterController.cs": ("shortcut-save", ()),
+    "Core/ConversationSession.cs": ("history-edit", ("QuestionDraft", "PruneQuestionEdits", "KeepPreviousBranch")),
+    "WinUI/Program.cs": ("window-ownership", ()),
+    "Core/MemoryWriteQueue.cs": ("chat_continuity.memory", ()),
+    "Core/VideoSessionStore.cs": ("video-history", ("HistoryReadPending", "ReadHistory(", "HasNewWork(", "LoadInto(",
+                                                   "Save(VideoSessionWorkspace ", " ToDto(", " ToSession(")),
+    "WinUI/VideoGenerationPanel.xaml.cs": ("video-history", ("bool TrySaveWindowDraft(", "bool SaveCurrentHistory(",
+                                                           "void CaptureIntoSession(")),
+    "WinUI/MainPage.Windows.cs": ("video-history", ("SaveWindowDraft(",)),
+    "Core/ChatTurnInput.cs": ("offline_preservation.legacy-history", ("out bool partialLegacyFiles",)),
+    "Core/CreativeStudio.cs": ("draft-transfer", ("RestoreRejectedLink(", "Save(CreativeStudio book", "ReadBook(")),
+    "WinUI/VideoGenerationPanel.Transfer.cs": ("draft-transfer", ("SaveTransferredDraft(", "CreateTransferredDraft(",
+                                                                  "FlushPendingTransferSource(", "CreateFirstFrameDraft(",
+                                                                  "CreateChatDraft(")),
+    "WinUI/MainPage.Transfer.cs": ("draft-transfer", ("bool AcceptVideoDraft(", "bool CreateVideoDraftFromChat(")),
+    "WinUI/MainPage.StudioSend.cs": ("draft-transfer", ("Task DeliverAsync(", "Action<string, Action> DirectTransfer(")),
+    "WinUI/VideoGenerationPanel.StudioSource.cs": ("draft-transfer", ("void NewStudioScript(",)),
+    "Core/VideoSession.cs": ("draft-transfer", ("CreateTransferredDraft(",)),
+    "WinUI/VideoGenerationPanel.BoardDraft.cs": ("draft-transfer", ("CreateBoardDraftAsync(",)),
+    "WinUI/VideoGenerationPanel.StudioLayout.cs": ("offline_preservation.history-identity", ("bool HasStudioWork",)),
+    "WinUI/HanhuaPanel.xaml.cs": ("offline_preservation.history-glossary", ("bool HasStudioWork",)),
+    "Core/WorkspaceHistoryPolicy.cs": ("offline_preservation.history-glossary", ("bool HasHanhuaWork(", "bool HasHanhuaGlossary(")),
+}
+
+
+def source_operations(baseline, files):
+    if not isinstance(baseline, dict) or not all(isinstance(baseline.get(key), str) for key in ("Archive", "Sha256")):
+        raise ValueError("Provide the previous source baseline archive and SHA-256")
+    path = Path(baseline["Archive"])
+    if not path.is_absolute() or not path.is_file() or sha(path) != baseline["Sha256"].lower():
+        raise ValueError("Wrong or missing source baseline")
+    files.add(path)
+    operations = set()
+
+    def parts(raw, symbols):
+        text = raw.decode("utf-8-sig").replace("\r\n", "\n")
+        # A standalone line comment is irrelevant. Be conservative when the file
+        # may contain a multiline string, where the same line is real data.
+        if not re.search(r'@\$?"|"""', text):
+            text = re.sub(r"(?m)^[ \t]*//[^\n]*(?:\n|$)", "", text)
+        if not symbols:
+            return text
+        members = re.split(r"(?m)(?=^    (?:private|public|protected|internal) )", text)
+        return [part.strip() for part in members if any(symbol in part for symbol in symbols)]
+
+    with zipfile.ZipFile(path) as archive:
+        for suffix, (operation, symbols) in SOURCE_OWNERS.items():
+            name = "src/QwenLocalChat." + suffix
+            current = require(TESTS.parent / name)
+            files.add(current)
+            if parts(archive.read("local-chat/" + name), symbols) != parts(current.read_bytes(), symbols):
+                operations.add(operation)
+    return operations
+
+
+def candidate_scope(record, request, source_files=None, *, linked=None):
     """Use the frozen plan on both sides of installation. Never infer a scope from passing groups."""
     scoped = request.get("Scoped")
     if scoped and (not request["Staged"] or request["Group"] or request["Continuous"]
@@ -279,10 +450,41 @@ def candidate_scope(record, request):
                                           for k in ("Reason", "Related")):
         raise ValueError("Record the impact and related checks in Scope.Reason and Scope.Related")
     names = scope.get("Groups")
-    validate_selection(names)
+    validate_selection(names, PROBES | OPERATIONS)
+    selected = set(names)
+    if "Baseline" in record:
+        selected.update(source_operations(record["Baseline"], source_files if source_files is not None else set()))
+    else:
+        # Legacy plans have no source reference. Keep linked checks when the
+        # original plan already names both sides of a shared operation.
+        covered = selected | {f"{g}.{s}" for g in selected for s in SECTIONS.get(g, ())}
+        if {"customization.visual_shortcuts", "product_starters"} <= covered:
+            selected.add("shortcut-save")
+        if "window-layout.landing" in covered and len(covered.intersection(OPERATIONS["shared-return"][1:])) >= 2:
+            selected.add("shared-return")
+        if {"edit_regeneration", "chat_continuity.files"} <= covered:
+            selected.add("history-edit")
+        if {"workspace_reconnect.ownership", "close-prompt"} <= covered:
+            selected.add("window-ownership")
+    if linked is not None:
+        linked.update(selected.difference(names))
+    for key in selected.intersection(OPERATIONS):
+        validate_selection(list(OPERATIONS[key]))
+        selected.update(OPERATIONS[key])
+    if selected - PROBES.keys() - OPERATIONS.keys():
+        raise ValueError("Invalid operation in source coverage")
+    names = [n for n in PROBES if n in selected and ("." not in n or n.partition(".")[0] not in selected)]
     if request["FirstChatModel"] and "first_question" not in names:
         raise ValueError("Include first_question in Scope.Groups to check a real model")
-    return scope, [name for name in PROBES if name in names]
+    return scope, names
+
+
+def selection_summary(planned, linked):
+    """Describe the resolved obligations. Never count a section as its parent."""
+    return {"Planned": planned, "Linked": sorted(linked),
+            "Counts": {"Groups": sum(n in GROUPS for n in planned),
+                       "Sections": sum("." in n for n in planned),
+                       "Specialists": sum(n in SPECIALISTS for n in planned)}}
 
 
 class Inputs:
@@ -295,12 +497,20 @@ class Inputs:
         local = request.get("LocalUpdate")
         ready_hash = sha(require(ready)) if ready else None
         record = read(ready) if ready else {}
-        self.scope, self.planned = candidate_scope(record, request)
+        sources, linked = set(), set()
+        self.scope, self.planned = candidate_scope(record, request, sources, linked=linked)
+        self.selection = selection_summary(self.planned, linked) if self.scope else None
+        if self.scope and not local:
+            if linked:
+                print("Linked by " + ("source changes" if "Baseline" in record else "legacy plan")
+                      + ": " + ", ".join(sorted(linked)), flush=True)
+            print("Selected checks: " + ", ".join(self.planned), flush=True)
         group = request["Group"]
         if ready and group and group not in self.planned:
             raise ValueError("Expand the candidate plan before retrying an unplanned group")
         names = [group] if group and not ready else self.planned
         common, per_group = probe_inputs(dict.fromkeys([*names, *rechecks]))
+        common.update(sources)
         # Expanding .related to the whole group must retain the ledger check.
         # The original unscoped release suite still works without a change log.
         if self.scope and "window-layout" in per_group:
@@ -393,7 +603,20 @@ def check_landing_evidence(result):
     # actual first hit on each page after returning, including blank chat space.
     targets = {"chat": {"MessageInput", "SendButton", "chat-lower-body"},
                "video": {"StudioHomePrompt", "BeginVideoStudio"},
-               "hanhua": {"HomeFolderPicker", "BeginHanhuaStudio"}}
+               "hanhua": {"HomeGameKind", "BeginHanhuaStudio"},
+               "image": {"ImagePrompt", "ImageSubmit"}}
+    entry = result.get("videoEntry", {})
+    if (entry.get("status") != "PASS" or entry.get("errors") != []
+            or not all(entry.get(k) is True for k in ("editorReturn", "missing", "retained"))):
+        raise ValueError("Missing video entry, draft or unavailable-clip controls")
+    for action in ("cold", "history"):
+        samples = entry.get("entries", {}).get(action, {}).get("samples", [])
+        if (not any(s.get("phase") == "render" for s in samples)
+                or any(s.get("editor") is not False or s.get("landing") is not False
+                       or (s.get("play") and not s.get("clip")) for s in samples)
+                or not samples[-1].get("clip") or not samples[-1].get("draft")
+                or samples[-1].get("loading") is not False):
+            raise ValueError(f"Invalid transition to Watch mode: {action}")
     docks = result.get("dockStates", [])
     if (result.get("status") != "PASS" or result.get("errors") != []
             or [d["direction"] for d in docks] != ["Top", "Right", "Bottom", "Left"]):
@@ -406,40 +629,181 @@ def check_landing_evidence(result):
                 label = f"{dock['direction'].lower()}-{size['name']}-{page}-return"
                 hits = size.get("workspaces", {}).get(page, {}).get("pointerTargets", {}).get(label, [])
                 check_targets(label, hits, required)
+                if page != "hanhua":
+                    draft = f"{dock['direction'].lower()}-{size['name']}-{page}-draft"
+                    direct = size["workspaces"][page]["pointerTargets"].get(draft, [])
+                    check_targets(draft, direct, {"NewSessionButton"})
+                    state = size["workspaces"][page]
+                    command = state.get("draftCommand", {})
+                    offsets = state.get("draftAlignment", {})
+                    card = {"chat": "ChatComposerSurface", "image": "ImageComposerSurface",
+                            "video": "StudioHomeCard"}[page]
+                    if (command.get("present") is not True or command.get("IsEnabled") is not True
+                            or not (command.get("name") or "").strip() or card not in offsets):
+                        raise ValueError(f"Missing usable draft command or card: {draft}")
+                    for key, movement in offsets.items():
+                        if (set(movement) != set("xywh")
+                                or not all(type(n) in (int, float) and abs(n) <= 2 for n in movement.values())):
+                            raise ValueError(f"Unexpected draft movement: {draft} {key}")
 
 
-def check_interaction(data):
-    chat = {"MessageInput", "AttachChatFileButton", "ChatInstructionButton", "ComposerModelButton",
-            "ChatInputInfoButton", "ExpandChatInputButton", "MoreActionsButton", "SendButton", "chat-lower-body"}
-    for label, required in {
-        "chat": chat, "chat-return": chat, "chat-history": {"MessageInput", "SendButton", "chat-lower-body"},
-        "video": {"StudioHomePrompt", "ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"},
-        "hanhua": {"HomeFolderPicker", "HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"},
-    }.items():
-        check_targets(label, data.get("pointerTargets", {}).get(label, []), required)
-    if (not all(data.get("keyboard", {}).get(k) for k in ("MessageInput", "StudioHomePrompt"))
-            or data.get("folderCancelPreservedKind") is not True
-            or not all(data.get("chat", {}).get(k) is True for k in ("typingStayedHome", "receivedByLoopback", "committed"))):
-        raise ValueError("Missing typing, folder cancellation or chat delivery evidence")
+def check_interaction(data, section):
+    # Read actual captured states. A section label, a menu invocation or a
+    # correct final frame cannot substitute for the requested observations.
+    selected = (section,) if section else SECTIONS["prototype_acceptance"]
+    states = {
+        "video": "cinema.home cinema.video cinema.portrait cinema.square cinema.landscape "
+                 "cinema.video-compact cinema.portrait-compact disabled.home disabled.video",
+        "hanhua": "pine.home pine.cancel pine.hanhua pine.hanhua-compact",
+        "history": "pine.history pine.clip",
+        "home": "folio.chat folio.video folio.hanhua folio.typed folio.imported",
+        "settings": "orbit.settings", "large": "large.video large.video-compact large.hanhua large.hanhua-compact",
+    }
+    expected = [state for key in selected for state in states.get(key, "").split()]
+    if data.get("observed") != expected or not data.get("exe") or not {
+            "QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll"} <= data.get("sha", {}).keys():
+        raise ValueError("Missing or wrong interaction states or build identity")
+    targets = data.get("pointerTargets", {})
+    if "home" in selected:
+        chat = {"MessageInput", "AttachChatFileButton", "ChatInstructionButton", "ComposerModelButton",
+                "ChatInputInfoButton", "ExpandChatInputButton", "MoreActionsButton", "SendButton", "chat-lower-body"}
+        for label, required in {
+            "chat": chat, "chat-return": chat,
+            "video": {"StudioHomePrompt", "ExpandHomeVideoPrompt", "ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"},
+            "hanhua": {"HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"},
+        }.items():
+            check_targets(label, targets.get(label, []), required)
+        if (not all(data.get("keyboard", {}).get(k) for k in ("MessageInput", "StudioHomePrompt"))
+                or data.get("folderCancelPreservedKind") is not True):
+            raise ValueError("Missing typing or folder cancellation evidence")
+    if "history" in selected:
+        check_targets("chat-history", targets.get("chat-history", []), {"MessageInput", "SendButton", "chat-lower-body"})
+    if "model" in selected:
+        model = data.get("modelStart", {})
+        if (model.get("status") != "PASS" or not model.get("home", {}).get("history")
+                or not all(model.get(case, {}).get("recovered") is True for case in ("cancel", "exit"))):
+            raise ValueError("Missing visible model startup or recovery evidence")
+    motion = data.get("motion", {})
+    if "video" in selected and (not motion.get("True", {}).get("reveal") or not motion.get("False", {}).get("frames")):
+        raise ValueError("Missing studio expansion or motion-off evidence")
+    if "hanhua" in selected and len(motion.get("hanhua", {}).get("intermediate", [])) < 3:
+        raise ValueError("Missing hanhua studio expansion")
+    for page, modes in (("video", [True, False]), ("hanhua", [True])):
+        if page not in selected:
+            continue
+        captures = data.get("returnMotion", {}).get(page, [])
+        if len(captures) != len(modes):
+            raise ValueError(f"Missing {page} return")
+        # Reuse the capture's own frame and continuity criteria on receipt replay.
+        sys.path.insert(0, str(PROBE))
+        try:
+            from navigation_motion import assert_studio_return
+        finally:
+            sys.path.pop(0)
+        for capture, enabled in zip(captures, modes):
+            if capture.get("page") != page or capture.get("enabled") is not enabled:
+                raise ValueError(f"Wrong {page} return or motion preference")
+            try:
+                assert_studio_return(capture)
+            except (AssertionError, IndexError, KeyError, TypeError) as exc:
+                raise ValueError(f"Invalid {page} return: {exc}") from exc
+    if "chat" not in selected:
+        return
+    chat_run = data.get("chat", {})
+    if (not all(chat_run.get(k) is True for k in ("typingStayedHome", "receivedByLoopback", "committed"))
+            or not chat_run.get("changedWhileWaiting") or not chat_run.get("waiting")
+            or not chat_run.get("completion", "").startswith("本轮完成")):
+        raise ValueError("Missing chat delivery, waiting, switch or completion evidence")
+    interrupted = chat_run.get("interrupted", {})
+    check_targets("interrupted chat", interrupted.get("pointerTargets", {}).get("returned", []),
+                  {"MessageInput", "chat-lower-body", "SendButton", "StarterModule_organize", "BrowseRecentChats"})
+    home, card = interrupted.get("home", {}), interrupted.get("returned", {})
+    if (not 0 < interrupted.get("leaveMs", 0) < 340 or "y" not in interrupted.get("middle", {})
+            or any(key not in home or key not in card or abs(card[key] - home[key]) > 2 for key in ("x","y","w","h"))
+            or not home["y"] + 4 < interrupted["middle"]["y"] < interrupted.get("origin", {}).get("y", 0) - 4):
+        raise ValueError("Missing interrupted return or displaced chat composer")
+    cycle = chat_run.get("cycle", {})
+    pages = [page for _, page in cycle.get("visited", [])]
+    route = ["Video", "Hanhua", "Video", "Chat", "Hanhua", "Chat"]
+    if (cycle.get("stable") is not True or len(cycle.get("rows", [])) < 10
+            or pages not in (route, ["Chat", *route])
+            or len(chat_run.get("entry", {}).get("intermediate", [])) < 3):
+        raise ValueError("Missing stable tab switch or card movement")
 
 
-def check_coverage(name, data):
+def check_starters(data, expected):
+    cases = data.get("cases", {})
+    if set(cases) != set(expected) or any(
+            row.get("case") != key or row.get("status") != "PASS" or row.get("errors") or row.get("skipped")
+            or row.get("sha") != data.get("sha") or not row.get("wide") or not row.get("compactRecents")
+            for key, row in cases.items()):
+        raise ValueError("Missing or mismatched shortcut library evidence")
+
+
+def check_clip_controls(group, data):
+    if group == "video_relocation":
+        views = data.get("compactClip")
+        if (data.get("saveRollbackAndReplacedPrevious") != "pass" or not data.get("invalidRejected")
+                or not data.get("reopened") or not isinstance(views, dict)
+                or not {"afterRelocation", "short", "narrow", "restored"} <= views.keys()):
+            raise ValueError("Missing clip relocation or compact editor evidence")
+        for key in ("afterRelocation", "short", "narrow", "restored"):
+            view = views[key]
+            if (not isinstance(view, dict) or view.get("selected") != "new" or view.get("kept") is not True
+                    or type(view.get("preview")) not in (float, int) or not view["preview"] > 0
+                    or view.get("direct") is not (key in ("afterRelocation", "restored"))):
+                raise ValueError(f"Unusable clip selection after relocation: {key}")
+        if not abs(views["afterRelocation"]["preview"] - views["restored"]["preview"]) <= 2:
+            raise ValueError("Clip preview only recovered after resizing")
+    elif group == "video_versions":
+        changes = data.get("shortEditor")
+        if (not all(data.get(k) for k in ("reopened", "sameNames", "draftRestored", "switchedTwice"))
+                or not isinstance(changes, list) or len(changes) != 2
+                or any(not isinstance(step, dict) or step.get("version") != key or step.get("menu") is not True
+                       or step.get("draftKept") is not True for step, key in zip(changes, ("a", "b")))):
+            raise ValueError("Missing compact clip menu switches or preserved draft")
+
+
+def check_coverage(name, data, *, batch=False):
     group, _, section = name.partition(".")
     # Existing --case scripts retain their own PASS + case identity contract.
-    partial = section and group not in CASE_GROUPS
+    component = COMPONENTS.get(group, {}).get(section)
+    partial = section and group not in CASE_GROUPS and not component
     if (data.get("status") != ("SECTION_PASS" if partial else "PASS")
             or data.get("section") != (section if partial else None) or data.get("errors") or data.get("skipped")):
         raise ValueError(f"Probe did not pass: {name}")
+    check_clip_controls(group, data)
     for field in ("checks", "cases"):
         values = data.get(field)
         if group in SECTIONS and isinstance(values, dict) and any(
                 isinstance(v, dict) and (v.get("skipped") or "failure" in v) for v in values.values()):
             raise ValueError(f"Skipped or failed {field} in {name}")
-    if group == "prototype_acceptance":
-        check_interaction(data)
+    if component:
+        case = component.partition(".")[2]
+        hashes = data.get("sha256", data.get("sha", {}))
+        if (data.get("foreground") or not {"QwenLocalChat.WinUI.dll", "QwenLocalChat.Core.dll"} <= hashes.keys()
+                or (section == "modules" and not all(data.get(key) for key in ("samples", "released", "labels", "compact")))
+                or (section == "editing" and not all(data.get(key) for key in ("chatPrompt", "protectedDraft", "pinRetry")))
+                or (section in ("memory", "shortcut_feedback") and (data.get("case") != case
+                    or not data.get("warningAfterUnrelatedCancel" if case == "memory" else "afterRetry")))
+                or (section == "layout" and not all(data.get("states", {}).get(key) for key in
+                    ("ordinary", "systemMaximized", "restored", "wideStandard", "wideReading", "narrow")))
+                or (section in ("appearance", "feedback") and data.get("case") != section)
+                or (section == "appearance" and not data.get("rows"))
+                or (section == "feedback" and ("removed" not in data or not data.get("TextSelect")))
+                or (section == "order" and not (data.get("dropped") and data.get("reset")))
+                or (section == "paths" and (not data.get("checked") or data["checked"] != data.get("reopened")))
+                or (section == "move" and not data.get("checks"))
+                or (section == "tasks" and not (data.get("lastDraftSaved") and data.get("singleReply")))
+                or (section == "ownership" and len(data.get("runs", [])) != 2)):
+            raise ValueError(f"Incomplete component evidence: {name}")
+        if name in STARTERS:
+            check_starters(data, STARTER_CASES if batch else (case,))
+    elif group == "prototype_acceptance":
+        check_interaction(data, section)
     elif group == "customization":
         checks = data.get("checks")
-        expected = {section} if section else set(SECTIONS[group])
+        expected = {section} if section else set(NATIVE_SECTIONS[group])
         if (not isinstance(checks, dict) or set(checks) != expected
                 or any(not isinstance(v, dict) or not v for v in checks.values())):
             raise ValueError(f"Missing or invalid customization evidence: {name}")
@@ -449,21 +813,234 @@ def check_coverage(name, data):
         if set(checks) != expected or not all(checks.values()):
             raise ValueError(f"Missing or invalid window evidence: {name}")
         for key in ("normal", "transition", "wide", "wideShort", "maximized", "largeFontHeaders", "largeFontCompactActions"):
-            if key in expected and set(checks[key]) != {"chat", "video", "hanhua"}:
-                raise ValueError(f"Incomplete three-workspace evidence: {name}/{key}")
+            if key in expected and set(checks[key]) != {"chat", "video", "hanhua", "image"}:
+                raise ValueError(f"Incomplete four-workspace evidence: {name}/{key}")
         if "landing" in expected:
             check_landing_evidence(checks["landing"])
+    elif group == "offline_preservation":
+        check_preservation(name, section, data)
+    elif group == "product_search":
+        expected_owners = {
+            "chat": ["A", "paper-b"],
+            "video": ["video-other", "video-paper"],
+            "hanhua": ["hanhua-other", "hanhua-paper"],
+        }
+        if (any(data.get(page) != owner[-1] for page, owner in expected_owners.items())
+                or data.get("owners") != expected_owners):
+            raise ValueError("Missing search owner handoff evidence")
+        match = data.get("match")
+        if (not isinstance(match, dict) or set(match) != {"y", "h", "top", "bottom"}
+                or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                       for value in match.values())
+                or not match["h"] > 0 or not match["top"] <= match["y"]
+                or not match["y"] + match["h"] <= match["bottom"]):
+            raise ValueError("Search hit was not observed inside the transcript")
     elif group in CASE_GROUPS:
         cases = data.get("cases")
         if group == "hanhua_submission" and section:
-            if data.get("case") != section or not data.get("queue") or not data.get("reopened"):
+            if (data.get("case") != section
+                    or (section != "running_cancel" and (not data.get("queue") or not data.get("reopened")))):
                 raise ValueError(f"Wrong submission case: {name}")
+            if section == "running_cancel":
+                check_running_cancel(data)
         elif group == "hanhua_submission":
             if cases != CASE_GROUPS[group]:
                 raise ValueError(f"Incomplete submission cases: {name}")
+            check_running_cancel(data.get("running_cancel"))
         elif (not isinstance(cases, dict) or set(cases) != ({section} if section else set(CASE_GROUPS[group]))
               or not all(cases.values())):
             raise ValueError(f"Wrong cases: {name}")
+        if group == "chat_continuity" and (not section or section == "stream_stop"):
+            stream = cases.get("stream_stop") if isinstance(cases, dict) else None
+            check_stream_stop(stream)
+
+
+def check_draft_ownership(part, details):
+    """Compare the original IDs before, during and after a rejected save."""
+    first = details[0]
+    rows = first.get("rows")
+    if not isinstance(rows, dict) or set(rows) != {"video-history", "video-empty", "video-same-title"}:
+        raise ValueError("Missing original video library")
+    # An open manual draft keeps its duration. A blank editor after a
+    # read failure uses the five seconds specified in the text.
+    sent_at = {"history-read": len(details), "history-transfer": 2, "selection": 3}[part]
+    for index, item in enumerate(details):
+        current, trips = item.get("rows"), item.get("trips")
+        if (not isinstance(current, dict) or any(current.get(k) != v for k, v in rows.items())
+                or item.get("reference") != first.get("reference") or item.get("media") != first.get("media")):
+            raise ValueError("Original video draft, reference or media changed")
+        active = item.get("active")
+        if index < sent_at:
+            if current != rows or active != "video-history" or trips != []:
+                raise ValueError("The rejected or absent handoff changed the library")
+            continue
+        target = details[sent_at].get("active")
+        if (not isinstance(target, str) or not target or target in rows or active != target
+                or set(current) != set(rows) | {target} or not isinstance(current[target], dict)
+                or not isinstance(trips, list) or len(trips) != 1 or not isinstance(trips[0], dict)
+                or trips != details[sent_at]["trips"]):
+            raise ValueError("Retry must create and keep one new linked draft")
+        draft, link = current[target], trips[0]
+        source, pointer = link.get("source"), draft.get("draftChatSource")
+        duration, automatic = (8, False) if part == "selection" else (5, True)
+        if (link.get("targetSession") != target or link.get("destination") != "Video"
+                or not isinstance(source, dict) or source.get("area") != "Chat" or source.get("session") != "A"
+                or not isinstance(pointer, dict) or pointer.get("sessionId") != "A" or pointer.get("row") != 1
+                or pointer.get("turnId") != "A" or source.get("passage") != pointer
+                or not source.get("text") or source["text"] != draft.get("draftPrompt")
+                or pointer.get("excerpt") != source["text"] or draft.get("durationSeconds") != duration
+                or draft.get("automaticDuration") is not automatic):
+            raise ValueError("Wrong source, target or duration after retry")
+        if any(draft.get(k) for k in ("firstFramePath", "lastFramePath", "images", "referenceImagePath",
+                                      "referenceVideoPaths", "referenceAudioPaths", "versions", "selectedVersionId",
+                                      "lastOutputPath", "draftSourceId", "previousDraft")):
+            raise ValueError("Text-only handoff inherited media or another draft")
+
+
+def check_legacy_drafts(details):
+    if details["legacy-reopened-limits"] != {"minimax-h3": 1, "alternate": 2}:
+        raise ValueError("The reopened reference limits do not match the two saved profiles")
+    for count in ("21", "22"):
+        entry = details["legacy-defaults-" + count]
+        if not isinstance(entry, dict) or entry.get("shown") != [count, "791", False]:
+            raise ValueError("The old draft did not inherit the new step count")
+        active, neighbor = entry.get("active"), entry.get("neighbor")
+        if (not isinstance(active, dict) or active.get("id") != "video-same-title" or active.get("steps") is not None
+                or active.get("seed") != 791 or not isinstance(neighbor, dict) or neighbor.get("id") != "video-history"
+                or neighbor.get("steps") != 14 or neighbor.get("seed") != 149):
+            raise ValueError("Wrong legacy draft or manual parameters")
+        images = neighbor.get("referenceImagePaths")
+        if (not isinstance(images, list) or len(images) != 2 or images[0] == images[1]
+                or active.get("referenceImagePaths") != [images[1]] or active.get("referenceImagePath") != images[1]
+                or images != details["legacy-defaults-21"]["neighbor"]["referenceImagePaths"]):
+            raise ValueError("Lost or misbound legacy images")
+
+
+def check_identity_assets(assets, glossary):
+    def original(item, filename):
+        return (isinstance(item, dict) and item.get("path") == filename
+                and re.fullmatch("[0-9a-f]{64}", str(item.get("sha"))) is not None)
+
+    if not isinstance(assets, dict):
+        raise ValueError("Missing original files before history recovery")
+    if glossary:
+        references = [assets.get(key) for key in ("hanhua-history", "hanhua-same-title")]
+    else:
+        takes = assets.get("takes")
+        if (assets.get("selected") != "b" or assets.get("seeds") != [149, 791]
+                or not isinstance(takes, list) or len(takes) != 2
+                or any(not original(item, key + "/same.mp4") or item.get("id") != key or item.get("seed") != seed
+                       for item, (key, seed) in zip(takes, (("a", 37), ("b", 81))))
+                or assets.get("last") != {"path": takes[1]["path"], "sha": takes[1]["sha"]}):
+            raise ValueError("Original take, selected output or independent draft settings changed")
+        references = assets.get("references")
+    if (not isinstance(references, list) or len(references) != 2
+            or any(not original(item, f"ref-{i}/same.png") for i, item in enumerate(references, 1))
+            or references[0]["sha"] == references[1]["sha"]):
+        raise ValueError("Missing or indistinguishable original images")
+
+
+def check_history_identity(part, details):
+    opened, veto, reopened = (details[key] for key in PRESERVATION_STEPS[part].split())
+    if not all(isinstance(item, dict) for item in (opened, veto, reopened)):
+        raise ValueError("Missing history conflict evidence")
+    glossary = part == "history-glossary"
+    filename = "hanhua-sessions.json" if glossary else "video-sessions.json"
+    expected = {"hanhua-history", "hanhua-same-title"} if glossary else {"video-history", "video-empty", "video-same-title"}
+    for step, required in ((opened, ("编号异常", "原记录已保留", "新稿尚未保存", filename)),
+                           (veto, ("编号", "未保存", "修复", "取消"))):
+        if not isinstance(step.get("notice"), str) or any(word not in step["notice"] for word in required):
+            raise ValueError("Missing visible notice about a history conflict")
+    if glossary and (opened.get("editor") != opened.get("notice") or reopened.get("source") != ""):
+        raise ValueError("Missing glossary warning or a source was needed to reopen the glossary")
+    assets = opened.get("assets")
+    check_identity_assets(assets, glossary)
+    if assets != reopened.get("savedAssets") or assets != reopened.get("assets"):
+        raise ValueError("Original files changed on save or reopen")
+    old, new = opened.get("drafts"), reopened.get("drafts")
+    active, draft = reopened.get("active"), veto.get("draft")
+    if (not isinstance(old, dict) or set(old) != expected
+            or not re.fullmatch(r"[0-9a-f]{64}", str(opened.get("original"))) or opened["original"] != veto.get("original")
+            or not isinstance(active, str) or not active or active in old
+            or not isinstance(draft, str) or not draft or draft in old.values()
+            or new != {**old, active: draft} or reopened.get("shown") != draft or reopened.get("stale") is not False):
+        raise ValueError("Original or unsaved draft lost during conflict recovery")
+
+
+def check_preservation(name, section, data):
+    parts = [section] if section else list(PRESERVATION_STEPS)
+    if (data.get("parts") != parts or not data.get("exe") or not data.get("ui") or not data.get("core")
+            or data.get("foreground") or data.get("error") or not isinstance(data.get("steps"), list)):
+        raise ValueError(f"Incomplete preservation receipt: {name}")
+    observed = []
+    for step in data["steps"]:
+        if not isinstance(step, dict) or step.get("ok") is not True or not isinstance(step.get("key"), str):
+            raise ValueError(f"Failed preservation step: {name}")
+        observed.append(step["key"])
+    required = [PRESERVATION_STEPS[part].split() for part in parts]
+    if (len(observed) != len(set(observed)) or set(observed) != set().union(*required)
+            or any([key for key in observed if key in keys] != keys for keys in required)):
+        raise ValueError(f"Missing, extra or out-of-order preservation step: {name}")
+    pids = data.get("pids")
+    # Two launches per history library, plus draft-exit and legacy-history.
+    launches = (2 + sum(key.startswith("history-") for key in parts)) * 2 + 4 * 3
+    if section:
+        launches = 3 if section in {"selection", "transfer", "chat-target", "chat-studio"} else 2
+    if (not isinstance(pids, list) or len(pids) != launches or not all(type(pid) is int and pid > 0 for pid in pids)
+            or any(left == right for left, right in zip(pids, pids[1:]))):
+        raise ValueError(f"Missing client restart: {name}")
+    details = {step["key"]: step.get("detail") for step in data["steps"]}
+    for part in ("history-read", "history-transfer", "selection"):
+        if part in parts:
+            evidence = [details[key] for key in PRESERVATION_STEPS[part].split()]
+            if not all(isinstance(item, dict) for item in evidence):
+                raise ValueError(f"Missing draft evidence: {name}")
+            check_draft_ownership(part, evidence)
+    if "legacy-history" in parts:
+        check_legacy_drafts(details)
+    for part in ("history-identity", "history-glossary"):
+        if part in parts:
+            check_history_identity(part, details)
+
+
+def check_stream_stop(evidence):
+    if not isinstance(evidence, dict):
+        raise ValueError("Missing stream-stop evidence")
+    partial = evidence.get("partial")
+    draft = evidence.get("newerDraft")
+    before = evidence.get("backgroundStatusBefore")
+    after = evidence.get("backgroundStatusAfter")
+    if (not isinstance(partial, str) or "第 001 段流式内容" not in partial or "最终一段。" in partial
+            or not isinstance(draft, str) or not draft
+            or evidence.get("activeAfterRestart") != "B"
+            or not isinstance(before, str) or "后台" not in before or "乙会话旧回答" not in before
+            or not isinstance(after, str) or "生成" in after or "Generating" in after):
+        raise ValueError("Incomplete stream-stop handoff evidence")
+
+
+def check_running_cancel(evidence):
+    if not isinstance(evidence, dict) or evidence.get("case") != "running_cancel":
+        raise ValueError("Missing running-cancel case evidence")
+    progress = evidence.get("duringAProgress")
+    handoff = evidence.get("afterHandoff")
+    reopened = evidence.get("reopened")
+    calls = evidence.get("calls")
+    jobs = evidence.get("jobs")
+    expected_jobs = {"source-a": "cancelled", "source-b": "succeeded"}
+    def valid_jobs(rows):
+        return (isinstance(rows, list) and len(rows) == 2 and all(isinstance(row, list) and len(row) >= 2
+                and isinstance(row[0], str) and isinstance(row[1], str) for row in rows)
+                and {row[0]: row[1] for row in rows} == expected_jobs)
+    if (not all(isinstance(value, dict) for value in (progress, handoff, reopened))
+            or not all(isinstance(value, str) and value for value in
+                       (progress.get("selected"), progress.get("source"), handoff.get("selected"), handoff.get("source")))
+            or not progress["source"].endswith("source-b") or progress.get("engine") != "local"
+            or progress.get("button") != "更新队列" or not handoff["source"].endswith("source-b")
+            or handoff.get("engine") != "local" or "source-a" in handoff.get("status", "")
+            or not isinstance(calls, list) or [row[0] for row in calls if isinstance(row, list) and row] != ["source-a", "source-b"]
+            or not valid_jobs(jobs) or reopened.get("queue") != [] or not valid_jobs(reopened.get("jobs"))
+            or evidence.get("events") != ["start source-a", "second-progress source-a", "A at B start: cancelled", "start source-b"]):
+        raise ValueError("Incomplete running-cancel handoff evidence")
 
 
 def receipt(root, name, item, inputs, *, source=None):
@@ -471,15 +1048,36 @@ def receipt(root, name, item, inputs, *, source=None):
     run = item["Run"]
     if not re.fullmatch(r"installed-[0-9a-f]{32}", run):
         raise ValueError("Invalid receipt directory")
-    path = root / run / name / "receipt.json"
+    batch = item.get("Batch", False)
+    if batch and (batch is not True or name not in STARTERS):
+        raise ValueError(f"Invalid shortcut batch: {name}")
+    path = root / run / ("customization.starters" if batch else name) / "receipt.json"
     if path.resolve() != path or sha(path) != item["Sha256"]:
         raise ValueError(f"Invalid receipt: {path}")
     data = read(path)
-    check_coverage(name, data)
+    check_coverage(name, data, batch=batch)
+    checks = item.get("FollowUps", {})
+    if set(checks) != set(follow_ups(name)):
+        raise ValueError(f"Missing or unexpected follow-up for {name}")
+    for case, digest in checks.items():
+        extra = path.parent / case / "receipt.json"
+        if extra.resolve() != extra or sha(extra) != digest:
+            raise ValueError(f"Invalid follow-up receipt: {extra}")
+        result = read(extra)
+        if case == "workspace_starters":
+            check_starters(result, STARTER_CASES)
+        hashes = result.get("sha", {})
+        if (result.get("status") != "PASS" or result.get("errors") or result.get("foreground")
+                or ("." in case and result.get("case") != case.partition(".")[2])
+                or "QwenLocalChat.WinUI.dll" not in hashes or "QwenLocalChat.Core.dll" not in hashes
+                or any(inputs.release.get(inputs.exe.parent / p) != h.lower() for p, h in hashes.items())):
+            raise ValueError(f"Failed follow-up or wrong build: {case}")
     for field in ("executable", "exe", "app"):
         if field in data and Path(data[field]) != (source or inputs.exe):
             raise ValueError(f"Wrong executable in {path}")
-    hashes = data.get("sha256", data.get("sha", {}) if name == "prototype_acceptance" else {})
+    group, _, section = name.partition(".")
+    use_sha = section in COMPONENTS.get(group, {}) or group in ("prototype_acceptance", "workspace_reconnect")
+    hashes = data.get("sha256", data.get("sha", {}) if use_sha else {})
     if isinstance(hashes, str):
         hashes = {inputs.exe.name: hashes}
     for field, filename in (("ui", "QwenLocalChat.WinUI.dll"), ("core", "QwenLocalChat.Core.dll")):
@@ -515,14 +1113,21 @@ def resume(checkpoint, inputs):
     return saved, failed
 
 
-def run_probe(name, out, inputs):
+def run_probe(name, out, inputs, *, batch=None):
     # A checker fix of the same length within one second can otherwise load an
     # old .pyc. -B alone only suppresses writes, not reads.
+    directory = out / ("customization.starters" if batch else name)
     args = [sys.executable, "-B", "-X", f"pycache_prefix={out / 'cache'}",
             str(PROBE / (PROBES[name] + ".py")),
-            "--exe", str(inputs.exe), "--out", str(out / name)]
+            "--exe", str(inputs.exe), "--out", str(directory)]
     group, _, section = name.partition(".")
-    if section:
+    if section in COMPONENTS.get(group, {}):
+        case = COMPONENTS[group][section].partition(".")[2]
+        if PROBES[name] == "workspace_modules":
+            args.append("--suite-owns-desktop")
+        if case and not batch:
+            args.extend(["--case", case])
+    elif section:
         args.extend(["--case" if group in CASE_GROUPS else "--section", section])
     if name == "window-layout.related" or (name == "window-layout" and inputs.scope):
         args.extend(["--change-ledger", str(LEDGER)])
@@ -530,10 +1135,25 @@ def run_probe(name, out, inputs):
         args.extend(["--icon-script", str(ICON)])
     if name == "first_question" and inputs.model:
         args.extend(["--model", str(inputs.model)])
-    print(f"RUN {name} -> {out / name}")
-    subprocess.run(args, cwd=PROBE, check=True)
-    path = out / name / "receipt.json"
+    if not batch or name == batch:
+        print(f"RUN {directory.name} -> {directory}")
+        subprocess.run(args, cwd=PROBE, check=True)
+    path = directory / "receipt.json"
     item = {"Run": out.name, "Sha256": sha(path), "Input": inputs.keys[name]}
+    if batch:
+        item["Batch"] = True
+    for case in follow_ups(name):
+        script, _, subcase = case.partition(".")
+        folder = path.parent / case
+        command = [sys.executable, "-B", "-X", f"pycache_prefix={out / 'cache'}",
+                   str(PROBE / (script + ".py")), "--exe", str(inputs.exe), "--out", str(folder)]
+        if script == "workspace_modules":
+            command.append("--suite-owns-desktop")
+        if subcase:
+            command.extend(["--case", subcase])
+        print(f"RUN {name} / {case} -> {folder}", flush=True)
+        subprocess.run(command, cwd=PROBE, check=True)
+        item.setdefault("FollowUps", {})[case] = sha(folder / "receipt.json")
     receipt(out.parent, name, item, inputs)
     return item
 
@@ -587,20 +1207,27 @@ def completed_candidate(checkpoint, inputs):
         raise ValueError("Candidate build, environment or coverage mismatch")
     if inputs.scope:
         expected = report["GroupReceipts"]
-        if (report["Scope"] != inputs.scope or set(expected) != set(planned)
+        if (report["Scope"] != inputs.scope or report.get("Groups") != inputs.scope["Groups"]
+                or report.get("FullSuite") is not False or report.get("Selection") != inputs.selection
+                or set(expected) != set(planned)
                 or any(report[key] != value for key, value in unverified(planned).items())):
             raise ValueError("Candidate scope or selected receipts changed")
     else:
         if set(report["TaskReceipts"]) != set(TASKS):
             raise ValueError("Incomplete candidate task receipts")
         expected = report["TaskReceipts"] | {g: report[key] for g, (_, key) in LEGACY.items()}
+    if report.get("FollowUpSha256") != {n: state["Passed"][n]["FollowUps"] for n in planned if follow_ups(n)}:
+        raise ValueError("Candidate follow-up hashes changed")
     for name, item in state["Passed"].items():
         if (item["Input"] != inputs.keys[name] or item["Sha256"] != report["ReceiptSha256"][name]
                 or (name in report["Executed"]) != (item["Run"] == completed["Run"])
                 or receipt(root, name, item, inputs, source=source) != expected[name]):
             raise ValueError(f"Recheck candidate group: {name}")
-    return {"Path": str(path), "Sha256": completed["Sha256"], "Status": report["Status"],
-            "Executable": str(source), "Continuous": continuous, "Scope": inputs.scope}
+    result = {"Path": str(path), "Sha256": completed["Sha256"], "Status": report["Status"],
+              "Executable": str(source), "Continuous": continuous, "Scope": inputs.scope}
+    if inputs.scope:
+        result["Selection"] = inputs.selection
+    return result
 
 
 def run(request_path):
@@ -635,7 +1262,7 @@ def run(request_path):
     if request["PreflightOnly"]:
         save(out / "preflight.json", {"Status": "PREFLIGHT_ONLY", "Executable": str(inputs.exe),
                                      "Groups": list(GROUPS), "Specialists": SPECIALISTS,
-                                     "Sections": SECTIONS, "Display": inputs.display})
+                                     "Sections": SECTIONS, "Operations": OPERATIONS, "Display": inputs.display})
         print(f"PREFLIGHT ONLY (no app probes) {out / 'preflight.json'}")
         return
 
@@ -661,12 +1288,13 @@ def run(request_path):
         retry = "Retry with -Scoped." if inputs.scope else "Retry without -Continuous to resume."
         print(f"Candidate progress: {checkpoint}. {retry}")
         progress = {"Key": inputs.key, "Planned": planned, "Passed": passed}
+    batch = next((n for n in todo if n in STARTERS), None) if set(STARTERS) <= set(todo) else None
     for name in todo:
         inputs.check()
         if track:
             passed.pop(name, None)
             save(checkpoint, dict(progress, Pending=name))
-        passed[name] = run_probe(name, out, inputs)
+        passed[name] = run_probe(name, out, inputs, batch=batch if name in STARTERS else None)
         inputs.check()
         if track:
             if failed == name:
@@ -679,6 +1307,7 @@ def run(request_path):
         "Executable": str(inputs.exe), "ExecutableSha256": inputs.hashes[inputs.exe],
         "ManifestSha256": inputs.release.get(inputs.exe.parent / "release-manifest.json"),
         "ReceiptSha256": {name: passed[name]["Sha256"] for name in paths},
+        "FollowUpSha256": {name: passed[name]["FollowUps"] for name in paths if follow_ups(name)},
         "ShellRegistration": request["ShellRegistration"], "Staged": staged,
         "Continuous": not local and not inputs.scope and todo == list(GROUPS), "Executed": todo, "Reused": reused,
         "Isolation": "All app state used temporary QWEN_LOCAL_CHAT_ROOT or LOCAL_AI_USER_ROOT directories.",
@@ -712,8 +1341,15 @@ def run(request_path):
         return
     if inputs.scope:
         summary = out / "scoped.json"
-        report.update(unverified(planned), Status="SCOPED_PASS", Scope=inputs.scope, GroupReceipts=paths)
-        label = f"SCOPED_PASS (selected={len(planned)}, unverified suite groups={len(report['Unverified'])})"
+        # The local upgrade reader checks the ordered request in Groups.
+        # Selection.Planned, not that compatibility field, owns receipt coverage.
+        report.update(unverified(planned), Status="SCOPED_PASS", Scope=inputs.scope,
+                      FullSuite=False, Groups=inputs.scope["Groups"],
+                      Selection=inputs.selection, GroupReceipts=paths)
+        counts = inputs.selection["Counts"]
+        label = (f"SCOPED_PASS (selected={len(planned)}, groups={counts['Groups']}, "
+                 f"sections={counts['Sections']}, specialists={counts['Specialists']}, "
+                 f"executed={len(todo)}, reused={len(reused)})")
     else:
         report.update({key: paths[g] for g, (_, key) in LEGACY.items()})
         report["TaskReceipts"] = {name: paths[name] for name in TASKS}

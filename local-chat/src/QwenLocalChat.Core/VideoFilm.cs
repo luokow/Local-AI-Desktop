@@ -6,7 +6,8 @@ namespace QwenLocalChat.Core;
 
 public sealed record VideoScene(string Action, string Prompt, double Seconds,
     string? ClipId = null, string? Sha256 = null, string? Replaces = null, string? Submitted = null,
-    bool ChangePlace = false, bool SubjectReference = false, bool FreshLocation = false);
+    bool ChangePlace = false, bool SubjectReference = false, bool FreshLocation = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoOpeningFrame? OpeningFrame = null);
 
 public sealed record VideoFilmRecipe(VideoDraftText Editor, VideoMediaInputs Media,
     IReadOnlyDictionary<string,string> MediaHashes, string ProfileId, string? WorkflowSha256, bool AutomaticDuration);
@@ -15,22 +16,16 @@ public sealed record VideoFilmRecipe(VideoDraftText Editor, VideoMediaInputs Med
 public sealed record VideoVoiceLine(string Text, string Path, string Sha256);
 
 /// <summary>Immutable timeline. A source is always resolved by ID inside the owning session.</summary>
-public sealed record VideoFilmPlan(string Id, string Original, VideoScene[] Scenes, VideoFinish Finish,
+public sealed partial record VideoFilmPlan(string Id, string Original, VideoScene[] Scenes, VideoFinish Finish,
     int Fps, string? ParentId = null, string? ClosingFrame = null, string? ClosingHash = null,
     VideoFinish[]? Subsequent = null, VideoFilmRecipe? Recipe = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoVoiceLine[]? H3Recordings = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool BoardPreview { get; init; }
     [JsonIgnore] public int Next => Array.FindIndex(Scenes, s => s.ClipId is null);
     [JsonIgnore] public double Duration => Scenes.Sum(s => s.Seconds);
     public int ShotAt(double seconds) => Cuts.Count(cut => cut <= seconds + .001) + 1;
-    [JsonIgnore] public double[] Cuts
-    {
-        get
-        {
-            double current = 0;
-            return Scenes.SkipLast(1).Select(s => current += s.Seconds).ToArray();
-        }
-    }
+    [JsonIgnore] public double[] Cuts => Scenes.Length < 2 ? [] : ShotClock().Seconds[1..^1];
 
     [JsonIgnore] public VideoFinish? LastVoice => Subsequent?.LastOrDefault(p=>p.HasVoice)
         ?? (Finish.HasVoice ? Finish : null);
@@ -73,22 +68,81 @@ public sealed record VideoFilmPlan(string Id, string Original, VideoScene[] Scen
 
     /// <summary>Replace an editable track at its source. Keep unrelated passes and the old version.</summary>
     public VideoFilmPlan AddPass(string id, string parentId, VideoFinish incoming, out bool rebuild)
+        => AddPass(id,parentId,incoming,out rebuild,out _);
+
+    // The edited track can precede later effects. The last layer alone is not a preview.
+    public VideoFinish PreviewPass(VideoFinish incoming, out bool rebuild)
+    {
+        AddPass(Id,Id,incoming,out rebuild,out var applied);
+        return applied;
+    }
+
+    private VideoFilmPlan AddPass(string id, string parentId, VideoFinish incoming, out bool rebuild, out VideoFinish applied)
     {
         VideoFinish[] layers = [Finish, .. Subsequent ?? []];
         var previousText = layers.LastOrDefault(p => p.HasText);
         var previousVoice = layers.LastOrDefault(p => p.HasVoice);
+        // Explicitly authoring captions again starts a new track, even when
+        // the words happen to match. A voice-only change keeps the old track.
+        var timing = incoming.HasText && Rendered is { } old ? old with { Captions = null } : Rendered;
         // Explicit captions and a separate spoken script are independent. Only a derived
         // track follows the source text when a later instruction changes that source.
+        var updateCaptionVoice = incoming.UpdatesCaptionVoice;
         if (incoming.HasVoice && !incoming.HasText && previousText is { AutoCaptions:true, HasVoice:true }
             && string.IsNullOrWhiteSpace(previousText.Captions))
             incoming = incoming with { AutoCaptions = true };
-        else if (incoming.HasText && !incoming.HasVoice && previousVoice is { AutoVoice:true, HasText:true }
-            && string.IsNullOrWhiteSpace(previousVoice.Narration))
-            incoming = incoming with { AutoVoice = true, VoiceEngine=previousVoice.VoiceEngine };
+        applied = incoming;
+        var setSource = incoming.KeepLevel || incoming.SourceGain != 1;
+        if (updateCaptionVoice && previousVoice is { VoiceFromCaptions:true } voice)
+        {
+            // Keep the mix on the same layer. Applying a second gain after the
+            // original one multiplies the levels and also changes later music.
+            rebuild = true;
+            if (!incoming.Silent)
+                applied = incoming with { AutoVoice=true, Narration=null,
+                    VoiceEngine=incoming.HasVoice ? incoming.VoiceEngine : voice.VoiceEngine,
+                    VoiceGain=incoming.HasVoice ? incoming.VoiceGain : voice.VoiceGain,
+                    SourceGain=setSource ? incoming.SourceGain : voice.SourceGain,
+                    KeepLevel=setSource ? incoming.KeepLevel : voice.KeepLevel };
+            layers[Array.LastIndexOf(layers,voice)] = voice with
+            {
+                Captions=applied.Captions, AutoCaptions=applied.AutoCaptions, AutoVoice=applied.AutoVoice, Narration=null,
+                VoiceGain=applied.VoiceGain, VoiceEngine=applied.VoiceEngine,
+                SourceGain=applied.SourceGain, KeepLevel=applied.KeepLevel
+            };
+            var edited = this with { Id=id, ParentId=parentId, Finish=layers[0], Rendered=timing,
+                Subsequent=layers.Length>1 ? layers[1..] : null };
+            // Only new effects (including final silence) belong after the existing passes.
+            var extra = incoming with { Captions=null, AutoCaptions=false, Narration=null, AutoVoice=false, VoiceEngine=null,
+                VoiceGain=1, SourceGain=1, KeepLevel=false };
+            return extra.HasEffects ? edited.AddPass(id,parentId,extra,out _) : edited;
+        }
         rebuild = (incoming.HasText && previousText != null) || (incoming.HasVoice && previousVoice != null) ||
             (incoming.MusicPath != null && layers.Any(p=>p.MusicPath != null));
+        if (setSource && incoming.HasText && !incoming.HasVoice && !incoming.Silent &&
+            previousVoice is { } written && !string.IsNullOrWhiteSpace(written.Narration))
+        {
+            // A later caption pass receives the whole mix. Set the original level
+            // before adding music or speech, and keep the new title independent.
+            rebuild = true;
+            var original = Array.FindIndex(layers,p=>p.HasVoice || p.MusicPath!=null);
+            var spoken = Array.LastIndexOf(layers,written);
+            layers[original] = layers[original] with { SourceGain=incoming.SourceGain, KeepLevel=incoming.KeepLevel };
+            if (spoken != original)
+                layers[spoken] = written with { SourceGain=1, KeepLevel=true };
+            // Old exports could append just the title and its requested original
+            // level after speech. Both are being replaced. Leave other passes alone.
+            if (previousText is { Captions.Length:>0 } title && (title.KeepLevel || title.SourceGain==0) &&
+                title==new VideoFinish(Captions:title.Captions,SourceGain:title.SourceGain,KeepLevel:title.KeepLevel))
+            {
+                var index = Array.LastIndexOf(layers,title);
+                if (index>spoken) layers[index] = title with { SourceGain=1, KeepLevel=false };
+            }
+            applied = incoming with { Narration=written.Narration, VoiceEngine=written.VoiceEngine, VoiceGain=written.VoiceGain };
+            incoming = incoming with { SourceGain=1, KeepLevel=false };
+        }
         if (!rebuild)
-            return this with { Id=id, ParentId=parentId, Subsequent=[.. Subsequent ?? [],incoming] };
+            return this with { Id=id, ParentId=parentId, Subsequent=[.. Subsequent ?? [],incoming], Rendered=timing };
 
         VideoFinish Keep(VideoFinish prior)
         {
@@ -101,7 +155,11 @@ public sealed record VideoFilmPlan(string Id, string Original, VideoScene[] Scen
         }
 
         var remaining = layers.Select(Keep).Where(p=>p.HasEffects || p.KeepLevel).Append(incoming).ToArray();
-        return this with { Id=id, ParentId=parentId, Finish=remaining[0],
+        // Even an effect-free first join fixes the cuts at its own rate.
+        // Promoting a later interpolation to that join can move a cut by a frame.
+        if (Scenes.Length > 1 && Finish.FrameRate == null && remaining[0].FrameRate != null)
+            remaining = [new(), .. remaining];
+        return this with { Id=id, ParentId=parentId, Finish=remaining[0], Rendered=timing,
             Subsequent=remaining.Length>1 ? remaining[1..] : null };
     }
 
@@ -218,7 +276,9 @@ public sealed record VideoStory(string Original, VideoScene[] Scenes, VideoFinis
     private static Regex Rule(string value) => new(value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(100));
     private static readonly Regex Single = Rule(@"一镜到底|不(?:用|要|许)?(?:自动)?(?:分镜|拆分|切镜头|分段)|单镜头|只有一镜|\b(?:one continuous (?:take|shot)|single (?:take|shot)|do not split|no cuts)\b");
-    private static readonly Regex Label = Rule(@"(?:^|[，。,；;\r\n\s])(?:第\s*(?<id>[一二三四五六七八九十两\d]+)\s*个?(?:镜(?:头)?|幕)|镜头\s*(?<id>[\d一二三四五六七八九十两]+)|(?:shot|scene)\s*(?<id>\d+))\s*[:：、.，,]?\s*");
+    // An empty label can consume the comma or newline before the next one.
+    // Check that boundary without consuming it so the empty action is still rejected.
+    private static readonly Regex Label = Rule(@"(?<=^|[，。,；;\s])(?:第\s*(?<id>[一二三四五六七八九十两\d]+)\s*个?(?:镜(?:头)?|幕)|镜头\s*(?<id>[\d一二三四五六七八九十两]+)|(?:shot|scene)\s*(?<id>\d+))\s*[:：、.，,]?\s*");
     private static readonly Regex Count = Rule(@"(?:分为|分成|拆成|拍|做|用|共)\s*(?<id>[一二三四五六七八九十两\d]+)\s*个?(?:镜头|幕|镜)(?![头前])");
     private static readonly Regex Header = Rule(@"^(?:(?:请帮我|请|帮我|我想|麻烦|可以|please\s+)\s*)?(?:(?:(?:做|拍摄?|制作|生成|总?时长|片长)(?:一?[个段条部])?)?\s*(?:[\d一二三四五六七八九十两]+\s*秒(?:钟)?的?)?\s*(?:短片|片子|视频|影片|电影)|(?:make|create|generate|film)\s+(?:a\s+)?(?:\w+[- ]second\s+)?(?:video|film|clip|short)(?:\s+(?:of|about))?)\s*[：:,，。]?\s*");
     private static readonly Regex Style = Rule(@"^(?:全程|整体|全片|统一|要求|用)?(?:横屏|竖屏|方形|宽屏|画幅|[0-9]+[:：][0-9]+|无配乐|只[有要].{0,15}声|不要配乐|不要字幕|无字幕|静音|无声|保持.{0,15}一致|电影感|电影实拍|水彩|动画风|写实|卡通|油画|固定机位|固定镜头|镜头固定|稳定跟拍|俯拍|仰拍|航拍|镜头(?:缓慢|慢慢|快速)?(?:拉远|推近|拉近|推进|摇摄)|不要晃|画风|风格|光线|no music|silent|fixed camera|cinematic|watercolou?r|landscape|portrait)");
@@ -386,11 +446,11 @@ public sealed record VideoStory(string Original, VideoScene[] Scenes, VideoFinis
         var actions = new List<string>();
         if (labels.Count >= 2)
         {
-            var lead = Header.Replace(Count.Replace(scene[..labels[0].Index], ""), "").Trim(' ', '，', ',', '。', '：', ':');
+            var lead = Header.Replace(Count.Replace(scene[..labels[0].Index], ""), "").TrimEnd().Trim(' ', '，', ',', '。', '：', ':', '；', ';');
             if (lead.Length > 0) shared.Add(lead);
             for (var i=0; i<labels.Count; i++)
             {
-                var part = scene[(labels[i].Index + labels[i].Length)..(i+1<labels.Count ? labels[i+1].Index : scene.Length)]
+                var part = scene[(labels[i].Index + labels[i].Length)..(i+1<labels.Count ? labels[i+1].Index : scene.Length)].TrimEnd()
                     .Trim(' ', '，', ',', '。', '；', ';', '.');
                 if (part.Length == 0) return Reject();
                 actions.Add(part);

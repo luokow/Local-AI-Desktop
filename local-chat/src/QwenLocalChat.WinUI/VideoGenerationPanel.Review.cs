@@ -221,28 +221,15 @@ public sealed partial class VideoGenerationPanel
             await dialog.ShowAsync();
             if (!string.IsNullOrEmpty(dialog.ReshootPrompt) && !_detaching && StillSelected(owner,clip))
             {
-                if (HasAppliedTemplate || DescribeEdit(ComposerText) is not null || DescribeEdit(dialog.ReshootPrompt) is null)
-                {
-                    ShowVersionMessage(Pick("已保留当前模板或修改要求。请先完成当前编辑，再选择要重拍的镜头。",
-                        "The current template or edit was kept. Finish the current edit before preparing a retake."));
-                    return;
-                }
-                FlushActiveDraft();
-                // This only prepares the existing retake command. StartVideoAsync
-                // still performs its normal validation and requires Generate, so
-                // the original version remains selected and unchanged.
-                VideoPromptInput.Text = dialog.ReshootPrompt;
-                VideoPromptInput.SelectionStart = VideoPromptInput.Text.Length;
-                VideoPromptInput.Focus(FocusState.Programmatic);
-                ShowVersionMessage(Pick("已填入单镜重拍要求；补充动作后再点生成。原版会保留。",
-                    "Single-shot retake is prepared. Add the action, then choose Generate. The original remains."));
+                var parsed = DescribeEdit(dialog.ReshootPrompt);
+                if (parsed?.ShotNumber is not int shot || !PrepareSingleShotRetake(clip, shot)) return;
                 return;
             }
             if (dialog.Position is { } seconds && !_detaching && StillSelected(owner,clip) && _previewOutputPath == clip.OutputPath
                 && VideoPreview.MediaPlayer is { } player)
             {
                 player.Pause();
-                player.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Max(0,seconds));
+                SeekPreview(player.PlaybackSession, seconds);
                 VideoPreview.Focus(FocusState.Programmatic);
                 ShowVersionMessage(Pick($"已定位到 {seconds:0.##} 秒。可从这里播放或接拍。", $"At {seconds:0.##} s. Play or continue from here."));
             }

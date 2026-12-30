@@ -74,6 +74,93 @@ class ReplyTests(unittest.TestCase):
         self.reply = Path(directory.name) / "reply.json"
         self.reply.write_text('{"value": 17}', encoding="utf-8")
 
+    def test_reusing_output_stops_both_translation_runs_before_starting_a_client(self):
+        import image_real_e2e as real
+        import image_single_file_export as single
+
+        folder = self.reply.parent
+        saved = folder / "译图.png"
+        saved.write_bytes(b"previous result")
+        with patch.object(run, "Client", side_effect=AssertionError("started client")) as start:
+            for index, main in enumerate((single.main, real.main)):
+                out = folder / str(index)
+                args = ((None, saved, saved, saved, saved, out) if main is single.main else
+                        (None, saved, saved, out, None, None, None, None, None, 0))
+                main(*args)
+                receipt = run.get(out / "receipt.json")
+                self.assertEqual("FAIL", receipt["status"])
+                self.assertIn("FileExistsError", receipt["exception"])
+                self.assertEqual(b"previous result", saved.read_bytes())
+            start.assert_not_called()
+
+    def test_markdown_save_never_submits_existing_target_as_an_open_request(self):
+        target = self.reply.with_suffix(".md")
+        target.write_bytes(b"previous reply")
+        with patch.object(run, "gui") as gui:
+            gui.GetClassName.side_effect = {9:"#32770", 1:"Edit", 3:"ComboBox"}.__getitem__
+            gui.GetParent.return_value = 3
+            gui.EnumChildWindows.side_effect = lambda w, fn, data: fn(1, data)
+            desk = type("Desk", (), {"EnumDesktopWindows": lambda self: [9]})()
+            with self.assertRaises(FileExistsError):
+                run.drive_native_folder_picker(type("Client", (), {"desk": desk})(), target)
+            gui.PostMessage.assert_not_called()
+        self.assertEqual(b"previous reply", target.read_bytes())
+
+    def test_missing_file_is_not_submitted_to_the_windows_open_dialog(self):
+        with patch.object(run, "gui") as gui:
+            gui.GetClassName.side_effect = {9:"#32770", 1:"Edit"}.__getitem__
+            gui.EnumChildWindows.side_effect = lambda w, fn, data: fn(1, data)
+            desk = type("Desk", (), {"EnumDesktopWindows": lambda self: [9]})()
+            with self.assertRaises(FileNotFoundError):
+                run.drive_native_file_picker(type("Client", (), {"desk": desk})(), self.reply.with_suffix(".png"))
+            gui.PostMessage.assert_not_called()
+
+    def test_image_save_rechecks_after_typing_and_preserves_open_and_cancel(self):
+        from image_single_file_export import _dialog
+        image = self.reply.with_suffix(".png")
+        desk = type("Desk", (), {"EnumDesktopWindows": lambda self: [9]})()
+        client = type("Client", (), {"desk": desk})()
+        with patch.object(run, "gui") as gui:
+            gui.GetClassName.side_effect = {9:"#32770", 1:"Edit"}.__getitem__
+            gui.EnumChildWindows.side_effect = lambda w, fn, data: fn(1, data)
+            gui.SendMessage.side_effect = lambda *args: image.write_bytes(b"arrived while typing")
+            with self.assertRaises(FileExistsError):
+                _dialog(client, image, saving=True)
+            gui.PostMessage.assert_not_called()
+            gui.SendMessage.side_effect = None
+            self.assertEqual(_dialog(client, image), "selected")
+            self.assertEqual(_dialog(client), "cancelled")
+            self.assertEqual([c.args[1] for c in gui.PostMessage.call_args_list],
+                             [win32con.BM_CLICK, win32con.WM_CLOSE])
+            self.assertEqual(image.read_bytes(), b"arrived while typing")
+
+    def test_review_children_fail_before_opening_windows_confirmation(self):
+        import game_text_window
+        import translation_memory_review
+        import sys
+        from contextlib import chdir
+        from tkinter import messagebox
+        from types import SimpleNamespace
+
+        # Run the child bootstrap with no real desktop or application. Replace
+        # the OS boundary so even a regression never displays a native dialog.
+        vision = Path(__file__).with_name("vision_review_child.py").read_text(encoding="utf-8")
+        for child in (game_text_window.CHILD, translation_memory_review.CHILD, vision):
+            root = str(self.reply.parent)
+            window = SimpleNamespace(ReviewWindow=type("Review", (), {}), messagebox=messagebox)
+            viewer = SimpleNamespace(VisionWindow=type("Vision", (), {}))
+            with self.subTest(child=child[:48]), chdir(root), patch.object(sys, "argv", ["child", root]), \
+                    patch.object(sys, "path", list(sys.path)), \
+                    patch.dict(sys.modules, rm_text_window=window, rm_ui_appearance=SimpleNamespace(), vision_window=viewer), \
+                    patch("runpy.run_path"), patch.object(messagebox.Message, "show", return_value="yes") as native, \
+                    patch.dict(vars(messagebox), {}):
+                cfg = {"toolroot": root, "kind": "game"}
+                exec(child, dict(cfg, cfg=cfg))
+                for name in ("askyesno", "askokcancel", "askyesnocancel", "showwarning", "showerror", "showinfo"):
+                    with self.subTest(dialog=name), self.assertRaises(AssertionError):
+                        getattr(messagebox, name)("核对译文", "确认仍要保存吗？")
+                native.assert_not_called()
+
     def test_native_picker_uses_one_spelling_for_short_and_long_roots(self):
         import win32api
         parent = self.reply.parent.resolve()

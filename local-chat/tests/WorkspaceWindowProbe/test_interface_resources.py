@@ -20,6 +20,19 @@ def strings(language):
 
 
 class InterfaceResources(unittest.TestCase):
+    def test_cloud_translation_json_instructions(self):
+        # The picker hides the manual path box, so each hint must stand on its own.
+        required = {"JSON", "baseUrl", "apiKey", "model"}
+        for language in ("zh-CN", "en-US"):
+            resources = strings(language)
+            for name in (
+                "RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration.Text",
+                "RuntimeSettingsPanelHanhuaCloudConfigBox.PlaceholderText",
+            ):
+                with self.subTest(language=language, resource=name):
+                    fields = set(re.findall(r"[A-Za-z0-9_]+", resources[name]))
+                    self.assertFalse(required - fields, f"Missing {sorted(required - fields)}")
+
     def test_both_languages_cover_the_declared_controls(self):
         chinese, english = strings("zh-CN"), strings("en-US")
         used = set()

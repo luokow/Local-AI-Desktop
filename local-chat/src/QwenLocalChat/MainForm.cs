@@ -424,10 +424,24 @@ internal sealed class MainForm : Form
 
     private async void SettingsChanged(object? sender, EventArgs e)
     {
-        if (_loadingSettings) return;
+        if (_loadingSettings || sender is not ToggleSwitch toggle) return;
         try
         {
-            _settingsStore.Save(new LocalChatSettings(_useMemos.Checked, _saveLogs.Checked));
+            _settingsStore.SaveMemoryAndLogSettings(
+                useMemos: toggle == _useMemos ? toggle.Checked : null,
+                saveChatLogs: toggle == _saveLogs ? toggle.Checked : null);
+        }
+        catch (Exception error)
+        {
+            _loadingSettings = true;
+            try { toggle.Checked = !toggle.Checked; }
+            finally { _loadingSettings = false; }
+            SetNotice($"设置保存失败：{error.Message}", Error);
+            return;
+        }
+
+        try
+        {
             _chatLog.Enabled = _saveLogs.Checked;
             UpdateMemosStatus();
             UpdateLogStatus();
@@ -439,7 +453,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception error)
         {
-            SetNotice($"设置保存失败：{error.Message}", Error);
+            SetNotice($"设置已保存，状态更新失败：{error.Message}", Error);
         }
     }
 

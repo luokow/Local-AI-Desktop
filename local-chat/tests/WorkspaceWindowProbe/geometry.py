@@ -104,6 +104,7 @@ def composer_errors(pages, common_vertical=True):
             elif not contains(composer, child):
                 errors.append(f'{name} composer {key} is clipped')
         tools = inner.get('tools')
+        tool_items = inner.get('toolItems')
         if tools is None:
             # Translation settings are deliberately housed in the main right
             # card, not a separate toolbar row.
@@ -122,7 +123,16 @@ def composer_errors(pages, common_vertical=True):
             action_heights.append(inner['action']['h'])
             if intersects(inner['content'], inner['action']):
                 errors.append(f'{name} composer content overlaps primary action')
-            if inner.get('tools') and intersects(inner['tools'], inner['action']):
+            if tool_items is not None:
+                # Translation's submit-actions grid deliberately contains the
+                # primary action. Test its visible helper controls instead of
+                # comparing that parent grid with its own child button.
+                for item in tool_items:
+                    if not contains(composer, item):
+                        errors.append(f'{name} composer tool is clipped')
+                    elif intersects(item, inner['action']):
+                        errors.append(f'{name} composer tools overlap primary action')
+            elif inner.get('tools') and intersects(inner['tools'], inner['action']):
                 errors.append(f'{name} composer tools overlap primary action')
             if inner['action']['w'] < 72 or inner['action']['h'] < 40:
                 errors.append(f'{name} primary action is below the minimum target size')
@@ -172,26 +182,27 @@ def directory_action_errors(directory):
     return errors
 
 
+HEIGHT_WORKSPACES = ('chat', 'video', 'hanhua', 'image')
 SHARED_HEIGHT_PHASES = (
     'initial', 'chat-grown', 'chat-grown-160', 'chat-manual',
-    'video-manual', 'hanhua-manual', 'restart-manual',
+    'video-manual', 'hanhua-manual', 'image-manual', 'restart-manual',
     'restored-automatic', 'restart-automatic',
 )
 
 
-def shared_height_errors(phases, tolerance=2, required_phases=SHARED_HEIGHT_PHASES):
+def shared_height_errors(phases, tolerance=2, required_phases=SHARED_HEIGHT_PHASES, workspaces=HEIGHT_WORKSPACES):
     """Check one shared preference through drag, page switches, and restart."""
     errors = []
     for phase, snapshot in phases.items():
         heights = snapshot.get('heights')
         geometry = snapshot.get('geometry')
-        if not heights or len(heights) != 3:
-            errors.append(f'{phase} missing three composer heights')
+        if not heights or set(heights) != set(workspaces):
+            errors.append(f'{phase} missing required composer heights')
             continue
         if any(not isinstance(value, (int, float)) or value <= 0 for value in heights.values()):
             errors.append(f'{phase} has an invalid composer height')
-        if not geometry or len(geometry) != 3:
-            errors.append(f'{phase} missing three composer geometries')
+        if not geometry or set(geometry) != set(workspaces):
+            errors.append(f'{phase} missing required composer geometries')
             continue
         for name, item in geometry.items():
             card, action = item.get('card'), item.get('action')
@@ -205,7 +216,7 @@ def shared_height_errors(phases, tolerance=2, required_phases=SHARED_HEIGHT_PHAS
     for phase in required_phases:
         if phase not in phases:
             errors.append(f'missing persistence phase {phase}')
-    for phase in ('chat-manual', 'video-manual', 'hanhua-manual', 'restart-manual'):
+    for phase in [*(name + '-manual' for name in workspaces), 'restart-manual']:
         if phase in phases and phases[phase].get('savedLayout', {}).get('ManualInputRatio') is None:
             errors.append(f'{phase} lost shared manual height')
     for phase in ('restored-automatic', 'restart-automatic'):
@@ -216,10 +227,10 @@ def shared_height_errors(phases, tolerance=2, required_phases=SHARED_HEIGHT_PHAS
     def compare_phase_heights(before, after, label):
         initial, restored = (phases.get(before, {}).get('heights', {}),
                              phases.get(after, {}).get('heights', {}))
-        for name in ('chat', 'video', 'hanhua'):
+        for name in workspaces:
             if name in initial and name in restored and abs(initial[name] - restored[name]) > tolerance:
                 errors.append(f'{label} changed {name} composer height')
-    compare_phase_heights('hanhua-manual', 'restart-manual', 'restart-manual')
+    compare_phase_heights(workspaces[-1] + '-manual', 'restart-manual', 'restart-manual')
     compare_phase_heights('initial', 'restored-automatic', 'restored-automatic')
     compare_phase_heights('initial', 'restart-automatic', 'restart-automatic')
     return errors
@@ -257,11 +268,23 @@ def self_test():
     inner_errors = composer_errors(old_inner)
     if not any('outer composer scrollbar' in error for error in inner_errors):
         raise AssertionError(f'Old outer scrollbar was accepted: {inner_errors}')
+    parent_grid = {'hanhua': {'composer': {'x': 10, 'y': 10, 'w': 300, 'h': 120},
+                              'inner': {'content': {'x': 34, 'y': 30, 'w': 212, 'h': 24},
+                                        'tools': {'x': 34, 'y': 70, 'w': 212, 'h': 40},
+                                        'toolItems': [],
+                                        'action': {'x': 34, 'y': 70, 'w': 212, 'h': 40}}}}
+    if composer_errors(parent_grid):
+        raise AssertionError('A submit-actions parent was misread as a sibling toolbar')
+    overlapping_tool = json.loads(json.dumps(parent_grid))
+    overlapping_tool['hanhua']['inner']['toolItems'] = [{'x': 34, 'y': 70, 'w': 32, 'h': 32}]
+    if not any('composer tools overlap primary action' in error for error in composer_errors(overlapping_tool)):
+        raise AssertionError('An overlapping visible translation helper was accepted')
     old_transition = json.loads((fixtures / 'old-transition.json').read_text(encoding='utf-8'))
+    legacy_pages = ('chat', 'video', 'hanhua')  # Frozen captures from before the image workspace.
     transition_required = ('chat-manual', 'restart-manual', 'restored-automatic', 'restart-automatic')
     old_transition_errors = (
         directory_action_errors(old_transition['directory'])
-        + shared_height_errors(old_transition['height'], required_phases=transition_required))
+        + shared_height_errors(old_transition['height'], required_phases=transition_required, workspaces=legacy_pages))
     for expected in ('directory source looks editable', 'directory selection was lost after workspace switch',
                      'restart-automatic retained manual height after restore',
                      'restored-automatic changed hanhua composer height'):
@@ -270,7 +293,7 @@ def self_test():
     passing_transition = json.loads((fixtures / 'passing-transition.json').read_text(encoding='utf-8'))
     passing_transition_errors = (
         directory_action_errors(passing_transition['directory'])
-        + shared_height_errors(passing_transition['height'], required_phases=transition_required))
+        + shared_height_errors(passing_transition['height'], required_phases=transition_required, workspaces=legacy_pages))
     if passing_transition_errors:
         raise AssertionError(f'Known passing transitions were rejected: {passing_transition_errors}')
     # A shared but wrong card height must not pass merely because the three
@@ -284,7 +307,7 @@ def self_test():
         name: {'card': {'x': 0, 'y': 311, 'w': 400, 'h': 187},
                'action': {'x': 300, 'y': 445, 'w': 96, 'h': 40}}
         for name in ('chat', 'video', 'hanhua')}
-    drift_errors = shared_height_errors(restart_drift, required_phases=transition_required)
+    drift_errors = shared_height_errors(restart_drift, required_phases=transition_required, workspaces=legacy_pages)
     if 'restart-manual changed chat composer height' not in drift_errors:
         raise AssertionError(f'Equal but wrong persisted height was accepted: {drift_errors}')
     return {'oldFailures': old_errors + left_errors + inner_errors, 'passingState': current['label']}

@@ -12,7 +12,8 @@ namespace QwenLocalChat_WinUI;
 
 public sealed partial class HanhuaPanel
 {
-    private sealed record ImageReviewLocation(string Id, string File, int[] Box, string Source, string Translation);
+    private sealed record ImageReviewLocation(string Id, string File, int[] Box, string Source, string Translation,
+        int Ordinal, bool NeedsReview);
     private sealed record ImageReviewLookup(IReadOnlyList<ImageReviewLocation> Locations, string? Error);
 
     private async Task<BitmapImage?> LoadHanhuaImageAsync(string path)
@@ -81,10 +82,27 @@ public sealed partial class HanhuaPanel
         if (lookup.Error is { Length: > 0 })
             content.Children.Add(new TextBlock { Style = (Style)Application.Current.Resources["DialogBodyTextStyle"], Text = lookup.Error, TextWrapping = TextWrapping.Wrap,
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextSecondaryBrush"] });
+        ContentDialog? dialog = null;
+        var nextPending = NextPendingReview(locations, Path.GetFileName(rendered));
+        if (nextPending is not null)
+        {
+            var nextButton = new Button { Content = UiLanguage.Pick("下一处待复核", "Next item to review"),
+                Style = (Style)Application.Current.Resources["ToolbarButtonStyle"] };
+            var targetLabel = UiLanguage.Pick($"{nextPending.File}，第 {nextPending.Ordinal} 个气泡", $"{nextPending.File}, bubble {nextPending.Ordinal}");
+            AutomationProperties.SetAutomationId(nextButton, "HanhuaNextPendingReview");
+            AutomationProperties.SetName(nextButton, UiLanguage.Pick($"下一处待复核：{targetLabel}", $"Next item to review: {targetLabel}"));
+            ToolTipService.SetToolTip(nextButton, UiLanguage.Pick($"定位到 {targetLabel}；不会自动确认或写回。", $"Locate {targetLabel}; this does not confirm or publish it."));
+            nextButton.Click += async (_, _) =>
+            {
+                dialog?.Hide();
+                if (IsLoaded && DisplayedJob()?.Id == job.Id && HanhuaReviewButton is not null)
+                    await ReviewGameAsync(HanhuaReviewButton, new RoutedEventArgs(), nextPending.File, nextPending.Id);
+            };
+            content.Children.Add(nextButton);
+        }
         var compare = new Grid { ColumnSpacing = 10 };
         compare.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         compare.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        ContentDialog? dialog = null;
         void AddImage(int column, string caption, BitmapImage bitmap, bool showLocations)
         {
             var stack = new StackPanel { Spacing = 6 };
@@ -120,7 +138,7 @@ public sealed partial class HanhuaPanel
             CloseButtonText = UiLanguage.Pick("关闭", "Close"),
         };
         AutomationProperties.SetAutomationId(dialog, "HanhuaImageCompareDialog");
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && IsLoaded && DisplayedJob()?.Id == job.Id && HanhuaReviewButton is not null)
+        if (await DialogAppearance.AllowPreviewDismiss(dialog).ShowAsync() == ContentDialogResult.Primary && IsLoaded && DisplayedJob()?.Id == job.Id && HanhuaReviewButton is not null)
             await ReviewGameAsync(HanhuaReviewButton, new RoutedEventArgs(), Path.GetFileName(rendered));
     }
 
@@ -161,6 +179,17 @@ public sealed partial class HanhuaPanel
         => actual.Equals(expected, StringComparison.OrdinalIgnoreCase)
             || Path.GetFileNameWithoutExtension(actual).Equals(Path.GetFileNameWithoutExtension(expected), StringComparison.OrdinalIgnoreCase);
 
+    private static ImageReviewLocation? NextPendingReview(IReadOnlyList<ImageReviewLocation> locations, string currentPage)
+    {
+        var pending = locations.Where(location => location.NeedsReview)
+            .OrderBy(location => location.File, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(location => location.Ordinal)
+            .ToArray();
+        if (pending.Length == 0) return null;
+        return pending.FirstOrDefault(location => string.Compare(location.File, currentPage, StringComparison.OrdinalIgnoreCase) > 0)
+            ?? pending[0];
+    }
+
     private static string? FindReviewSource(string? work, string rendered)
     {
         if (string.IsNullOrWhiteSpace(work)) return null;
@@ -192,7 +221,9 @@ public sealed partial class HanhuaPanel
             return new(document.RootElement.EnumerateArray().Select(item => new ImageReviewLocation(
                 item.GetProperty("id").GetString() ?? "", item.GetProperty("file").GetString() ?? "",
                 item.GetProperty("box").EnumerateArray().Select(value => value.GetInt32()).ToArray(),
-                item.GetProperty("source").GetString() ?? "", item.GetProperty("translation").GetString() ?? ""))
+                item.GetProperty("source").GetString() ?? "", item.GetProperty("translation").GetString() ?? "",
+                item.TryGetProperty("ordinal", out var ordinal) && ordinal.TryGetInt32(out var number) ? number : 0,
+                item.TryGetProperty("needs_review", out var pending) && pending.ValueKind == JsonValueKind.True))
                 .Where(item => item.Id.Length > 0 && item.File.Length > 0).ToArray(), null);
         }
         catch (Exception error) { return new([], UiLanguage.Pick("读取复核气泡失败：", "Could not load review bubbles: ") + error.Message); }

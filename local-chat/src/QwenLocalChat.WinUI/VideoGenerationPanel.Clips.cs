@@ -38,7 +38,7 @@ public sealed partial class VideoGenerationPanel
     private string FirstFrameLabel()
     {
         if (string.IsNullOrWhiteSpace(_firstFramePath)) return Pick("未选择", "Not selected");
-        if (_sessions.Sessions.Count > 0 && _sessions.Active is { DraftContinuation: { } frame } session
+        if (_sessions.Sessions.Count > 0 && _sessions.Active is { DraftContinuation: { } frame, TransferredImages.FirstFrame: not null } session
             && string.Equals(_firstFramePath, frame.FramePath, StringComparison.OrdinalIgnoreCase))
         {
             var index = session.Versions.ToList().FindIndex(item => item.Id == session.DraftSourceId);
@@ -120,7 +120,7 @@ public sealed partial class VideoGenerationPanel
             var player = VideoPreview.MediaPlayer;
             player?.Pause();
             var position = plan?.ContinuationSeconds is { } seconds
-                ? TimeSpan.FromSeconds(seconds) : player?.PlaybackSession.Position ?? TimeSpan.Zero;
+                ? VideoClipProcessor.FrameTime(seconds) : PreviewPosition();
             var draftAtStart = ComposerText;
             FlushActiveDraft();
             RefreshVersionActions();
@@ -165,10 +165,24 @@ public sealed partial class VideoGenerationPanel
                     VideoPromptInput.Focus(FocusState.Programmatic);
                     return;
                 }
-                var dialog = new VideoClipEditDialog(info) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-                await dialog.LoadFrameAsync(pendingImage);
-                if (!Current()) return;
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary || dialog.Changes is null)
+                async Task<(double, Microsoft.UI.Xaml.Media.Imaging.BitmapImage)> ReadCut(
+                    double start, double end, bool last, CancellationToken token)
+                {
+                    var file = Path.Combine(folder, $"cut-{Guid.NewGuid():N}.png");
+                    try
+                    {
+                        var cut = await processor.CutFrameAsync(version, file, start, end, last, token);
+                        token.ThrowIfCancellationRequested();
+                        return (cut.FrameSeconds, await VideoClipEditDialog.ReadImageAsync(file));
+                    }
+                    finally
+                    {
+                        try { File.Delete(file); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                    }
+                }
+                var dialog = new VideoClipEditDialog(info, ReadCut, operation.Token) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+                if (await dialog.ShowEditAsync(pendingImage) != ContentDialogResult.Primary || dialog.Changes is null)
                 {
                     if (Current()) ShowVersionMessage(Pick("已取消剪辑，原片和草稿已保留。", "Edit cancelled. Clip and draft kept."));
                     return;
@@ -199,7 +213,8 @@ public sealed partial class VideoGenerationPanel
                 new(version.Id, change, result.Width, result.Height, result.DurationSeconds, result.HasAudio, film));
             if (saved is null) return;
             pendingClip = null;
-            MarkChoice(session,version,"used");
+            if (plan?.JoinVersions is null || film?.Scenes.Any(scene => scene.ClipId == version.Id) == true)
+                MarkChoice(session,version,"used");
             BeginReview(session,saved);
             var title = TakeLabel(session.Versions.Count);
             var name = film is null ? EditName(change) : FilmTitle(film);

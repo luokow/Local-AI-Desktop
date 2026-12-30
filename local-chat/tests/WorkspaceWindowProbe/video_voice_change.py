@@ -51,9 +51,9 @@ def verify(args):
     try:
         c.start()
         c.resize(1170,830)
-        wait_until(c,lambda:'VideoPromptInput' in c.req('rects')['bounds'],seconds=20)
+        c.edit_video_draft(seconds=20)
         report['playing']=play(c)
-        c.click('ReviewVideoButton')
+        c.click_clip_action('ReviewVideoButton')
         wait_until(c,lambda:c.req('video-review')['open'],seconds=70)
         review=report['review']=c.req('video-review')
         bad=[q for q in review['points'] if '细节持续闪动' in q['name']]

@@ -27,6 +27,11 @@ public sealed record AppearanceArtwork(string Id, string Name, string AssetFile)
 public sealed record ImportedArtwork(string Id, string Name, string FileName);
 public sealed record ImportedBrandIcon(string Id, string Name, string FileName);
 public sealed record SavedAppearance(string Id, string Name, AppearanceColors Colors, string ArtworkId, string Placement, string? IconId = null);
+public sealed record WorkspaceButtonText(string Action = "", string Entry = "")
+{
+    public WorkspaceButtonText Normalize() => new(Action?.Trim() ?? "", Entry?.Trim() ?? "");
+}
+
 public sealed record WorkspacePageText(string Section, string Heading, string Description, string Idle)
 {
     public static WorkspacePageText DefaultFor(string workspace) => workspace switch
@@ -34,6 +39,7 @@ public sealed record WorkspacePageText(string Section, string Heading, string De
         "chat" => new("CONVERSATION", "今天想聊些什么？", "从一个问题开始，也可以带上一份文件。", "就绪"),
         "video" => new("VIDEO", "想拍怎样的画面？", "描述画面、镜头与声音，成片会在这里播放。", "就绪"),
         "hanhua" => new("TRANSLATION", "从原文到译文", "选择游戏或图片目录，开始汉化。", "就绪"),
+        "image" => new("IMAGE", "想画怎样的画面？", "描述主体、光线与构图，生成的图片会在这里出现。", "就绪"),
         _ => throw new ArgumentOutOfRangeException(nameof(workspace))
     };
 
@@ -167,6 +173,22 @@ public sealed record AppearancePreferences
     // Saved entries whose IDs match the catalog are user overrides. Keeping them
     // separate from the catalog lets later app updates add or revise defaults.
     public IReadOnlyList<string> HiddenBuiltInPresetIds { get; init; } = [];
+    // Button-only customization must not turn on the optional title/idle rows.
+    public IReadOnlyDictionary<string, WorkspaceButtonText> ButtonTextOverrides { get; init; }
+        = new Dictionary<string, WorkspaceButtonText>(StringComparer.Ordinal);
+
+    public WorkspaceButtonText ButtonTextFor(string workspace)
+        => ButtonTextOverrides.TryGetValue(workspace, out var text) ? text : new();
+
+    public AppearancePreferences WithButtonText(string workspace, WorkspaceButtonText text)
+    {
+        var updated = ButtonTextOverrides.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        var normalized = text.Normalize();
+        if (normalized == new WorkspaceButtonText()) updated.Remove(workspace);
+        else updated[workspace] = normalized;
+        return this with { ButtonTextOverrides = updated };
+    }
+
     public IReadOnlyDictionary<string, WorkspacePageText> PageTextOverrides { get; init; }
         = new Dictionary<string, WorkspacePageText>(StringComparer.Ordinal);
     public WorkspacePageText PageTextFor(string workspace)
@@ -214,6 +236,10 @@ public sealed record AppearancePreferences
         if (from < 0 || to < 0 || from == to) return this;
         ids.RemoveAt(from);
         ids.Insert(to, source);
+        // ManageableAppearances omits hidden presets. Keep their saved slots
+        // so restoring a preset after another move does not send it to the end.
+        for (int i = 0; i < StyleOrder.Length; i++)
+            if (HiddenBuiltInPresetIds.Contains(StyleOrder[i])) ids.Insert(Math.Min(i, ids.Count), StyleOrder[i]);
         return this with { StyleOrder = ids.ToArray() };
     }
 
@@ -298,7 +324,7 @@ public sealed record AppearancePreferences
 
     public AppearancePreferences SetWorkspaceArtwork(string workspace, string artworkId, string placement, double opacity)
     {
-        if (workspace is not ("chat" or "video" or "hanhua")) throw new ArgumentException("未知工作区。");
+        if (workspace is not ("chat" or "video" or "hanhua" or "image")) throw new ArgumentException("未知工作区。");
         if (!HasArtwork(artworkId)) throw new ArgumentException("图片已移除，请重新选择。");
         var updated = WorkspaceArtworkOverrides.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         updated[workspace] = new WorkspaceArtwork(artworkId, placement, opacity).Normalize();
@@ -425,11 +451,14 @@ public sealed record AppearancePreferences
         {
             Library = Library.Where(s => s.Id != id).ToArray(),
             ArtworkId = ArtworkId == id ? "none" : ArtworkId,
-            CustomArtworkId = CustomArtworkId == id ? "none" : CustomArtworkId
+            CustomArtworkId = CustomArtworkId == id ? "none" : CustomArtworkId,
+            // A later import of the same bytes reuses the same ID.
+            WorkspaceArtworkOverrides = WorkspaceArtworkOverrides.Where(pair => pair.Value.ArtworkId != id)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
         };
     }
 
-    internal AppearancePreferences Normalize(Func<ImportedArtwork, bool> exists)
+    internal AppearancePreferences Normalize(Func<ImportedArtwork, bool> artworkExists, Func<ImportedBrandIcon, bool> iconExists)
     {
         var activeSaved = (Saved ?? []).FirstOrDefault(item => item != null && item.Id == PaletteId);
         var replacesLegacySlot = activeSaved is null && AppearanceCatalog.IsLegacyPresetId(PaletteId);
@@ -443,9 +472,9 @@ public sealed record AppearancePreferences
         var normalizedIconId = followsLegacyIcon ? normalizedPaletteId : IconId;
         var prefs = this with
         {
-            Library = (Library ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && exists(a))
+            Library = (Library ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && artworkExists(a))
                 .DistinctBy(a => a.Id).ToArray(),
-            IconLibrary = (IconLibrary ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && exists(new ImportedArtwork(a.Id, a.Name, a.FileName)))
+            IconLibrary = (IconLibrary ?? []).Where(a => a != null && !string.IsNullOrWhiteSpace(a.Name) && iconExists(a))
                 .DistinctBy(a => a.Id).ToArray(),
             CustomColors = CustomColors is { IsValid: true } ? CustomColors.Normalize() : null
         };
@@ -458,8 +487,6 @@ public sealed record AppearancePreferences
         prefs = prefs with
         {
             PaletteId = normalizedPaletteId,
-            StyleOrder = (StyleOrder ?? []).Where(id => !string.IsNullOrWhiteSpace(id))
-                .Distinct(StringComparer.Ordinal).ToArray(),
             ArtworkId = Image(normalizedArtworkId), Placement = Place(Placement), IconId = Icon(activeIcon, normalizedPaletteId, activeSaved?.Colors ?? prefs.CustomColors),
             CustomArtworkId = Image(CustomArtworkId), CustomPlacement = Place(CustomPlacement), CustomIconId = Icon(CustomIconId, "custom", prefs.CustomColors),
             Saved = (Saved ?? []).Where(s => s != null && (s.Id?.StartsWith("saved-", StringComparison.Ordinal) == true
@@ -469,12 +496,23 @@ public sealed record AppearancePreferences
             HiddenBuiltInPresetIds = (HiddenBuiltInPresetIds ?? []).Where(id => id is not null).Select(AppearanceCatalog.ReplaceLegacyPresetId)
                 .Where(id => AppearanceCatalog.Presets.Any(p => p.Id == id))
                 .Distinct(StringComparer.Ordinal).ToArray(),
+            ButtonTextOverrides = (ButtonTextOverrides ?? new Dictionary<string, WorkspaceButtonText>())
+                .Where(pair => pair.Key is "chat" or "video" or "hanhua" or "image" && pair.Value is not null)
+                .ToDictionary(pair => pair.Key, pair => pair.Value.Normalize(), StringComparer.Ordinal),
             PageTextOverrides = (PageTextOverrides ?? new Dictionary<string, WorkspacePageText>())
-                .Where(pair => pair.Key is "chat" or "video" or "hanhua" && pair.Value is not null)
+                .Where(pair => pair.Key is "chat" or "video" or "hanhua" or "image" && pair.Value is not null)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Normalize(), StringComparer.Ordinal),
             WorkspaceArtworkOverrides = (WorkspaceArtworkOverrides ?? new Dictionary<string, WorkspaceArtwork>())
-                .Where(pair => pair.Key is "chat" or "video" or "hanhua" && pair.Value is not null && prefs.HasArtwork(pair.Value.ArtworkId))
+                .Where(pair => pair.Key is "chat" or "video" or "hanhua" or "image" && pair.Value is not null && prefs.HasArtwork(pair.Value.ArtworkId))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Normalize(), StringComparer.Ordinal)
+        };
+        // A saved override can still own its old ID as a personal style.
+        prefs = prefs with
+        {
+            StyleOrder = (StyleOrder ?? []).Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => AppearanceCatalog.IsLegacyPresetId(id) && !prefs.Saved.Any(style => style.Id == id)
+                    ? AppearanceCatalog.ReplaceLegacyPresetId(id) : id)
+                .Distinct(StringComparer.Ordinal).ToArray()
         };
         if (prefs.Preset != null || prefs.Combination != null || (PaletteId == "custom" && prefs.CustomColors != null))
             return prefs;
@@ -487,6 +525,7 @@ public sealed record AppearancePreferences
 
 public sealed class AppearanceStore(string dataDirectory)
 {
+    private bool _readPending;
     private string ConfigPath => Path.Combine(dataDirectory, "appearance.json");
     private string GalleryPath => Path.Combine(dataDirectory, "appearance-artwork");
     private string IconGalleryPath => Path.Combine(dataDirectory, "appearance-icon");
@@ -510,22 +549,32 @@ public sealed class AppearanceStore(string dataDirectory)
     public AppearancePreferences Load(out string? warning)
     {
         warning = null;
-        if (!File.Exists(ConfigPath)) return new() { IconId = "pine" };
         try
         {
             var current = JsonSerializer.Deserialize<AppearancePreferences>(File.ReadAllText(ConfigPath), Json)
                 ?? throw new JsonException("外观文件为空");
-            var result = current.Normalize(image =>
-                image.Id.StartsWith("icon-", StringComparison.Ordinal)
-                    ? File.Exists(IconPath(new ImportedBrandIcon(image.Id, image.Name, image.FileName)))
-                    : File.Exists(ImagePath(image)));
-            // IconId="auto" is a deliberate legacy migration marker, not a missing file.
-            if (current.ArtworkId != result.ArtworkId || (!string.IsNullOrWhiteSpace(current.IconId) && current.IconId != "auto" && current.IconId != result.IconId) ||
-                current.Library?.Count != result.Library.Count || current.IconLibrary?.Count != result.IconLibrary.Count)
+            var result = current.Normalize(image => File.Exists(ImagePath(image)), icon => File.Exists(IconPath(icon)));
+            // Automatic icons and replacement built-ins are deliberate migrations.
+            static bool LostAsset(string? before, string after) => before != after
+                && (before is null || AppearanceCatalog.ReplaceLegacyPresetId(before) != after);
+            if (LostAsset(current.ArtworkId, result.ArtworkId)
+                || (!string.IsNullOrWhiteSpace(current.IconId) && current.IconId != "auto" && LostAsset(current.IconId, result.IconId))
+                || current.Library?.Count != result.Library.Count || current.IconLibrary?.Count != result.IconLibrary.Count)
                 warning = "有图片无法读取，可以在外观中重新上传。";
+            _readPending = false;
             return result;
         }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (!_readPending && e is (FileNotFoundException or DirectoryNotFoundException))
+        {
+            return new() { IconId = "pine" };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _readPending = true;
+            warning = $"外观文件暂时无法读取，已保留原文件。请重新打开应用后再保存。{e.Message}";
+            return new() { IconId = "pine" };
+        }
+        catch (JsonException e)
         {
             warning = $"外观文件读取失败，已使用松山。{e.Message}";
             return new() { IconId = "pine" };
@@ -534,14 +583,9 @@ public sealed class AppearanceStore(string dataDirectory)
 
     public void Save(AppearancePreferences prefs)
     {
+        if (_readPending) throw new IOException("外观文件未能读取，已保留原文件。请重新打开应用后再保存。");
         Directory.CreateDirectory(dataDirectory);
-        var temp = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, JsonSerializer.Serialize(prefs, Json));
-            File.Move(temp, ConfigPath, overwrite: true);
-        }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        AtomicTextFile.Write(ConfigPath, JsonSerializer.Serialize(prefs, Json));
     }
 
     public ImportedArtwork StoreImage(string name, byte[] png)

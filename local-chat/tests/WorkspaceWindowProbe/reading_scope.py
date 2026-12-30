@@ -69,9 +69,13 @@ def _wait_layout(root: Path, predicate, label: str) -> dict:
 
 
 def _assert_workspace_unchanged(layout: dict, expected: dict):
-    # Legacy files lack Navigation. On the first write only the built-in
-    # order may appear. Never drop an existing alias/order from comparison.
-    persisted = {"Navigation": {"Order": "chat,video,hanhua"}, **expected}
+    # First write adds any missing image entry after the previously saved three.
+    # Keep checking every saved alias, workspace and position.
+    navigation = expected.get("Navigation", {})
+    order = navigation.get("Order", "chat,video,hanhua").split(",")
+    if "image" not in order:
+        order.append("image")
+    persisted = {"ImageVisible": True, "ImageCtrlEnter": True, **expected, "Navigation": {**navigation, "Order": ",".join(order)}}
     if layout.get("Workspaces") != persisted:
         raise AssertionError(
             f"Reading edit/reset changed workspace preferences: expected {persisted}, got {layout.get('Workspaces')}")
@@ -80,7 +84,7 @@ def _assert_workspace_unchanged(layout: dict, expected: dict):
 def verify(client, root: Path):
     """Exercise shared height, selected-page, and whole-layout restores."""
     result = _verify_resets(client, root, READING["Workspaces"])
-    custom = {**READING["Workspaces"], "Navigation": {
+    custom = {**READING["Workspaces"], "ImageVisible": False, "ImageCtrlEnter": False, "Navigation": {
         "Chat": "写作", "Video": "片场", "Order": "video,hanhua,chat"}}
     client.stop()
     client.start(configure=lambda directory: run.put(
@@ -101,9 +105,30 @@ def _verify_resets(client, root, expected):
     if workspace_preferences != expected:
         _assert_workspace_unchanged(initial, expected)
 
-    # These are deliberate normal-entry mutations.  The initial fixture is
-    # non-default, then the panel writes each changed value to its own store.
+    # A failed automatic-height reset must not ride along with the next
+    # successful font change. The lock permits reads but blocks replacement.
+    path = _layout_path(root)
+    original = path.read_bytes()
+    client.req("scroll-into-view", "ReadingLayoutStatus", "center")
+    before_status = client.req("value", "ReadingLayoutStatus")["value"]
+    assert "48" in before_status, before_status
+    client.req("scroll-into-view", "RestoreAutomaticInputHeightButton", "center")
+    with path.open("rb"):
+        client.click("RestoreAutomaticInputHeightButton")
+        wait_until(client, lambda: "SettingsValidationInfo" in client.req("rects")["bounds"])
+        if path.read_bytes() != original:
+            raise AssertionError("Rejected height reset changed the saved layout")
+        client.req("scroll-into-view", "ReadingLayoutStatus", "center")
+        if client.req("value", "ReadingLayoutStatus")["value"] != before_status:
+            raise AssertionError("Rejected height reset still shows automatic height")
+
+    client.req("scroll-into-view", "ReadingBodyFontSizeSetting", "center")
     client.set_value("ReadingBodyFontSizeSetting", "19")
+    after_failure = _wait_layout(root, lambda value: value.get("BodyFontSize") == 19, "font after failed reset")
+    if after_failure.get("ManualInputRatio") != .48 or after_failure.get("InputFontSize") != 19:
+        raise AssertionError(f"Font update committed an earlier rejected change: {after_failure}")
+    _assert_workspace_unchanged(after_failure, workspace_preferences)
+    wait_until(client, lambda: "SettingsValidationInfo" not in client.req("rects")["bounds"])
     client.select("ChatReadingWidthSetting", "720")
     client.toggle("WideSettingsSetting")
     changed = _wait_layout(
@@ -178,6 +203,7 @@ def _verify_resets(client, root, expected):
 
     return {
         "navigation": all_defaults["Workspaces"]["Navigation"],
+        "failedResetKeptHeightAfterFontChange": after_failure["ManualInputRatio"],
         "sharedHeightResetOnlyClearsManualRatio": True,
         "settingsResetIsScoped": True,
         "chatResetIsScoped": True,

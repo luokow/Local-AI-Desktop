@@ -1,7 +1,10 @@
 namespace QwenLocalChat.Core;
 
+public sealed record HanhuaResultProgress(
+    HanhuaPhase Phase, string? WorkPath, int Done, int Total, DateTimeOffset StartedUtc, DateTimeOffset UpdatedUtc);
+
 public sealed record HanhuaSession(
-    string Id,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(HistoryIdConverter))] string Id,
     string Title,
     string SourcePath,
     HanhuaKind Kind,
@@ -15,17 +18,40 @@ public sealed record HanhuaSession(
     bool IsUnsubmittedDraft = false)
 {
     public const string DraftTitle = "新任务";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApiScopeId { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool? ResultGameReady { get; init; }
 
     // The next editable form can diverge from the job that produced this receipt.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResultApiScopeId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public HanhuaEngine? ResultEngine { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public HanhuaKind? ResultKind { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public string? ResultSourcePath { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HanhuaResultProgress? ResultProgress { get; init; }
+
+    // Preserve the worker's own timestamps. Selecting or editing a session also
+    // changes UpdatedAt, without advancing the job or moving its working files.
+    public HanhuaSession WithJobReceipt(HanhuaJob job) => this with
+    {
+        JobId = job.Id,
+        ResultApiScopeId = job.IsActive ? null : job.ApiScopeId,
+        ResultEngine = job.IsActive ? null : job.Engine,
+        ResultKind = job.IsActive ? null : job.Kind,
+        ResultSourcePath = job.IsActive ? null : job.SourcePath,
+        ResultOutputPath = job.IsActive ? null : job.OutputPath,
+        ResultGameReady = job.IsActive ? null : job.GameReady,
+        ResultStatus = job.IsActive ? null : job.Status,
+        ResultMessage = job.IsActive ? null : job.Message,
+        ResultProgress = job.IsActive ? null : new(job.Phase, job.WorkPath, job.Done, job.Total, job.StartedUtc, job.UpdatedUtc)
+    };
 
     public static string TitleFor(string? sourcePath)
     {
@@ -36,7 +62,7 @@ public sealed record HanhuaSession(
 }
 
 public sealed record HanhuaQueuedStart(
-    string SessionId,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(HistoryIdConverter))] string SessionId,
     string SourcePath,
     HanhuaKind Kind,
     HanhuaEngine Engine,
@@ -44,15 +70,55 @@ public sealed record HanhuaQueuedStart(
     string? Glossary = null,
     string? CatchUpJobId = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CatchUpWorkPath { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResumeJobId { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApiScopeId { get; init; }
+
+    public bool IsImageCatchUpFor(HanhuaKind kind, string source) =>
+        CatchUp && Kind == HanhuaKind.Image && kind == Kind && !string.IsNullOrWhiteSpace(CatchUpJobId)
+        && HanhuaCatchUp.SameSource(SourcePath, source);
+
+    public bool ResumesImage(HanhuaJob? job) =>
+        !CatchUp && Kind == HanhuaKind.Image && job is { Kind: HanhuaKind.Image, Status: HanhuaJobStatus.Queued }
+        && ResumeJobId == job.Id && !string.IsNullOrWhiteSpace(job.WorkPath)
+        && HanhuaCatchUp.SameSource(SourcePath, job.SourcePath);
+
+    public (HanhuaQueuedStart Request, HanhuaJob Job) PrepareQueue(
+        HanhuaJob? current, HanhuaQueuedStart? previous = null, bool startFresh = false)
+    {
+        var now = DateTimeOffset.UtcNow;
+        // Waiting for the running slot must not turn a resume into fresh OCR.
+        if (!startFresh && !CatchUp && Kind == HanhuaKind.Image
+            && current is { Kind: HanhuaKind.Image } && !string.IsNullOrWhiteSpace(current.WorkPath)
+            && HanhuaCatchUp.SameSource(SourcePath, current.SourcePath)
+            && (current.Status == HanhuaJobStatus.Interrupted
+                || previous is not null && previous.SessionId == SessionId && previous.ResumesImage(current)))
+            return (this with { ResumeJobId = current.Id }, current with
+            {
+                Status = HanhuaJobStatus.Queued, Engine = Engine, UpdatedUtc = now, Error = null
+            });
+
+        var queued = current is { Status: HanhuaJobStatus.Queued } ? current : null;
+        return (this with { ResumeJobId = null }, new HanhuaJob(
+            queued?.Id ?? Guid.NewGuid().ToString("N")[..12], Kind, Engine,
+            Kind == HanhuaKind.Game ? HanhuaPhase.Copy : HanhuaPhase.Ocr,
+            HanhuaJobStatus.Queued, SourcePath, null, null, 0, 0, null, null, queued?.StartedUtc ?? now, now));
+    }
+
     public bool HasEdits(HanhuaSession form) =>
         !string.Equals(SourcePath, form.SourcePath, StringComparison.OrdinalIgnoreCase)
-        || Kind != form.Kind || Engine != form.Engine
+        || Kind != form.Kind || Engine != form.Engine || ApiScopeId != form.ApiScopeId
         || (Glossary is not null && Glossary != form.Glossary);
 
     public HanhuaSession SubmittedForm(HanhuaSession form) => form with
     {
         SourcePath = SourcePath, Title = HanhuaSession.TitleFor(SourcePath),
-        Kind = Kind, Engine = Engine, Glossary = Glossary ?? form.Glossary,
+        Kind = Kind, Engine = Engine, Glossary = Glossary ?? form.Glossary, ApiScopeId = ApiScopeId,
         IsUnsubmittedDraft = false
     };
 }
@@ -79,15 +145,24 @@ public sealed class HanhuaSessionWorkspace
     public HanhuaSession Active
         => _sessions.First(session => session.Id == _activeId);
 
+    // An older editor can still reference a receipt now queued by another editor.
+    // It must not display, reuse or remove that editor's waiting job.
+    public string? JobIdFor(HanhuaSession form, IReadOnlyList<HanhuaQueuedStart> queue)
+    {
+        if (form.JobId is not { } id) return null;
+        return queue.Count > 0 && _sessions.Any(other => other.Id != form.Id && other.JobId == id
+            && queue.Any(entry => entry.SessionId == other.Id)) ? null : id;
+    }
+
     public static HanhuaSessionWorkspace FromJobs(
         IReadOnlyList<HanhuaJob> jobs,
-        HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
+        HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen, HanhuaKind defaultKind = HanhuaKind.Game)
     {
         var workspace = new HanhuaSessionWorkspace();
         foreach (var job in jobs)
             workspace._sessions.Add(FromJob(job));
         if (workspace._sessions.Count == 0)
-            workspace._sessions.Add(Draft(defaultEngine));
+            workspace._sessions.Add(Draft(defaultEngine, defaultKind));
         var preferred = jobs.FirstOrDefault(job => job.IsActive)
             ?? jobs.FirstOrDefault(job => job.CanResume)
             ?? jobs.FirstOrDefault();
@@ -97,12 +172,26 @@ public sealed class HanhuaSessionWorkspace
         return workspace;
     }
 
-    public HanhuaSession NewSession(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
+    public HanhuaSession NewSession(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen, HanhuaKind defaultKind = HanhuaKind.Game)
     {
-        var session = Draft(defaultEngine);
+        var session = Draft(defaultEngine, defaultKind);
         _sessions.Insert(0, session);
         _activeId = session.Id;
         return session;
+    }
+
+    public HanhuaSession CreateContinuation(string sourceId)
+    {
+        var source = _sessions.Single(s => s.Id == sourceId);
+        var draft = NewSession(HanhuaEngine.LocalQwen, source.Kind) with
+        {
+            SourcePath = source.SourcePath,
+            Title = HanhuaSession.TitleFor(source.SourcePath),
+            Glossary = source.Glossary,
+            IsUnsubmittedDraft = true,
+        };
+        Restore(draft);
+        return draft;
     }
 
     /// <summary>Keep unsent edits separate from the queue's durable job and its eventual result.</summary>
@@ -114,7 +203,7 @@ public sealed class HanhuaSessionWorkspace
             _sessions.Insert(0, Draft(form.Engine) with
             {
                 Kind = form.Kind, SourcePath = form.SourcePath, Title = HanhuaSession.TitleFor(form.SourcePath),
-                Glossary = form.Glossary, IsUnsubmittedDraft = true
+                Glossary = form.Glossary, ApiScopeId = form.ApiScopeId, IsUnsubmittedDraft = true
             });
         }
         Remember(submitted.SubmittedForm(form));
@@ -172,23 +261,23 @@ public sealed class HanhuaSessionWorkspace
     }
 
     public static HanhuaSession FromJob(HanhuaJob job)
-        => new(
-            job.Id,
-            HanhuaSession.TitleFor(job.SourcePath),
-            job.SourcePath,
-            job.Kind,
-            job.Engine,
-            job.Id,
-            job.UpdatedUtc,
-            ResultOutputPath: job.IsActive ? null : job.OutputPath,
-            ResultStatus: job.IsActive ? null : job.Status,
-            ResultMessage: job.IsActive ? null : job.Message)
-        {
-            ResultGameReady = job.IsActive ? null : job.GameReady,
-            ResultEngine = job.IsActive ? null : job.Engine,
-            ResultKind = job.IsActive ? null : job.Kind,
-            ResultSourcePath = job.IsActive ? null : job.SourcePath
-        };
+        => new HanhuaSession(job.Id, HanhuaSession.TitleFor(job.SourcePath), job.SourcePath,
+            job.Kind, job.Engine, job.Id, job.UpdatedUtc) { ApiScopeId = job.ApiScopeId }.WithJobReceipt(job);
+
+    // A failed final job write can leave an older active checkpoint behind.
+    // An existing terminal job or another run is always authoritative.
+    public static HanhuaJob? NewerResult(HanhuaSession session, HanhuaJob job)
+    {
+        if ((!job.IsActive && job.Status != HanhuaJobStatus.Interrupted)
+            || session.ResultStatus is not (HanhuaJobStatus.Succeeded or HanhuaJobStatus.Cancelled or HanhuaJobStatus.Failed)
+            || session.ResultProgress is not { } progress || progress.UpdatedUtc <= job.UpdatedUtc
+            || job.StartedUtc == default || progress.StartedUtc != job.StartedUtc || session.JobId != job.Id
+            || session.ResultKind != job.Kind || session.ResultEngine != job.Engine || session.ResultApiScopeId != job.ApiScopeId
+            || (!string.IsNullOrWhiteSpace(job.WorkPath) && !HanhuaCatchUp.SameSource(progress.WorkPath, job.WorkPath))
+            || !HanhuaCatchUp.SameSource(session.ResultSourcePath, job.SourcePath))
+            return null;
+        return RestoredResult(session);
+    }
 
     /// <summary>
     /// Reconstructs the small terminal receipt kept with a session after the
@@ -198,23 +287,24 @@ public sealed class HanhuaSessionWorkspace
     {
         if (string.IsNullOrWhiteSpace(session.JobId) || session.ResultStatus is null)
             return null;
+        var progress = session.ResultProgress;
         return new HanhuaJob(
             session.JobId,
             session.ResultKind ?? session.Kind,
             session.ResultEngine ?? session.Engine,
-            HanhuaPhase.Copy,
+            progress?.Phase ?? HanhuaPhase.Copy,
             session.ResultStatus.Value,
             session.ResultSourcePath ?? session.SourcePath,
-            null,
+            progress?.WorkPath,
             session.ResultOutputPath,
-            0,
-            0,
+            progress?.Done ?? 0,
+            progress?.Total ?? 0,
             session.ResultMessage,
             null,
-            session.UpdatedAt,
-            session.UpdatedAt) { GameReady = session.ResultGameReady };
+            progress?.StartedUtc ?? session.UpdatedAt,
+            progress?.UpdatedUtc ?? session.UpdatedAt) { GameReady = session.ResultGameReady, ApiScopeId = session.ResultApiScopeId };
     }
 
-    private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen)
-        => new(Guid.NewGuid().ToString("N")[..12], HanhuaSession.DraftTitle, "", HanhuaKind.Game, defaultEngine, null, DateTimeOffset.UtcNow);
+    private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen, HanhuaKind defaultKind = HanhuaKind.Game)
+        => new(Guid.NewGuid().ToString("N")[..12], HanhuaSession.DraftTitle, "", defaultKind, defaultEngine, null, DateTimeOffset.UtcNow);
 }

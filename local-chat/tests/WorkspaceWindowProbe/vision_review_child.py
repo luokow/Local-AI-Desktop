@@ -292,7 +292,8 @@ def image_check(owner,buttons,row):
     proof["reverted_unchanged"]=proof["original_unchanged"]=True
 
 def observe():
-    messagebox.showerror=messagebox.askyesno=messagebox.showwarning=fail
+    messagebox.showerror=messagebox.showwarning=messagebox.showinfo=fail
+    messagebox.askyesno=messagebox.askokcancel=messagebox.askyesnocancel=fail
     real=vision_window.VisionWindow.__init__
     def init(dlg,*args,**kwargs):
         real(dlg,*args,**kwargs)

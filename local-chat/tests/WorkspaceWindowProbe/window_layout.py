@@ -62,7 +62,7 @@ def starter_row(client):
 def sample_pages(client, capture=None):
     samples = {}
     frames = {}
-    for name, (selector, *_) in run.MODES.items():
+    for name, (selector, *_) in run.HEIGHT_BARS.items():
         client.click(selector)
         layout = frames[name] = client.req("rects")
         errors = design_parity.home_errors(layout, name)
@@ -75,7 +75,7 @@ def sample_pages(client, capture=None):
             "composer": bounds[design_parity.CARDS[name]],
             "heading": bounds.get("ChapterTitle"),
             "art": bounds.get("ChapterArtwork"),
-            "stage": bounds.get("ChatEmptyState") if name == "chat" else bounds.get("StudioWelcome"),
+            "stage": bounds.get({"chat":"ChatEmptyState", "image":"ImageIntroduction"}.get(name,"StudioWelcome")),
             "primary_action": bounds[design_parity.ACTIONS[name]],
             "header": client.req("header-baselines"),
         }
@@ -105,9 +105,10 @@ def compact_actions(client):
     for page, tools in {
         "chat": ("ExpandChatInputButton", "MoreActionsButton", "ChatInputInfoButton"),
         "video": ("ImportFirstFrame", "StudioHomeMore"),
+        "image": ("ImageBack", "ImageParameters", "ExpandImagePrompt", "ImageHomeMore"),
         "hanhua": ("HomeGameKind", "HomeImageKind", "StudioHomeMore"),
     }.items():
-        selector = run.MODES[page][0]
+        selector = run.HEIGHT_BARS[page][0]
         surface, submit = design_parity.CARDS[page], design_parity.ACTIONS[page]
         client.click(selector)
         bounds = client.req("rects")["bounds"]
@@ -185,7 +186,7 @@ def measure(exe, out, section=None):
 
     def check_header(label, name, header, dpi, ui_font_size):
         rail = header.get("rail", {})
-        roles = [rail.get(key) for key in ("chat", "video", "hanhua")]
+        roles = [rail.get(key) for key in ("chat", "video", "hanhua", "image")]
         check(all(role is not None for role in roles), f"{label} is missing a visible common navigation label")
         if not all(role is not None for role in roles):
             return
@@ -203,7 +204,7 @@ def measure(exe, out, section=None):
         check(all(isinstance(size, (int, float)) and abs(size - expected_size) <= .01 for size in sizes),
               f"{label} navigation font sizes {sizes} differ from the {ui_font_size}-point UI setting")
         action, selector = header.get("action"), header.get("selector")
-        # All three fresh homes hide the working-session picker. The new
+        # All four fresh homes hide the working-session picker. The new
         # action belongs to the rail, whose compact mode can hide its text.
         check(selector is None, f"{label} fresh home exposes a working-session selector")
         if action is not None:
@@ -234,16 +235,20 @@ def measure(exe, out, section=None):
         composer_center = composer["x"] + composer["w"] / 2
         check(abs(composer_center - host_center) <= LAYOUT_TOLERANCE,
               f"{label} card is not centered in its workspace")
-        if name == "chat":
-            stage = sample.get("stage")
-            check(stage is not None, f"{label} is missing the chat landing canvas")
-            if stage is not None:
-                check(abs(stage["w"] - composer["w"]) <= LAYOUT_TOLERANCE
-                      and abs((stage["x"] + stage["w"] / 2) - composer_center) <= LAYOUT_TOLERANCE,
-                      f"{label} chat landing canvas is not aligned with the input column")
-                check(stage["y"] <= host["y"] + 32
-                      and lower_edge(stage) + 6 <= composer["y"],
-                      f"{label} chat landing no longer keeps its intended upper canvas and input gap")
+        stage = sample.get("stage")
+        check(stage is not None, f"{label} is missing the landing canvas")
+        if stage is not None:
+            # StudioWelcome spans the workspace. The other introductions use
+            # the composer column. A shared empty command row shifts all four
+            # by the same amount, so comparing their centers alone misses it.
+            expected_width = host["w"] if name in ("video", "hanhua") else composer["w"]
+            check(abs(stage["w"] - expected_width) <= LAYOUT_TOLERANCE
+                  and abs((stage["x"] + stage["w"] / 2) - composer_center) <= LAYOUT_TOLERANCE,
+                  f"{label} landing canvas is not aligned with the input column")
+            inset = stage["y"] - host["y"]
+            gap = composer["y"] - lower_edge(stage)
+            check(-LAYOUT_TOLERANCE <= inset <= 32 and gap >= 6,
+                  f"{label} lost its upper canvas or input gap (top {inset:.1f}, gap {gap:.1f} DIP)")
 
     def check_visible_landing_content(label, sample):
         for key in ("heading", "art"):
@@ -326,7 +331,7 @@ def measure(exe, out, section=None):
                   f"Restored bounds changed from {normal} to {reopened}")
             client.resize("maximize", None)
             checks["largeFontHeaders"] = {}
-            for page, (selector, *_) in run.MODES.items():
+            for page, (selector, *_) in run.HEIGHT_BARS.items():
                 client.click(selector)
                 header = client.req("header-baselines")
                 checks["largeFontHeaders"][page] = header

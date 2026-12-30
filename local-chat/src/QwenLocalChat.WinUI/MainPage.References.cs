@@ -78,10 +78,12 @@ public sealed partial class MainPage
         var index = TranscriptItems.IndexOf(entry);
         if (index < 0 || entry.IsStreaming) return -1;
         var rows = _sessions.Active.Transcript;
-        if (entry.TurnId is { } id)
-            return rows.FindIndex(t => t.TurnId == id && t.Label == entry.Label && t.Text == entry.Text);
-        var occurrence = TranscriptItems.Take(index).Count(t => t.Label == entry.Label && t.Text == entry.Text);
-        return rows.Select((t, row) => (t, row)).Where(r => r.t.Label == entry.Label && r.t.Text == entry.Text)
+        // Repeated visible text can belong to different attachments. Keep the
+        // actual occurrence even for damaged records with a repeated turn ID.
+        var occurrence = TranscriptItems.Take(index).Count(t =>
+            t.TurnId == entry.TurnId && t.Label == entry.Label && t.Text == entry.Text);
+        return rows.Select((t, row) => (t, row)).Where(r =>
+                r.t.TurnId == entry.TurnId && r.t.Label == entry.Label && r.t.Text == entry.Text)
             .Skip(occurrence).Select(r => r.row).FirstOrDefault(-1);
     }
 
@@ -454,8 +456,7 @@ public sealed partial class MainPage
             if (hit is null) return;
             var cue = hit.Cue.Length == 0 ? "" : UiLanguage.Pick("  后文提到「", "  Later: “") + hit.Cue
                 + UiLanguage.Pick("」", "”");
-            var suggested = ChatReferenceSearch.Suggest(hit.Turn.Text, ChoiceKey(purpose));
-            var quote = ChatReference.From(hit.Session, hit.Row, suggested, ChoiceKey(purpose));
+            var quote = ChatReference.From(hit, ChoiceKey(purpose));
             Preview(quote, hit.Turn.Text, $"《{quote.Title}》  {quote.Speaker}  {hit.Session.UpdatedAt.LocalDateTime:g}{cue}");
         }
         void Search()
@@ -515,8 +516,13 @@ public sealed partial class MainPage
             (editing is not null && (!editing.IsEditing || !TranscriptItems.Contains(editing)))) return (ContentDialogResult.None,null);
         if (quickChoice is not null) return (ContentDialogResult.Primary,quickChoice);
         if (result == ContentDialogResult.Secondary && canReselect)
-            return await PickReferenceAsync(null, newChat, new ChatReferenceIntent("", ChoiceKey(purpose)),
+        {
+            var (decision, replacement) = await PickReferenceAsync(null, newChat, new ChatReferenceIntent("", ChoiceKey(purpose)),
                 sending, initial!.SessionId, editing, step, projectOnly);
+            // Reselection is restricted to the same chat. Keep its original search term even
+            // when the user cited only a short form of the title.
+            return (decision, replacement is null ? null : replacement with { MatchedQuery = initial.MatchedQuery });
+        }
         var addToDraft = result==ContentDialogResult.Secondary && newChat && initial is not null && source is not null;
         if ((manuscript || addToDraft) && current?.Resolve([owner]) is { } original)
         {

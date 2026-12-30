@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '1.0.12.15',
+    [string]$Version = '1.0.14.113',
     [string]$BackendDirectory,
     [string]$Dotnet = 'dotnet',
     [string]$Iscc,
@@ -21,6 +21,14 @@ $stageNotices = Join-Path $PSScriptRoot 'stage-third-party-notices.ps1'
 $iss = Join-Path $root 'installer\LocalAI.iss'
 $publishRoot = Join-Path $root ('artifacts\release\LocalAI-' + $Version + '-win-x64')
 $artifactRoot = Join-Path (Split-Path -Parent $root) 'artifacts\releases'
+
+# Windows PowerShell can silently decode a UTF-8 dictionary path using the
+# system code page. Detect that before spending time on a full publish.
+foreach ($sourceScript in @($stage, $stageNotices, (Join-Path $PSScriptRoot 'get-release-backend.ps1'))) {
+    if ((Get-Content -LiteralPath $sourceScript -Raw) -cne [IO.File]::ReadAllText($sourceScript)) {
+        throw "Script decoding mismatch. Save the script as UTF-8 with BOM: $sourceScript"
+    }
+}
 
 # Run the same baseline before staging, including for -SkipPublish packaging.
 # Keep the installer command's JSON output independent of the verifier's report.

@@ -489,11 +489,11 @@ public sealed class MarkdownPresenter : Grid
                 break;
             case MarkdownBlockKind.ListItem:
                 paragraph.Margin = new Thickness(12 + 20 * block.ListDepth, 0, 0, 4);
-                paragraph.Inlines.Add(new Run { Text = $"{block.Prefix} " });
+                paragraph.Inlines.Add(new Run { Text = MarkdownPresentation.DisplayPrefix(block) });
                 break;
             case MarkdownBlockKind.Quote:
                 paragraph.Margin = new Thickness(12 + 20 * block.ListDepth, 2, 0, 8);
-                paragraph.Inlines.Add(new Run { Text = "│ ", Foreground = (Brush)Application.Current.Resources["TextMutedBrush"] });
+                paragraph.Inlines.Add(new Run { Text = MarkdownPresentation.DisplayPrefix(block), Foreground = (Brush)Application.Current.Resources["TextMutedBrush"] });
                 break;
             case MarkdownBlockKind.Paragraph when block.ListDepth > 0:
                 paragraph.Margin = new Thickness(12 + 20 * block.ListDepth, 0, 0, 8);
@@ -501,7 +501,7 @@ public sealed class MarkdownPresenter : Grid
             case MarkdownBlockKind.Rule:
                 paragraph.Foreground = (Brush)Application.Current.Resources["TextMutedBrush"];
                 paragraph.Margin = new Thickness(0, 2, 0, 8);
-                paragraph.Inlines.Add(new Run { Text = "────────────────" });
+                paragraph.Inlines.Add(new Run { Text = MarkdownPresentation.DisplayPrefix(block) });
                 return paragraph;
         }
 

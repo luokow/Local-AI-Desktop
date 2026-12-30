@@ -12,6 +12,8 @@ internal static class UiLanguage
     internal static string Selected { get; private set; } = Chinese;
     internal static bool IsEnglish { get; private set; }
     internal static string Pick(string chinese, string english) => IsEnglish ? english : chinese;
+    internal static string VideoSeedLabel(bool random) => random
+        ? Pick("固定种子（未使用）", "Fixed seed (not used)") : Pick("固定种子", "Fixed seed");
 
     private static string PreferencePath(AppPaths paths) =>
         Path.Combine(paths.LocalChatRoot, "data", "ui-language.txt");

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Globalization;
 
@@ -152,6 +153,10 @@ public sealed record VideoGenerationOverrides
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? AutomaticDuration { get; init; }
 
+    // Older drafts and presets stored the automatic choice implicitly alongside quality.
+    public bool UsesAutomaticDuration() => AutomaticDuration ??
+        (QualityMode == VideoQuality.Auto && DurationSeconds == VideoGenerationSettings.SafeDefaults.DurationSeconds);
+
     public VideoGenerationSettings ApplyTo(VideoGenerationSettings defaults)
     {
         ArgumentNullException.ThrowIfNull(defaults);
@@ -186,9 +191,10 @@ public static class StartupPageSelection
     public const string Chat = "chat";
     public const string Video = "video";
     public const string Hanhua = "hanhua";
+    public const string Image = "image";
 
     public static string Normalize(string? value)
-        => value is Video or Hanhua ? value : Chat;
+        => value is Video or Hanhua or Image ? value : Chat;
 
     /// <summary>
     /// The saved page wins. Resumable hanhua or video work only explains itself; it does not replace the page.
@@ -212,12 +218,13 @@ public static class SettingsSectionKind
     public const string Reading = "reading";
     public const string Appearance = "appearance";
     public const string Starter = "starter";
+    public const string Image = "image";
 
     public static string ForWorkspace(bool videoSelected, bool hanhuaSelected)
         => hanhuaSelected ? Hanhua : videoSelected ? Video : Text;
 
     public static string Normalize(string? value)
-        => value is General or Video or Hanhua or Reading or Appearance or Starter ? value : Text;
+        => value is General or Video or Hanhua or Reading or Appearance or Starter or Image ? value : Text;
 }
 
 public static class HanhuaSettingsPathKind
@@ -426,13 +433,25 @@ public sealed record LocalChatSettings
     [JsonPropertyName("hanhua_fill_profile_id")]
     public string HanhuaFillProfileId { get; init; } = "";
 
-    /// <summary>JSON with baseUrl/model for cloud fill. Keys stay in that file.</summary>
+    /// <summary>Path to the cloud translation JSON file with baseUrl, apiKey, and model. The key stays in that file.</summary>
     [JsonPropertyName("hanhua_cloud_config")]
     public string HanhuaCloudConfig { get; init; } = "";
+
+    // Resolved only for a specific submission, never saved as a workspace default.
+    [JsonIgnore]
+    public string? HanhuaApiScope { get; init; }
+    [JsonIgnore]
+    public string? HanhuaApiPack { get; init; }
 
     /// <summary><c>local</c> or <c>aliyun</c>. Unknown values normalize to local.</summary>
     [JsonPropertyName("hanhua_engine")]
     public string HanhuaEngine { get; init; } = HanhuaEngineCodec.Local;
+
+    [JsonPropertyName("hanhua_default_kind")]
+    public string HanhuaDefaultKind { get; init; } = "game";
+
+    [JsonIgnore]
+    public HanhuaKind NewHanhuaKind => HanhuaDefaultKind == "image" ? HanhuaKind.Image : HanhuaKind.Game;
 
     public static LocalChatSettings SafeDefaults { get; } = new();
 
@@ -480,6 +499,7 @@ public sealed record LocalChatSettings
             HanhuaFillProfileId = CoalesceHanhuaPath(HanhuaFillProfileId),
             HanhuaCloudConfig = CoalesceHanhuaPath(HanhuaCloudConfig),
             HanhuaEngine = HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(HanhuaEngine)),
+            HanhuaDefaultKind = NewHanhuaKind == HanhuaKind.Image ? "image" : "game",
         };
 
     public static string CoalesceHanhuaPath(string? value)
@@ -490,7 +510,7 @@ public sealed record LocalChatSettings
         var left = Normalized();
         var right = other.Normalized();
         return left.MaxOutputTokens == right.MaxOutputTokens
-               && string.Equals(left.SelectedTextProfileId, right.SelectedTextProfileId, StringComparison.Ordinal)
+               && !left.RequiresModelRestartComparedWith(right)
                && string.Equals(left.SelectedVideoProfileId, right.SelectedVideoProfileId, StringComparison.Ordinal)
                && string.Equals(left.StartupModel, right.StartupModel, StringComparison.Ordinal)
                && string.Equals(left.StartupPage, right.StartupPage, StringComparison.Ordinal)
@@ -505,50 +525,33 @@ public sealed record LocalChatSettings
                && left.SegmentedLongForm == right.SegmentedLongForm
                && left.ClientRepetitionGuard == right.ClientRepetitionGuard
                && left.RequestTimeoutSeconds == right.RequestTimeoutSeconds
-               && left.ContextSize == right.ContextSize
                && left.MaxHistoryRounds == right.MaxHistoryRounds
-               && left.GpuLayers == right.GpuLayers
-               && left.ParallelSlots == right.ParallelSlots
-               && left.ReasoningEnabled == right.ReasoningEnabled
-               && left.UseJinja == right.UseJinja
-               && string.Equals(left.ModelAlias, right.ModelAlias, StringComparison.Ordinal)
-               && string.Equals(left.ModelPath, right.ModelPath, StringComparison.OrdinalIgnoreCase)
                && left.MemosTopK == right.MemosTopK
-               && left.Port == right.Port
-               && left.StartupTimeoutSeconds == right.StartupTimeoutSeconds
                && left.AutoStartOnDemand == right.AutoStartOnDemand
                && left.UseMemos == right.UseMemos
                && left.SaveChatLogs == right.SaveChatLogs
                && left.EnforceTextVideoModelExclusivity == right.EnforceTextVideoModelExclusivity
                && left.OnboardingSeen == right.OnboardingSeen
-               && string.Equals(
-                   SessionSortModes.Normalize(left.SessionSortMode),
-                   SessionSortModes.Normalize(right.SessionSortMode),
-                   StringComparison.Ordinal)
+               && left.ResolveSessionSortMode() == right.ResolveSessionSortMode()
                && left.VideoGeneration == right.VideoGeneration
                && left.VideoPromptPhrases == right.VideoPromptPhrases
                && left.ChatAttachments == right.ChatAttachments
-               && ModelSettingsCards.SameText(left.TextModelCards, right.TextModelCards)
-               && ModelSettingsCards.SameVideo(left.VideoModelCards, right.VideoModelCards)
-               && string.Equals(left.HanhuaPackRoot, right.HanhuaPackRoot, StringComparison.OrdinalIgnoreCase)
-               && string.Equals(left.HanhuaPythonExe, right.HanhuaPythonExe, StringComparison.OrdinalIgnoreCase)
-               && string.Equals(left.HanhuaMitRoot, right.HanhuaMitRoot, StringComparison.OrdinalIgnoreCase)
-               && string.Equals(left.HanhuaFillProfileId, right.HanhuaFillProfileId, StringComparison.Ordinal)
-               && string.Equals(left.HanhuaCloudConfig, right.HanhuaCloudConfig, StringComparison.OrdinalIgnoreCase)
-               && string.Equals(left.HanhuaEngine, right.HanhuaEngine, StringComparison.Ordinal);
+               && ModelSettingsCards.SameNormalized(left.TextModelCards, right.TextModelCards)
+               && ModelSettingsCards.SameNormalized(left.VideoModelCards, right.VideoModelCards)
+               && SameHanhuaFields(left, right);
     }
 
     public bool HanhuaFieldsChanged(LocalChatSettings previous)
-    {
-        var left = Normalized();
-        var right = previous.Normalized();
-        return !string.Equals(left.HanhuaPackRoot, right.HanhuaPackRoot, StringComparison.OrdinalIgnoreCase)
-               || !string.Equals(left.HanhuaPythonExe, right.HanhuaPythonExe, StringComparison.OrdinalIgnoreCase)
-               || !string.Equals(left.HanhuaMitRoot, right.HanhuaMitRoot, StringComparison.OrdinalIgnoreCase)
-               || !string.Equals(left.HanhuaFillProfileId, right.HanhuaFillProfileId, StringComparison.Ordinal)
-               || !string.Equals(left.HanhuaCloudConfig, right.HanhuaCloudConfig, StringComparison.OrdinalIgnoreCase)
-               || !string.Equals(left.HanhuaEngine, right.HanhuaEngine, StringComparison.Ordinal);
-    }
+        => !SameHanhuaFields(Normalized(), previous.Normalized());
+
+    private static bool SameHanhuaFields(LocalChatSettings left, LocalChatSettings right)
+        => string.Equals(left.HanhuaPackRoot, right.HanhuaPackRoot, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(left.HanhuaPythonExe, right.HanhuaPythonExe, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(left.HanhuaMitRoot, right.HanhuaMitRoot, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(left.HanhuaFillProfileId, right.HanhuaFillProfileId, StringComparison.Ordinal)
+           && string.Equals(left.HanhuaCloudConfig, right.HanhuaCloudConfig, StringComparison.OrdinalIgnoreCase)
+           && left.NewHanhuaKind == right.NewHanhuaKind
+           && string.Equals(left.HanhuaEngine, right.HanhuaEngine, StringComparison.Ordinal);
 
     public string DescribeSaveResult(LocalChatSettings previous, bool modelOwnedByWindow)
     {
@@ -560,6 +563,8 @@ public sealed record LocalChatSettings
         {
             if (generationBits.Count == 0)
             {
+                if (NewHanhuaKind != previous.NewHanhuaKind)
+                    return "设置已保存。汉化默认类型将在新建任务时使用。";
                 if (HanhuaFieldsChanged(previous))
                     return "设置已保存。【即时】汉化路径或引擎已更新。";
                 return "设置已保存。【即时】无生成参数变化；下次对话沿用当前值。";
@@ -631,14 +636,12 @@ public sealed record LocalChatSettings
             {
                 StartupPageSelection.Video => "打开后显示视频",
                 StartupPageSelection.Hanhua => "打开后显示汉化",
+                StartupPageSelection.Image => "打开后显示生图",
                 _ => "打开后显示聊天",
             });
         if (!string.Equals(left.SelectedVideoProfileId, right.SelectedVideoProfileId, StringComparison.Ordinal))
             bits.Add("视频模型档案");
-        if (!string.Equals(
-                SessionSortModes.Normalize(left.SessionSortMode),
-                SessionSortModes.Normalize(right.SessionSortMode),
-                StringComparison.Ordinal))
+        if (left.ResolveSessionSortMode() != right.ResolveSessionSortMode())
             bits.Add($"列表{SessionSortModes.DisplayName(left.ResolveSessionSortMode())}");
         if (left.VideoGeneration.Width != right.VideoGeneration.Width || left.VideoGeneration.Height != right.VideoGeneration.Height)
             bits.Add($"视频分辨率 {left.VideoGeneration.Width}×{left.VideoGeneration.Height}");
@@ -771,7 +774,7 @@ public static class SessionSortModes
     public const string Updated = "updated";
 
     public static string Normalize(string? value)
-        => string.Equals(value, Updated, StringComparison.OrdinalIgnoreCase) ? Updated : Created;
+        => ToStorage(Parse(value));
 
     public static SessionSortMode Parse(string? value)
         => string.Equals(value, Updated, StringComparison.OrdinalIgnoreCase)
@@ -797,11 +800,10 @@ public sealed class SettingsStore(string path)
 
     public string Path { get; } = path;
 
+    public bool ReadPending { get; private set; }
+
     public SettingsLoadResult Load()
     {
-        if (!File.Exists(Path))
-            return new(LocalChatSettings.SafeDefaults, null, null);
-
         try
         {
             var settings = JsonSerializer.Deserialize<LocalChatSettings>(File.ReadAllText(Path), JsonOptions)
@@ -818,43 +820,69 @@ public sealed class SettingsStore(string path)
                 HanhuaMitRoot = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaMitRoot),
                 HanhuaFillProfileId = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaFillProfileId),
                 HanhuaCloudConfig = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaCloudConfig),
+                HanhuaDefaultKind = settings.NewHanhuaKind == HanhuaKind.Image ? "image" : "game",
             };
             loaded = loaded.ApplySelectedModelCards();
             var errors = loaded.Validate();
             if (errors.Count > 0) throw new JsonException(string.Join("；", errors));
+            ReadPending = false;
             return new(loaded, null, null);
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (!ReadPending && error is (FileNotFoundException or DirectoryNotFoundException))
+        {
+            return new(LocalChatSettings.SafeDefaults, null, null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReadPending = true;
+            return new(LocalChatSettings.SafeDefaults, $"设置文件暂时无法读取，已保留原文件。请重新打开应用后再保存。{error.Message}", null);
+        }
+        catch (JsonException error)
         {
             var backup = $"{Path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}";
             try
             {
                 File.Move(Path, backup, overwrite: false);
+                ReadPending = false;
                 return new(LocalChatSettings.SafeDefaults, $"设置文件损坏，已恢复安全默认值：{error.Message}", backup);
             }
             catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException)
             {
+                ReadPending = true;
                 return new(LocalChatSettings.SafeDefaults, $"设置文件无法读取且备份失败：{backupError.Message}", null);
             }
         }
     }
 
+    // The legacy window owns only these toggles. Keep fields written by the full
+    // settings panel, including preferences unknown to this version.
+    public void SaveMemoryAndLogSettings(bool? useMemos, bool? saveChatLogs)
+    {
+        if (useMemos is null && saveChatLogs is null) return;
+        JsonObject current;
+        try
+        {
+            current = JsonNode.Parse(File.ReadAllText(Path), new JsonNodeOptions { PropertyNameCaseInsensitive = true })
+                as JsonObject ?? throw new JsonException("设置文件应为对象");
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            Save(new LocalChatSettings(useMemos ?? false, saveChatLogs ?? false));
+            return;
+        }
+        if (useMemos is bool memory) current["use_memos"] = memory;
+        if (saveChatLogs is bool logs) current["save_chat_logs"] = logs;
+        AtomicTextFile.Write(Path, current.ToJsonString(JsonOptions));
+    }
+
     public void Save(LocalChatSettings settings)
     {
+        if (ReadPending) throw new IOException("设置文件未能读取，已保留原文件。请重新打开应用后再保存。");
         var errors = settings.Validate();
         if (errors.Count > 0) throw new ArgumentException(string.Join("；", errors), nameof(settings));
         var directory = System.IO.Path.GetDirectoryName(Path)
             ?? throw new InvalidOperationException("设置路径缺少目录");
         Directory.CreateDirectory(directory);
-        var temporary = $"{Path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(settings, JsonOptions));
-            File.Move(temporary, Path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        AtomicTextFile.Write(Path, JsonSerializer.Serialize(settings, JsonOptions));
     }
 }

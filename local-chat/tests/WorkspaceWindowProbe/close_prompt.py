@@ -373,6 +373,27 @@ def inspect_inactive_caption(client, output, label, *, prompt_open=False):
             "titleBarColors": title_bar_states, "promptOpen": observed_prompt}
 
 
+def inspect_escape(client):
+    # Send a real key only to the input site of this private window.
+    draft = "退出确认取消后要保留的草稿"
+    client.set_value("MessageInput", draft)
+    client.focus("MessageInput")
+    before = client.req("focused")["id"]
+    assert before == "MessageInput", before
+    gui.PostMessage(client.hwnd, con.WM_CLOSE, 0, 0)
+    wait_for_close_prompt(client)
+    client.window_key(con.VK_ESCAPE)
+    deadline = time.monotonic() + 5
+    while "CloseCancelButton" in client.req("rects")["bounds"]:
+        if time.monotonic() >= deadline:
+            raise AssertionError("Escape left the close prompt open")
+        time.sleep(.08)
+    client.ensure_running()
+    after = client.req("focused")["id"]
+    assert after == before and client.req("value", before)["value"] == draft, after
+    return {"draftKept": True, "restoredFocus": after, "running": True}
+
+
 def inspect_theme(executable, output, palette):
     with tempfile.TemporaryDirectory(prefix="local-ai-close-prompt-") as temporary:
         client = run.Client(executable, Path(temporary), False)
@@ -386,7 +407,8 @@ def inspect_theme(executable, output, palette):
             inactive = inspect_inactive_caption(client, output, f"{palette}-inactive")
             client.resize("maximize", None)
             maximized = inspect_state(client, output, f"{palette}-maximized")
-            return {"dpi": client.dpi, "ordinary": ordinary, "inactive": inactive, "maximized": maximized}
+            escape = inspect_escape(client)
+            return {"dpi": client.dpi, "ordinary": ordinary, "inactive": inactive, "maximized": maximized, "escape": escape}
         finally:
             client.stop()
 

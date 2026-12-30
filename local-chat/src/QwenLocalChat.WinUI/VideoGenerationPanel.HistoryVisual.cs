@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using QwenLocalChat.Core;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Storage;
@@ -22,8 +23,14 @@ public sealed partial class VideoGenerationPanel
             return;
         }
         _comparingVersions = true;
+        bool StillComparing() => !_detaching && IsLoaded && StillSelected(owner, selected)
+            && ReferenceEquals(owner, ActiveSession) && owner.PreviousVersion(selected) == prior;
         try
         {
+            using var previousFile = await VideoSessionOutputRelocation.OpenOriginalAsync(prior);
+            if (!StillComparing()) return;
+            using var currentFile = await VideoSessionOutputRelocation.OpenOriginalAsync(selected);
+            if (!StillComparing()) return;
             using var previousPlayer = new MediaPlayer { IsMuted = true, AutoPlay = false };
             using var currentPlayer = new MediaPlayer { IsMuted = true, AutoPlay = false };
             async Task<MediaPlayerElement> Player(MediaPlayer media, string path, string id)
@@ -38,7 +45,7 @@ public sealed partial class VideoGenerationPanel
             }
             var before = await Player(previousPlayer, prior.OutputPath, "VideoVersionComparePrevious");
             var current = await Player(currentPlayer, selected.OutputPath, "VideoVersionCompareCurrent");
-            if (_detaching || !IsLoaded || !StillSelected(owner, selected)) return;
+            if (!StillComparing()) return;
             var grid = new Grid { ColumnSpacing = 10, MaxWidth = 920 };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -69,16 +76,22 @@ public sealed partial class VideoGenerationPanel
                 XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = UiLanguage.Pick("关键帧与版本对比", "Keyframe and version comparison"),
                 Content = body, CloseButtonText = UiLanguage.Pick("关闭", "Close")
             };
-            try { await dialog.ShowAsync(); }
+            try { await DialogAppearance.AllowPreviewDismiss(dialog).ShowAsync(); }
             finally
             {
                 before.Source = null; current.Source = null;
                 before.SetMediaPlayer(null); current.SetMediaPlayer(null);
             }
         }
+        catch (InvalidDataException)
+        {
+            if (StillComparing())
+                ShowVersionMessage(UiLanguage.Pick("成片与原记录不符，已停止对比。请找回原文件。",
+                    "A file no longer matches its saved version. Restore the original to compare."));
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            ShowWorkspaceNotice(UiLanguage.Pick("无法读取其中一版成片。", "One version could not be read."));
+            if (StillComparing()) ShowWorkspaceNotice(UiLanguage.Pick("无法读取其中一版成片。", "One version could not be read."));
         }
         finally { _comparingVersions = false; }
     }

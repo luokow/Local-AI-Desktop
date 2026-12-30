@@ -16,6 +16,13 @@ internal static class VideoShotRegression
         Require(shot.FindConflict([], tags) is { Current: null }, "removed file must be reported as missing");
         var after = VideoPromptMentions.ForMedia(new(VideoConditioningMode.SingleReferenceImage,
             ReferenceImagePaths: [@"D:\b\boat.png"]));
+        // Clearing the full body keeps the slots for editing. Restoring the slots
+        // must not silently approve a replacement for a still-referenced file.
+        var retained = VideoShotRequirements.BindingText(prompt, "岸边", "");
+        Require(VideoPromptComposer.Compose(prompt, "岸边", assembledOverride: "") == "",
+            "the retained reference must not become an implicit prompt");
+        VideoShotRequirements.RememberSources(tags, retained, after);
+        Require(shot.FindConflict(after, tags) != null, "cleared full prompt silently rebound a retained slot");
         VideoShotRequirements.RememberSources(tags, prompt, after);
         Require(shot.FindConflict(after, tags) is { Original: @"C:\a\boat.png", Current: @"D:\b\boat.png" },
             "same filename in another location cannot silently replace the chosen image");
@@ -23,6 +30,56 @@ internal static class VideoShotRegression
         Require(shot.FindConflict(after,tags) is null, "explicit use of the new file was ignored");
         VideoShotRequirements.RememberSources(tags, "", after);
         Require(tags.Count == 0, "deleting a reference should release its binding");
+
+        VideoShotRequirements.RememberSources(tags, prompt, before);
+        VideoShotRequirements.RememberSources(tags, VideoShotRequirements.BindingText("", "海面", ""), after);
+        Require(tags.Count == 0, "removing the last tag from the slots kept a stale binding");
+        Require(VideoShotRequirements.BindingText(prompt, "岸边", "独立正文") == "独立正文",
+            "a populated full edit must own its own references");
+        SameNameReferences();
+    }
+
+    private static void SameNameReferences()
+    {
+        const string draft = "甲说：“保留原声。” 参照 <Picture 1>、<Video 1>，声音用 <Audio 1> 和 <Audio 3>。";
+        var media = new VideoMediaInputs(VideoConditioningMode.SingleReferenceImage,
+            ReferenceImagePaths: [@"C:\left\same.png", @"C:\right\same.png"],
+            ReferenceVideoPaths: [@"C:\left\same.mp4", @"C:\right\same.mp4"],
+            ReferenceAudioPaths: [@"C:\left\same.wav", @"C:\right\same.wav"]);
+        var tracks = new HashSet<string> { @"C:\left\same.mp4", @"C:\right\same.mp4" };
+        var initial = VideoPromptMentions.ForMedia(media, tracks);
+        var sources = new Dictionary<string, string>();
+        VideoShotRequirements.RememberSources(sources, draft, initial);
+        var shot = VideoPromptComposer.Inspect(draft);
+        const string input = "保留“海边”，声音用 @音。";
+        var start = input.IndexOf('@');
+        var selected = initial.Single(m => m.Tag == "<Audio 3>");
+        Require(VideoPromptMentions.Insert(input, start, start + 2, selected.Tag, out _) == "保留“海边”，声音用 <Audio 3> 。",
+            "A directory hint must not enter the prompt or move text outside the query.");
+        foreach (var (tag, path) in new[] {
+            ("<Picture 1>", @"C:\left\same.png"), ("<Video 1>", @"C:\left\same.mp4"),
+            ("<Audio 1>", @"C:\left\same.mp4"), ("<Audio 3>", @"C:\left\same.wav") })
+        {
+            var item = initial.Single(m => m.Tag == tag);
+            Require(item.Display.Contains("left") && !item.Display.Contains("right") && sources[tag] == path,
+                $"The {tag} menu must identify the chosen folder and bind the full path.");
+        }
+        var reversed = VideoPromptMentions.ForMedia(media with {
+            ReferenceImagePaths = [@"C:\right\same.png", @"C:\left\same.png"],
+            ReferenceVideoPaths = [@"C:\right\same.mp4", @"C:\left\same.mp4"],
+            ReferenceAudioPaths = [@"C:\right\same.wav", @"C:\left\same.wav"] }, tracks);
+        VideoShotRequirements.RememberSources(sources, draft, reversed);
+        Require(shot.FindConflict(reversed, sources) is { Original: @"C:\left\same.png", Current: @"C:\right\same.png" }
+            && shot.FindConflict(initial, sources) is null, "Reordering and undo must not silently adopt a new source.");
+        Require(reversed.Single(m => m.Tag == "<Audio 3>").Display.Contains("right")
+            && sources["<Audio 3>"] == @"C:\left\same.wav", "Menu order and confirmed audio are independent.");
+        var oneTrack = VideoPromptMentions.ForMedia(media, new HashSet<string> { @"C:\right\same.mp4" });
+        Require(oneTrack.Single(m => m.IsSoundtrack) is { Tag: "<Audio 1>" } track && track.Display.Contains("right")
+            && oneTrack.Single(m => m.Tag == "<Audio 2>").SourcePath == @"C:\left\same.wav",
+            "The only soundtrack must still identify which same-named video it belongs to.");
+        var alone = VideoPromptMentions.ForMedia(new(VideoConditioningMode.SingleReferenceImage,
+            ReferenceImagePaths: [@"C:\right\same.png"])).Single();
+        Require(alone.FileName == "same.png" && !alone.Display.Contains("right"), "Keep a unique name compact.");
     }
 
     public static void ExternalAudio()

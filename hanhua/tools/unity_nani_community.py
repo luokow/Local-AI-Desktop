@@ -230,11 +230,6 @@ def collect_managed_documents(game_root: Path) -> list[ManagedDocumentSource]:
     return out
 
 
-def _xuat_escape(value: str) -> str:
-    import unity_xuat
-    return unity_xuat.xuat_escape(value)
-
-
 def stage_records(game_root: Path) -> dict:
     """Add complete Naninovel display keys to the normal prefill queue.
 

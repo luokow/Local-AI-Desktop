@@ -56,16 +56,29 @@ def verify(client, root, out):
     close("primary")
     assert value("VideoPromptInput") == applied
     data = root / "local-chat/data/video-sessions.json"
+    owner = run.get(data)["activeId"]
+
     def stored():
-        return next((s.get("storyboardDraft", {}) for s in run.get(data)["sessions"]
-                     if s.get("draftPrompt") == applied), {})
-    wait_until(client, lambda: [s["seconds"] for s in (stored() or {}).get("shots", [])] == [7, 5, 6])
+        return next(s for s in run.get(data)["sessions"] if s["id"] == owner)
+
+    wait_until(client, lambda: [s["seconds"] for s in (stored().get("storyboardDraft") or {}).get("shots", [])] == [7, 5, 6])
+    before = stored()["storyboardDraft"]
+    assert [s["action"] for s in before["shots"]] == ["小猫慢慢穿过门槛", "小猫看向窗外", "小猫推开门"]
+    # Restoring the exact text must recover the cards even after autosave.
+    changed = applied.replace("小猫慢慢穿过门槛", "小猫停在门口")
+    client.set_value("VideoPromptInput", changed)
+    wait_until(client, lambda: stored()["draftPrompt"] == changed)
+    assert not stored().get("storyboardDraft")
+    client.set_value("VideoPromptInput", applied)
+    wait_until(client, lambda: stored()["draftPrompt"] == applied)
+    assert stored().get("storyboardDraft") == before
     client.stop()
     client.start(preserve_settings=True)
     wait_for_workspace(client)
     client.resize(980, 760)
     client.click("VideoModeItem")
     assert value("VideoPromptInput") == applied
+    assert run.get(data)["activeId"] == owner and stored().get("storyboardDraft") == before
     open_cards()
     assert [float(value("VideoStoryboardSeconds_" + str(i))) for i in (1, 2, 3)] == [7, 5, 6]
     client.req("expand", "VideoStoryboardDetails_1")
@@ -90,4 +103,5 @@ def verify(client, root, out):
     aspect = value("VideoAspectSummary")
     assert "×" in aspect, aspect
     client.shot(out / "video-visual-editing.png")
-    return {"storyboardApplied": True, "sameTotalRestored": [7, 5, 6], "cancel": True, "aspect": aspect}
+    return {"storyboardApplied": True, "sameTotalRestored": [7, 5, 6], "textRestoredAfterSave": True,
+            "cancel": True, "aspect": aspect}

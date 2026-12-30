@@ -25,7 +25,8 @@ def fixture(root, case, english):
 | FL2VA (首尾帧) | 图 1=开头，图 2=结尾 | 先写 首尾对齐句<br>再写中间过程 | 描述从 A 到 B 的过渡 |
 | Ref2VA (参考) | 图/视频/音频仅做特征参考 | `subject_definitions`<br>`summary`<br>`retention_analysis`<br>`detailed_description`<br>`overall_soundscape`<br>`non_diegetic_music` | 图/视频不一定是首帧，侧重特征提取（主体/动作/运镜） |"""
     else:
-        count = 2 if case == "fit" else 7
+        # Seven short columns now fit the narrow reading area. Exercise real overflow.
+        count = 2 if case == "fit" else 8
         rows = [["字段"] * count, ["---"] * count] + [[f"记录{i}"] * count for i in range(13)]
         block = "\n".join("| " + " | ".join(row) + " |" for row in rows)
     text = "前文，继续阅读。\n\n" * 8 + block + "\n\n" + "接着读下一段。\n\n" * 25
@@ -57,6 +58,8 @@ def exercise(client, case, english, report):
     initial = report["initial"] = read()
     wide = case in ("wide", "code")
     assert initial["selectable"] and not initial["bodyTip"]
+    if case != "fields":
+        assert (initial["maxLeft"] > .5) == wide, initial
     x = initial["x"] + 26
     steps = report["wheel"] = []
 
@@ -163,8 +166,6 @@ def exercise(client, case, english, report):
     place(base)
     if case == "fields" and initial["w"] >= 980:
         assert initial["maxLeft"] < .5, initial
-    if case != "fields":
-        assert (initial["maxLeft"] > .5) == wide, initial
     observe("scroll-past", .15)
     if initial["maxLeft"] <= .5:
         assert not initial["help"] and not any(b["tip"] for b in initial["bars"]), initial
@@ -209,6 +210,13 @@ def check(exe, output, case, english):
             try:
                 client.start(lambda folder: fixture(folder, case, english))
                 exercise(client, case, english, report)
+                # Use the native selection and its actual text, after the wheel measurements.
+                sample = "print" if case in ("code", "wrapped") else "T2VA" if case == "fields" else "记录0"
+                report["selected"] = []
+                for text in ("继续阅读", sample):
+                    result = client.req("select-rich-range", "", text)
+                    report["selected"].append(result["selected"])
+                    assert result["selected"] == text, result
                 report["status"] = "PASS"
             finally:
                 client.stop()

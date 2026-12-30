@@ -30,6 +30,7 @@ def verify(args):
             c.start(configure=setup)
             c.resize(1080,825)
             play(c)
+            c.edit_video_draft()
             original=selected()
             draft=original['draftPrompt']
             assert draft=='暂存的日落镜头'
@@ -52,8 +53,9 @@ def verify(args):
             c=run.Client(args.exe,root,False)
             c.start(configure=configure,preserve_settings=True)
             play(c)
+            c.edit_video_draft()
             assert state(c,'VideoPromptInput')==ready['draftPrompt'] and selected()['draftContinuation']==link
-            c.click('RestoreVideoDraftButton')
+            c.click_clip_action('RestoreVideoDraftButton')
             wait_until(c,lambda:state(c,'VideoPromptInput')==draft)
             assert not selected().get('draftContinuation')
             assert all(v['outputSha256']==sha(v['outputPath']) for v in selected()['versions'])

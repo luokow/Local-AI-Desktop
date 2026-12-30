@@ -34,6 +34,8 @@ public sealed class ConversationSession
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
     public string MemosSessionId { get; init; } = $"qwen-local-chat-{Guid.NewGuid():N}";
+    // An absent choice always means the original local route.
+    public string? ApiScopeId { get; set; }
     public List<ChatMessage> History { get; set; } = [];
     public List<ConversationTurn> Transcript { get; set; } = [];
     public string? LastFinishReason { get; set; }
@@ -46,6 +48,7 @@ public sealed class ConversationSession
     public ChatManuscript? Manuscript { get; set; }
     public ChatProgress? TaskProgress { get; set; }
     public ChatEditRetry? RetryEdit { get; set; }
+    public ChatQuestionDraft? QuestionDraft { get; set; }
     public string Project { get; set; } = "";
     public HashSet<string> SkippedRuleIds { get; set; } = [];
     public List<ChatRevision> Revisions { get; set; } = [];
@@ -100,6 +103,12 @@ public sealed class ConversationSession
         return oneLine[..characters[Math.Max(0, maxChars)]].TrimEnd() + "…";
     }
 
+    public void PruneQuestionEdits()
+    {
+        if (RetryEdit is { } retry && !History.Any(m => m.Role == "user" && m.TurnId == retry.TurnId)) RetryEdit = null;
+        if (QuestionDraft is { } draft && !History.Any(m => m.Role == "user" && m.TurnId == draft.TurnId)) QuestionDraft = null;
+    }
+
     public void Capture(
         IReadOnlyList<ChatMessage> history,
         IEnumerable<(string Label, string Text)> transcript,
@@ -109,7 +118,7 @@ public sealed class ConversationSession
     {
         History = history.ToList();
         PruneRevisions();
-        if (RetryEdit is { } retry && !History.Any(m => m.Role == "user" && m.TurnId == retry.TurnId)) RetryEdit = null;
+        PruneQuestionEdits();
         Transcript = ConversationExport.FromTranscript(transcript).ToList();
         LastFinishReason = lastFinishReason;
         if (draftInput is not null)
@@ -226,9 +235,9 @@ public sealed partial class ConversationSessionWorkspace
     private ConversationSession? UntouchedPlaceholder()
     {
         if (_initialPlaceholder is not { } item) return null;
-        if (item.IsDefaultTitle && item.History.Count == 0 && item.Transcript.Count == 0
+        if (item.IsDefaultTitle && item.ApiScopeId is null && item.History.Count == 0 && item.Transcript.Count == 0
             && item.DraftInput.Length == 0 && item.DraftAttachmentPaths.Count == 0 && item.DraftReference is null
-            && item.Manuscript == null && item.TaskProgress == null && item.RetryEdit == null && item.LongFormPlan == null
+            && item.Manuscript == null && item.TaskProgress == null && item.RetryEdit == null && item.QuestionDraft == null && item.LongFormPlan == null
             && item.PendingRecoveries.Count == 0 && item.SkippedRuleIds.Count == 0 && item.Revisions.Count == 0
             && item.SystemInstruction.Length == 0 && item.Project.Length == 0 && item.ReviewedCorrection == null)
             return item;
@@ -315,6 +324,30 @@ public sealed partial class ConversationSessionWorkspace
 
     public ConversationSession? Find(string id)
         => _sessions.FirstOrDefault(s => s.Id == id);
+
+    public ConversationSession CreateContinuation(string sourceId, string title,
+        Action<ConversationSession> captureActive, Action save)
+    {
+        var previous = Active;
+        var source = Find(sourceId) ?? throw new InvalidOperationException("会话已移除。");
+        if (OpenInAnotherWindow(sourceId)) throw new InvalidOperationException("请先在原窗口保存会话。");
+        captureActive(previous);
+        var copy = ConversationSessionStore.Branch(source, title);
+        _sessions.Insert(0, copy);
+        _activeId = copy.Id;
+        try
+        {
+            ApplySort();
+            save();
+            return copy;
+        }
+        catch
+        {
+            _sessions.Remove(copy);
+            _activeId = previous.Id;
+            throw;
+        }
+    }
 
     /// <summary>Keep the original path when a successful edit would discard later turns.
     /// Drafts, pending submissions and the MemOS key stay with their own session.</summary>

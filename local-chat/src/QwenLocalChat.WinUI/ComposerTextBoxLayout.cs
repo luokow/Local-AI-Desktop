@@ -7,8 +7,11 @@ namespace QwenLocalChat_WinUI;
 
 internal static class ComposerTextBoxLayout
 {
-    public static bool CanRecall(TextBox input)
+    public static bool CanRecall(TextBox input, bool returningFromPreview = false)
     {
+        // A recalled entry can itself wrap. At its very end, Down returns to the draft.
+        if (returningFromPreview && input.SelectionLength == 0 && input.SelectionStart == input.Text.Length)
+            return true;
         // Soft wrapping has no newline in Text. Let the TextBox handle normal
         // selection and vertical navigation on every visually multiline draft.
         var text = input.Text;

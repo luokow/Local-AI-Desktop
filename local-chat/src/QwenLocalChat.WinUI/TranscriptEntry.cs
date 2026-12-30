@@ -71,6 +71,8 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public string ProseRole => IsAssistant ? "reply" : CanEdit ? "question" : "";
     public bool CompactCopy => !IsAssistant;
     public string VideoCaption => UiLanguage.Pick("转视频", "To video");
+    public string ImageCaption => UiLanguage.Pick("转生图", "To image");
+    public string ImageDraftLabel => UiLanguage.Pick("用这段回复新建生图草稿", "Start an image draft from this reply");
     public bool IsAssistant => TranscriptPresentationPolicy.IsAssistant(Label);
     public Visibility AssistantVisibility => IsAssistant ? Visibility.Visible : Visibility.Collapsed;
     public Visibility CopyVisibility => !_isEditing && TranscriptPresentationPolicy.CanCopy(Label)
@@ -91,14 +93,17 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         SentReference = source;
         OnPropertyChanged(nameof(SourceVisibility));
     }
-    private bool _videoAvailable;
+    private bool _videoAvailable, _imageAvailable;
     public Visibility VideoDraftVisibility => _videoAvailable && IsAssistant && !_isStreaming && !_isEditing
         ? Visibility.Visible : Visibility.Collapsed;
-    internal void SetVideoAvailable(bool available)
+    public Visibility ImageDraftVisibility => _imageAvailable && IsAssistant && !_isStreaming && !_isEditing
+        ? Visibility.Visible : Visibility.Collapsed;
+    internal void SetDraftAvailability(bool video, bool image)
     {
-        if (_videoAvailable == available) return;
-        _videoAvailable = available;
+        if ((_videoAvailable, _imageAvailable) == (video, image)) return;
+        (_videoAvailable, _imageAvailable) = (video, image);
         OnPropertyChanged(nameof(VideoDraftVisibility));
+        OnPropertyChanged(nameof(ImageDraftVisibility));
     }
 
     public Visibility ReadVisibility => IsAssistant && !_isEditing ? Visibility.Visible : Visibility.Collapsed;
@@ -136,6 +141,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         _isStreaming = true;
         OnPropertyChanged(nameof(ReviseVisibility));
         OnPropertyChanged(nameof(VideoDraftVisibility));
+        OnPropertyChanged(nameof(ImageDraftVisibility));
         OnPropertyChanged(nameof(IsStreaming));
         OnPropertyChanged(nameof(StreamingVisibility));
         OnPropertyChanged(nameof(FormattedVisibility));
@@ -148,6 +154,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         _isStreaming = false;
         OnPropertyChanged(nameof(ReviseVisibility));
         OnPropertyChanged(nameof(VideoDraftVisibility));
+        OnPropertyChanged(nameof(ImageDraftVisibility));
         OnPropertyChanged(nameof(IsStreaming));
         // Visibility props stay constant (always Markdown); still notify for any binding that watches them.
         OnPropertyChanged(nameof(StreamingVisibility));
@@ -173,11 +180,13 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(EditQuoteVisibility));
     }
 
-    internal void BeginEdit(ChatTurnInput input)
+    internal void BeginEdit(ChatTurnInput input, bool hadQuote = false)
     {
         if (!CanEdit || _isStreaming) return;
         EditText = input.Prompt;
-        SetEditQuote(input.Reference,reviewed:false);
+        // An edit can remove a quote from the sent turn or from its later retry.
+        // Preserve that choice even when the prompt still names the source.
+        SetEditQuote(input.Reference, reviewed: input.Reference is null && (hadQuote || SentReference is not null));
         EditFileRows.Clear();
         foreach (var file in input.Files) EditFileRows.Add(new EditableChatFile(this, file, false));
         if (_isEditing) return;
@@ -200,6 +209,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(CopyVisibility));
         OnPropertyChanged(nameof(ReadVisibility));
         OnPropertyChanged(nameof(VideoDraftVisibility));
+        OnPropertyChanged(nameof(ImageDraftVisibility));
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(EditVisibility));
         OnPropertyChanged(nameof(EditingVisibility));

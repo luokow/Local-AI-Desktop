@@ -21,8 +21,14 @@ def exercise_image(client, root, out):
     sample = ImageMemoryTests()
     sample.setUp()
     try:
-        # The second bubble on the second page cannot pass via default selection.
-        first, target = [item for item in sample.state.rows() if item["file"] == "b.png"]
+        # The exact second bubble on the second page is deliberately marked as
+        # needing review.  A separate first-page preview must locate this real
+        # outstanding item, not guess from the first bubble in the album.
+        first = [item for item in sample.state.rows() if item["file"] == "a.png"][0]
+        target = [item for item in sample.state.rows() if item["file"] == "b.png"][-1]
+        sample.state.edit(target["id"], target["source"])
+        target = next(item for item in sample.state.rows() if item["id"] == target["id"])
+        assert target["status"] == "needs_review", target
         before = sample.state.review_path.read_bytes()
         package = root / "local-review"
         def prepare(directory):
@@ -35,7 +41,7 @@ def exercise_image(client, root, out):
             settings = run.get(data / "settings.json")
             settings.update(hanhua_pack_root=str(package), hanhua_python_exe=sys.executable)
             run.put(data / "settings.json", settings)
-            source = work / "typeset_in/b.png"
+            source = work / "typeset_in/a.png"
             now = "2026-12-07T00:00:00+08:00"
             job = dict(id="comic", kind="image", engine="localQwen", phase="typeset", status="succeeded",
                        source_path=str(source), work_path=str(work), output_path=str(work / "out"),
@@ -51,17 +57,25 @@ def exercise_image(client, root, out):
         client.click("HanhuaModeItem")
         wait_until(client, lambda: "HanhuaResultPreviewButton" in client.req("rects")["bounds"])
         client.click("HanhuaResultPreviewButton")
-        button = "ReviewBubble_" + target["id"]
-        wait_until(client, lambda: button in client.req("interactive-rects")["bounds"], seconds=15)
-        bounds = client.req("interactive-rects")["bounds"]
-        upper, lower = bounds["ReviewBubble_" + first["id"]], bounds[button]
-        assert {key for key in bounds if key.startswith("ReviewBubble_")} == {"ReviewBubble_" + first["id"], button}
-        # Both text boxes are on the same vertical line in the translated half.
-        assert upper["x"] == lower["x"] > 480 and lower["w"] > 0 and lower["h"] > 0, (upper, lower)
-        assert upper["y"] + upper["h"] < lower["y"], (upper, lower)
+        button = "ReviewBubble_" + first["id"]
+        wait_until(client, lambda: button in client.req("interactive-rects")["bounds"] and "HanhuaNextPendingReview" in client.req("interactive-rects")["bounds"], seconds=15)
+        frame = client.req("interactive-rects")
+        bounds = frame["bounds"]
+        upper = bounds[button]
+        expected_bubbles = {"ReviewBubble_" + item["id"] for item in sample.state.rows() if item["file"] == "a.png"}
+        assert {key for key in bounds if key.startswith("ReviewBubble_")} == expected_bubbles
+        # The first page is displayed first; the exact second-page bubble is
+        # carried by the accessible next-pending action instead of an overlay.
+        # The requested window width includes the non-client frame. Coordinates
+        # here are in DIPs relative to the actual XAML content area.
+        assert all(frame["width"] / 2 < r["x"] < r["x"] + r["w"] <= frame["width"]
+                   and 0 <= r["y"] < r["y"] + r["h"] <= frame["height"]
+                   for key, r in bounds.items() if key.startswith("ReviewBubble_")), (frame["width"], bounds)
         client.req("capture-dialog")
         shutil.copyfile(client.dir / "frame.png", out / "compare-images.png")
-        client.click(button)
+        next_info = client.info("HanhuaNextPendingReview")
+        assert "b.png" in next_info["accessibleName"] and "2" in next_info["accessibleName"], next_info
+        client.click("HanhuaNextPendingReview")
         review = Review.wait_title(client, "图片复核", seconds=15)
         rows = review.rows()
         assert any(row["id"] == target["id"] for row in rows), rows
@@ -78,7 +92,7 @@ def exercise_image(client, root, out):
         shutil.copyfile(client.dir / f"review-{review.window_id}.png", out / "native-image-review.png")
         review.close()
         assert sample.state.review_path.read_bytes() == before
-        return {**actual, "bubbleBounds": [upper, lower], "reviewUnchanged": True}
+        return {**actual, "contentWidth": frame["width"], "bubbleBounds": [upper], "nextPending": target["id"], "reviewUnchanged": True}
     except Exception:
         try:
             client.req("capture-dialog")
@@ -96,22 +110,21 @@ def exercise_game(client, root, out):
     wait_for_workspace(client)
     client.resize(960, 740)
     client.click("HanhuaModeItem")
-    client.click("HanhuaMoreButton")
-    client.click("HanhuaMoreGlossaryItem")
+    client.open_hanhua_glossary()
     client.set_value("HanhuaGlossaryText", "ミルノア = 米露诺娅")
     client.click("HanhuaGlossaryClose")
-    client.click("HanhuaResultToolsButton")
-    wait_until(client, lambda: client.info("HanhuaResultToolsTerms")["enabled"])
-    client.click("HanhuaResultToolsTerms")
+    client.click("HanhuaMoreButton")
+    wait_until(client, lambda: client.info("HanhuaUnityTermsItem")["enabled"])
+    client.click("HanhuaUnityTermsItem")
     pack = root / "tool pack"
     wait_until(client, (pack / "terms-impact.json").is_file)
     args, terms = run.get(pack / "terms-impact.json")
     assert args == ["--terms-impact", str(root / "Demo")] and terms == "ミルノア = 米露诺娅", (args, terms)
     wait_until(client, lambda: "CloseButton" in client.req("interactive-rects")["bounds"])
     client.click("CloseButton")
-    client.click("HanhuaResultToolsButton")
-    wait_until(client, lambda: client.info("HanhuaResultToolsRestore")["enabled"])
-    client.click("HanhuaResultToolsRestore")
+    client.click("HanhuaMoreButton")
+    wait_until(client, lambda: client.info("HanhuaUnityRestoreItem")["enabled"])
+    client.click("HanhuaUnityRestoreItem")
     client.req("dialog-choice", "cancel")
     assert not (pack / "restore.json").exists()
     return dict(termsForCurrentCopy=True, restoreCancelled=True)
@@ -145,6 +158,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--tools", type=Path)
     options = parser.parse_args()
+    if options.tools:
+        TOOLS = options.tools.resolve(strict=True)
     verify(options.exe, options.out)
 

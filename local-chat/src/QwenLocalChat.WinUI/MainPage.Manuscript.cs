@@ -58,10 +58,11 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task ManageManuscriptAsync(ConversationSession owner)
+    private async Task ManageManuscriptAsync(ConversationSession owner,string? selectedPartId=null)
     {
         bool Active()=>!_disposed && ReferenceEquals(owner,_sessions.Active);
-        int index=0;
+        int index=selectedPartId==null ? 0 : owner.Manuscript?.Parts.ToList().FindIndex(p=>p.Id==selectedPartId) ?? -1;
+        if (index<0) throw MissingSource();
         while (Active())
         {
             var book=owner.Manuscript ?? ChatManuscript.Empty;
@@ -70,13 +71,15 @@ public sealed partial class MainPage
             preview.MinHeight=112;
             preview.MaxHeight=184;
             preview.IsReadOnly=true;
+            preview.SelectionHighlightColorWhenNotFocused =
+                (Microsoft.UI.Xaml.Media.SolidColorBrush)Application.Current.Resources["AccentFillColorTertiaryBrush"];
             preview.PlaceholderText=UiLanguage.Pick("从不同轮次选取开头、表格和结尾。这里只保存摘录，原回答不会变。",
                 "Collect an opening, a table or a closing from different replies. The originals stay intact.");
             var picker=ChatChoice(UiLanguage.Pick("选中一段","Section"),"ManuscriptPart",[],"");
             var partCards=Identify(new ListView
             {
                 CanDragItems=true, CanReorderItems=true, AllowDrop=true, SelectionMode=ListViewSelectionMode.Single,
-                MaxHeight=180, IsItemClickEnabled=true,
+                MaxHeight=160, IsItemClickEnabled=true,
             },"ManuscriptPartCards");
             var provenance=Identify(ChatNote(""),"ManuscriptOrigin");
             ReadingTypography.SetInterfaceSize(provenance, 12);
@@ -86,15 +89,18 @@ public sealed partial class MainPage
             var undo=MaterialAction(UiLanguage.Pick("撤销一步","Undo"),"ManuscriptUndo");
             var origin=MaterialAction(UiLanguage.Pick("看原句","Source"),"ManuscriptSource");
             var toVideo=MaterialAction(UiLanguage.Pick("用当前稿起视频草稿","Start video draft from current draft"),"CreateVideoDraftFromManuscript");
+            var toImage=MaterialAction(UiLanguage.Pick("用当前稿起生图草稿","Start image draft from current draft"),"CreateImageDraftFromManuscript");
             var up=MaterialAction(UiLanguage.Pick("上移","Up"),"ManuscriptUp");
             var down=MaterialAction(UiLanguage.Pick("下移","Down"),"ManuscriptDown");
             var remove=MaterialAction(UiLanguage.Pick("移除这段","Remove section"),"ManuscriptRemove");
             var clear=MaterialAction(UiLanguage.Pick("清除当前稿和撤销记录…","Clear draft and undo history…"),"ManuscriptClear");
-            var actions=new StackPanel {Orientation=Orientation.Horizontal,Spacing=7,Children={add,undo,origin}};
+            var actions=new ChipWrapPanel {HorizontalSpacing=7,VerticalSpacing=5,Children={add,undo,origin}};
             if (VideoModeItem.Visibility == Visibility.Visible) actions.Children.Add(toVideo);
+            if (ImageDockButton.Visibility == Visibility.Visible) actions.Children.Add(toImage);
             var ordering=new StackPanel {Orientation=Orientation.Horizontal,Spacing=7,Children={up,down,remove}};
             panel.Children.Add(actions);
-            panel.Children.Add(partCards);
+            var drag=new ManuscriptDrag(partCards);
+            panel.Children.Add(drag.Host);
             panel.Children.Add(picker);
             panel.Children.Add(provenance);
             panel.Children.Add(ordering);
@@ -104,10 +110,27 @@ public sealed partial class MainPage
             var dialog=ChatDialog(UiLanguage.Pick("当前稿","Current draft"),panel,
                 UiLanguage.Pick("修改这段","Edit section"),UiLanguage.Pick("导出正文…","Export text…"));
             dialog.CloseButtonText=UiLanguage.Pick("完成","Done");
+            var form=(ScrollViewer)dialog.Content;
+            void FitPreview()
+            {
+                if (!preview.IsLoaded || form.ViewportHeight<=0) return;
+                var top=preview.TransformToVisual(panel).TransformPoint(new Windows.Foundation.Point()).Y;
+                preview.MaxHeight=Math.Clamp(form.ViewportHeight-top-4,preview.MinHeight,184);
+            }
+            form.SizeChanged+=(_,_)=>FitPreview();
+            partCards.SizeChanged+=(_,_)=>FitPreview();
             var reloading=false;
+            var ranges=new List<(int Start,int Length)>();
             var request="";
             string[] checks=[];
-            void Update()
+            static ScrollViewer? FindViewport(DependencyObject node)
+            {
+                if (node is ScrollViewer viewport) return viewport;
+                for (var child=0;child<Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);child++)
+                    if (FindViewport(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node,child)) is { } found) return found;
+                return null;
+            }
+            void Update(bool selectPreview=true)
             {
                 if (reloading) return;
                 index=Math.Max(0,picker.SelectedIndex);
@@ -116,11 +139,68 @@ public sealed partial class MainPage
                 dialog.IsPrimaryButtonEnabled=dialog.IsSecondaryButtonEnabled=origin.IsEnabled=hasText;
                 origin.Visibility=picker.Visibility=ordering.Visibility=provenance.Visibility=hasText ? Visibility.Visible : Visibility.Collapsed;
                 undo.IsEnabled=book.UndoLog.Count>0;
-                toVideo.IsEnabled=book.Parts.Count>0;
+                toVideo.IsEnabled=toImage.IsEnabled=book.Parts.Count>0;
                 clear.Visibility=book.HasWork ? Visibility.Visible : Visibility.Collapsed;
                 up.IsEnabled=index>0;
                 down.IsEnabled=index+1<book.Parts.Count;
                 if (part is null) return;
+                dialog.PrimaryButtonText=UiLanguage.Pick($"修改第 {index+1} 段",$"Edit section {index+1}");
+                // One selection owns the visible card, the keyboard picker and the body target.
+                // Keep the body read-only so highlighting never changes draft text.
+                if (partCards.SelectedIndex!=index)
+                {
+                    reloading=true;
+                    partCards.SelectedIndex=index;
+                    reloading=false;
+                }
+                if (selectPreview)
+                {
+                    var range=ranges[index];
+                    reloading=true;
+                    preview.Select(range.Start,range.Length);
+                    reloading=false;
+                }
+                // Both containers receive their final extent after this dialog layout pass.
+                // Keep focus and a manual partial selection intact; only a section change
+                // reveals the matching paragraph in the read-only preview.
+                var selectedIndex=index;
+                var selectedRange=ranges[index];
+                var selectedBook=book;
+                void Reveal()
+                {
+                    if (!preview.IsLoaded || !ReferenceEquals(selectedBook,book) ||
+                        selectedIndex!=index || selectedIndex>=partCards.Items.Count) return;
+                    FitPreview();
+                    panel.UpdateLayout();
+                    partCards.ScrollIntoView(partCards.Items[selectedIndex]);
+                    if (!selectPreview || preview.SelectionStart!=selectedRange.Start ||
+                        preview.SelectionLength!=selectedRange.Length || selectedRange.Length==0) return;
+                    if (FindViewport(preview) is not { ScrollableHeight:>0 } viewport) return;
+                    var first=preview.GetRectFromCharacterIndex(0,false);
+                    var target=preview.GetRectFromCharacterIndex(selectedRange.Start,false);
+                    var end=preview.GetRectFromCharacterIndex(selectedRange.Start+selectedRange.Length-1,true);
+                    if (first.Height<=0 || target.Height<=0) return;
+                    var top=target.Y-first.Y;
+                    var bottom=end.Bottom-first.Y;
+                    if (top>=viewport.VerticalOffset && bottom<=viewport.VerticalOffset+viewport.ViewportHeight) return;
+                    var context=Math.Clamp(viewport.ViewportHeight-(bottom-top),4,Math.Max(4,viewport.ViewportHeight/3));
+                    var offset=Math.Clamp(top-context,0,viewport.ScrollableHeight);
+                    viewport.ChangeView(null,offset,null,true);
+                }
+                void QueueReveal()=>DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,Reveal);
+                if (preview.IsLoaded) QueueReveal();
+                else
+                {
+                    // Opened can precede the first layout of both nested scrollers.
+                    // Wait for the first frame, without reselecting text or taking focus.
+                    void FirstFrame(object? sender,object args)
+                    {
+                        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering-=FirstFrame;
+                        QueueReveal();
+                    }
+                    preview.Loaded+=(_,_)=>Microsoft.UI.Xaml.Media.CompositionTarget.Rendering+=FirstFrame;
+                    dialog.Closed+=(_,_)=>Microsoft.UI.Xaml.Media.CompositionTarget.Rendering-=FirstFrame;
+                }
                 var source=part.Source;
                 var current=source.Resolve([owner]);
                 provenance.Text=(current is null ? UiLanguage.Pick("保存的副本","Saved excerpt")
@@ -134,12 +214,20 @@ public sealed partial class MainPage
                 reloading=true;
                 picker.Items.Clear();
                 partCards.Items.Clear();
+                // WinUI TextBox normalizes CRLF and LF to a single CR. Keep both
+                // directions in display coordinates, without modifying the export.
+                ranges.Clear();
+                var body=new System.Text.StringBuilder();
                 for (int i=0;i<book.Parts.Count;i++)
                 {
+                    if (i>0) body.Append("\r\r");
+                    var text=book.Parts[i].Text.ReplaceLineEndings("\r");
+                    ranges.Add((body.Length,text.Length));
+                    body.Append(text);
                     picker.Items.Add(new ComboBoxItem {Tag=i.ToString(),
                         Content=$"{i+1}    {ConversationSession.ShortTitle(book.Parts[i].Text,25)}"});
                     var label=$"{i+1}    {ConversationSession.ShortTitle(book.Parts[i].Text,80)}";
-                    var card=Identify(new ListViewItem { Tag=book.Parts[i].Id, Content=label },"ManuscriptPartCard_"+book.Parts[i].Id);
+                    var card=Identify(new ManuscriptDrag.Row(drag) { Tag=book.Parts[i].Id, Content=label },"ManuscriptPartCard_"+book.Parts[i].Id);
                     AutomationProperties.SetName(card,label);
                     var partIndex=i;
                     card.DoubleTapped+=(_,_)=>
@@ -178,8 +266,8 @@ public sealed partial class MainPage
                 }
                 picker.SelectedIndex=book.Parts.Count==0 ? -1 : Math.Clamp(at,0,book.Parts.Count-1);
                 partCards.SelectedIndex=picker.SelectedIndex;
+                preview.Text=body.ToString();
                 reloading=false;
-                preview.Text=book.Text;
                 checks=ManuscriptChecks(owner,book);
                 bodyNote.Text=checks.Length==0 ? UiLanguage.Pick("按上面的顺序保存。导出只含正文，不含对话、出处和修改记录。",
                     "Saved in the displayed order. Export includes only the draft text.") : string.Join("\n",checks);
@@ -192,10 +280,30 @@ public sealed partial class MainPage
                 if (!reloading && partCards.SelectedIndex >= 0 && picker.SelectedIndex != partCards.SelectedIndex)
                     picker.SelectedIndex=partCards.SelectedIndex;
             };
+            preview.SelectionChanged+=(_,_) =>
+            {
+                if (reloading || book.Parts.Count==0) return;
+                // Use character ranges, not text matching: two sections may begin alike.
+                var offset=Math.Clamp(preview.SelectionStart,0,preview.Text.Length);
+                var selected=ranges.FindLastIndex(range=>range.Start<=offset);
+                if (selected<0) return;
+                if (selected==index) return;
+                reloading=true;
+                picker.SelectedIndex=selected;
+                partCards.SelectedIndex=selected;
+                reloading=false;
+                // Do not replace a pointer/keyboard selection with the whole paragraph.
+                Update(selectPreview:false);
+            };
+            drag.Dropped+=(from,to)=>
+            {
+                if (!reloading && Active()) ShowBook(book.MoveTo(from,to),to);
+            };
             partCards.DragItemsCompleted+=(_,_) =>
             {
                 if (reloading) return;
                 var ids=partCards.Items.OfType<ListViewItem>().Select(item => item.Tag as string ?? "").ToArray();
+                if (ids.SequenceEqual(book.Parts.Select(p=>p.Id))) return;
                 var selected=partCards.SelectedIndex;
                 try { ShowBook(book.Reorder(ids), selected); }
                 catch (InvalidOperationException error) { bodyNote.Text=error.Message; ShowBook(book,index,false); }
@@ -203,6 +311,7 @@ public sealed partial class MainPage
             add.Click+=(_,_)=>Open("add");
             origin.Click+=(_,_)=>Open("source");
             toVideo.Click+=(_,_)=>Open("video");
+            toImage.Click+=(_,_)=>Open("image");
             clear.Click+=(_,_)=>Open("clear");
             up.Click+=(_,_)=>ShowBook(book.Move(index,-1),index-1);
             down.Click+=(_,_)=>ShowBook(book.Move(index,1),index+1);
@@ -258,13 +367,18 @@ public sealed partial class MainPage
                 var current=ChatField("ManuscriptCurrent",UiLanguage.Pick("当前段落","Current section"),part.Text,multiline:true);
                 current.IsReadOnly=true;
                 sourcePanel.Children.Add(current);
-                await ChatDialog(UiLanguage.Pick("对照原句","Compare source"),sourcePanel,UiLanguage.Pick("返回稿件","Back")).ShowAsync();
+                var comparison=ChatDialog(UiLanguage.Pick("对照原句","Compare source"),sourcePanel,UiLanguage.Pick("返回稿件","Back"));
+                await DialogAppearance.AllowPreviewDismiss(comparison).ShowAsync();
+                continue;
+            }
+            if (request=="image")
+            {
+                if (CreativePiece.FromManuscript(book) is { } source && CreateImageDraftFromChat(owner,source)) return;
                 continue;
             }
             if (request=="video")
             {
-                var source=ManuscriptSource(book);
-                if (source is not null && CreateVideoDraftFromChat(owner, source, book.Text)) return;
+                if (CreativePiece.FromManuscript(book) is { } source && CreateVideoDraftFromChat(owner,source)) return;
                 continue;
             }
             if (result==ContentDialogResult.Primary)

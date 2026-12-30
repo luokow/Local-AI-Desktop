@@ -22,7 +22,7 @@ def selected(client, session="video-history"):
     return next(s for s in state["sessions"] if s["id"] == session)
 
 
-def prepare(root):
+def prepare(root, *, media=MEDIA_FIXTURE):
     sessions = root / "local-chat/data/video-sessions.json"
     data = run.get(sessions)
     history = next(s for s in data["sessions"] if s["id"] == "video-history")
@@ -30,7 +30,7 @@ def prepare(root):
     for key, prompt, seed in [("a", "小船靠左岸", 37), ("b", "小船停在桥边", 81)]:
         clip = root / key / "same.mp4"
         clip.parent.mkdir()
-        clip.write_bytes(MEDIA_FIXTURE.read_bytes())
+        clip.write_bytes(media.read_bytes())
         origin = dict(editor=dict(text=prompt), profileId="minimax-h3", mediaHashes={},
                       workflowSha256=sha(root / "runtime/workflows/minimax-h3-api.json"),
                       parentId="a" if key == "b" else None)
@@ -42,6 +42,29 @@ def prepare(root):
                    lastStatus="生成失败", lastError="故意失败", lastPrompt="失败的尝试",
                    lastOutputPath=versions[1]["outputPath"], seed=999, randomSeed=True)
     run.put(sessions, data)
+
+
+def select_in_short_editor(client):
+    client.resize(515, 645)
+    visible = lambda: client.req("rects")["bounds"]
+    wait_until(client, lambda: "VideoWatchClip" in visible() and "VideoPromptInput" in visible())
+    changes = []
+    for take in ("a", "b"):
+        client.expose_clip_action("VideoVersionPicker")
+        via_menu = "VideoVersionPicker" not in visible()
+        assert via_menu and client.req("flyout-surface")["height"] > 0
+        client.select("VideoVersionPicker", take)
+        wait_until(client, lambda: selected(client).get("selectedVersionId") == take)
+        wait_until(client, lambda: "VideoPreview" in visible() and "VideoWatchClip" in visible())
+        if via_menu:
+            wait_until(client, lambda: "VideoResultNameText" not in client.req("interactive-rects")["bounds"])
+        assert Path(selected(client)["lastOutputPath"]).parent.name == take
+        assert client.req("value", "VideoPromptInput")["value"] == "未发送的新想法"
+        changes.append(dict(version=take, menu=via_menu, draftKept=True))
+    client.resize(1100, 820)
+    wait_until(client, lambda: "VideoVersionPicker" in visible())
+    assert client.req("selected", "VideoVersionPicker")["id"] == "b"
+    return changes
 
 
 def verify(exe, out):
@@ -85,9 +108,7 @@ def verify(exe, out):
             wait_until(client, lambda: "VideoVersionPicker" in client.req("rects")["bounds"])
             client.click("VideoEditDraft")
             assert client.req("value", "VideoPromptInput")["value"] == "小船靠左岸"
-            if "RestoreVideoDraftButton" not in client.req("rects")["bounds"]:
-                client.click("ClipMenuButton")
-            client.click("RestoreVideoDraftButton")
+            client.click_clip_action("RestoreVideoDraftButton")
             wait_until(client, lambda: client.req("value", "VideoPromptInput")["value"] == "未发送的新想法")
             client.select("VideoVersionPicker", "b")
             wait_until(client, lambda: selected(client).get("selectedVersionId") == "b")
@@ -95,8 +116,10 @@ def verify(exe, out):
             assert client.req("value", "VideoPromptInput")["value"] == "未发送的新想法"
             assert len(selected(client)["versions"]) == 2
             assert all(sha(Path(v["outputPath"])) == sha(MEDIA_FIXTURE) for v in draft["versions"])
+            changes = select_in_short_editor(client)
             normal_close(client)
-            return dict(sameNames=True, draftRestored=True, seed=37, switchedTwice=True, reopened=True)
+            return dict(sameNames=True, draftRestored=True, seed=37, switchedTwice=True, reopened=True,
+                        shortEditor=changes)
         finally:
             client.stop()
             desk.CloseDesktop()

@@ -1,4 +1,4 @@
-"""Capture the three workspace pages after applying both light and dark presets.
+"""Capture all four workspace pages after applying both light and dark presets.
 
 The normal full probe establishes persistence and native picker behavior.  This
 focused run supplies paired, same-window frames for reviewing visual alignment
@@ -11,9 +11,11 @@ import shutil
 import tempfile
 import time
 import traceback
+from itertools import combinations
 from PIL import Image, ImageStat
 
 import landing_continuity
+from toggle_theme import PRESET_ACCENTS, _contrast
 
 import run
 from footer_actions import reveal_all_presets, reveal_preset
@@ -22,10 +24,7 @@ from footer_actions import reveal_all_presets, reveal_preset
 MEDIA_FIXTURE = run.HERE / "fixtures" / "media" / "neutral-preview.mp4"
 MEDIA_FIXTURE_SHA256 = "9D6A67D98DCADB0BBA29A4081B659194DDDB5EE25CF356CF5051C61EC5DE7DAD"
 MEDIA_FIXTURE_DIMENSIONS = "640 × 360"
-THEME_ACTION_COLORS = {
-    "lemon": (105, 67, 9),
-    "gilt": (244, 203, 117),
-}
+THEME_ACTION_COLORS = dict(PRESET_ACCENTS)
 
 
 def wait_for_bounds(client, required: tuple[str, ...], seconds: float = 5) -> dict:
@@ -70,7 +69,7 @@ def rail_selection(screenshot: Path, frame: dict, expected: str) -> dict:
 
     marked = []
     offsets = {}
-    for mode, (item, *_) in run.MODES.items():
+    for mode, (item, *_) in landing_continuity.WORKSPACES.items():
         box = bounds.get(item)
         if box is None:
             raise AssertionError(f"{screenshot.name}: missing mode item {item}")
@@ -95,14 +94,14 @@ def rail_selection(screenshot: Path, frame: dict, expected: str) -> dict:
     fills = {}
     with Image.open(screenshot) as raw:
         image = raw.convert("RGB")
-        for mode, (item, *_) in run.MODES.items():
+        for mode, (item, *_) in landing_continuity.WORKSPACES.items():
             x, y, w, h = (bounds[item][key] * frame["scale"] for key in "xywh")
             interior = (x+.15*w, y+.12*h, x+.85*w, y+.88*h)
             fills[mode] = ImageStat.Stat(image.crop(tuple(map(round, interior)))).median
     def contrast(a, b):
         return max(abs(i-j) for i, j in zip(a, b))
     others = [v for k, v in fills.items() if k != expected]
-    if min(contrast(fills[expected], v) for v in others) < 14 or contrast(*others) >= 14:
+    if min(contrast(fills[expected], v) for v in others) < 14 or any(contrast(a, b) >= 14 for a, b in combinations(others, 2)):
         raise AssertionError(f"{screenshot.name}: painted selection disagrees with {expected}: {fills}")
     return {"selected": expected, "indicator": indicator, "offsets": offsets, "fills": fills}
 
@@ -161,6 +160,21 @@ def prepare_history_with_media(root: Path) -> Path:
     history = next(session for session in sessions["sessions"] if session["id"] == "video-history")
     history.update(lastOutputPath=str(clip), lastStatus="生成完成 00:00:01 视频结果验收.mp4")
     run.put(sessions_path, sessions)
+    # A job ID alone intentionally opens the source viewer. A saved job
+    # receipt is required for the log (and its native wrap toggle) to exist.
+    path = data / "hanhua-sessions.json"
+    translations = run.get(path)
+    previous = next(row for row in translations["sessions"] if row["id"] == "hanhua-history")
+    folder = root / "translated-example"
+    folder.mkdir()
+    previous["sourcePath"] = str(folder)
+    run.put(path, translations)
+    run.put(data / "hanhua-jobs.json", {"schema_version": 1, "jobs": [{
+        "id": previous["jobId"], "kind": previous["kind"], "engine": previous["engine"],
+        "status": "interrupted", "phase": "translate", "source_path": str(folder),
+        "done": 1, "total": 2, "message": "测试任务已中断",
+        "started_utc": "2026-12-05T07:00:00Z", "updated_utc": "2026-12-05T07:01:00Z",
+    }]})
     return clip
 
 
@@ -171,12 +185,13 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
     # of landing IDs.
     landing_controls = {
         "chat": ("ChatComposerSurface", "SendButton", "MessageInput"),
+        "image": ("ImageComposerSurface", "ImageSubmit", "ImagePrompt"),
         "video": ("StudioHomeCard", "BeginVideoStudio", "StudioHomePrompt"),
         "hanhua": ("StudioHomeCard", "BeginHanhuaStudio", "HomeGameKind"),
     }
     pages: dict[str, dict] = {}
     frames = {}
-    for mode, (mode_item, *_) in run.MODES.items():
+    for mode, (mode_item, *_) in landing_continuity.WORKSPACES.items():
         client.click(mode_item)
         # The indicator takes 235 ms after layout begins, not after input
         # dispatch. Measure the resting state; motion has a separate probe.
@@ -213,16 +228,43 @@ def page_snapshot(client, out: Path, record: dict, theme_id: str) -> None:
         screenshot = out / f"theme-{theme_id}-{mode}.png"
         client.shot(screenshot)
         panel["railSelection"] = rail_selection(screenshot, frame, mode)
-        if theme_id in THEME_ACTION_COLORS and client.info(action_id)["enabled"]:
-            action_box = bounds[action_id]
-            x, y, w, h = (action_box[k] * frame["scale"] for k in ("x", "y", "w", "h"))
-            with Image.open(screenshot) as image:
-                action_pixels = image.convert("RGB").crop((round(x), round(y), round(x+w), round(y+h)))
-                expected = THEME_ACTION_COLORS[theme_id]
-                accent_pixels = sum(n for n, rgb in action_pixels.getcolors(action_pixels.width * action_pixels.height)
-                                    if max(abs(value - target) for value, target in zip(rgb, expected)) <= 3)
-                assert accent_pixels > action_pixels.width * action_pixels.height * .15, (
-                    f"{mode}: {theme_id} action lost its expected fill {expected}")
+        expected = THEME_ACTION_COLORS[theme_id]
+        initial = client.req("interaction-state", action_id)
+        panel["initialAction"] = initial
+        enabled_frame, enabled_file = frame, screenshot
+        if not initial["enabled"]:
+            if mode not in {"chat", "image", "video"}:
+                raise AssertionError(f"{mode}: no way to enable {action_id} on the landing page")
+            client.set_value(content_id, "检查主题")
+            enabled_frame = client.req("rects")
+            enabled_file = out / f"theme-{theme_id}-{mode}-ready.png"
+            client.shot(enabled_file)
+        ready = client.req("interaction-state", action_id)
+        panel["readyAction"] = ready
+        assert ready["enabled"] and ready["fill"] == expected, (theme_id, mode, ready, expected)
+        contrast = _contrast(ready["fill"], ready["ink"])
+        assert contrast >= 4.5, (theme_id, mode, ready, contrast)
+        panel["contrast"] = round(contrast, 2)
+        box = enabled_frame["bounds"][action_id]
+        x, y, w, h = (box[k] * enabled_frame["scale"] for k in ("x", "y", "w", "h"))
+        with Image.open(enabled_file) as image:
+            crop = image.convert("RGB").crop((round(x), round(y), round(x+w), round(y+h)))
+            color = bytes.fromhex(expected[1:])
+            pixels = sum(n for n, rgb in crop.getcolors(crop.width * crop.height)
+                         if max(abs(value - target) for value, target in zip(rgb, color)) <= 3)
+            panel["accentRatio"] = round(pixels / (crop.width * crop.height), 4)
+            assert panel["accentRatio"] > .15, (theme_id, mode, expected, panel["accentRatio"])
+        if theme_id in ("orbit", "cinema"):
+            states = panel["states"] = {}
+            for state in ("PointerOver", "Pressed", "Normal"):
+                actual = states[state] = client.req("interaction-state", action_id, state)
+                assert actual["fill"] == expected, (theme_id, mode, state, actual)
+                assert actual["parts"]["Inset"] == (1 if state == "Pressed" else 0)
+                assert (actual["parts"]["Wash"] > 0) == (state == "PointerOver")
+        if not initial["enabled"]:
+            client.set_value(content_id, "")
+            again = client.req("interaction-state", action_id)
+            assert not again["enabled"] and again["fill"] == expected and again["parts"]["Face"] < 1, again
 
     errors = []
     for mode, state_frame in frames.items():
@@ -395,6 +437,40 @@ def inspect_directory_selection(client, out: Path, record: dict, root: Path) -> 
     record["errors"].extend("hanhua: " + error for error in errors)
 
 
+def inspect_log_wrap(client, out: Path, record: dict) -> None:
+    """The log toggle uses a different native template from a settings switch."""
+    client.select("HanhuaSessionPicker", "hanhua-history")
+    key = "HanhuaLogWrap"
+    wait_for_bounds(client, (key,))
+    original = client.toggle_state(key)["isOn"]
+    if not original:
+        client.toggle(key)
+    samples = record["logWrap"] = {}
+    for palette in ("pine", "coast", "orbit"):
+        client.click("SettingsButton")
+        client.click("AppearanceSettingsSectionItem")
+        preset = "AppearancePreset" + palette.capitalize()
+        reveal_preset(client, preset)
+        client.click(preset)
+        client.click("CloseSettingsButton")
+        wait_for_bounds(client, (key,))
+        assert client.toggle_state(key)["isOn"], palette
+        active = client.req("interaction-state", key)
+        assert active["fill"] == THEME_ACTION_COLORS[palette], (palette, active)
+        contrast = _contrast(active["fill"], active["ink"])
+        assert contrast >= 4.5, (palette, contrast, active)
+        client.toggle(key)
+        off = client.req("interaction-state", key)
+        assert not client.toggle_state(key)["isOn"] and off["fill"] != active["fill"], off
+        client.toggle(key)
+        restored = client.req("interaction-state", key)
+        assert client.toggle_state(key)["isOn"] and restored["fill"] == active["fill"], restored
+        samples[palette] = {"on": active, "off": off, "restored": restored, "contrast": round(contrast, 2)}
+    if not original:
+        client.toggle(key)
+    assert client.toggle_state(key)["isOn"] == original
+
+
 def inspect(exe: Path, out: Path, record: dict, root: Path) -> None:
     desktop_name = "ThemeQA" + run.uuid.uuid4().hex[:8]
     desktop = run.svc.CreateDesktop(desktop_name, 0, run.con.MAXIMUM_ALLOWED, None)
@@ -425,6 +501,7 @@ def inspect(exe: Path, out: Path, record: dict, root: Path) -> None:
         client.click("CloseSettingsButton")
         inspect_video_result(client, out, record, clip)
         inspect_directory_selection(client, out, record, root)
+        inspect_log_wrap(client, out, record)
     finally:
         client.stop()
         run.close_desktop(desktop)

@@ -20,8 +20,8 @@ public sealed partial class MainPage
     {
         bool across = Across, right = _reading.NavigationDock == "right", bottom = _reading.NavigationDock == "bottom";
         bool mini = ActualWidth < 760;
-        bool symbols = across ? ActualWidth < (UiLanguage.IsEnglish ? 880 : 760) + 20 * Math.Max(0, _reading.UiFontSize - 14) : mini;
-        bool full = across && ActualWidth >= (UiLanguage.IsEnglish ? 1024 : 850) + 20 * Math.Max(0, _reading.UiFontSize - 14);
+        bool symbols = across ? ActualWidth < (UiLanguage.IsEnglish ? 1000 : 862) + 20 * Math.Max(0, _reading.UiFontSize - 14) : mini;
+        bool full = across && ActualWidth >= (UiLanguage.IsEnglish ? 1060 : 908) + 20 * Math.Max(0, _reading.UiFontSize - 14);
         var star = new GridLength(1, GridUnitType.Star);
         double side = mini ? 64 : ActualWidth >= 1120 ? 220 : UiLanguage.IsEnglish && _reading.UiFontSize >= 20 ? 204 : 188;
         var space = across ? PinnedDock ? 224 : 0 : side;
@@ -45,12 +45,12 @@ public sealed partial class MainPage
             RailLayout.RowDefinitions.Clear();
             if (across)
             {
-                for (int i = 0; i < 9; ++i)
+                for (int i = 0; i < 10; ++i)
                     RailLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = i is 3 or 5 ? star : GridLength.Auto });
             }
             else
             {
-                for (int i = 0; i < 7; ++i)
+                for (int i = 0; i < 9; ++i)
                     RailLayout.RowDefinitions.Add(new RowDefinition { Height = i == 4 ? star : GridLength.Auto });
             }
             void Place(FrameworkElement child, int column, int row)
@@ -63,18 +63,11 @@ public sealed partial class MainPage
             Place(CompactHistoryButton, 1, 4);
             Place(SearchDockButton, 2, 2);
             Place(RailModes, 4, 3);
-            // Across the top/bottom the New command belongs to the current
-            // document. The welcome page keeps it in the composer menu.
-            Grid parentForNew = across ? SessionNewSlot : RailLayout;
-            Grid old = across ? RailLayout : SessionNewSlot;
-            if (old.Children.Contains(NewSessionButton))
-            {
-                old.Children.Remove(NewSessionButton);
-                parentForNew.Children.Add(NewSessionButton);
-            }
-            Place(NewSessionButton, 0, 1);
-            Place(TasksDockButton, 7, 5);
-            Place(SettingsRailHost, 8, 6);
+            PlaceNewCommand();
+            NewSessionButton.VerticalAlignment = across ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+            Place(ReturnRunningButton, 6, 5);
+            Place(TasksDockButton, 8, 7);
+            Place(SettingsRailHost, 9, 8);
             Grid.SetRow(RailLandscape, across ? 0 : 4);
             if (RailHistory.Parent is Panel parent && parent != (across ? DockHistoryHost : RailLayout))
             {
@@ -92,7 +85,10 @@ public sealed partial class MainPage
         WorkspaceRail.Background = (Brush)Application.Current.Resources[across ? "TransparentBrush" : "RailBrush"];
         SideMaterial.Visibility = DockSubtitle.Visibility = across ? Visibility.Collapsed : Visibility.Visible;
         DockWordmark.Foreground = SettingsButton.Foreground = CompactHistoryButton.Foreground =
-            SearchDockButton.Foreground = TasksDockButton.Foreground = text;
+            SearchDockButton.Foreground = ReturnRunningButton.Foreground = TasksDockButton.Foreground = text;
+        var returnLabel = across ? ActualWidth >= (UiLanguage.IsEnglish ? 1160 : 1040) + 18 * Math.Max(0, _reading.UiFontSize - 14) : !mini;
+        ReturnRunningLabel.Visibility = returnLabel ? Visibility.Visible : Visibility.Collapsed;
+        ReturnRunningButton.Width = across && !returnLabel ? 36 : double.NaN;
         RailLayout.ColumnSpacing = across ? mini ? 2 : 7 : 0;
         var inset = mini ? 6 : ActualWidth >= 900 ? 32 : 16;
         RailLayout.Margin = across ? new Thickness(inset, bottom ? 6 : WorkspaceLayoutMetrics.CaptionHeight + 3, inset, bottom ? 14 : 4)
@@ -102,9 +98,6 @@ public sealed partial class MainPage
         BrandIconSurface.Width = BrandIconSurface.Height = across ? 32 : 38;
         RailWordmark.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
         RailGroupLabel.Visibility = !CompactRail && SelectedWorkspace is not null ? Visibility.Visible : Visibility.Collapsed;
-        var modelName = UiLanguage.Pick("选择和配置文本模型", "Choose and configure a text model");
-        AutomationProperties.SetName(ComposerModelButton, modelName);
-        ToolTipService.SetToolTip(ComposerModelButton, modelName);
         var clips = UiLanguage.Pick("本对话的临时摘录，退出后清空", "Temporary clips in this chat  Cleared on exit");
         AutomationProperties.SetName(OpenClipsButton, clips);
         ToolTipService.SetToolTip(OpenClipsButton, clips);
@@ -122,16 +115,18 @@ public sealed partial class MainPage
         CompactHistoryButton.Margin = across ? new Thickness(0) : new Thickness(0,10,0,0);
         CompactHistoryButton.VerticalAlignment = across ? VerticalAlignment.Center : VerticalAlignment.Top;
         SearchDockButton.Width = SettingsRailHost.Width = across ? 40 : double.NaN;
-        NewSessionButton.Width = across ? full ? UiLanguage.IsEnglish ? 160 : 112 : 38 : double.NaN;
-        NewSessionButton.Background = (Brush)Application.Current.Resources[across ? "RaisedBrush" : "RailCommandBrush"];
+        NewSessionButton.Width = across
+            ? full ? (UiLanguage.IsEnglish ? 160 : 112) + Math.Max(0, _reading.UiFontSize - 14) * (UiLanguage.IsEnglish ? 5 : 4) : 38
+            : double.NaN;
+        NewSessionButton.Background = (Brush)Application.Current.Resources[across ? "InputMaterial" : "RailCommandBrush"];
         NewSessionButton.Foreground = text;
-        NewSessionButton.BorderBrush = (Brush)Application.Current.Resources[across ? "BorderBrush" : "RailCommandEdgeBrush"];
+        NewSessionButton.BorderBrush = (Brush)Application.Current.Resources[across ? "ComposerEdgeBrush" : "RailCommandEdgeBrush"];
         TasksDockButton.Width = across ? full ? 84 : 38 : double.NaN;
         // Equalise the total width to either side so the dock does not move
         // as the active document or the status chip changes.
-        RailModes.Margin = across && ActualWidth >= 910
-            ? new Thickness(0, 0, 98, 0) : new Thickness(0, across ? 0 : 10, 0, 0);
-        ChatRailLabel.Visibility = VideoRailLabel.Visibility = HanhuaRailLabel.Visibility = symbols ? Visibility.Collapsed : Visibility.Visible;
+        RailModes.Margin = across && ActualWidth >= (UiLanguage.IsEnglish ? 1130 : 990)
+            ? new Thickness(0, 0, full ? 91 : 137, 0) : new Thickness(0, across ? 0 : 10, 0, 0);
+        ChatRailLabel.Visibility = VideoRailLabel.Visibility = HanhuaRailLabel.Visibility = ImageDockLabel.Visibility = symbols ? Visibility.Collapsed : Visibility.Visible;
         foreach (var row in ModeSelector.Items.OfType<ListViewItem>().Select(item => item.Content)
             .Append(SettingsButton.Content).OfType<Grid>())
         {
@@ -155,7 +150,35 @@ public sealed partial class MainPage
         return space;
     }
 
-    private void ComposerModel_Click(object sender, RoutedEventArgs e) => OpenSettings(SettingsSectionKind.Text);
+    private bool HasLandingDraft()
+    {
+        if (IsImageHome) return HasImageWork(_images!.Active);
+        if (SelectedWorkspace == VideoModeItem) return !string.IsNullOrWhiteSpace(VideoPanel?.HomePrompt);
+        if (SelectedWorkspace != ChatModeItem) return false;
+        if (!string.IsNullOrWhiteSpace(InputBox.Text) || _attachmentPaths.Count != 0) return true;
+        return _sessions.Sessions.Count > 0 && (_sessions.Active.DraftReference != null
+            || _sessions.Active.Manuscript is { HasWork: true } || _sessions.Active.TaskProgress is { IsEmpty: false });
+    }
+
+    private void PlaceNewCommand()
+    {
+        var slot = !Across ? RailLayout :
+            WorkspaceSessionBar.Visibility != Visibility.Visible && HasLandingDraft() ? DraftNewSlot : SessionNewSlot;
+        // A collapsed session bar may never have been loaded. Its child is
+        // still in Children even when Parent and the visual parent are null.
+        if (slot.Children.Contains(NewSessionButton)) return;
+        var old = SessionNewSlot.Children.Contains(NewSessionButton) ? SessionNewSlot :
+            DraftNewSlot.Children.Contains(NewSessionButton) ? DraftNewSlot : RailLayout;
+        old.Children.Remove(NewSessionButton);
+        Grid.SetRow(NewSessionButton, slot == RailLayout ? 1 : 0);
+        slot.Children.Add(NewSessionButton);
+    }
+
+    private void ComposerModel_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentApiArea is { } area && CurrentApiScope(area) != null) OpenWorkspaceApi(area);
+        else OpenSettings(SettingsSectionKind.ForWorkspace(SelectedWorkspace == VideoModeItem, SelectedWorkspace == HanhuaModeItem), showChatApi: ShowingChatApi);
+    }
 
     private void OrientModes()
     {

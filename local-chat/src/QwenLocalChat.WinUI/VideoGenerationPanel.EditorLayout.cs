@@ -1,4 +1,6 @@
 using Windows.Media.Playback;
+using Windows.Media.Editing;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Dispatching;
@@ -22,6 +24,19 @@ public sealed partial class VideoGenerationPanel
     private bool? _lastPlaying;
     private MediaPlayer? _observedPreview;
     private Windows.Foundation.TypedEventHandler<MediaPlayer, object>? _endedHandler;
+    private Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object>? _seekCompletedHandler;
+    private bool _previewAtStart;
+    private TimeSpan? _pausedPosition;
+
+    // A paused player may report a nonzero first timestamp even after seeking to
+    // zero. Use the same position as the pending or displayed frame until playback.
+    private TimeSpan PreviewPosition()
+    {
+        var playback = VideoPreview.MediaPlayer?.PlaybackSession;
+        if (playback is null) return TimeSpan.Zero;
+        if (playback.PlaybackState == MediaPlaybackState.Playing) return playback.Position;
+        return _pausedPosition ?? (_previewAtStart ? TimeSpan.Zero : playback.Position);
+    }
 
     private void InitializeEditorialVideoLayout()
     {
@@ -40,6 +55,7 @@ public sealed partial class VideoGenerationPanel
         {
             _previewTimelineTicker?.Stop();
             _observedPreview?.Pause();
+            _seekFrame?.Cancel();
         };
     }
 
@@ -47,12 +63,21 @@ public sealed partial class VideoGenerationPanel
     {
         if (VideoPreview.MediaPlayer is not { } player || _observedPreview == player) return;
         _observedPreview = player;
+        _pausedPosition = null;
+        _previewAtStart = true;
         _previewEnded = false;
         _lastPlaying = null;
         var version = _previewLoadVersion;
+        _seekCompletedHandler = (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (version == _previewLoadVersion && _observedPreview == player) _previewAtStart = false;
+        });
+        player.PlaybackSession.SeekCompleted += _seekCompletedHandler;
         _endedHandler = (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (version != _previewLoadVersion || _observedPreview != player) return;
+            ShowPausedShot(null);
+            _previewAtStart = false;
             _previewEnded = true;
             UpdatePreviewTimeline();
         });
@@ -63,24 +88,32 @@ public sealed partial class VideoGenerationPanel
 
     private void DetachPreviewPlayer()
     {
+        ShowPausedShot(null);
         if (_observedPreview is { } player)
         {
             if (_endedHandler is not null) player.MediaEnded -= _endedHandler;
+            if (_seekCompletedHandler is not null) player.PlaybackSession.SeekCompleted -= _seekCompletedHandler;
             player.Pause();
         }
         _observedPreview = null;
         _endedHandler = null;
+        _seekCompletedHandler = null;
+        _previewAtStart = false;
         _previewEnded = false;
     }
 
     private void SetPlaying(bool playing)
     {
+        if (playing) _previewAtStart = false;
+        if (playing && (_pausedPosition != null || _pausedShot != null || _seekFrame != null || ShotPauseFrame.Source != null))
+            ShowPausedShot(null);
         if (playing == _lastPlaying) return;
         _lastPlaying = playing;
         VideoPlayPauseIcon.Glyph = playing ? "\uE769" : "\uE768";
         var label = playing ? L("暂停", "Pause") : _previewEnded ? L("重播", "Replay") : L("播放", "Play");
         AutomationProperties.SetName(VideoPlayPauseButton, label);
         ToolTipService.SetToolTip(VideoPlayPauseButton, label);
+        if (!playing) RefreshPausedContinuation();
     }
 
     private void VideoPreview_Tapped(object sender, TappedRoutedEventArgs e)
@@ -103,7 +136,7 @@ public sealed partial class VideoGenerationPanel
             return;
         }
         var duration = session.NaturalDuration.TotalSeconds;
-        if (VideoPreviewInteraction.ShouldRestart(_previewEnded, session.Position.TotalSeconds, duration > 0 ? duration : _clipSeconds))
+        if (VideoPreviewInteraction.ShouldRestart(_previewEnded, PreviewPosition().TotalSeconds, duration > 0 ? duration : _clipSeconds))
             session.Position = TimeSpan.Zero;
         _previewEnded = false;
         player.Play();
@@ -152,6 +185,7 @@ public sealed partial class VideoGenerationPanel
         AutomationProperties.SetName(VideoPreviewTimeline, visible ? L("成片播放进度", "Clip position") : L("预演计划时长", "Planned duration"));
         if (visible) UpdatePreviewTimeline();
         VideoPreviewTimelineSurface.Visibility = showTimeline ? Visibility.Visible : Visibility.Collapsed;
+        RefreshShotStrip();
         if (visible && IsLoaded) _previewTimelineTicker?.Start();
         else _previewTimelineTicker?.Stop();
         if (!showTimeline)
@@ -189,7 +223,7 @@ public sealed partial class VideoGenerationPanel
 
         AttachPreviewPlayer();
         var duration = session.NaturalDuration.TotalSeconds > 0 ? session.NaturalDuration.TotalSeconds : _clipSeconds;
-        var position = _previewEnded ? duration : Math.Clamp(session.Position.TotalSeconds, 0, duration);
+        var position = _previewEnded ? duration : Math.Clamp(PreviewPosition().TotalSeconds, 0, duration);
         SetPlaying(!_previewEnded && session.PlaybackState == MediaPlaybackState.Playing);
         _updatingPreviewTimeline = true;
         try
@@ -212,17 +246,112 @@ public sealed partial class VideoGenerationPanel
             VideoPreviewTimelineText.Text = $"{FormatPreviewTime(e.NewValue)} / {FormatPreviewTime(VideoPreviewTimeline.Maximum)}";
             return;
         }
+        SeekPreview(session, e.NewValue, playing: session.PlaybackState == MediaPlaybackState.Playing);
+        VideoPreviewTimelineText.Text = $"{FormatPreviewTime(e.NewValue)} / {FormatPreviewTime(VideoPreviewTimeline.Maximum)}";
+    }
+
+    // The native playhead can move before its paused surface repaints. Coalesce
+    // slider changes and present only the frame for the final, still-current seek.
+    private CancellationTokenSource? _seekFrame;
+    private readonly SemaphoreSlim _seekFrameGate = new(1, 1);
+
+    private void SeekPreview(MediaPlaybackSession session, double seconds, bool playing = false, int? shot = null)
+    {
+        ShowPausedShot(shot);
+        _previewAtStart = false;
         _previewEnded = false;
         _lastPlaying = null;
-        session.Position = TimeSpan.FromSeconds(Math.Max(0, e.NewValue));
-        VideoPreviewTimelineText.Text = $"{FormatPreviewTime(e.NewValue)} / {FormatPreviewTime(VideoPreviewTimeline.Maximum)}";
+        // Keep the requested time, since a read-back can still reflect the prior frame.
+        var position = session.Position = VideoClipProcessor.FrameTime(Math.Max(0, seconds));
+        if (playing || _detaching || _sessions.Sessions.Count == 0 || _sessionStore is null
+            || ActiveSession.SelectedVersion is not { } clip || _previewOutputPath != clip.OutputPath)
+            return;
+
+        _pausedPosition = position;
+        if (shot is not null) return; // The strip supplies its own decoded first frame.
+        var request = _seekFrame = new CancellationTokenSource();
+        _ = PresentSeekFrameAsync(ActiveSession, clip, position, _previewLoadVersion, request);
+    }
+
+    private async Task PresentSeekFrameAsync(VideoSession owner, VideoClipVersion clip, TimeSpan position,
+        long loadVersion, CancellationTokenSource request)
+    {
+        var token = request.Token;
+        bool Current() => ReferenceEquals(_seekFrame, request) && !token.IsCancellationRequested
+            && !_detaching && IsLoaded && loadVersion == _previewLoadVersion
+            && _previewOutputPath == clip.OutputPath && StillSelected(owner, clip)
+            && VideoPreview.MediaPlayer?.PlaybackSession.PlaybackState != MediaPlaybackState.Playing;
+        try
+        {
+            await Task.Delay(55, token);
+            await _seekFrameGate.WaitAsync(token);
+            try
+            {
+                if (!Current() || _sessionStore is null) return;
+                var root = CurrentProfileOrNull()?.Service.ComfyUiRoot;
+                BitmapImage image;
+                if (!string.IsNullOrWhiteSpace(root) && File.Exists(Path.Combine(root, ".venv", "Scripts", "python.exe")))
+                {
+                    var folder = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!, "video-clips");
+                    Directory.CreateDirectory(folder);
+                    var file = Path.Combine(folder, $"seek-{Guid.NewGuid():N}.png");
+                    try
+                    {
+                        await new VideoClipProcessor(root).FrameAsync(clip, file, position, token);
+                        if (!Current()) return;
+                        image = await VideoClipEditDialog.ReadImageAsync(file);
+                    }
+                    finally
+                    {
+                        try { File.Delete(file); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                        { System.Diagnostics.Trace.WriteLine(error); }
+                    }
+                }
+                else
+                {
+                    // Existing movies can be played on a machine with no generation runtime.
+                    var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(clip.OutputPath).AsTask(token);
+                    var media = new MediaComposition();
+                    media.Clips.Add(await MediaClip.CreateFromFileAsync(file).AsTask(token));
+                    using var stream = await media.GetThumbnailAsync(position, 0, 0,
+                        VideoFramePrecision.NearestFrame).AsTask(token);
+                    if (!Current()) return;
+                    image = new BitmapImage();
+                    await image.SetSourceAsync(stream);
+                }
+                if (!Current()) return;
+                ShotPauseFrame.Source = image;
+                ShotPauseFrame.Visibility = Visibility.Visible;
+            }
+            finally { _seekFrameGate.Release(); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // The native seek already succeeded. An unavailable decoder must not block playback.
+            System.Diagnostics.Trace.WriteLine(error);
+        }
+        finally
+        {
+            if (ReferenceEquals(_seekFrame, request))
+            {
+                _seekFrame = null;
+                if (ShotPauseFrame.Source is null)
+                {
+                    _pausedPosition = null;
+                    _lastPlaying = null;
+                }
+            }
+            request.Dispose();
+        }
     }
 
     private void UpdatePreviewMetric(int? plannedSeconds = null)
     {
         var seconds = plannedSeconds ?? CurrentDurationSeconds();
-        // Duration remains readable in the timeline. Repeating it in the canvas
-        // and inspector heading made the quiet state look like a status warning.
+        // The canvas heading is the direct control for the next draft. Keep a
+        // finished take's measured size separate so it can never edit the draft.
         var metric = _mediaWidth > 0 && _mediaHeight > 0
             ? $"{_mediaWidth} × {_mediaHeight}"
             : RelocateVideoOutputButton?.Visibility == Visibility.Visible
@@ -230,10 +359,23 @@ public sealed partial class VideoGenerationPanel
             : seconds > 0
                 ? UiLanguage.Pick("待生成", "Planned")
                 : UiLanguage.Pick("等待成片", "Awaiting video");
-        VideoPreviewMetricText.Text = _mediaWidth == 0 && StudioControls && VideoJobWidthBox?.Value is > 0
-            ? $"{VideoJobWidthBox.Value:0} × {VideoJobHeightBox.Value:0}" : metric;
+        var width = VideoJobWidthBox?.Value ?? 0;
+        var height = VideoJobHeightBox?.Value ?? 0;
+        var nextDraft = !HasClip && _mediaWidth == 0 && StudioControls && width > 0 && height > 0;
+        VideoPreviewMetricText.Text = nextDraft
+            ? DraftFrameLabel((int)Math.Round(width), (int)Math.Round(height))
+            : metric;
         if (_clipSeconds > 0)
             VideoPreviewMetricText.Text = L($"本版 {_clipSeconds:0.##} 秒  {metric}", $"Clip {_clipSeconds:0.##} s  {metric}");
+        VideoPreviewDurationText.Text = nextDraft ? L($"{seconds:0} 秒", $"{seconds:0} s") : "";
+        VideoPreviewDurationText.Visibility = nextDraft ? Visibility.Visible : Visibility.Collapsed;
+        VideoPreviewMetricButton.IsHitTestVisible = VideoPreviewMetricButton.IsTabStop = nextDraft;
+        if (!nextDraft) VideoDraftQuickSettingsFlyout.Hide();
+        var action = nextDraft
+            ? L("调整下一版画幅和时长", "Adjust next draft aspect and duration")
+            : L("当前成片尺寸和时长", "Current clip dimensions and duration");
+        AutomationProperties.SetName(VideoPreviewMetricButton, action);
+        ToolTipService.SetToolTip(VideoPreviewMetricButton, action);
         UpdateStudioPreviewPresentation();
     }
 

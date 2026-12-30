@@ -17,15 +17,25 @@ public sealed class MessageCopyButton : Button
     private string _automationLabel = UiLanguage.Pick("复制", "Copy");
     private int _revision;
     private static long _latestRequest;
+    private bool _attached;
 
     public MessageCopyButton()
     {
         Style = (Style)Application.Current.Resources["QuietToolbarButtonStyle"];
         HorizontalAlignment = HorizontalAlignment.Left;
         UseSystemFocusVisuals = true;
+        Reset();
+    }
+
+    protected override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        // XAML activation can fail in the native add_Click call during construction.
+        // Wait until the peer is ready and subscribe only once across theme changes.
+        if (_attached) return;
         Click += CopyClicked;
         Unloaded += (_, _) => Reset();
-        Reset();
+        _attached = true;
     }
 
     public string CopyText

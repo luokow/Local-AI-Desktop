@@ -42,7 +42,7 @@ class WindowLayoutSectionTests(unittest.TestCase):
                 self.resizes.append((width, height, allow_offscreen))
 
             def click(self, selector):
-                for name, (mode_selector, *_) in window_layout.run.MODES.items():
+                for name, (mode_selector, *_) in window_layout.run.HEIGHT_BARS.items():
                     if selector == mode_selector:
                         self.page = name
 
@@ -53,7 +53,7 @@ class WindowLayoutSectionTests(unittest.TestCase):
                 if action == "header-baselines":
                     size = 22 if self.large else 14
                     rail = {name: {"baseline": 10, "typography": {"family": "Segoe UI", "size": size}}
-                            for name in ("chat", "video", "hanhua")}
+                            for name in ("chat", "video", "hanhua", "image")}
                     return {"rail": rail, "action": None, "selector": None}
                 if action != "rects":
                     raise AssertionError(f"unexpected client request: {action} {args}")
@@ -69,11 +69,17 @@ class WindowLayoutSectionTests(unittest.TestCase):
                 bounds = {"WorkspaceLayoutHost": box(0, 0, host, 700),
                           "ChapterArtwork": box(host/2-150, 20, 300, 151),
                           "ChapterTitle": box(host/2-40, 180, 80, 30)}
-                if self.page == "chat":
-                    bounds["ChatEmptyState"] = box(left, 0, card, 230)
-                bounds["ChatComposerSurface" if self.page == "chat" else "StudioHomeCard"] = box(left, 280, card, 120)
+                # Video and localization host the shared introduction in a full-width wrapper.
+                top = 36 if self.page == getattr(self, "empty_band", None) else 0
+                stage = {"chat": "ChatEmptyState", "image": "ImageIntroduction"}.get(self.page, "StudioWelcome")
+                bounds[stage] = (box(0, top, host, 240 - top) if stage == "StudioWelcome"
+                                 else box(left, top + 12, card, 218 - top))
+                bounds[{"chat":"ChatComposerSurface", "image":"ImageComposerSurface"}.get(self.page,"StudioHomeCard")] = box(left, 280, card, 120)
+                if self.page in ("chat", "image"):
+                    bounds["MessageInput" if self.page == "chat" else "ImagePrompt"] = box(left+12, 284, card-24, 26)
                 tools = {"chat": ["ExpandChatInputButton", "MoreActionsButton", "ChatInputInfoButton", "SendButton"],
                          "video": ["ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"],
+                         "image": ["ImageBack", "ImageParameters", "ExpandImagePrompt", "ImageHomeMore", "ImageSubmit"],
                          "hanhua": ["HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"]}
                 for i, key in enumerate(tools[self.page]):
                     bounds[key] = box(left + 10 + 70*i, 310, 60, 40)
@@ -165,6 +171,13 @@ class WindowLayoutSectionTests(unittest.TestCase):
         self.assertEqual("maximized-chat.png", events["shot"])
         self.assertEqual(0, events["closes"])
         self.assertEqual(1, len(client.starts))
+
+    def test_empty_command_row_does_not_steal_the_top_of_any_landing_page(self):
+        for page in ("chat", "video", "hanhua", "image"):
+            with self.subTest(page=page), tempfile.TemporaryDirectory() as temporary, self.isolated_window_chain() as (_, client, _desktop):
+                client.empty_band = page
+                with self.assertRaisesRegex(SystemExit, page + " .*upper canvas"):
+                    window_layout.measure(Path("candidate.exe"), Path(temporary), "responsive")
 
     def test_missing_action_on_a_neighbor_page_fails_even_when_chat_is_valid(self):
         with tempfile.TemporaryDirectory() as temporary, self.isolated_window_chain() as (_, client, _desktop):

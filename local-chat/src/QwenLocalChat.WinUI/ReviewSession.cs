@@ -166,6 +166,7 @@ internal sealed class ReviewSession : IDisposable
                 CloseButtonText = confirm ? UiLanguage.Pick("取消", "Cancel") : UiLanguage.Pick("关闭", "Close"),
                 DefaultButton = ContentDialogButton.Close
             };
+            if (!confirm) DialogAppearance.AllowPreviewDismiss(dialog);
             answer = await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         Send(new { op = "answer", value = answer });

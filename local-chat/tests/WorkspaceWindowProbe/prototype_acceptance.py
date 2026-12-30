@@ -11,12 +11,14 @@ from pathlib import Path
 
 from PIL import Image
 import run
-import chat_continuity as chat
 import operations
 import design_parity as design
 import landing_continuity as landing
-import navigation_motion as motion
 from footer_actions import wait_until
+
+# Each window keeps its original action order. Full runs share the pine
+# window across the two sections, and always compare both video preferences.
+SECTIONS = ("video", "hanhua", "history", "home", "settings", "large", "chat", "model")
 
 
 def value(client: run.Client, automation_id: str) -> str:
@@ -71,6 +73,59 @@ def video_case(client: run.Client, out: Path, record: dict) -> None:
     expect("ConfirmVideoTemplateButton" not in client.req("rects")["bounds"], "template button did not close the picker")
     record["steps"].append({"control": "StudioInsertTemplate", "openedAndClosed": True})
 
+    def adjust_visible_draft(stage: str, aspect: str, seconds: str) -> None:
+        bounds = client.req("rects")["bounds"]
+        required = ("VideoDraftLandscape", "VideoDraftSquare", "VideoDraftPortrait",
+                    "VideoDraftDuration5", "VideoDraftDuration10", "VideoDraftDuration15")
+        old_row = ("VideoStudioLandscape", "VideoStudioSquare", "VideoStudioPortrait",
+                   "VideoStudioDuration5", "VideoStudioDuration10", "VideoStudioDuration15")
+        expect("VideoPreviewMetricButton" in bounds,
+               f"{stage}: draft dimensions and duration cannot open direct controls")
+        expect(not any(control in bounds for control in old_row),
+               f"{stage}: duplicated the text-draft quick-settings row")
+        metric, displayed_duration = value(client, "VideoPreviewMetric"), value(client, "VideoPreviewDuration")
+        expect("×" in metric and displayed_duration.strip(),
+               f"{stage}: the directly clickable header does not expose the current draft dimensions and duration")
+        client.click("VideoPreviewMetricButton")
+        bounds = client.req("interactive-rects")["bounds"]
+        expect(all(control in bounds for control in required),
+               f"{stage}: dimensions and duration did not open direct controls")
+        client.click(aspect)
+        client.click(seconds)
+        client.req("close-flyout", "VideoPreviewMetricButton")
+        frame = client.req("rects")["bounds"].get("VideoCompositionFrame")
+        expect(frame is not None and frame["h"] > frame["w"],
+               f"{stage}: portrait choice did not update the visible composition frame")
+        client.click("VideoJobParametersExpander")
+        width, height = value(client, "VideoJobWidthSetting"), value(client, "VideoJobHeightSetting")
+        duration = value(client, "VideoJobDurationSetting")
+        client.click("CloseVideoJobParametersButton")
+        timeline = value(client, "VideoPreviewTimelineText")
+        displayed_duration = value(client, "VideoPreviewDuration")
+        expect(float(width) < float(height) and float(duration) == 5
+               and "5" in displayed_duration and timeline.endswith("0:05"),
+               f"{stage}: direct controls did not update the draft parameters and planned timeline")
+        record["steps"].append({"stage": stage, "aspect": aspect, "width": width,
+                                "height": height, "duration": duration, "timeline": timeline,
+                                "displayedDuration": displayed_duration, "compositionFrame": frame})
+
+    client.click("VideoStudioImageMode")
+    expect(selected(client, "VideoConditioningMode") == "FirstFrame",
+           "image mode did not select the first-frame draft")
+    adjust_visible_draft("image-draft", "VideoDraftPortrait", "VideoDraftDuration5")
+    if "VideoConditioningMode" in client.req("rects")["bounds"]:
+        client.select("VideoConditioningMode", "Text")
+    else:
+        client.click("VideoStudioTextMode")
+    client.click("VideoStudioLandscape")
+    client.click("VideoStudioDuration10")
+    client.click("StudioInsertTemplate")
+    client.click("ConfirmVideoTemplateButton")
+    expect("ClearAppliedTemplateButton" in client.req("rects")["bounds"],
+           "template was not applied to the current draft")
+    adjust_visible_draft("template-draft", "VideoDraftPortrait", "VideoDraftDuration5")
+    client.click("ClearAppliedTemplateButton")
+
     client.click("VideoStudioLandscape")
     client.click("VideoJobParametersExpander")
     width, height = value(client, "VideoJobWidthSetting"), value(client, "VideoJobHeightSetting")
@@ -79,6 +134,11 @@ def video_case(client: run.Client, out: Path, record: dict) -> None:
     client.click("CloseVideoJobParametersButton")
     for control, expected in (("VideoStudioDuration5", "5"), ("VideoStudioDuration15", "15")):
         client.click(control)
+        bounds = client.req("rects")["bounds"]
+        expect(control in bounds and "VideoDurationSummaryText" not in bounds,
+               f"{control}: redundant duration beside generation settings")
+        expect("VideoPreviewMetric" in bounds and "VideoPresetText" not in bounds,
+               f"{control}: repeated preview dimensions")
         client.click("VideoJobParametersExpander")
         duration = value(client, "VideoJobDurationSetting")
         client.click("CloseVideoJobParametersButton")
@@ -98,6 +158,19 @@ def video_case(client: run.Client, out: Path, record: dict) -> None:
     record["steps"].append({"timeline": "range-value-to-midpoint", "label": label})
     expect("0:07" in label or "7.5" in label, "timeline did not report the midpoint")
     shot(client, out, record, "video-controls-and-timeline")
+
+
+def check_action_routes(c, page, frame, errors):
+    bounds = frame["bounds"]
+    menu = {}
+    for anchor in ("MoreActionsButton", "StudioHomeMore", "HanhuaComposerMoreButton", "HanhuaMoreButton"):
+        if anchor not in bounds:
+            continue
+        c.click(anchor)
+        menu.update(c.req("interactive-rects")["bounds"])
+        c.window_key(27)
+        time.sleep(.22)
+    errors.extend(design.action_route_errors(page, bounds, menu))
 
 
 def hanhua_case(client: run.Client, out: Path, record: dict) -> None:
@@ -181,26 +254,116 @@ def wait_visible(client, control):
     raise AssertionError(f'{control} absent after action')
 
 
+def interrupt_new_chat(client, out, home):
+    """Leaving a transition midway must restore the editor and its adjacent actions."""
+    origin = client.req("rects")["bounds"]["ChatComposerSurface"]
+    client.req("click", "NewSessionButton")
+    # Exclude time waiting for the command to reach the UI thread. Confirm
+    # the actual card is between its two endpoints just before leaving.
+    start = time.perf_counter()
+    time.sleep(.065)
+    # The layout can already have its resting coordinates before composition
+    # presents the first moving frame. Leave at the first actual intermediate
+    # position, within the original 340 ms deadline. A static card still fails.
+    samples = []
+    while True:
+        middle = client.req("rects")["bounds"]["ChatComposerSurface"]
+        elapsed = round((time.perf_counter() - start) * 1000)
+        samples.append([elapsed, middle["y"]])
+        if elapsed >= 340 or home["y"] + 4 < middle["y"] < origin["y"] - 4:
+            break
+    client.req("click", "HanhuaModeItem")
+    expect("BeginHanhuaStudio" in client.req("rects")["bounds"], "interruption did not leave chat")
+    time.sleep(.1)
+    client.req("click", "ChatModeItem")
+    time.sleep(.55)
+    frame = client.req("rects")
+    client.shot(out / "chat-interrupted.png")
+    run.put(out / "chat-interrupted.json", frame)
+    card = frame["bounds"]["ChatComposerSurface"]
+    result = dict(leaveMs=elapsed, origin=origin, home=home, middle=middle, returned=card, samples=samples)
+    errors = landing.check_pointer_targets(client, frame,
+        ["MessageInput", "SendButton", "StarterModule_organize", "BrowseRecentChats"], "returned", result)
+    expect(elapsed < 340 and home["y"] + 4 < middle["y"] < origin["y"] - 4, f"missed interruption: {result}")
+    expect(not errors and all(abs(card[key] - home[key]) <= 2 for key in ("x","y","w","h")),
+           f"interrupted return left a displaced or covered control: {errors}, {result}")
+    return result
+
+
 def verify_send(exe, out):
+    import chat_continuity as chat
+    import model_start_feedback as feedback
+    import navigation_motion as motion
     # The request is received only by the existing isolated loopback fixture.
     def configure(directory):
         run.put(directory / "local-chat/data/reading-layout.json",
-                dict(BodyFontSize=14, LineSpacingPercent=100, NavigationDock="top"))
+                dict(BodyFontSize=14, LineSpacingPercent=100, NavigationDock="top", InterfaceMotion=True))
         return [chat.session("A", []), chat.named("B", "上一条", "旧问题", "已有回复")]
     with chat.fixture(exe, configure) as (client, root, doc, req):
         client.resize(1080,760,allow_offscreen=True)
+        # Unlike the all-history layout exercise, only one workspace has recents.
+        homes, references = {}, {}
+        for page in ("Video", "Hanhua", "Chat"):
+            client.click(page + "ModeItem")
+            controls = client.req("rects")["bounds"]
+            target = {"Video":"BeginVideoStudio", "Hanhua":"BeginHanhuaStudio", "Chat":"MessageInput"}[page]
+            expect(target in controls, "tab did not switch to " + page)
+            homes[page] = controls["ChatComposerSurface" if page == "Chat" else "StudioHomeCard"]
+            references[page] = motion.native_frame(client.hwnd)
+        expect(max(b["y"] for b in homes.values()) - min(b["y"] for b in homes.values()) <= 2,
+               f"mixed history shifted landing cards: {homes}")
+        def cycle():
+            for page in ("Video","Hanhua","Video","Chat","Hanhua","Chat"):
+                client.req("click", page + "ModeItem")
+                time.sleep(.083)
+        try:
+            cycle_frames = motion.capture_home_action(client, out, "cycle", cycle, references)
+        except AssertionError as error:
+            # Same sampling rule as video. Repeat only a complete, stable
+            # sequence whose native capture stalled. Do not retry a UI failure.
+            if not str(error).startswith("interrupted tab sampling:"):
+                raise
+            first = out / "first-cycle"
+            first.mkdir()
+            for image in out.glob("cycle-*.png"):
+                image.replace(first / image.name)
+            (first / "sampling.txt").write_text(str(error), encoding="utf-8")
+            cycle_frames = motion.capture_home_action(client, out, "cycle", cycle, references)
+            cycle_frames["firstCapture"] = str(error)
         client.set_value("MessageInput","雨后\r\n写一个开头")
         time.sleep(.45)
         before=client.req("rects")
         expect("ChatEmptyState" in before["bounds"] and "SessionPicker" not in before["bounds"], "typing opened chat")
         client.shot(out/"chat-draft.png")
-        client.click("SendButton")
+        marker = root / "delay-model-health"
+        marker.touch()
+        try:
+            move = motion.capture_home_action(client, out, "chat", lambda: client.req("click", "SendButton"))
+            waiting = feedback.wait_starting(client, "聊天")
+            bounds = client.req("rects")["bounds"]
+            expect(not design.session_header_errors("chat", bounds, expect_notice=True), "first-turn feedback detached")
+            expect(not req.exists() and client.info("ChatWorkspaceStatus")["text"] == "正在准备回复…",
+                   "chat was idle or already sent before model availability")
+            client.shot(out / "chat-starting.png")
+            client.select("SessionPicker", "B")
+        finally:
+            marker.unlink(missing_ok=True)
         posted=chat.request(req)[-1]["content"]
+        expect(client.info("ComposerModelButton")["itemStatus"] in ("聊天模型已启动", "聊天模型已复用"),
+               "stale model state after a session switch")
+        client.select("SessionPicker","A")
         expect("写一个开头" in posted and "雨后" in posted, "no multiline send")
         wait_visible(client,"SessionPicker")
         client.shot(out/"chat-submitted.png")
         (root/"reply-to-chat").touch()
-        chat.committed(doc,lambda s:len(s["history"])>=2)
+        chat.committed(doc,lambda s:len(s["history"])==2)
+        completed=client.req("rects")
+        issues=design.session_header_errors("chat", completed["bounds"], expect_notice=True)
+        expect(not issues, f"completion feedback: {issues}")
+        completed["notice"] = client.info("ChatWorkspaceStatus")["text"]
+        client.shot(out/"chat-completed.png")
+        run.put(out/"chat-completed.json", completed)
+        expect(completed["notice"].startswith("本轮完成"), f"stale completion: {completed['notice']}")
         client.select("SessionPicker","B")
         wait_visible(client,"ClipReplyButton")
         custom=client.req("transcript-type")
@@ -208,7 +371,9 @@ def verify_send(exe, out):
         for p in custom["paragraphs"]:
             expect(not design.type_errors(p["size"],p["line"],role=p["role"],custom=(14,24)),
                    f"custom typography overwritten {p}")
-        return dict(typingStayedHome=True,receivedByLoopback=True,committed=True,custom=custom)
+        return dict(typingStayedHome=True,receivedByLoopback=True,committed=True,custom=custom,
+                    homes=homes,cycle=cycle_frames,entry=move,waiting=waiting,changedWhileWaiting=True,
+                    completion=completed["notice"], interrupted=interrupt_new_chat(client, out, homes["Chat"]))
 
 
 def sample_game(root):
@@ -223,7 +388,7 @@ def sample_game(root):
     return folder
 
 
-def inspect(theme):
+def inspect(theme, section=None):
     folder=out/'probe'
     folder.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as d:
@@ -254,10 +419,15 @@ def inspect(theme):
         def cap(page):
             frame=c.req('rects')
             frames[page] = frame
+            bounds = frame["bounds"]
+            if "WorkspaceSessionBar" in bounds:
+                which = "video" if "VideoPromptInput" in bounds else "chat" if "MessageInput" in bounds else "hanhua"
+                errors.extend(design.session_header_errors(which, bounds))
             pic=out/(theme+'-'+page+'.png')
             c.shot(pic)
             run.put(pic.with_suffix('.json'),frame)
             stats['states'][page]=[Image.open(pic).size,frame['width'],frame['height'],c.dpi]
+            report['observed'].append(theme + '.' + page)
             print(theme,page,stats['states'][page],flush=True)
         try:
             t.start()
@@ -277,6 +447,14 @@ def inspect(theme):
                 c.resize(536,740,allow_offscreen=True)
                 cap('video-compact')
                 errors.extend(design.compact_work_errors(frames['video-compact'], 'video'))
+                c.set_value('VideoPromptInput', '雨后河面上一艘木船缓慢经过，远景，安静环境声。')
+                wait_visible(c, 'VideoShotPreviewButton')
+                c.resize(600,640,allow_offscreen=True)
+                short = c.req('rects')
+                run.put(out/'large-video-short.json', short)
+                errors.extend(design.short_composer_errors(short, 'video'))
+                expect('雨后河面上一艘木船缓慢经过' not in value(c, 'VideoShotSummary'),
+                       'inline shot plan repeats the visible prompt')
                 c.resize(1080,760,allow_offscreen=True)
                 c.click('HanhuaModeItem')
                 c.click('BeginHanhuaStudio')
@@ -288,25 +466,39 @@ def inspect(theme):
                 cap('hanhua-compact')
                 expect('SourceSampleRow0' in frames['hanhua-compact']['bounds'], 'missing first row in compact preview')
                 errors.extend(design.compact_work_errors(frames['hanhua-compact'], 'hanhua'))
+                c.resize(600,640,allow_offscreen=True)
+                short = c.req('rects')
+                run.put(out/'large-hanhua-short.json', short)
+                errors.extend(design.short_composer_errors(short, 'hanhua'))
+                c.resize(390,450,allow_offscreen=True)
+                tiny = c.req('rects')
+                errors.extend(design.short_composer_errors(tiny, 'hanhua'))
+                expect('HanhuaMoreButton' not in tiny['bounds'], 'clipped second menu on a short window')
+                expect({'HanhuaKind', 'HanhuaEngine'} <= tiny['bounds'].keys(), 'missing direct task options')
+                c.click('HanhuaComposerMoreButton')
+                for key in ('HanhuaMoreGlossaryItem', 'HanhuaMoreInfoItem'):
+                    expect(c.info(key)['enabled'], f'{key} missing from merged menu')
+                c.window_key(27)
             elif theme=='folio':
                 for name in ('Chat','Video','Hanhua'):
                     c.click(name+'ModeItem');time.sleep(.25);cap(name.lower())
                     errors.extend(landing.check_pointer_targets(c, frames[name.lower()], landing.HOME_CONTROLS[name.lower()],
                                                         name.lower(), stats))
+                    check_action_routes(c, name.lower(), frames[name.lower()], errors)
                 for name, frame in frames.items():
                     errors.extend(design.home_errors(frame, name))
                 errors.extend(design.compare_homes(frames))
                 expect(c.focus('HomeImageKind')['id']=='HomeImageKind', 'cannot focus image type')
                 c.window_key(run.con.VK_SPACE)
-                wait_until(c, lambda: '漫画' in value(c, 'SourceHint'))
+                wait_until(c, lambda: '图片' in value(c, 'SourceHint'))
                 c.click('VideoModeItem')
                 c.click('HanhuaModeItem')
-                expect('漫画' in value(c, 'SourceHint'), 'image kind changed on returning to home')
-                expect(c.focus('HomeFolderPicker')['id']=='HomeFolderPicker', 'folder hint cannot receive focus')
+                expect('图片' in value(c, 'SourceHint'), 'image kind changed on returning to home')
+                expect(c.focus('BeginHanhuaStudio')['id']=='BeginHanhuaStudio', 'folder action cannot receive focus')
                 c.window_key(run.con.VK_SPACE)
                 expect(run.drive_native_folder_picker(c)=='cancelled','image folder not cancelled')
                 time.sleep(.3)
-                expect('漫画' in value(c, 'SourceHint'), 'image kind changed on cancel')
+                expect('图片' in value(c, 'SourceHint'), 'image kind changed on cancel')
                 stats['folderCancelPreservedKind'] = True
                 c.click('ChatModeItem')
                 errors.extend(landing.check_pointer_targets(c, c.req('rects'), landing.HOME_CONTROLS['chat'],
@@ -314,7 +506,12 @@ def inspect(theme):
                 check_window_input(c, 'MessageInput', stats)
                 c.click('VideoModeItem')
                 check_window_input(c, 'StudioHomePrompt', stats)
-                c.set_value('StudioHomePrompt', '秋雨落在桥面。\r\n一只船经过。')
+                c.set_value('StudioHomePrompt', '秋雨落在桥面。')
+                c.click('ExpandHomeVideoPrompt')
+                expect('秋雨' in value(c, 'ExpandedEditorText'), 'wrong video draft in expanded editor')
+                c.set_value('ExpandedEditorText', '秋雨落在桥面。\r\n一只船经过。')
+                c.click('ExpandedEditorCloseButton')
+                expect('一只船' in value(c, 'StudioHomePrompt'), 'video edits lost on collapse')
                 time.sleep(.4)
                 cap('typed')
                 errors.extend(design.home_errors(frames['typed'], 'video'))
@@ -332,6 +529,7 @@ def inspect(theme):
                 c.click('VideoModeItem')
                 expect('VideoPromptInput' in c.req('rects')['bounds'], 'return did not reopen draft')
             elif theme in ('cinema','disabled'):
+                import navigation_motion as motion
                 c.click('VideoModeItem');cap('home')
                 enabled = theme=='cinema'
                 if not enabled:
@@ -401,7 +599,10 @@ def inspect(theme):
                     expect(portrait['h']>portrait['w'], 'compact preview did not rotate')
                     c.resize(1080,760,allow_offscreen=True)
                     expect('0:15' in value(c,'VideoPreviewTimelineText'), 'lost duration on resize')
-            elif theme=='pine':
+                stats['returnMotion'] = motion.capture_studio_return(c, out, 'video', enabled)
+                report['returnMotion'].setdefault('video', []).append(stats['returnMotion'])
+            elif theme=='pine' and section != 'history':
+                import navigation_motion as motion
                 c.click('HanhuaModeItem');cap('home')
                 if 'BeginHanhuaStudio' in c.req('rects')['bounds']:
                     c.click('BeginHanhuaStudio')
@@ -409,7 +610,9 @@ def inspect(theme):
                     time.sleep(.29);cap('cancel')
                     folder=sample_game(root)
                     c.click('BeginHanhuaStudio')
-                    expect(run.drive_native_folder_picker(c,folder)=='selected','game folder was not accepted')
+                    def choose():
+                        expect(run.drive_native_folder_picker(c,folder)=='selected','game folder was not accepted')
+                    report['motion']['hanhua'] = motion.capture_home_action(c,out,'hanhua',choose)
                     wait_visible(c,'SourceSampleRow0')
                     expect(value(c,'SourceSampleRow0')=='雨が止んだ。' and value(c,'SourceSampleRow1')=='港まで歩こう。',
                            'native preview missed dialogue or showed script')
@@ -420,6 +623,7 @@ def inspect(theme):
                     errors.extend(design.home_errors(frames[page],'hanhua'))
                 errors.extend(landing._work_errors(frames['hanhua'],'hanhua'))
                 errors.extend(design.work_errors('hanhua',frames['hanhua']['bounds']))
+                check_action_routes(c, 'hanhua', frames['hanhua'], errors)
                 expect('旅店物语' in value(c,'HanhuaSourcePath'), 'source path lost after picker')
                 hanhua_case(c,out,stats)
                 c.resize(536,740,allow_offscreen=True)
@@ -430,8 +634,12 @@ def inspect(theme):
                 expect('主人公' in value(c,'HanhuaGlossaryText'), 'compact glossary lost its value')
                 c.click('HanhuaGlossaryClose')
                 c.resize(1080,760,allow_offscreen=True)
+                stats['returnMotion'] = motion.capture_studio_return(c, out, 'hanhua', True)
+                report['returnMotion']['hanhua'] = [stats['returnMotion']]
+            if theme == 'pine' and section != 'hanhua':
                 c.click('ChatModeItem');c.click('BrowseRecentChats');c.click('BrowseChat_chat-history');time.sleep(.3);cap('history')
                 errors.extend(design.work_errors('chat', frames['history']['bounds']))
+                check_action_routes(c, 'chat', frames['history'], errors)
                 errors.extend(landing.check_pointer_targets(c, frames['history'], ('MessageInput', 'SendButton'),
                                                     'chat-history', stats))
                 typ=c.req('transcript-type')
@@ -446,9 +654,13 @@ def inspect(theme):
                 expect(all(k in frames['history']['bounds'] for k in required),'missing message actions')
                 c.click('ClipReplyButton');time.sleep(.22);cap('clip')
                 drawer=frames['clip']['bounds']
+                expect(value(c,'DrawerTitle')=='本对话摘录 · 1 条' and 'ClipsTitle' not in drawer
+                       and 'ClipsCountText' not in drawer, 'clip count must share one heading')
+                expect(value(c,'OpenClipsText')=='摘录夹', 'the open tray already shows the count')
                 expect(drawer['ClipsContent']['x']>=drawer['TranscriptShell']['x']+drawer['TranscriptShell']['w']-1, 'drawer overlaps text')
                 c.click('ActivityDrawerRemoveClip')
                 expect('ActivityDrawerRemoveClip' not in c.req('rects')['bounds'], 'removed clip remains')
+                expect(value(c,'DrawerTitle')=='本对话摘录', 'empty tray kept a stale count')
                 c.click('ClipReplyButton')
                 wait_visible(c,'ActivityDrawerRestoreClip')
                 c.click('ActivityDrawerRestoreClip')
@@ -477,30 +689,49 @@ def inspect(theme):
 
 
 
-if __name__ == '__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--exe', type=Path, required=True)
-    parser.add_argument('--out', type=Path, required=True)
-    args=parser.parse_args()
-    out=args.out.resolve()
-    app=args.exe.resolve(strict=True)
-    out.mkdir(parents=True,exist_ok=False)
-    errors=[]
-    report={'status':'RUNNING','exe':str(app),'sha':run.sha(app),'motion':{},'errors':errors}
-    run.put(out/'receipt.json',report)
-    for theme in ('cinema','disabled','pine','folio','orbit','large'):
+def main(exe, directory, section=None):
+    global app, out, errors, report
+    out = directory.resolve()
+    app = exe.resolve(strict=True)
+    out.mkdir(parents=True, exist_ok=False)
+    errors = []
+    report = dict(status="RUNNING", exe=str(app), sha=run.sha(app), motion={}, returnMotion={},
+                  observed=[], errors=errors)
+    if section:
+        report["section"] = section
+    run.put(out/"receipt.json", report)
+    selected = (section,) if section else SECTIONS
+    themes = {"video": ("cinema", "disabled"), "hanhua": ("pine",), "history": ("pine",),
+              "home": ("folio",), "settings": ("orbit",), "large": ("large",)}
+    for theme in dict.fromkeys(t for key in selected for t in themes.get(key, ())):
         try:
-            inspect(theme)
+            inspect(theme, section)
         except Exception:
-            errors.append(f'{theme}: {traceback.format_exc()}')
+            errors.append(f"{theme}: {traceback.format_exc()}")
             print(errors[-1], flush=True)
-        run.put(out/'receipt.json',report)
+        run.put(out/"receipt.json", report)
     try:
-        report["chat"]=verify_send(app, out)
+        if "chat" in selected:
+            report["chat"] = verify_send(app, out)
+        if "model" in selected:
+            import model_start_feedback as feedback
+            report["modelStart"] = feedback.check(app, out/"model-start")
+        if "video" in selected:
+            import navigation_motion as motion
+            errors.extend(motion.assess_video_studio_motion_pair(report["motion"].get("True"),
+                                                                report["motion"].get("False")))
     except Exception:
-        errors.append(f"chat: {traceback.format_exc()}")
-    errors.extend(motion.assess_video_studio_motion_pair(report['motion'].get('True'),report['motion'].get('False')))
-    report['status']='FAIL' if errors else 'PASS'
-    run.put(out/'receipt.json',report)
-    print(report['status'], errors,flush=True)
-    raise SystemExit(int(bool(errors)))
+        errors.append(traceback.format_exc())
+    report["status"] = "FAIL" if errors else "SECTION_PASS" if section else "PASS"
+    run.put(out/"receipt.json", report)
+    print(report["status"], errors, flush=True)
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--section", choices=SECTIONS)
+    args = parser.parse_args()
+    raise SystemExit(main(args.exe, args.out, args.section))

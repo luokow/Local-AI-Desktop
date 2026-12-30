@@ -50,7 +50,12 @@ public sealed partial class MainPage
                 SetNotice(UiLanguage.Pick("请等本会话的任务结束再改稿。", "Wait for this chat to finish first."), WarningText);
             return;
         }
-        try { await EditAssistantDraftAsync(owner, entry); }
+        await ReviseReplyAsync(owner, entry, entry.SelectedExcerpt);
+    }
+
+    private async Task ReviseReplyAsync(ConversationSession owner, TranscriptEntry entry, string? excerpt)
+    {
+        try { await EditAssistantDraftAsync(owner, entry, excerpt); }
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
@@ -58,7 +63,7 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task EditAssistantDraftAsync(ConversationSession owner, TranscriptEntry entry)
+    private async Task EditAssistantDraftAsync(ConversationSession owner, TranscriptEntry entry, string? selected)
     {
         var id = entry.TurnId!;
         var prior = owner.Revisions.LastOrDefault(r => r.TurnId == id);
@@ -68,12 +73,10 @@ public sealed partial class MainPage
         if (msg?.Sources?.Reference is { } references)
             earlier.AddRange(references.Parts().Where(q=>q.Purpose=="decision").Select(q=>q.Excerpt));
         var original = entry.Text;
-        var selected = entry.SelectedExcerpt;
-        var at = string.IsNullOrWhiteSpace(selected) ? -1 : original.IndexOf(selected,StringComparison.Ordinal);
-        // Rendered Markdown can hide markup or have repeated text. Only splice
-        // a unique exact match. Otherwise ask the user to locate it in context.
-        var partial = at >= 0 && selected!.Length < original.Length
-            && at == original.LastIndexOf(selected,StringComparison.Ordinal);
+        var at = MarkdownPresentation.EditableSelectionStart(original, selected);
+        var partial = at >= 0;
+        // Ambiguity changes the editing surface, not the scope of a quick save.
+        var hasSelection = !string.IsNullOrWhiteSpace(selected) && selected != original;
         var passage = partial ? selected! : original;
         var edited = passage;
         string Full(string replacement) => partial
@@ -96,7 +99,7 @@ public sealed partial class MainPage
             var adjust = ChatCheck("ChatAutoLink", summary, true, stretch: true);
             adjust.Visibility = Visibility.Collapsed;
             var body = new StackPanel { Spacing = 8, Children = { edit, adjust } };
-            if (!partial && !string.IsNullOrWhiteSpace(selected) && selected!=original)
+            if (!partial && hasSelection)
                 body.Children.Add(ChatNote(UiLanguage.Pick("选段有重复或排版标记，请在全文中修改。",
                     "The selection repeats or includes formatting. Edit it in context.")));
             body.Children.Add(more);
@@ -118,7 +121,7 @@ public sealed partial class MainPage
                 adjust.Visibility=Visibility.Collapsed;
                 // Only verified arithmetic within this answer is eligible for
                 // one-click edits. Never change text outside an explicit selection.
-                if (!dialog.IsPrimaryButtonEnabled || partial || isDetailed || !original.Any(char.IsDigit)) return;
+                if (!dialog.IsPrimaryButtonEnabled || hasSelection || isDetailed || !original.Any(char.IsDigit)) return;
                 var draft=LineEndingsOf(passage,edit.Text);
                 quickPlan=ChatRevisionPlan.QuickAdjustment(original,draft,prompt,earlier);
                 if (quickPlan is null) return;

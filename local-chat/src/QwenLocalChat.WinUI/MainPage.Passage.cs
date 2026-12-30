@@ -53,7 +53,9 @@ public sealed partial class MainPage
             return;
         }
         _passage = new(_sessions.Active,entry,presenter,block,entry.Text,selection);
+        ReviseSelectedTextButton.Visibility = CanRevise(_sessions.Active, entry) ? Visibility.Visible : Visibility.Collapsed;
         SendSelectedTextToVideoButton.Visibility = VideoModeItem.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        SendSelectedTextToImageButton.Visibility = ImageDockButton.Visibility;
         SetPassageActionLabels(compact: false);
         PositionPassageAction();
     }
@@ -67,12 +69,15 @@ public sealed partial class MainPage
             AutomationProperties.SetName(button, value);
         }
         var parts = (_sessions.Active.Manuscript?.Parts.Count ?? 0);
+        Set(ReviseSelectedTextButton, compact ? UiLanguage.Pick("修改", "Edit") : UiLanguage.Pick("修改选段", "Edit selection"));
         Set(QuoteSelectedTextButton, compact ? UiLanguage.Pick("引用", "Quote") : UiLanguage.Pick("引用到新对话", "Quote in new chat"));
         Set(ConfirmSelectedTextButton, compact ? UiLanguage.Pick("设为要求", "Requirement") : UiLanguage.Pick("设为写作要求", "Set writing requirement"));
         Set(AddSelectedTextToManuscriptButton, compact
             ? parts == 0 ? UiLanguage.Pick("加稿", "Add draft") : UiLanguage.Pick($"加稿 {parts}", $"Add draft ({parts})")
             : parts == 0 ? UiLanguage.Pick("加入当前稿", "Add to draft") : UiLanguage.Pick($"加入当前稿（{parts} 段）", $"Add to draft ({parts})"));
+        Set(StudioPassage, UiLanguage.Pick("作品与翻译","Works & translation"));
         Set(SendSelectedTextToVideoButton, compact ? UiLanguage.Pick("起视频稿", "Video draft") : UiLanguage.Pick("用这段起视频草稿", "Start video draft from this"));
+        Set(SendSelectedTextToImageButton, compact ? UiLanguage.Pick("生图草稿", "Image draft") : UiLanguage.Pick("转为生图草稿", "Start image draft"));
     }
 
     private void QuoteSelectedText_SizeChanged(object sender, SizeChangedEventArgs e) => PositionPassageAction();
@@ -90,16 +95,6 @@ public sealed partial class MainPage
         }
         var width = TranscriptList.ActualWidth;
         var height = TranscriptList.ActualHeight;
-        var compact = width < (UiLanguage.IsEnglish ? 370 : 300);
-        if (compact != _passageCompact) SetPassageActionLabels(compact);
-        PassageActions.Measure(new Size(Math.Max(0, width - 12), double.PositiveInfinity));
-        var buttonWidth = Math.Max(128, PassageActions.DesiredSize.Width);
-        var buttonHeight = Math.Max(32, PassageActions.DesiredSize.Height);
-        if (width < buttonWidth + 16 || height < buttonHeight + 12)
-        {
-            PassageActions.Visibility = Visibility.Collapsed;
-            return;
-        }
         var transform = p.Block.TransformToVisual(TranscriptList);
         var start = p.Block.SelectionStart.GetCharacterRect(LogicalDirection.Forward);
         var end = p.Block.SelectionEnd.GetCharacterRect(LogicalDirection.Backward);
@@ -110,18 +105,39 @@ public sealed partial class MainPage
             PassageActions.Visibility = Visibility.Collapsed;
             return;
         }
+        var compact = width < (UiLanguage.IsEnglish ? 500 : 390);
+        if (compact != _passageCompact) SetPassageActionLabels(compact);
+        // A collapsed grid measures zero. On the second selection its previous
+        // arranged size can be reused without a SizeChanged event.
+        PassageActions.Visibility = Visibility.Visible;
+        PassageActions.MaxWidth = Math.Clamp(width - 60, 128, UiLanguage.IsEnglish ? 445 : 350);
+        PassageActions.Measure(new Size(PassageActions.MaxWidth, double.PositiveInfinity));
+        var buttonWidth = Math.Max(128, PassageActions.DesiredSize.Width);
+        var buttonHeight = Math.Max(32, PassageActions.DesiredSize.Height);
+        if (width < buttonWidth + 16 || height < buttonHeight + 12)
+        {
+            PassageActions.Visibility = Visibility.Collapsed;
+            return;
+        }
         var above = first.Y >= buttonHeight + 10;
         var x = above ? first.X : last.X - buttonWidth;
         var y = above ? first.Y - buttonHeight - 6 : last.Y + 6;
         QuoteSelectionPosition.X = Math.Clamp(x, 6, Math.Max(6, width - buttonWidth - 54));
         QuoteSelectionPosition.Y = Math.Clamp(y, 6, height - buttonHeight - 6);
-        PassageActions.Visibility = Visibility.Visible;
     }
 
     private bool PassageIsCurrent(ActivePassage p) =>
         !_disposed && ReferenceEquals(p.Owner, _sessions.Active) && p.Entry.Text == p.Original &&
         !p.Entry.IsStreaming && !p.Entry.IsEditing && ReferenceEquals(p.Presenter.DataContext, p.Entry) &&
         PersistedRow(p.Entry) >= 0;
+
+    private async void ReviseSelectedText_Click(object sender, RoutedEventArgs e)
+    {
+        if (_passage is not { } p) return;
+        HidePassageAction();
+        if (!PassageIsCurrent(p) || !CanRevise(p.Owner, p.Entry)) return;
+        await ReviseReplyAsync(p.Owner, p.Entry, p.Excerpt);
+    }
 
     private async void ConfirmSelectedText_Click(object sender, RoutedEventArgs e)
     {
@@ -188,7 +204,7 @@ public sealed partial class MainPage
             // The exact selected snapshot remains the draft's source.  This is
             // intentionally independent of the original assistant reply.
             var excerpt = ChatReference.From(p.Owner, row, p.Excerpt, "raw");
-            SaveManuscript(p.Owner, (p.Owner.Manuscript ?? ChatManuscript.Empty).Append(excerpt));
+            SaveManuscript(p.Owner, (p.Owner.Manuscript ?? ChatManuscript.Empty).Append(excerpt, SelectedStudioRange(p)));
             ShowBriefNotice(UiLanguage.Pick("已加入当前稿。原消息和输入框保持不变。", "Added to the draft. The message and input stay unchanged."));
         }
         catch (Exception error)
@@ -197,14 +213,28 @@ public sealed partial class MainPage
         }
     }
 
+    private void SendSelectedTextToImage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_passage is { } p && TakeStudioPassage(p) is { } point)
+            CreateImageDraftFromChat(p.Owner, point);
+    }
+
+    private void SendReplyToImage_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: TranscriptEntry entry } || _disposed || entry.IsStreaming || entry.IsEditing
+            || !entry.IsAssistant || !TranscriptPresentationPolicy.CanCopy(entry.Label)) return;
+        var owner = _sessions.Active;
+        var row = PersistedRow(entry);
+        if (row >= 0) CreateImageDraftFromChat(owner, CreativePiece.FromPassage(ChatReference.From(owner, row, entry.Text, "raw")));
+    }
+
     private void SendSelectedTextToVideo_Click(object sender, RoutedEventArgs e)
     {
         if (_passage is not { } p) return;
-        HidePassageAction();
-        if (!PassageIsCurrent(p)) return;
-        var row = PersistedRow(p.Entry);
-        if (row < 0) return;
-        try { CreateVideoDraftFromChat(p.Owner, ChatReference.From(p.Owner, row, p.Excerpt, "raw"), p.Excerpt); }
+        try
+        {
+            if (TakeStudioPassage(p) is { } point) CreateVideoDraftFromChat(p.Owner, point);
+        }
         catch (Exception error)
         {
             SetNotice(UiLanguage.Pick("无法创建视频草稿：", "Could not create the video draft: ") + error.Message, WarningText);
@@ -218,7 +248,7 @@ public sealed partial class MainPage
         if (_disposed || entry.IsStreaming || entry.IsEditing || !TranscriptPresentationPolicy.CanCopy(entry.Label)) return;
         var row = PersistedRow(entry);
         if (row < 0) return;
-        try { CreateVideoDraftFromChat(owner, ChatReference.From(owner, row, entry.Text, "raw"), entry.Text); }
+        try { CreateVideoDraftFromChat(owner, CreativePiece.FromPassage(ChatReference.From(owner, row, entry.Text, "raw"))); }
         catch (Exception error)
         {
             SetNotice(UiLanguage.Pick("无法创建视频草稿：", "Could not create the video draft: ") + error.Message, WarningText);

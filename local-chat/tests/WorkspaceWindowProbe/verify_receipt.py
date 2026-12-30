@@ -21,7 +21,7 @@ def finite_geometry_errors(phases: object) -> list[str]:
             continue  # shared_height_errors reports the absent required phase.
         heights = snapshot.get('heights')
         geometry_by_page = snapshot.get('geometry')
-        for page in ('chat', 'video', 'hanhua'):
+        for page in geometry.HEIGHT_WORKSPACES:
             value = heights.get(page) if isinstance(heights, dict) else None
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 errors.append(f'{phase} has a non-finite {page} height')

@@ -178,9 +178,9 @@ public sealed record ModelProfileCatalog(int SchemaVersion, string DefaultId, IR
 
     public ModelProfileCatalog Replace(TextModelProfile updated)
     {
-        var index = Profiles.ToList().FindIndex(profile => string.Equals(profile.Id, updated.Id, StringComparison.Ordinal));
-        if (index < 0) throw new InvalidOperationException($"不存在文本模型档案：{updated.Id}");
         var profiles = Profiles.ToList();
+        var index = profiles.FindIndex(profile => string.Equals(profile.Id, updated.Id, StringComparison.Ordinal));
+        if (index < 0) throw new InvalidOperationException($"不存在文本模型档案：{updated.Id}");
         profiles[index] = updated;
         return this with { Profiles = profiles };
     }
@@ -239,8 +239,7 @@ public static class TextModelProfileImport
     {
         var modelPath = ResolveSelectedGguf(ggufPath);
         var displayName = DisplayNameFor(modelPath);
-        var baseId = ToId(displayName);
-        var id = UniqueId(catalog.Profiles.Select(profile => profile.Id), baseId);
+        var id = ImportedProfileId.Create(displayName, "imported-model", catalog.Profiles.Select(profile => profile.Id));
         return serviceTemplate with
         {
             Id = id,
@@ -255,17 +254,17 @@ public static class TextModelProfileImport
             throw new InvalidOperationException("导入的文本模型必须是存在的 GGUF 文件。");
         return Path.GetFullPath(path);
     }
+}
 
-    private static string ToId(string name)
+file static class ImportedProfileId
+{
+    public static string Create(string name, string fallback, IEnumerable<string> existingIds)
     {
         var characters = name.Trim().ToLowerInvariant().Select(character => char.IsLetterOrDigit(character) ? character : '-').ToArray();
-        var normalized = new string(characters).Trim('-');
-        while (normalized.Contains("--", StringComparison.Ordinal)) normalized = normalized.Replace("--", "-", StringComparison.Ordinal);
-        return string.IsNullOrWhiteSpace(normalized) ? "imported-model" : normalized;
-    }
+        var baseId = new string(characters).Trim('-');
+        while (baseId.Contains("--", StringComparison.Ordinal)) baseId = baseId.Replace("--", "-", StringComparison.Ordinal);
+        if (baseId.Length == 0) baseId = fallback;
 
-    private static string UniqueId(IEnumerable<string> existingIds, string baseId)
-    {
         var known = existingIds.ToHashSet(StringComparer.Ordinal);
         if (!known.Contains(baseId)) return baseId;
         for (var suffix = 2; ; suffix++)
@@ -285,16 +284,14 @@ public sealed class ModelProfileCatalogStore(string projectRoot, string configPa
     public ModelProfileCatalog Load()
     {
         using var document = JsonDocument.Parse(File.ReadAllText(_configPath));
-        RequireFields(document.RootElement, "schema_version", "default_id", "profiles");
-        RejectUnknown(document.RootElement, "schema_version", "default_id", "profiles");
+        ProfileCatalogJson.RequireFields(document.RootElement, "模型档案", "schema_version", "default_id", "profiles");
         var schema = document.RootElement.GetProperty("schema_version").GetInt32();
         if (schema != 1) throw new InvalidOperationException("不支持的模型档案版本。");
         var defaultId = RequiredString(document.RootElement, "default_id");
         var profiles = new List<TextModelProfile>();
         foreach (var item in document.RootElement.GetProperty("profiles").EnumerateArray())
         {
-            RequireFields(item, "id", "display_name", "adapter", "service");
-            RejectUnknown(item, "id", "display_name", "adapter", "service");
+            ProfileCatalogJson.RequireFields(item, "模型档案", "id", "display_name", "adapter", "service");
             var adapter = RequiredString(item, "adapter");
             if (adapter != "llama.cpp-openai") throw new InvalidOperationException("不支持的文本档案适配器。");
             var service = JsonSerializer.Deserialize<ModelServiceConfig>(item.GetProperty("service").GetRawText(), Options)
@@ -338,28 +335,20 @@ public sealed class ModelProfileCatalogStore(string projectRoot, string configPa
                 service = profile.Service,
             }),
         };
-        var directory = Path.GetDirectoryName(_configPath) ?? throw new InvalidOperationException("模型档案路径缺少目录。");
-        Directory.CreateDirectory(directory);
-        var temporary = $"{_configPath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
-            File.Move(temporary, _configPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        ProfileCatalogJson.Write(_configPath, payload, "模型档案");
     }
 
     private static string RequiredString(JsonElement item, string field) => item.GetProperty(field).GetString() is { Length: > 0 } value ? value : throw new InvalidOperationException($"档案字段 {field} 必须为非空字符串。");
-    private static void RequireFields(JsonElement item, params string[] names) { if (item.ValueKind != JsonValueKind.Object || names.Any(name => !item.TryGetProperty(name, out _))) throw new InvalidOperationException("模型档案字段不完整。"); }
-    private static void RejectUnknown(JsonElement item, params string[] names) { var allowed = names.ToHashSet(StringComparer.Ordinal); if (item.EnumerateObject().Any(property => !allowed.Contains(property.Name))) throw new InvalidOperationException("模型档案包含未知字段。"); }
 }
 
 public sealed record VideoModelProfileCatalog(int SchemaVersion, string DefaultId, IReadOnlyList<VideoModelProfile> Profiles)
 {
-    public VideoModelProfile Resolve(string? selectedId) => Profiles.SingleOrDefault(p => p.Id == (string.IsNullOrWhiteSpace(selectedId) ? DefaultId : selectedId)) ?? throw new InvalidOperationException("不存在视频模型档案。");
+    public VideoModelProfile Resolve(string? selectedId)
+    {
+        var id = string.IsNullOrWhiteSpace(selectedId) ? DefaultId : selectedId;
+        return Profiles.SingleOrDefault(profile => profile.Id == id)
+            ?? throw new InvalidOperationException("不存在视频模型档案。");
+    }
 
     public VideoModelProfileCatalog AddOrReplace(VideoModelProfile profile)
     {
@@ -399,8 +388,7 @@ public static class VideoModelProfileImport
     {
         var root = ValidateComfyUiRoot(comfyUiRoot);
         var displayName = new DirectoryInfo(root).Name;
-        var baseId = ToId(displayName);
-        var id = UniqueId(catalog.Profiles.Select(profile => profile.Id), baseId);
+        var id = ImportedProfileId.Create(displayName, "imported-video-model", catalog.Profiles.Select(profile => profile.Id));
         return template with
         {
             Id = id,
@@ -422,25 +410,6 @@ public static class VideoModelProfileImport
             throw new InvalidOperationException("所选目录缺少 main.py 或 .venv\\Scripts\\python.exe，不是可启动的 ComfyUI 部署。");
         return root;
     }
-
-    private static string ToId(string name)
-    {
-        var characters = name.Trim().ToLowerInvariant().Select(character => char.IsLetterOrDigit(character) ? character : '-').ToArray();
-        var normalized = new string(characters).Trim('-');
-        while (normalized.Contains("--", StringComparison.Ordinal)) normalized = normalized.Replace("--", "-", StringComparison.Ordinal);
-        return string.IsNullOrWhiteSpace(normalized) ? "imported-video-model" : normalized;
-    }
-
-    private static string UniqueId(IEnumerable<string> existingIds, string baseId)
-    {
-        var known = existingIds.ToHashSet(StringComparer.Ordinal);
-        if (!known.Contains(baseId)) return baseId;
-        for (var suffix = 2; ; suffix++)
-        {
-            var candidate = $"{baseId}-{suffix}";
-            if (!known.Contains(candidate)) return candidate;
-        }
-    }
 }
 
 public sealed class VideoModelProfileCatalogStore(string projectRoot, string configPath)
@@ -450,9 +419,7 @@ public sealed class VideoModelProfileCatalogStore(string projectRoot, string con
     public VideoModelProfileCatalog Load()
     {
         using var document = JsonDocument.Parse(File.ReadAllText(_configPath));
-        Require(document.RootElement, "schema_version", "default_id", "profiles");
-        var allowed = new HashSet<string>(["schema_version", "default_id", "profiles"], StringComparer.Ordinal);
-        if (document.RootElement.EnumerateObject().Any(p => !allowed.Contains(p.Name))) throw new InvalidOperationException("视频档案包含未知字段。");
+        ProfileCatalogJson.RequireFields(document.RootElement, "视频档案", "schema_version", "default_id", "profiles");
         if (document.RootElement.GetProperty("schema_version").GetInt32() != 1) throw new InvalidOperationException("不支持的视频档案版本。");
         var defaultId = document.RootElement.GetProperty("default_id").GetString() ?? throw new InvalidOperationException("视频默认档案不能为空。");
         var profiles = JsonSerializer.Deserialize<List<VideoModelProfile>>(document.RootElement.GetProperty("profiles").GetRawText(), new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new InvalidOperationException("视频档案为空。");
@@ -460,14 +427,7 @@ public sealed class VideoModelProfileCatalogStore(string projectRoot, string con
         foreach (var profile in profiles)
         {
             if (profile.Adapter != "comfyui-workflow") throw new InvalidOperationException("不支持的视频档案适配器。");
-            profile.Service.Validate(_projectRoot);
-            _ = ResolveWorkflowPath(profile.WorkflowPath);
-            if (profile.RequiredNodeClasses.Count == 0 || profile.RequiredNodeClasses.Any(string.IsNullOrWhiteSpace)) throw new InvalidOperationException("视频档案必须声明所需节点。");
-            var capabilityErrors = profile.Capabilities.ValidateDefinition()
-                .Concat(profile.EffectiveMedia.ValidateDefinition())
-                .Concat(profile.EffectiveWorkflow.Validate())
-                .ToList();
-            if (capabilityErrors.Count > 0) throw new InvalidOperationException(string.Join("；", capabilityErrors));
+            ValidateWorkflow(profile);
         }
         var catalog = new VideoModelProfileCatalog(1, defaultId, profiles);
         _ = catalog.Resolve(null);
@@ -482,18 +442,7 @@ public sealed class VideoModelProfileCatalogStore(string projectRoot, string con
             default_id = catalog.DefaultId,
             profiles = catalog.Profiles,
         };
-        var directory = Path.GetDirectoryName(_configPath) ?? throw new InvalidOperationException("视频档案路径缺少目录。");
-        Directory.CreateDirectory(directory);
-        var temporary = $"{_configPath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
-            File.Move(temporary, _configPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        ProfileCatalogJson.Write(_configPath, payload, "视频档案");
     }
     public string ResolveWorkflowPath(string configuredPath)
     {
@@ -502,7 +451,6 @@ public sealed class VideoModelProfileCatalogStore(string projectRoot, string con
         if (!VideoServiceConfiguration.IsContained(_projectRoot, full)) throw new InvalidOperationException("视频工作流路径越出项目根目录。");
         return full;
     }
-    private static void Require(JsonElement root, params string[] names) { if (root.ValueKind != JsonValueKind.Object || names.Any(name => !root.TryGetProperty(name, out _))) throw new InvalidOperationException("视频档案字段不完整。"); }
     private void ValidateCatalog(VideoModelProfileCatalog catalog)
     {
         if (catalog.SchemaVersion != 1 || catalog.Profiles.Count == 0 || catalog.Profiles.Select(profile => profile.Id).Distinct(StringComparer.Ordinal).Count() != catalog.Profiles.Count)
@@ -512,15 +460,39 @@ public sealed class VideoModelProfileCatalogStore(string projectRoot, string con
         {
             if (string.IsNullOrWhiteSpace(profile.Id) || string.IsNullOrWhiteSpace(profile.DisplayName) || profile.Adapter != "comfyui-workflow")
                 throw new InvalidOperationException("视频档案字段无效。");
-            profile.Service.Validate(_projectRoot);
-            _ = ResolveWorkflowPath(profile.WorkflowPath);
-            if (profile.RequiredNodeClasses.Count == 0 || profile.RequiredNodeClasses.Any(string.IsNullOrWhiteSpace))
-                throw new InvalidOperationException("视频档案必须声明所需节点。");
-            var capabilityErrors = profile.Capabilities.ValidateDefinition()
-                .Concat(profile.EffectiveMedia.ValidateDefinition())
-                .Concat(profile.EffectiveWorkflow.Validate())
-                .ToList();
-            if (capabilityErrors.Count > 0) throw new InvalidOperationException(string.Join("；", capabilityErrors));
+            ValidateWorkflow(profile);
         }
+    }
+
+    private void ValidateWorkflow(VideoModelProfile profile)
+    {
+        profile.Service.Validate(_projectRoot);
+        _ = ResolveWorkflowPath(profile.WorkflowPath);
+        if (profile.RequiredNodeClasses.Count == 0 || profile.RequiredNodeClasses.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException("视频档案必须声明所需节点。");
+        var errors = profile.Capabilities.ValidateDefinition()
+            .Concat(profile.EffectiveMedia.ValidateDefinition())
+            .Concat(profile.EffectiveWorkflow.Validate())
+            .ToList();
+        if (errors.Count > 0) throw new InvalidOperationException(string.Join("；", errors));
+    }
+}
+
+file static class ProfileCatalogJson
+{
+    public static void RequireFields(JsonElement item, string label, params string[] names)
+    {
+        if (item.ValueKind != JsonValueKind.Object || names.Any(name => !item.TryGetProperty(name, out _)))
+            throw new InvalidOperationException($"{label}字段不完整。");
+        if (item.EnumerateObject().Any(property => !names.Contains(property.Name, StringComparer.Ordinal)))
+            throw new InvalidOperationException($"{label}包含未知字段。");
+    }
+
+    public static void Write(string path, object payload, string label)
+    {
+        var directory = Path.GetDirectoryName(path) ?? throw new InvalidOperationException($"{label}路径缺少目录。");
+        Directory.CreateDirectory(directory);
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        AtomicTextFile.Write(path, json + Environment.NewLine);
     }
 }

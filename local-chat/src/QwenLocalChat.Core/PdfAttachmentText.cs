@@ -22,16 +22,22 @@ public static class PdfAttachmentText
         {
             var pageText = ExtractWithColumnBoundaries(page);
             if (string.IsNullOrWhiteSpace(pageText)) continue;
+            // At an exact page boundary, only a later nonblank page means text was omitted.
+            if (builder.Length == maxChars)
+            {
+                truncated = true;
+                break;
+            }
             if (builder.Length > 0) builder.AppendLine().AppendLine();
             builder.Append("第 ").Append(page.Number).AppendLine(" 页");
             builder.Append(pageText.Trim());
-            if (builder.Length >= maxChars) break;
+            if (builder.Length > maxChars) break;
         }
 
         var text = builder.ToString().Trim();
         if (text.Length > maxChars)
         {
-            text = text[..maxChars];
+            text = text[..ChatAttachmentComposer.PrefixLength(text, maxChars)];
             truncated = true;
         }
         return text;

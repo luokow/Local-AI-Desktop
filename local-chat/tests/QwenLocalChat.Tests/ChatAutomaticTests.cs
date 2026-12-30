@@ -12,6 +12,7 @@ internal static class ChatAutomaticTests
 
     public static void Intent()
     {
+        FerryRegressionTests.TransferredAddress();
         void Check(string text,params ChatReferenceIntent[] expected)
             => Expect(ChatReferenceSearch.ParseAll(text).SequenceEqual(expected),text);
         Check("参考上次聊的《送检流程》里的做法，再按《月报》的语气写。",
@@ -33,6 +34,59 @@ internal static class ChatAutomaticTests
         Check("用“缺失材料”的记录。", new ChatReferenceIntent("缺失材料", "raw"));
         Check("用“待确认”的记录。", new ChatReferenceIntent("待确认", "raw"));
         Check("用《待确认》里那段。", new ChatReferenceIntent("待确认", "raw"));
+        Check("目标语言  简体中文\r称谓 · 两姐妹  称呼姐姐时用「姐」。\r请将原文翻译成简体中文。保留对白口气。");
+        var owner=Topic("字幕底稿");
+        var name=Topic("小船","这是另一个故事。");
+        var source=Topic("航海日记","今天收到一封信。");
+        var mixed=ChatReferenceSearch.ParseFor("称呼船长时用「小船」。另外参考「航海日记」里的原文。",
+            owner,[owner,name,source]);
+        Expect(mixed.Count==1 && mixed[0].Query=="航海日记" && mixed[0].Purpose=="raw",
+            "Do not infer a reference from an assigned name or lose a separate explicit request.");
+        AssignedNames();
+    }
+
+    private static void AssignedNames()
+    {
+        var owner=Topic("本次改写","不相关的提问。");
+        var journal=Topic("航海日记","海图画了三座岛屿。这句未选。");
+        var sister=Topic("姐","我们约定先收绳再登船。");
+        var chats=new[]{owner,journal,sister,Topic("旧来信","朋友，候船时天已经亮了。"),Topic("小船","今天确定乘白船。")};
+        void Check(string text,params (string Query,string Purpose)[] expected)
+        {
+            var actual=ChatReferenceSearch.ParseFor(text,owner,chats).Select(i=>(i.Query,i.Purpose)).ToArray();
+            Expect(actual.SequenceEqual(expected),$"{text} 实际引用 {string.Join(", ",actual)}");
+        }
+        Check("称呼姐姐时用「姐」就好，参考上次对话「航海日记」的原文。",("航海日记","raw"));
+        Check("称呼姐姐时用「姐」，参考上次对话「航海日记」的原文。",("航海日记","raw"));
+        Check("按钮上用「小船」就行。下一句保留对白口气。");
+        Check("按钮用「小船」、标签用「船长」。保留原有风格。");
+        Check("按钮用「小船」、标签用「旧来信」里的原文。",("旧来信","raw"));
+        Check("引用「小船」、「旧来信」的原文。",("小船","raw"),("旧来信","raw"));
+        Check("按钮上用 「小船」　就行了 ！下一句保留对白口气。");
+        Check("按钮上用 「小船」 里的原文。",("小船","raw"));
+        Check("称呼姐姐时用「姐」。参考「旧来信」。只借那封信的口吻。",("旧来信","style"));
+        Check("参考「旧来信」。只借那封信的口吻。",("旧来信","style"));
+        Check("参考「旧来信」。按钮文字用「写法」就好。",("旧来信","raw"));
+        Check("称呼姐姐时用「姐」。请参考「姐」里约定的步骤写个提醒，借用「旧来信」的写法。",
+            ("姐","decision"),("旧来信","style"));
+        Check("请参考「姐」里约定的步骤写个提醒，借用「旧来信」的写法。称呼姐姐时用「姐」。",
+            ("姐","decision"),("旧来信","style"));
+        Check("借鉴「姐」的步骤，参考「姐」里约定的步骤写个提醒。",("姐","method"),("姐","decision"));
+        Check("请参考「约定」里约定的步骤写个提醒。",("约定","decision"));
+        Check("请参考「不要引用」里的原文。",("不要引用","raw"));
+        Check("不要参考「姐」的口吻。");
+        Check("请把“参考《航海日记》的写法”翻译成英文。");
+
+        var picked=ChatReference.From(journal,0,"海图画了三座岛屿。","raw") with { InferPurpose=true };
+        foreach(var text in new[]{"称呼姐姐时不用「姐」，但请参考「姐」的口吻。","请参考「姐」的口吻，但称呼姐姐时不用「姐」。"})
+        {
+            var uses=ChatReferenceSearch.ParseFor(text,owner,chats);
+            var selected=ChatReferenceSearch.ForRequest(picked,text,uses);
+            var pending=ChatReferenceSearch.Missing(uses,selected);
+            Expect(selected==picked && pending is [{Query:"姐",Purpose:"style"}]
+                && ChatReferenceSearch.Automatic(owner,chats,pending[0])?.SessionId==sister.Id,
+                $"手选原文和明确点名的写法应分别保留。{text}");
+        }
     }
 
     public static void Style()

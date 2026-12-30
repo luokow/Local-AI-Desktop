@@ -108,4 +108,6 @@ public sealed record ChatQueuedTurn(
     public string TurnId { get; } = Guid.NewGuid().ToString("N");
     public long ImageVersion { get; init; }
     public bool ReusesImage { get; init; }
+    public ChatApiSubmission? Api { get; init; }
+    public ManuscriptRequest? RequestedManuscript { get; init; }
 }

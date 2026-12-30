@@ -100,12 +100,6 @@ def _source_line(line: str) -> str | None:
     return value
 
 
-def _translated_line(line: str) -> str | None:
-    """Read the destination literal without applying source-language filters."""
-    match = STRING_LINE.match(line)
-    return _literal(match.group("literal")) if match is not None else None
-
-
 def source_locations(game: Path | str) -> list[TextLocation]:
     root = resolve_game(game)
     if root is None:

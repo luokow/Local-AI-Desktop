@@ -1,6 +1,16 @@
 import test from "node:test";
+
+test("titled story retains the original facts and the immediately linked correction", () => {
+  const a = {id:"opening",sessionId:"a",ts:1,userText:"《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用一枚白瓷纽扣开闸。"};
+  const b = {id:"change",sessionId:"a",ts:2,userText:"改一下，守闸人现在用青铜顶针开闸，白瓷纽扣这个方案废弃。其他设定全部保留。"};
+  const q = "《潮线以下》的守闸人现在用什么开闸？";
+  const context = recentUserEvidenceContext(q,[b,a]);
+  assert.ok(context.includes(a.userText) && context.includes(b.userText) && context.indexOf(a.userText)<context.indexOf(b.userText),context);
+  assert.ok(!recentUserEvidenceContext(q,[{...b,sessionId:"elsewhere"},a]).includes("青铜顶针"));
+  assert.ok(!recentUserEvidenceContext(q,[{...b,userText:"改一下，街角的灯罩现在用青铜顶针固定。其他设定保留。"},a]).includes("青铜顶针"));
+});
 import assert from "node:assert/strict";
-import { recentUserEvidenceContext, unrelatedTimeline } from "./chat-user-evidence.mjs";
+import { historicalRawEvidence, historySearchAnchors, recentUserEvidenceContext, unrelatedTimeline } from "./chat-user-evidence.mjs";
 
 const traces = [
   { id: "a", ts: 1, userText: "青岚项目的周报默认发 PDF 文件。", agentText: "PDF。" },
@@ -115,4 +125,34 @@ test("separate clauses stay with each named project, including similar names", (
   assert.doesNotMatch(recentUserEvidenceContext(q,both),/PDF/);
   assert.match(recentUserEvidenceContext(q.replace("青岚","碧涛"),both),/PDF/);
   assert.equal(recentUserEvidenceContext(q.replace("青岚","新青岚"),traces),"");
+});
+
+test("historical lookup uses only explicit, stable subject anchors", () => {
+  assert.deepEqual(
+    historySearchAnchors("霁港项目最早的周报文件约定是什么？只回答格式。"),
+    ["霁港项目"],
+  );
+  assert.deepEqual(
+    historySearchAnchors("《雾廊来客》里地图最后放在哪里？只答地点。"),
+    ["雾廊来客"],
+  );
+  assert.deepEqual(
+    historySearchAnchors("旧的 stale-index 复现命令是什么？只答命令。"),
+    ["stale-index"],
+  );
+  assert.deepEqual(historySearchAnchors("上周的工作安排怎么排版更清楚？"), []);
+  assert.deepEqual(historySearchAnchors("青岚项目和碧涛项目的周报各用什么格式？"), []);
+});
+
+test("an explicit technical identifier can return only matching historical user text", () => {
+  const query = "旧的 stale-index 复现命令是什么？只答命令。";
+  const evidence = historicalRawEvidence(query, [
+    { id: "command", ts: 1, userText: "排查桥接错误时，稳定复现命令是 python tools/check_bridge.py --case stale-index。" },
+    { id: "question", ts: 2, userText: "stale-index 修好了吗？" },
+    { id: "other", ts: 3, userText: "另一套 stale-index 的命令是 rm -rf scratch。" },
+  ]);
+  assert.deepEqual(evidence?.rows.map(row => row.id), ["command"]);
+  assert.match(evidence?.context ?? "", /check_bridge\.py/);
+  assert.doesNotMatch(evidence?.context ?? "", /修好了吗/);
+  assert.equal(historicalRawEvidence("旧命令是什么？", evidence?.rows ?? []), null);
 });

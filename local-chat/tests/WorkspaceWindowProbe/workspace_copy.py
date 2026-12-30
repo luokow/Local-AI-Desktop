@@ -1,10 +1,11 @@
-"""Test the three landing pages via controls in the installed window."""
+"""Test the four landing pages via controls in the installed window."""
 from footer_actions import open_settings
 from geometry import contains
 from operations import wait_for_workspace
 
-PAGES = {"chat": "ChatModeItem", "video": "VideoModeItem", "hanhua": "HanhuaModeItem"}
+PAGES = {"chat": "ChatModeItem", "video": "VideoModeItem", "hanhua": "HanhuaModeItem", "image": "ImageDockButton"}
 EMPTY_TASK_CHROME = {
+    "image": ("ImageHistory", "ImageOpen", "ImageOriginalHost"),
     "chat": ("ChatTaskStatusSurface", "ChatCommandSurface"),
     "video": ("VideoTaskStatusSurface", "VideoComposerSurface", "VideoCommandSurface"),
     "hanhua": ("HanhuaTaskStatusSurface", "HanhuaComposerSurface", "HanhuaCommandSurface",
@@ -119,6 +120,8 @@ def verify(client, root):
             if key == "chat" and "ChatTaskStatusSurface" in stale:
                 assert read(client, "ChatWorkspaceStatus") == "当前空闲 chat"
                 stale.remove("ChatTaskStatusSurface")
+            if key == "image":
+                assert read(client, "ImageStatus") == "当前空闲 image"
             assert not stale, (key, "empty homepage exposed task chrome", stale)
         return {"homepage": True}
 

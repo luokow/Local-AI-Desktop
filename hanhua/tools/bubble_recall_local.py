@@ -1177,58 +1177,6 @@ def grow_overlay_box(
     return [x1 - extra_l, y1 - extra_t, x2 + extra_r, y2 + extra_b]
 
 
-def _grow_to_outside_ink(
-    image, box: list[int], max_extra: int = 48
-) -> list[int]:
-    """Include leftover letters just outside the detector. Skip balloon strokes."""
-    x1, y1, x2, y2 = (int(v) for v in box)
-    gray = image.convert("L")
-    width, height = gray.size
-    padded = [
-        max(0, x1 - max_extra),
-        max(0, y1 - max_extra),
-        min(width, x2 + max_extra),
-        min(height, y2 + max_extra),
-    ]
-
-    def rim_letters(rect: list[int], horizontal: bool) -> bool:
-        if rect[2] <= rect[0] or rect[3] <= rect[1]:
-            return False
-        if white_fraction(image, rect) < 0.12 and _median_luma(gray, rect) < 160:
-            return False
-        ink = overlay_ink_bbox(image, rect)
-        if not ink:
-            return False
-        if horizontal:
-            span = max(1, rect[2] - rect[0])
-            return (ink[2] - ink[0]) <= int(span * 0.7)
-        span = max(1, rect[3] - rect[1])
-        return (ink[3] - ink[1]) <= int(span * 0.7)
-
-    grown = [x1, y1, x2, y2]
-    left = [padded[0], y1, x1, y2]
-    right = [x2, y1, padded[2], y2]
-    top = [x1, padded[1], x2, y1]
-    bottom = [x1, y2, x2, padded[3]]
-    if padded[0] < x1 and rim_letters(left, False):
-        ink = overlay_ink_bbox(image, left)
-        if ink:
-            grown[0] = min(grown[0], ink[0])
-    if padded[2] > x2 and rim_letters(right, False):
-        ink = overlay_ink_bbox(image, right)
-        if ink:
-            grown[2] = max(grown[2], ink[2])
-    if padded[1] < y1 and rim_letters(top, True):
-        ink = overlay_ink_bbox(image, top)
-        if ink:
-            grown[1] = min(grown[1], ink[1])
-    if padded[3] > y2 and rim_letters(bottom, True):
-        ink = overlay_ink_bbox(image, bottom)
-        if ink:
-            grown[3] = max(grown[3], ink[3])
-    return grown
-
-
 def typeset_cramped(image, box: list[int]) -> bool:
     """True when MIT/OCR used a thin glyph column inside a much larger balloon."""
     grown = grow_overlay_box(image, box)

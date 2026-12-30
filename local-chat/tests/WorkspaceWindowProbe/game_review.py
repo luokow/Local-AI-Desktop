@@ -55,8 +55,7 @@ def verify(exe, out):
         client.resize(960, 740)
         wait_for_workspace(client)
         client.click("HanhuaModeItem")
-        client.click("HanhuaMoreButton")
-        client.click("HanhuaMoreGlossaryItem")
+        client.open_hanhua_glossary()
         marker = root / "tool pack/seen.json"
         for i, glossary in enumerate(["ミルノア = 米露诺娅", "ミルノア = 米尔诺雅", ""]):
             client.set_value("HanhuaGlossaryText", glossary)

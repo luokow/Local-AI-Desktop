@@ -262,8 +262,34 @@ internal static class ChatCompositionTests
         var book=ChatManuscript.Empty.Append(ChatReference.From(chat,1,first,"raw"))
             .Append(tail).Append(ChatReference.From(chat,3,table,"raw")).Move(2,-1);
         Check(book.Text==first+"\r\n\r\n"+table+"\r\n\r\n"+last,"ordered manuscript only");
+        foreach (var order in new[]{new[]{2,0,1},new[]{1,2,0}})
+        {
+            var dragged=book.Reorder(order.Select(i=>book.Parts[i].Id));
+            Check(dragged.Parts.SequenceEqual(order.Select(i=>book.Parts[i]))
+                && dragged.UndoLog.Count==book.UndoLog.Count+1 && dragged.Undo().Parts.SequenceEqual(book.Parts),
+                "one drag across two sections must undo in one step");
+        }
+        Check(ReferenceEquals(book,book.Reorder(book.Parts.Select(p=>p.Id))),"no undo for unchanged order");
         var revised=book.Revise(2,last,ChatDraftDiff.Between(last,last.Replace("09:30","16:30").Replace("312","405")));
         Check(revised.Parts[2].Text.Contains("16:30 到 405 室") && book.Parts[2].Text==last,"immutable source");
+        const string send="按当前稿再写一版通知，保留时间、地点和携带要求。";
+        foreach (string ask in new[]{send,"请根据当前稿润色","把当前稿改成一段","以当前稿为准，列出修改点。","修改当前稿的末段。"})
+            Check(ManuscriptRequest.Requested(ask),"missing explicit manuscript request "+ask);
+        foreach (string ask in new[]{"不要按当前稿改写。","按当前稿是什么意思？","按当前稿改写是什么意思？","解释“按当前稿改写”。",
+            "以本条附上的当前稿为准，再写通知。","再写一版。","如果按当前稿改写会怎样？","按当前稿改写吗？",
+            "请翻译：按当前稿再写一版。","按当前稿改写这句话怎么翻译？","按当前稿件数量统计。"})
+            Check(!ManuscriptRequest.Requested(ask),"implicit manuscript leak "+ask);
+        var snapshot=ManuscriptRequest.Capture(chat.Id,revised)!;
+        var original=chat.History.Append(new ChatMessage("user",send)).ToArray();
+        var sent=snapshot.Project(original);
+        Check(sent[^1].Content.Contains("16:30 到 405 室") && sent[^1].Content.EndsWith(send)
+            && !sent.Any(m=>m.Content.Contains("09:30")) && sent[1].Content.Contains("无需摘录")
+            && original[^2].Content==last && original[^1].Content==send,"request only and exact excerpt");
+        Check(ManuscriptRequest.Capture("another",revised)!.Project(original)[^2].Content==last
+            && ManuscriptRequest.Capture(chat.Id,ChatManuscript.Empty) is null,"session identity and empty manuscript");
+        Check(!snapshot.Project(original).Last().Content.Contains("09:30") && book.Text.Contains("09:30")
+            && snapshot.Project(original).Last().Content.IndexOf("陈老师好") < snapshot.Project(original).Last().Content.IndexOf("货物"),
+            "queued snapshot ignores subsequent undo and keeps draft order");
         Check(revised.Undo().Undo().Text==book.Text && revised.Undo().Text!=book.Text && revised.Undo().Text!=revised.Text,"one undo per accepted change");
         Check(book.Remove(1).Undo().Text==book.Text && book.Undo().Parts[1].Text==last,"move/remove undo");
         var path=Path.Combine(Path.GetTempPath(),$"manuscript-{Guid.NewGuid():N}.json");

@@ -1,4 +1,4 @@
-# Create the on-disk layout a cloned checkout needs before the WinUI client can start.
+﻿# Create the on-disk layout a cloned checkout needs before the WinUI client can start.
 # Does not overwrite existing runtime JSON. Does not download llama.cpp or GGUF unless asked.
 [CmdletBinding()]
 param(

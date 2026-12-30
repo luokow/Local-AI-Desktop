@@ -15,6 +15,8 @@ import win32service
 import pywintypes
 import run
 from footer_actions import wait_until
+from offline_preservation import close_parameters, open_parameters
+from settings_layout import wait_for_settled_bounds
 from video_clip_edit import paper
 from video_versions_real import configure, read_session, state
 from video_workflows import pick
@@ -23,6 +25,18 @@ from window_layout import normal_close
 
 def digest(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def check_draft_choices(session, text, seed, steps):
+    actual = (session['draftPrompt'], session['seed'], session['steps'])
+    assert actual == (text, seed, steps), (session['id'], actual, (text, seed, steps))
+
+
+def check_workflow_video(session, path):
+    assert session.get('referenceVideoPaths') == [str(path)], session.get('referenceVideoPaths')
+    assert session['conditioningMode'] == 'single_reference_image' and session.get('automaticMedia') is True
+    assert not any(session.get(key) for key in ('firstFramePath', 'lastFramePath', 'referenceImagePath',
+                                                'referenceImagePaths', 'referenceAudioPaths'))
 
 
 def exercise(c, args, result):
@@ -90,6 +104,7 @@ def exercise(c, args, result):
     c.resize(825, 760) if args.english else c.resize(1130, 860)
     c.click('VideoModeItem')
     result['opening'] = play()
+    c.edit_video_draft()
     draft = '暂存的日落镜头'
     assert value('VideoPromptInput') == draft
     initial = current()
@@ -99,6 +114,23 @@ def exercise(c, args, result):
             c.select('VideoVersionPicker', clip['id'])
             wait_until(c, lambda: current()['selectedVersionId'] == clip['id'])
             play()
+            c.edit_video_draft()
+    def choose_workflow_media(path, cancel_first=False):
+        if 'VideoWorkflowsButton' not in c.req('rects')['bounds']:
+            c.click('VideoComposerMoreButton')
+            wait_until(c, lambda: 'VideoWorkflowsButton' in c.req('interactive-rects')['bounds'])
+        c.click('VideoWorkflowsButton')
+        wait_for_settled_bounds(c, 'WorkflowAddMedia')
+        if cancel_first:
+            before = current()
+            c.click('WorkflowAddMedia')
+            assert run.drive_native_file_picker(c) == 'cancelled'
+            wait_for_settled_bounds(c, 'WorkflowAddMedia')
+            assert current() == before
+        pick(c, 'WorkflowAddMedia', path)
+        wait_until(c, lambda: value('WorkflowNotice').startswith('Media matched' if args.english else '已根据素材选择拍法'))
+        c.click('WorkflowClose')
+        wait_until(c, lambda: 'WorkflowClose' not in c.req('rects')['bounds'])
     save = 'Save copy' if args.english else '另存新版'
     mute = 'mute' if args.english else '这版静音'
     gen = 'Generate video' if args.english else '生成视频'
@@ -126,6 +158,7 @@ def exercise(c, args, result):
         normal_close(c)
         c.start(preserve_settings=True, configure=lambda home: configure(home,args.comfy))
         c.click('VideoModeItem')
+        c.edit_video_draft()
         wait_until(c,lambda:value('VideoPromptInput')==newest)
         assert current()['versions']==[first,second]
         result['reopened']=True
@@ -172,7 +205,28 @@ def exercise(c, args, result):
         assert combo['edit']['changes']['speed']==.8 and combo['edit']['changes']['stabilize']
         assert combo['edit']['durationSeconds']>6 and combo['edit']['hasAudio']
         assert not runtime.exists() and current()['referenceAudioPaths']==[str(args.audio)]
+        # The permanent track above stays selected. A track chosen only to replace
+        # the current take's sound must not replace a different draft selection.
+        select(first)
+        reference = Path(second['outputPath']).resolve()
+        choose_workflow_media(reference)
+        check_workflow_video(current(), reference)
+        replace = 'replace all audio' if args.english else '这版替换全部原声'
+        for execute in (False, True):
+            desc(replace, 'Review' if args.english else '查看说明')
+            choose_workflow_media(args.audio)
+            wait_until(c, lambda: c.req('video-plan')['primary'] == save)
+            check_workflow_video(current(), reference)
+            if execute:
+                copy = export(replace, 'temporary-track')
+                assert Path(copy['edit']['changes']['replacementAudioPath']) == args.audio.resolve()
+            else:
+                select(second)
+                wait_until(c, lambda: value('VideoPromptInput') == draft)
+                select(first)
+            check_workflow_video(current(), reference)
         normal_close(c)
+        check_workflow_video(current(), reference)
         return
     silent = export(mute, 'silent')
     assert not silent['edit']['hasAudio']
@@ -205,7 +259,7 @@ def exercise(c, args, result):
     assert s['draftSourceId'] == first['id'] and abs(s['draftContinuation']['frameSeconds'] - 2.5) < .05
     assert '小船靠岸' in s['draftPrompt'] and s['previousDraft']['editor']['text'] == draft
     c.shot(out / 'continue.png')
-    c.click('RestoreVideoDraftButton')
+    c.click_clip_action('RestoreVideoDraftButton')
     wait_until(c, lambda: value('VideoPromptInput') == draft)
     desc('把向右漂改成向左漂', '准备重拍')
     invoke('准备重拍')
@@ -214,14 +268,14 @@ def exercise(c, args, result):
     assert s['draftSourceId'] == first['id'] and s['previousDraft']['editor']['text'] == draft
     assert '向右漂' not in s['draftPrompt'] and s['seed'] == first['request']['settings']['seed']
     steps[-1].update(revised=c.req('video-plan'), seed=s['seed'])
-    c.click('RestoreVideoDraftButton')
+    c.click_clip_action('RestoreVideoDraftButton')
     wait_until(c, lambda: value('VideoPromptInput') == draft)
     select(second)
     desc('还是上一个版本好', '回到上版')
     invoke('回到上版')
     wait_until(c, lambda: current().get('draftSourceId') == first['id'], seconds=20)
     assert current()['selectedVersionId'] == first['id']
-    c.click('RestoreVideoDraftButton')
+    c.click_clip_action('RestoreVideoDraftButton')
     wait_until(c, lambda: value('VideoPromptInput') == draft)
     desc('这版静音', save)
     select(second)
@@ -232,15 +286,50 @@ def exercise(c, args, result):
                      '用回上一版的蓝紫配色，拍一只猫', '保留前 3 秒的雨声，随后城市亮起来']:
         desc(sentence, gen)
     desc('清晨山湖', gen)
+    # Switching takes or exporting first would restore the editor and mask a stale save.
+    for command, seed, count in ((None, 149, 14), ('只保留前一秒并静音', 4321, 17)):
+        if command:
+            desc(command, save)
+        open_parameters(c)
+        c.set_value('VideoJobSeedSetting', str(seed))
+        c.set_value('VideoJobStepsSetting', str(count))
+        assert (value('VideoJobSeedSetting'), value('VideoJobStepsSetting')) == (str(seed), str(count))
+        session = current()
+        steps[-1]['savedChoices'] = [session['draftPrompt'], session['seed'], session['steps']]
+        check_draft_choices(session, '清晨山湖', seed, count)
+        close_parameters(c)
+    if current()['conditioningMode'] not in ('first_frame', 'first_last_frame'):
+        c.popup_select('VideoConditioningMode', 'FirstFrame')
+        wait_until(c, lambda: current()['conditioningMode'] == 'first_frame')
+    if not current().get('firstFramePath'):
+        pick(c, 'PickFirstFrameButton', args.image)
+        wait_until(c, lambda: current().get('firstFramePath') == str(args.image.resolve()))
+    wait_until(c, lambda: 'ClearFirstFrameButton' in c.req('rects')['bounds'])
+    c.click('ClearFirstFrameButton')
+    assert not current().get('firstFramePath')
+    assert value('VideoPromptInput') == '只保留前一秒并静音'
     assert not runtime.exists()
     assert all(digest(v['outputPath']) == v['outputSha256'] for v in current()['versions'])
     normal_close(c)
     c.start(configure=lambda root: configure(root,args.comfy), preserve_settings=True)
     c.click('VideoModeItem')
+    c.edit_video_draft()
     assert value('VideoPromptInput') == '清晨山湖'
+    check_draft_choices(current(), '清晨山湖', 4321, 17)
+    assert not current().get('firstFramePath')
     assert len(current()['versions']) == 5
     result['reopened'] = play()
+    desc('只保留前一秒并静音', save)
+    before = current()
+    picked = Path(first['outputPath']).resolve()
+    choose_workflow_media(picked, cancel_first=True)
+    check_workflow_video(current(), picked)
+    assert value('VideoPromptInput') == '只保留前一秒并静音'
+    check_draft_choices(current(), '清晨山湖', 4321, 17)
+    assert current()['versions'] == before['versions'] and not runtime.exists()
     normal_close(c)
+    check_workflow_video(current(), picked)
+    check_draft_choices(current(), '清晨山湖', 4321, 17)
 
 
 def creation(c, args, result):

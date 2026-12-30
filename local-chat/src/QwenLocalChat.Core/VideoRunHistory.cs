@@ -16,6 +16,9 @@ public sealed record VideoReviewRequest(bool Motion, bool StillCamera, int Faces
 
     public static VideoReviewRequest ForFilm(VideoFilmPlan film)
     {
+        if (film.BoardPreview)
+            return new(false, true, 0, false, false, null, 0, "storyboard")
+                { SkipMotionBreak = true, SkipSlide = true };
         var review = ForText(string.Join("\n", film.Scenes.Select(s => s.Prompt)));
         if (film.Scenes.Length < 2) return review;
         var shots = film.Scenes.Select(s => ForText(s.Prompt)).ToArray();

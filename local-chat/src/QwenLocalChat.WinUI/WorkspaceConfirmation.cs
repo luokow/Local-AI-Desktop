@@ -17,7 +17,13 @@ internal static class WorkspaceConfirmation
             RequestedTheme = owner.ActualTheme,
             Tag = new FloatingPanel.Purpose(id),
             Title = title,
-            Content = new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+            Content = new ScrollViewer
+            {
+                Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
+                MaxHeight = Math.Clamp(owner.XamlRoot.Size.Height - 230, 130, 490),
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+            },
             PrimaryButtonText = action,
             CloseButtonText = UiLanguage.Pick("取消", "Cancel"),
             DefaultButton = ContentDialogButton.Close,

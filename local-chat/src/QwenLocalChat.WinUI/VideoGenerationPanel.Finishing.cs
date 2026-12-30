@@ -7,15 +7,6 @@ namespace QwenLocalChat_WinUI;
 
 public sealed partial class VideoGenerationPanel
 {
-    private static VideoFinish ChooseVoice(VideoFinish finish, string? sceneText = null, VideoFilmPlan? source = null)
-    {
-        if (!finish.HasVoice || finish.VoiceEngine != null) return finish;
-        if (source?.HasRecordingFor(finish)==true) return finish with { VoiceEngine=VideoFinish.RecordedH3 };
-        var chinese = VideoCue.IsMandarinScript(finish.Narration ?? finish.Captions ?? sceneText);
-        return finish with { VoiceEngine = chinese && VideoStudio.MandarinRoot != null
-            ? VideoFinish.Neural : VideoFinish.SystemVoice };
-    }
-
     private static string VoiceName(VideoFinish finish) => finish.VoiceEngine switch
     {
         VideoFinish.RecordedH3 => Pick("H3 配音（已录）","Recorded H3 voice-over"),
@@ -23,34 +14,34 @@ public sealed partial class VideoGenerationPanel
         _ => Pick("系统配音","System voice-over")
     };
 
-    private static string FinishCaption(VideoFinish finish, int[]? versions = null)
+    private static string FinishCaption(VideoFinish finish, int[]? versions = null, bool mixedInput = false)
     {
         var names = new List<string>();
         if (versions is not null) names.Add(Pick("拼接版本 ", "Join takes ") + string.Join(" → ", versions));
         if (finish.HasVoice) names.Add(VoiceName(finish) + (finish.AutoVoice && !finish.HasText
-            ? Pick("（按镜头描述）", " (shot text)") : ""));
+            ? Pick("（按镜头描述）", " (shot text)") : "") + (finish.VoiceGain==1 ? "" : $" {finish.VoiceGain:0%}"));
         if (finish.HasText) names.Add(finish.AutoCaptions && !finish.HasVoice
             ? Pick("按镜头描述加字幕", "Caption shot text") : Pick("字幕", "Captions"));
         if (finish.MusicPath != null) names.Add($"{Path.GetFileName(finish.MusicPath)} {finish.MusicGain:0%}");
         if (finish.Silent) names.Add(Pick("静音", "Silent"));
-        else if (finish.SourceGain != 1 || finish.KeepLevel) names.Add(Pick("原声 ", "Original ") + $"{finish.SourceGain:0%}");
+        else if (finish.SourceGain != 1 || finish.KeepLevel)
+            names.Add((mixedInput ? Pick("前序混音 ", "Previous mix ") : Pick("原声 ", "Original ")) + $"{finish.SourceGain:0%}");
         if (finish.Denoise) names.Add(Pick("画面降噪", "Denoise"));
         if (finish.FrameRate is int fps) names.Add(fps == 0 ? Pick("补帧 2×", "Interpolate 2×") : $"{fps} fps");
         if (finish.Upscale) names.Add(Pick("超分 2×", "Upscale 2×"));
         return string.Join(" · ", names);
     }
 
-    private static string FinishPreview(VideoEditPlan edit, VideoClipVersion selected)
+    private string FinishPreview(VideoEditPlan edit, VideoClipVersion selected)
     {
-        var finish = ChooseVoice(edit.Finish!,SceneText(selected),edit.JoinVersions==null ? selected.Edit?.Film : null);
+        var finish = edit.Finish!;
+        if (finish.HasVoice && finish.VoiceEngine == null)
+            finish = VideoFinishInputs.Resolve(ActiveSession,selected,edit).Finish;
         if (edit.VoiceOnly) return VoiceName(finish) + Pick(" · 只换配音，沿用文稿和画面，另存新版",
             " · Keep the script and picture, change the voice in a copy");
         var replace = false;
         if (edit.JoinVersions == null && selected.Edit?.Film is { } film)
-        {
-            var preview = film.AddPass(film.Id,selected.Id,finish,out replace);
-            finish = preview.Subsequent?.LastOrDefault() ?? preview.Finish;
-        }
+            finish = film.PreviewPass(finish,out replace);
         return FinishCaption(finish,edit.JoinVersions) + (replace
             ? Pick(" · 新版替换原有同类内容，保留旧版", " · Replace matching tracks in a copy")
             : Pick(" · 本地另存，不重拍", " · Local copy, no generation"));
@@ -59,14 +50,21 @@ public sealed partial class VideoGenerationPanel
     private static string FilmTitle(VideoFilmPlan film)
     {
         var names = new List<string>();
+        if (film.BoardPreview) names.Add(Pick("分镜预演", "Storyboard preview"));
         if (film.Scenes.Length > 1) names.Add(Pick($"{film.Scenes.Length} 镜合成", $"{film.Scenes.Length} shots"));
+        var mixed = false;
         foreach (var finish in new[] { film.Finish }.Concat(film.Subsequent ?? []))
-            if (FinishCaption(finish) is { Length: > 0 } name) names.Add(name);
+        {
+            if (FinishCaption(finish, mixedInput:mixed) is { Length: > 0 } name) names.Add(name);
+            mixed |= finish.HasVoice || finish.MusicPath != null;
+        }
         return names.Count > 0 ? string.Join(" · ", names) : Pick("成片", "Film");
     }
 
     private string FinishIssue(VideoFinish finish, VideoFilmPlan? timeline = null)
     {
+        if (timeline != null && finish.HasText && !finish.HasVoice)
+            finish = timeline.PreviewPass(finish,out _);
         if (finish.Upscale && new VideoStudio(CurrentProfile.Service.ComfyUiRoot).WeightsPath.Length == 0)
             return StudioError(new InvalidDataException("no-upscaler"));
         if (finish.VoiceEngine==VideoFinish.RecordedH3 && timeline?.HasRecordingFor(finish)!=true)
@@ -116,17 +114,6 @@ public sealed partial class VideoGenerationPanel
         return finish with { MusicSha256 = hash };
     }
 
-    private static string SceneText(VideoClipVersion version)
-    {
-        if (version.Edit?.Film is { } film)
-            return string.Join("。", film.Scenes.Select(s => s.Action).Where(s => s.Length > 0));
-        if (version.Request?.Origin?.Editor is not { } editor) return "";
-        var text = string.IsNullOrWhiteSpace(editor.Template) ? editor.Text : editor.Extras?.Action ?? "";
-        if (text.Contains("integrated_multimodal_description:", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("detailed_description:", StringComparison.OrdinalIgnoreCase)) return "";
-        return VideoStory.Description(text);
-    }
-
     private async Task<(VideoFilmPlan, VideoClipInfo)> FinishLocalAsync(VideoSession owner, VideoClipVersion selected,
         VideoEditPlan edit, string root, string target, CancellationToken token)
     {
@@ -136,30 +123,25 @@ public sealed partial class VideoGenerationPanel
             if (selected.Edit?.Film is not { LastVoice: not null } timeline || edit.Finish?.VoiceEngine is not { } engine)
                 throw new InvalidDataException("missing-script");
             var changed = timeline.WithVoice(Guid.NewGuid().ToString("N"),selected.Id,engine);
-            return (changed,await RenderTimelineAsync(studio,owner,changed,target,token));
+            var dubbed = await RenderTimelineAsync(studio,owner,changed,target,token);
+            return (changed with { Rendered = dubbed.Rendered },dubbed);
         }
-        var finish = await BindFinishAsync(ChooseVoice(edit.Finish!,SceneText(selected),edit.JoinVersions==null ? selected.Edit?.Film : null), token);
-        var clips = edit.JoinVersions?.Select(n => owner.Versions[n-1]).ToArray() ?? [selected];
+        var resolved = VideoFinishInputs.Resolve(owner,selected,edit);
+        var finish = await BindFinishAsync(resolved.Finish, token);
         var inputs = new List<VideoInput>();
-        foreach (var clip in clips)
+        foreach (var (clip, _) in resolved.Sources)
             inputs.Add(new(clip.OutputPath, clip.OutputSha256 ?? await VideoVersionFiles.DigestAsync(clip.OutputPath, token)));
         var metadata = await studio.ProbeAsync(inputs.ToArray(), token);
-        var scenes = clips.Select((v,i) =>
-        {
-            var source = owner.GenerationFor(v);
-            var text = SceneText(v);
-            if (text.Length == 0 && source is not null) text = SceneText(source);
-            return new VideoScene(text, text, metadata[i].DurationSeconds, v.Id, inputs[i].Sha256);
-        }).ToArray();
+        var scenes = resolved.Sources.Select((s,i) =>
+            new VideoScene(s.Text,s.Text,metadata[i].DurationSeconds,s.Clip.Id,inputs[i].Sha256)).ToArray();
         var plan = new VideoFilmPlan(Guid.NewGuid().ToString("N"), "", scenes, finish, 0, selected.Id);
         var prior = edit.JoinVersions is null ? selected.Edit?.Film : null;
-        if (prior == null)
-            return (plan, await RenderCutAsync(studio,owner,plan,target,plan,token));
-        var saved = prior.AddPass(plan.Id,selected.Id,finish,out var rebuild);
+        var rebuild = false;
+        var saved = prior?.AddPass(plan.Id,selected.Id,finish,out rebuild) ?? plan;
         var result = rebuild
             ? await RenderTimelineAsync(studio,owner,saved,target,token)
-            : await RenderCutAsync(studio,owner,plan,target,prior,token);
-        return (saved, result);
+            : await RenderCutAsync(studio,owner,plan,target,prior ?? plan,token,priorMovie:prior);
+        return (saved with { Rendered = result.Rendered }, result);
     }
 
     private static VideoClipVersion Source(VideoSession owner, VideoScene scene)
@@ -187,7 +169,8 @@ public sealed partial class VideoGenerationPanel
                 var source = new VideoInput(output,await VideoVersionFiles.DigestAsync(output,token),info.DurationSeconds);
                 var pass = film with { Fps=0, Finish=passes[i], Scenes=[new("","",info.DurationSeconds,film.Id,source.Sha256)] };
                 output = Destination(i==passes.Length-1);
-                info = await RenderCutAsync(studio,owner,pass,output,film,token,[source]);
+                info = await RenderCutAsync(studio,owner,pass,output,film,token,[source],
+                    film with { Rendered = info.Rendered, Subsequent = passes[..i] });
             }
             return info;
         }
@@ -198,12 +181,21 @@ public sealed partial class VideoGenerationPanel
     }
 
     private async Task<VideoClipInfo> RenderCutAsync(VideoStudio studio, VideoSession owner, VideoFilmPlan plan,
-        string target, VideoFilmPlan script, CancellationToken token, VideoInput[]? alternate = null)
+        string target, VideoFilmPlan script, CancellationToken token, VideoInput[]? alternate = null,
+        VideoFilmPlan? priorMovie = null)
     {
         var sources = alternate ?? plan.Scenes.Select(s => new VideoInput(Source(owner,s).OutputPath, s.Sha256, s.Seconds)).ToArray();
         var finish = plan.Finish;
         var voices = finish.HasVoice ? script.Cues(finish.Narration ?? finish.Captions) : [];
-        var subtitles = finish.HasText ? script.Cues(finish.Captions ?? finish.Narration) : [];
+        var savedCaptions = script.SavedCaptionsFor(finish);
+        var subtitles = savedCaptions ?? (finish.HasText ? script.Cues(finish.Captions ?? finish.Narration) : []);
+        // A later pass has one verified movie input, while its script still
+        // refers to the original, unrounded source lengths.
+        if (priorMovie != null && Math.Abs(priorMovie.ShotClock().Seconds[^1]-plan.Duration) <= 1e-9)
+        {
+            voices = priorMovie.CuesForMovie(voices,plan.Duration);
+            subtitles = priorMovie.CuesForMovie(subtitles,plan.Duration);
+        }
         var scratch = new List<string>();
         try
         {
@@ -225,13 +217,18 @@ public sealed partial class VideoGenerationPanel
                 await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 scratch.Add(path);
                 await output.WriteAsync(bytes, token);
-                if (i < subtitles.Length && subtitles[i] == voices[i])
+                if (savedCaptions == null && i < subtitles.Length && subtitles[i] == voices[i])
                     subtitles[i] = subtitles[i].TimedToSpeech(WaveSeconds(bytes));
                 voices[i] = voices[i] with { Path = path };
             }
             var result = await studio.RenderAsync(sources, plan, target, subtitles, voices,
-                !IsGenerating || owner.Id == _runningSessionId, token);
-            return new(result.Width, result.Height, result.DurationSeconds, result.HasAudio);
+                !IsGenerating || owner.Id == _runningSessionId, token, priorMovie:priorMovie);
+            var displayed = finish.HasText ? subtitles : priorMovie?.SavedCaptionsFor();
+            return new(result.Width, result.Height, result.DurationSeconds, result.HasAudio)
+            {
+                Rendered = (priorMovie ?? script).RenderTiming(result,displayed,onMovie:priorMovie != null,
+                    sourceSeconds:plan.Duration)
+            };
         }
         finally
         {

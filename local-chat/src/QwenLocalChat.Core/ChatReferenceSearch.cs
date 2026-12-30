@@ -26,11 +26,41 @@ public static partial class ChatReferenceSearch
     private static readonly Regex OutputStatus = new(
         @"^(?:待|未|已)(?:确认|核实|复核|处理|完成|回复|签收|付款|发货|审批)$",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    // A supplied form of address or UI label is an output value, even if a
+    // different sentence asks for a tone or a chat happens to have that name.
+    private const string ValueQuote = """(?:“[^”\r\n]+”|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+")""";
+    private const string ValueJoin = @"[^\S\r\n]*(?:或|或者|和|与|、|及|以及)[^\S\r\n]*";
+    private const string ValueField = @"(?:称呼|称谓|译名|叫法|标题|标签|按钮|文案|落款)[^，,。.!！?？；;\r\n]*";
+    private static readonly Regex AssignedText = Phrase(
+        "(?:" + ValueField + @"|统一|一律)用[^\S\r\n]*(?:"
+        + ValueQuote + ValueJoin + ")*$");
+    private static readonly Regex AssignedEnd = Phrase(
+        "^(?:" + ValueJoin + ValueQuote + @")*[^\S\r\n]*(?:(?:就(?:好|行|可以|够)|即可)(?:了|啦|吧)?[^\S\r\n]*)?"
+        + @"(?:[，,。.!！?？；;\r\n]|、[^\S\r\n]*" + ValueField + "用|$)");
+
+    private static bool IsAssignedText(string text, int open, int end)
+    {
+        if (text[open] is not ('“' or '「' or '『' or '"')) return false;
+        var prefix = text.AsSpan(0, open);
+        return AssignedEnd.IsMatch(text.AsSpan(end)) &&
+            AssignedText.IsMatch(prefix[(prefix.LastIndexOfAny("，,。.!！?？；;\r\n") + 1)..]);
+    }
+
     private static readonly Regex SourceTail = new(
         @"^\s*(?:的)?(?:记录|对话|聊天|会话|资料|材料|内容|原文|设定|那(?:段|条|份)|里(?:那)?(?:段|条|份)?|里面)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     public static ChatReferenceIntent? Parse(string text) => ParseAll(text).FirstOrDefault();
+
+    private static bool MatchesSelection(ChatReferenceIntent intent, ChatReference item)
+    {
+        if (string.Equals(intent.Query, item.MatchedQuery ?? item.Title, StringComparison.OrdinalIgnoreCase)) return true;
+        // A manual excerpt has no remembered query. A short title or words inside
+        // that excerpt can name it again. Never fetch the rest of the message.
+        return item.MatchedQuery is null && intent.CandidateIds?.Contains(item.SessionId) == true
+            && (item.Title?.Contains(intent.Query, StringComparison.OrdinalIgnoreCase) == true
+                || intent.RelevantRows is not null && item.Excerpt?.Contains(intent.Query, StringComparison.OrdinalIgnoreCase) == true);
+    }
 
     public static ChatReferenceIntent[] Missing(IReadOnlyList<ChatReferenceIntent> intents, ChatReference? saved)
     {
@@ -38,8 +68,7 @@ public static partial class ChatReferenceSearch
         var missing = new List<ChatReferenceIntent>();
         foreach (var intent in intents)
         {
-            bool Match(ChatReference item) => string.Equals(item.MatchedQuery ?? item.Title, intent.Query,
-                StringComparison.OrdinalIgnoreCase);
+            bool Match(ChatReference item) => MatchesSelection(intent, item);
             var match = available.FirstOrDefault(item => Match(item) && item.Purpose == intent.Purpose)
                 ?? available.FirstOrDefault(Match);
             if (match is null) missing.Add(intent);
@@ -49,13 +78,30 @@ public static partial class ChatReferenceSearch
     }
 
     public static IReadOnlyList<ChatReferenceIntent> ParseAll(string text)
+        => ParseNamed(text,out _).Select(m=>m.Intent).Distinct().ToArray();
+
+    // Resolve polarity and purpose at the actual occurrence, before merging
+    // repeated names. Blank title contents without changing any text offsets.
+    private static List<(int Index, ChatReferenceIntent Intent)> ParseNamed(string text,out string command)
     {
+        command=text;
         if (string.IsNullOrWhiteSpace(text)) return [];
-        var matches = Title.Matches(text).Cast<Match>().Concat(Mention.Matches(text))
-            .OrderBy(m => m.Index).ToArray();
-        List<ChatReferenceIntent> result = [];
+        var matches = new List<Match>();
+        char[]? masked=null;
+        foreach (var m in Title.Matches(text).Cast<Match>().Concat(Mention.Matches(text)).OrderBy(m=>m.Index))
+        {
+            var title=m.Groups["title"];
+            masked ??= text.ToCharArray();
+            masked.AsSpan(title.Index,title.Length).Fill(' ');
+            if (m.Groups["key"].Value is "用" or "和" or "与" or "、" or "及" or "以及" &&
+                IsAssignedText(text, title.Index - 1, m.Index + m.Length)) continue;
+            matches.Add(m);
+        }
+        if (masked is null) return [];
+        command=new string(masked);
+        List<(int,ChatReferenceIntent)> result = [];
         var end = 0;
-        for (int i = 0; i < matches.Length; i++)
+        for (int i = 0; i < matches.Count; i++)
         {
             var m = matches[i];
             if (m.Index < end) continue;
@@ -68,7 +114,7 @@ public static partial class ChatReferenceSearch
                 prefix.LastIndexOf('‘')>prefix.LastIndexOf('’') ||
                 prefix.Count('"')%2!=0 || prefix.Count('`')%2!=0) continue;
             var key = m.Groups["key"].Value;
-            var leading = YesNoQuestion.Replace(text[end..m.Index]," ").TrimEnd();
+            var leading = YesNoQuestion.Replace(command[end..m.Index]," ").TrimEnd();
             end = m.Index + m.Length;
             var query = m.Groups["title"].Value.Trim();
             if (query.Length == 0 || new[] { "不", "别", "无需", "不用", "不要", "禁止", "无须", "请勿",
@@ -79,25 +125,24 @@ public static partial class ChatReferenceSearch
             if (joint && (result.Count == 0 || (leading.Length != 0 && Purpose(leading) is null)
                 || leading.IndexOfAny(['。','！','？','\n'])>=0)) continue;
             var stop = i + 1;
-            while (stop < matches.Length && matches[stop].Index == matches[stop-1].Index + matches[stop-1].Length
+            while (stop < matches.Count && matches[stop].Index == matches[stop-1].Index + matches[stop-1].Length
                 && matches[stop].Groups["key"].Value is "和" or "与" or "、" or "及" or "以及") stop++;
             var suffixStart = matches[stop - 1].Index + matches[stop - 1].Length;
-            var suffixEnd = stop < matches.Length ? matches[stop].Index : text.Length;
+            var suffixEnd = stop < matches.Count ? matches[stop].Index : text.Length;
             if (suffixEnd < suffixStart) continue;
             // A possessive qualifier belongs to this named source. With another
             // separately named source following it, do not let the later source's
             // style cue erase the first source merely because its qualifier is new.
-            var separateFollowingSource = stop < matches.Length && ExplicitReferenceVerb(matches[stop].Groups["key"].Value);
+            var separateFollowingSource = stop < matches.Count && ExplicitReferenceVerb(matches[stop].Groups["key"].Value);
             var namesSource = sourceTail || separateFollowingSource && text[suffixStart..suffixEnd].TrimStart().StartsWith("的", StringComparison.Ordinal);
-            string[] pieces = [.. text[suffixStart..suffixEnd].Split(['，',',','。','；',';','\r','\n'])];
+            string[] pieces = [.. command[suffixStart..suffixEnd].Split(['，',',','。','；',';','\r','\n'])];
             var before = leading.Split(['，',',','。','；',';','、','\n']).Last().Trim();
             var purpose = Purpose(pieces[0]) ?? Purpose(before)
-                ?? (matches.Length == 1 ? Purpose(text[end..]) : null)
+                ?? (matches.Count == 1 ? Purpose(command[end..]) : null)
                 ?? (key is "模仿" ? "style" : key is "采用" ? "decision" : "raw");
             if (key is "按" or "按照" or "根据" or "照" or "照着" or "参照" or "采用" or "用" or "取"
                 && purpose == "raw" && !namesSource && !Has(text,"对话","聊天","会话","上次")) continue;
-            var intent = new ChatReferenceIntent(query,purpose);
-            if (!result.Contains(intent)) result.Add(intent);
+            result.Add((m.Groups["title"].Index,new ChatReferenceIntent(query,purpose)));
         }
         return result;
     }
@@ -127,6 +172,28 @@ public static partial class ChatReferenceSearch
     private static bool Decision(string s)
         => Has(s,"最终定","最后定","定在","决定","确认","更正","改到","改为","改成","就定","确定","定于","为准","采用","说错了","不再","取消","作废","一律");
 
+    // Keep transcript offsets intact. A different question or an unknown row
+    // is a boundary, even if a later message carries the expected turn ID.
+    private static int Neighbor(IReadOnlyList<ConversationTurn> rows, int from, int step)
+    {
+        for (var i = from + step; i >= 0 && i < rows.Count; i += step)
+            if (!string.Equals(rows[i].Label, "SYSTEM", StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
+    private static bool SameExchange(IReadOnlyList<ConversationTurn> rows, int question, int answer)
+    {
+        var asked = rows[question].TurnId;
+        var replied = rows[answer].TurnId;
+        // Legacy messages can rely on direct adjacency. Across a gap, require
+        // positive identification and no intervening notice from a different turn.
+        if (answer == question + 1) return asked is null || replied is null || asked == replied;
+        if (string.IsNullOrWhiteSpace(asked) || asked != replied) return false;
+        for (int i = question + 1; i < answer; ++i)
+            if (rows[i].TurnId is { } id && id != asked) return false;
+        return true;
+    }
+
     public static IReadOnlyList<ChatReferenceHit> Find(IEnumerable<ConversationSession> sessions, string query,
         string purpose, int limit = 100)
     {
@@ -145,23 +212,30 @@ public static partial class ChatReferenceSearch
                 {
                     if (!TranscriptPresentationPolicy.CanEdit(rows[i].Label)) continue;
                     var response = rows[i].Text.TrimStart();
-                    if (i >= 2 && (response.StartsWith("不用。") || response.StartsWith("不改。")
-                            || response.StartsWith("不要。") || response.StartsWith("不采用。"))
-                        && !Decision(response) && TranscriptPresentationPolicy.CanEdit(rows[i-2].Label)
-                        && TranscriptPresentationPolicy.IsAssistant(rows[i-1].Label))
+                    var declined = (response.StartsWith("不用。") || response.StartsWith("不改。")
+                        || response.StartsWith("不要。") || response.StartsWith("不采用。")) && !Decision(response);
+                    if (!declined && !Pointer(response))
                     {
-                        if (Decision(rows[i-2].Text)) confirmed = i-2;
-                        cue = ConversationSession.ShortTitle(response, 68);
-                        break;
+                        if (Decision(response)) { confirmed = i; break; }
+                        continue;
                     }
-                    if (Decision(rows[i].Text) && !Pointer(rows[i].Text)) { confirmed = i; break; }
-                    if (!Pointer(rows[i].Text) || i == 0) continue;
-                    // Resolve a short backward reference to its own proposal or
-                    // explicit preceding correction, not a later assistant guess.
-                    confirmed = i - 1;
-                    if (i >= 2 && Decision(rows[i-2].Text) && TranscriptPresentationPolicy.CanEdit(rows[i-2].Label))
-                        confirmed = i - 2;
-                    cue = ConversationSession.ShortTitle(rows[i].Text, 68);
+                    var previous = Neighbor(rows, i, -1);
+                    if (previous < 0) break;
+                    if (TranscriptPresentationPolicy.IsAssistant(rows[previous].Label))
+                    {
+                        var author = Neighbor(rows, previous, -1);
+                        if (author >= 0 && TranscriptPresentationPolicy.CanEdit(rows[author].Label))
+                        {
+                            if (!SameExchange(rows, author, previous)) break;
+                            if (Decision(rows[author].Text)) confirmed = author;
+                        }
+                        // A rejection can preserve an earlier explicit decision,
+                        // but can never endorse the rejected assistant proposal.
+                        if (confirmed < 0 && !declined) confirmed = previous;
+                    }
+                    else if (TranscriptPresentationPolicy.CanEdit(rows[previous].Label) && Decision(rows[previous].Text))
+                        confirmed = previous;
+                    if (confirmed >= 0) cue = ConversationSession.ShortTitle(response, 68);
                     break;
                 }
             }

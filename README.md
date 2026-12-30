@@ -187,6 +187,8 @@ Under **Settings → Text models**, expand **Profiles, model files & service** a
 
 On the [development branch][dev], you can [assemble a draft from multiple replies][draft], [retake one shot of a film][frames] or [review game and comic translations line by line][review]. **The 1.0.12 installer does not include these features.** The linked guides are in Chinese.
 
+Development build 1.0.14.113 lets you [add API connections](local-chat/docs/chat-api.md#给不同工作区添加连接) separately for chat, images, video and translation. You can still use local models. Continue from the home page to open a new draft and keep the original. Opening a draft sends no generation request. The instructions above cover the public 1.0.12 installer.
+
 To build the public release, use the [v1.0.12 source][tag] and [build instructions][build]. The default branch contains older client code. For development, clone the branch below, then continue from `cd Local-AI-Desktop` in [section 3 of the setup guide][guide].
 
 ```powershell

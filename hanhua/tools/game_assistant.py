@@ -406,6 +406,7 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
                     if plan_data["reuse_textures"]:
                         env["HANHUA_INHERIT_TEXTURES"]="1"
                 env.pop("HANHUA_CLOUD_CONFIG", None)
+                env.pop("HANHUA_API_SCOPE", None)
                 env["NO_PROXY"] = "127.0.0.1,localhost"
                 env["no_proxy"] = env["NO_PROXY"]
                 command = [sys.executable, "-B", "-X", "utf8", str(handler), *args]

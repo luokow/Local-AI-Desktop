@@ -15,6 +15,7 @@ internal sealed class VideoReviewDialog : ContentDialog
     public VideoReviewDialog(VideoReview result, VideoFilmPlan? film)
     {
         Style = (Style)Application.Current.Resources["ProductDialogStyle"];
+        DialogAppearance.AllowPreviewDismiss(this);
         Title = Pick("回看成片", "Review video");
         CloseButtonText = Pick("关闭", "Close");
         AutomationProperties.SetAutomationId(this,"VideoReviewDialog");

@@ -6,11 +6,15 @@ public static class HanhuaCommand
     public const string LocalModelEnv = "HANHUA_LOCAL_MODEL";
     public const string LocalPortEnv = "HANHUA_LOCAL_PORT";
     public const string CloudConfigEnv = "HANHUA_CLOUD_CONFIG";
+    public const string ApiScopeEnv = "HANHUA_API_SCOPE";
     public const string UnityEngineEnv = "HANHUA_UNITY_ENGINE";
     public const string GlossaryEnv = "HANHUA_GLOSSARY";
     public const string WorkRootEnv = "LOCAL_AI_HANHUA_WORK_ROOT";
     public const string UnityRuntimeMarker = ".hanhua-unity-runtime.json";
     public const string ElectronRuntimeMarker = ".hanhua-electron-runtime.json";
+
+    private static string ToolPack(LocalChatSettings settings) =>
+        settings.HanhuaApiPack ?? settings.HanhuaPackRoot;
 
     public static string? ResolveFillModel(LocalChatSettings settings, string? localModel = null)
     {
@@ -27,7 +31,7 @@ public static class HanhuaCommand
             return "设置里的 Python 可执行文件不存在。";
         if (!Directory.Exists(settings.HanhuaPackRoot))
             return "设置里的汉化工具包目录不存在。";
-        var tools = Path.Combine(settings.HanhuaPackRoot, "tools");
+        var tools = Path.Combine(ToolPack(settings), "tools");
         if (!File.Exists(Path.Combine(tools, "one_click_rm.py")))
             return "汉化工具包缺少 tools/one_click_rm.py。";
         if (!File.Exists(Path.Combine(tools, "one_click_unity.py")))
@@ -56,7 +60,7 @@ public static class HanhuaCommand
     {
         var missing = Validate(settings, HanhuaKind.Game);
         if (missing is not null) return missing;
-        var tools = Path.Combine(settings.HanhuaPackRoot, "tools");
+        var tools = Path.Combine(ToolPack(settings), "tools");
         if (!File.Exists(Path.Combine(tools, "one_click_electron.py")))
             return "汉化工具包缺少 tools/one_click_electron.py。";
         var root = ResolveElectronCandidateRoot(gamePath);
@@ -86,48 +90,25 @@ public static class HanhuaCommand
         => ResolveElectronRoot(path) is not null;
 
     public static string? ResolveElectronRoot(string path)
+        => ResolveGameRoot(path, IsElectronGameRoot);
+
+    public static string? ResolveUnityRoot(string path)
+        => ResolveGameRoot(path, IsUnityRoot);
+
+    // Prefer the selected folder. Only accept a child when it is the sole match.
+    private static string? ResolveGameRoot(string path, Func<string, bool> matches)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         var root = Path.GetFullPath(path);
         if (!Directory.Exists(root)) return null;
-        if (IsElectronGameRoot(root)) return root;
+        if (matches(root)) return root;
         try
         {
-            var hits = Directory.EnumerateDirectories(root)
-                .Where(IsElectronGameRoot)
-                .Take(2)
-                .ToList();
+            var hits = Directory.EnumerateDirectories(root).Where(matches).Take(2).ToList();
             return hits.Count == 1 ? hits[0] : null;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
-    }
-
-    public static string? ResolveUnityRoot(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return null;
-        var root = Path.GetFullPath(path);
-        if (!Directory.Exists(root))
-            return null;
-        if (IsUnityRoot(root))
-            return root;
-        try
-        {
-            var hits = Directory.EnumerateDirectories(root)
-                .Where(IsUnityRoot)
-                .Take(2)
-                .ToList();
-            return hits.Count == 1 ? hits[0] : null;
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     public static bool UnityHasDump(string path)
@@ -156,7 +137,7 @@ public static class HanhuaCommand
     }
 
     private static bool HasTextTool(LocalChatSettings settings)
-        => File.Exists(Path.Combine(settings.HanhuaPackRoot, "tools", "one_click_game_text.py"));
+        => File.Exists(Path.Combine(ToolPack(settings), "tools", "one_click_game_text.py"));
 
     public static HanhuaLaunch TextInspect(LocalChatSettings settings, string gamePath)
         => HasTextTool(settings)
@@ -228,22 +209,7 @@ public static class HanhuaCommand
         => ResolveElectronCandidateRoot(path) is not null;
 
     public static string? ResolveElectronCandidateRoot(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return null;
-        var root = Path.GetFullPath(path);
-        if (!Directory.Exists(root)) return null;
-        if (IsElectronCandidateRoot(root)) return root;
-        try
-        {
-            var hits = Directory.EnumerateDirectories(root)
-                .Where(IsElectronCandidateRoot)
-                .Take(2)
-                .ToList();
-            return hits.Count == 1 ? hits[0] : null;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
-    }
+        => ResolveGameRoot(path, IsElectronCandidateRoot);
 
     public static HanhuaLaunch Unity(
         LocalChatSettings settings,
@@ -449,6 +415,7 @@ public static class HanhuaCommand
         {
             [CloudConfigEnv] = Path.GetFullPath(path),
         };
+        if (settings.HanhuaApiScope is { } scope) env[ApiScopeEnv] = scope;
         return launch with { Environment = env };
     }
 
@@ -530,7 +497,9 @@ public static class HanhuaCommand
         bool includeMit = false)
     {
         var pack = Path.GetFullPath(settings.HanhuaPackRoot);
-        var args = new List<string> { "-u", Path.Combine(pack, "tools", scriptName) };
+        var args = new List<string> { "-u", Path.Combine(Path.GetFullPath(ToolPack(settings)), "tools", scriptName) };
+        if (settings.HanhuaApiPack is not null && scriptName == "one_click_rm.py")
+            args.AddRange(["--output-root",pack]);
         args.AddRange(scriptArgs);
         var env = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -539,6 +508,7 @@ public static class HanhuaCommand
         };
         if (includeMit && !string.IsNullOrWhiteSpace(settings.HanhuaMitRoot))
             env[MitRootEnv] = Path.GetFullPath(settings.HanhuaMitRoot);
+        if (settings.HanhuaApiPack is not null) env["PYTHONDONTWRITEBYTECODE"] = "1";
         return new HanhuaLaunch(
             Path.GetFullPath(settings.HanhuaPythonExe),
             args,

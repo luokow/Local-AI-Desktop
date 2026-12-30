@@ -26,25 +26,43 @@ public sealed class HanhuaJobStore
 
     public HanhuaSnapshot Load()
     {
+        TryLoad(out var snapshot);
+        return snapshot;
+    }
+
+    // A missing file is an empty library. A failed read cannot authorize queue migration.
+    public bool TryLoad(out HanhuaSnapshot snapshot, bool requireExisting = false)
+    {
         lock (_gate)
         {
-            try { return ReadSnapshot(); }
+            try
+            {
+                snapshot = ReadSnapshot(requireExisting);
+                return true;
+            }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
             {
-                return HanhuaSnapshot.Empty;
+                snapshot = HanhuaSnapshot.Empty;
+                return false;
             }
         }
     }
 
     // A busy or corrupt history can be unavailable to the UI. Never treat
     // such a file as a new empty history during a read-modify-write.
-    private HanhuaSnapshot ReadSnapshot()
+    private HanhuaSnapshot ReadSnapshot(bool requireExisting = false)
     {
-        if (HanhuaStateFile.Read(_path) is not { } json) return HanhuaSnapshot.Empty;
+        if (HanhuaStateFile.Read(_path) is not { } json)
+        {
+            if (requireExisting) throw new FileNotFoundException("The previous translation history is missing.", _path);
+            return HanhuaSnapshot.Empty;
+        }
         var snapshot = JsonSerializer.Deserialize<HanhuaSnapshot>(json, JsonOptions);
         if (snapshot?.SchemaVersion != HanhuaSnapshot.CurrentSchemaVersion || snapshot.Jobs is null)
             throw new JsonException("Unrecognized translation history.");
         var jobs = snapshot.Jobs.Where(job => job is not null && !string.IsNullOrWhiteSpace(job.Id)).ToArray();
+        // Recovery, interruption and removal all address one receipt by its job ID.
+        HistoryIdentity.RequireUnique(jobs.Select(job => job.Id), "汉化任务");
         return snapshot with { Jobs = jobs };
     }
 
@@ -84,20 +102,30 @@ public sealed class HanhuaJobStore
         }
     }
 
-    public HanhuaJob? MarkInterruptedIfRunning()
+    public HanhuaJob? MarkInterruptedIfRunning() => MarkInterruptedIfRunning(null);
+
+    public HanhuaJob? MarkInterruptedIfRunning(Action<Exception>? reportWriteFailure)
     {
         lock (_gate)
         {
             var snapshot = Load();
             var running = snapshot.Jobs.FirstOrDefault(job => job.Status is HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling);
             if (running is null) return null;
+            // Marking a previous run on open is not new worker progress. Keep
+            // the checkpoint time comparable to a separately saved final receipt.
             var interrupted = running with
             {
                 Status = HanhuaJobStatus.Interrupted,
                 Message = running.GameReady == true ? "贴图检查中断，已写入的中文副本仍可启动。" : "上次汉化未完成。",
-                UpdatedUtc = DateTimeOffset.UtcNow,
             };
-            Upsert(interrupted);
+            try { Upsert(interrupted); }
+            catch (Exception error) when (reportWriteFailure is not null
+                && error is JsonException or IOException or UnauthorizedAccessException)
+            {
+                // Startup can still show the recovered checkpoint. A later open
+                // will retry the transition if the file remains locked.
+                reportWriteFailure(error);
+            }
             return interrupted;
         }
     }

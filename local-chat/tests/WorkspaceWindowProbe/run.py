@@ -22,12 +22,21 @@ COMPOSER_INNER={
 COMPOSER_TOOLS={
  'chat':'ChatComposerTools',
  'video':'VideoComposerTools',
- 'hanhua':'HanhuaComposerTools'}
+ 'hanhua':'HanhuaSubmitActions'}
 COMPOSER_TOOL_ITEMS={
  'chat':('AttachChatFileButton','ExpandChatInputButton','ChatInputInfoButton'),
  'video':('VideoConditioningMode','VideoJobParametersExpander','ExpandVideoInputButton',
           'InsertVideoPromptTemplateButton','VideoComposerMoreButton'),
- 'hanhua':('HanhuaKind','HanhuaEngine','HanhuaComposerInfoButton')}
+ 'hanhua':('HanhuaComposerMoreButton','HanhuaComposerInfoButton')}
+
+
+def composer_tools(mode, bounds):
+    tools = {"tools": bounds.get(COMPOSER_TOOLS[mode])}
+    if mode == "hanhua":
+        tools["toolItems"] = [bounds[key] for key in COMPOSER_TOOL_ITEMS[mode] if key in bounds]
+    return tools
+
+
 def put(f,obj):
     f.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf-8')
 def get(f):return json.loads(f.read_text(encoding='utf-8'))
@@ -96,9 +105,35 @@ def _owns_picker(client, window):
             or gui.GetAncestor(window, con.GA_ROOTOWNER) == client.hwnd)
 
 
-def drive_native_file_picker(client, file_path=None):
-    """Select or cancel the native FileOpenPicker belonging to the test client."""
-    deadline = time.monotonic() + 10
+def check_save_destination(path):
+    """A private desktop still shares Windows' error and overwrite sounds."""
+    target = Path(path).absolute()
+    if not target.parent.is_dir():
+        raise FileNotFoundError(target.parent)
+    if not target.suffix or target.name.endswith((" ", ".")):
+        raise ValueError(f"Specify a complete filename including its extension: {target}")
+    # Ask about the entry itself, including dangling links. Other I/O errors
+    # must stop the probe too, rather than treating an inaccessible name as free.
+    try:
+        target.lstat()
+    except FileNotFoundError:
+        return target
+    raise FileExistsError(f"Use a new test output path: {target}")
+
+
+def check_open_file(path):
+    source = Path(path).absolute()
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    return source
+
+
+def drive_native_file_picker(client, file_path=None, *, saving=False, seconds=10):
+    """Select an existing input or a new output, or cancel the test client's picker."""
+    check = check_save_destination if saving else check_open_file
+    if file_path is not None:
+        file_path = check(file_path)
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         for window in client.desk.EnumDesktopWindows():
             try:
@@ -118,15 +153,24 @@ def drive_native_file_picker(client, file_path=None):
             if not edits:
                 continue
             gui.SendMessage(edits[-1], con.WM_SETTEXT, 0, str(file_path))
+            check(file_path)
             gui.PostMessage(gui.GetDlgItem(window, 1), con.BM_CLICK, 0, 0)
             return "selected"
         time.sleep(.05)
-    raise RuntimeError("Native output relocation picker was unavailable")
+    raise RuntimeError("Native file picker was unavailable")
 
 
 def drive_native_folder_picker(client, path=None):
     """Drive the native picker on the probe's isolated desktop."""
-    saving = path is not None and Path(path).suffix.lower() == '.md' and not Path(path).exists()
+    # This legacy entry also drives Markdown exports and model selection.
+    # An existing .md file is still a save collision. A folder named *.md is valid.
+    saving = path is not None and Path(path).suffix.lower() == '.md' and not Path(path).is_dir()
+    if saving:
+        path = check_save_destination(path)
+    elif path is not None:
+        path = Path(path).absolute()
+        if not path.exists():
+            raise FileNotFoundError(path)
     filename_edit = None
     confirmed = False
     deadline=time.monotonic()+10
@@ -170,10 +214,13 @@ def drive_native_folder_picker(client, path=None):
                 if not confirmed:
                     confirmed = True
                     continue
+                check_save_destination(path)
                 gui.PostMessage(gui.GetDlgItem(window, 1), con.BM_CLICK, 0, 0)
                 return 'selected'
             preferred=next((field for field in edits if field[1] in ('ComboBox','ComboBoxEx32')),edits[0])
             gui.SendMessage(preferred[0],con.WM_SETTEXT,0,str(path))
+            if not path.exists():
+                raise FileNotFoundError(path)
             gui.PostMessage(gui.GetDlgItem(window,1),con.BM_CLICK,0,0)
             return 'selected'
         time.sleep(.05)
@@ -302,6 +349,12 @@ class Client:
         env.update(self.extra_env)
         return env
     def start(self, configure=None, *, preserve_settings=False):
+        from probe_payload import check_launch
+        # A Debug bin folder may have AppxManifest.xml without any package
+        # identity. Only the dedicated package runner supplies that identity.
+        length = wintypes.UINT()
+        status = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
+        check_launch(self.exe, packaged=(status == 122 and length.value > 0))
         env=self.prepare_fixture(configure, preserve_settings=preserve_settings)
         st=proc.STARTUPINFO();st.lpDesktop=self.dname
         self.process,self.thread,pid,_=proc.CreateProcess(str(self.exe),f'"{self.exe}"',None,None,False,con.CREATE_UNICODE_ENVIRONMENT,env,str(self.exe.parent),st)
@@ -346,6 +399,8 @@ class Client:
             observed=result.get('observed') or []
             init_errors=result.get('initializationExceptions') or []
             details=[]
+            if result.get('historyFailure') is not None:
+                details.append('history at failure: '+json.dumps(result['historyFailure'],ensure_ascii=False))
             if observed:details.append('observed UI: '+json.dumps(observed,ensure_ascii=False))
             if init_errors:details.append('initialization exceptions: '+'\n'.join(init_errors))
             suffix='\n'+'\n'.join(details) if details else self.diagnostic_tail()
@@ -375,9 +430,12 @@ class Client:
             gui.PostMessage(site, con.WM_CHAR, ord(char), 1)
     def click(self,id):
         home_actions={'NewSessionButton':'NewChatFromComposer','DeleteSessionButton':'DeleteChatFromComposer',
-                      'StartTextModelPageButton':'ModelStartFromComposer','OpenClipsButton':'ClipsFromComposer'}
-        if id in ('NewSessionButton','DeleteVideoSessionButton','DeleteHanhuaSessionButton','HanhuaPickFolderSurface'):
+                      'OpenClipsButton':'ClipsFromComposer'}
+        if id in ('NewSessionButton','DeleteImageSessionButton','DeleteVideoSessionButton','DeleteHanhuaSessionButton','HanhuaPickFolderSurface'):
             bounds=self.req('rects')['bounds']
+            if id not in bounds and 'ImageHomeMore' in bounds and id in ('NewSessionButton','DeleteImageSessionButton'):
+                self.click('ImageHomeMore')
+                id='StudioHomeNew' if id=='NewSessionButton' else 'StudioHomeDelete'
             if id not in bounds and 'StudioHomeCard' in bounds:
                 if id=='HanhuaPickFolderSurface' and 'BeginHanhuaStudio' in bounds:
                     id='BeginHanhuaStudio'
@@ -394,6 +452,61 @@ class Client:
                 self.click('MoreActionsButton')
                 id=home_actions[id]
         result=self.req('click',id);time.sleep(.28);return result
+    def edit_video_draft(self, seconds=15):
+        """Enter the editor only for checks that actually operate on the draft."""
+        from footer_actions import wait_until
+        def visible(key):
+            return key in self.req("rects")["bounds"]
+        wait_until(self, lambda: visible("VideoPromptInput") or visible("VideoEditDraft"), seconds=seconds)
+        if not visible("VideoPromptInput"):
+            self.click("VideoEditDraft")
+        wait_until(self, lambda: visible("VideoPromptInput"), seconds=seconds)
+
+    def expose_clip_action(self, key, seconds=6):
+        """Follow the current toolbar or flyout. Never invoke a hidden command."""
+        from footer_actions import wait_until
+        def visible():
+            return self.req("interactive-rects")["bounds"]
+        wait_until(self, lambda: key in visible() or "ClipMenuButton" in visible(), seconds=seconds)
+        if key not in visible():
+            self.click("ClipMenuButton")
+        wait_until(self, lambda: key in visible() and self.info(key)["enabled"], seconds=seconds)
+
+    def click_clip_action(self, key, seconds=6):
+        self.expose_clip_action(key, seconds)
+        return self.click(key)
+
+    def clip_metadata(self):
+        from footer_actions import wait_until
+        name, detail = "VideoResultNameText", "VideoResultDetailText"
+        def ready():
+            bounds = self.req("interactive-rects")["bounds"]
+            return name in bounds and detail in bounds
+        opened = not ready()
+        if opened:
+            self.click("ClipMenuButton")
+        try:
+            wait_until(self, ready)
+            return self.req("value", name)["value"], self.req("value", detail)["value"]
+        finally:
+            if opened:
+                self.req("close-flyout", "ClipMenuButton")
+                wait_until(self, lambda: not ready())
+
+    def open_hanhua_glossary(self):
+        """Open the one glossary entry reachable in the current layout."""
+        bounds=self.req('rects')['bounds']
+        if 'HanhuaGlossaryQuickButton' in bounds:
+            self.click('HanhuaGlossaryQuickButton')
+        elif 'HanhuaComposerMoreButton' in bounds:
+            self.click('HanhuaComposerMoreButton')
+            self.click('HanhuaMoreGlossaryItem')
+        elif 'HanhuaMoreButton' in bounds:
+            self.click('HanhuaMoreButton')
+            self.click('HanhuaMoreGlossaryItem')
+        else:
+            raise AssertionError('No reachable task glossary entry')
+        return self.req('rects')['bounds']
     def toggle(self,id):
         result=self.req('toggle',id);time.sleep(.28);return result
     def toggle_state(self,id):
@@ -429,12 +542,16 @@ class Client:
     def expand(self,id):
         self.req('expand',id);time.sleep(.15)
     def select(self,id,value):
-        if id in ('VideoSessionPicker','HanhuaSessionPicker'):
+        if id in ('VideoSessionPicker','HanhuaSessionPicker','ImageHistory'):
             bounds=self.req('rects')['bounds']
-            if 'StudioHomeCard' in bounds and id not in bounds:
-                self.click('StudioHomeMore')
-                self.click('StudioHomeHistory')
-                self.click(('BrowseVideo_' if id=='VideoSessionPicker' else 'BrowseHanhua_')+value)
+            if ('StudioHomeCard' in bounds or 'ImageIntroduction' in bounds) and id not in bounds:
+                if 'BrowseRecentChats' in bounds:
+                    self.click('BrowseRecentChats')
+                else:
+                    self.click('ImageHomeMore' if id=='ImageHistory' else 'StudioHomeMore')
+                    self.click('StudioHomeHistory')
+                prefix={'VideoSessionPicker':'BrowseVideo_', 'HanhuaSessionPicker':'BrowseHanhua_', 'ImageHistory':'BrowseImage_'}[id]
+                self.click(prefix+value)
                 selected=self.req('selected',id)
                 if selected['id']!=value:
                     raise AssertionError(f'History requested {value}, got {selected}')
@@ -568,7 +685,7 @@ def inspect(client,out,record,label,dense,baseline=False):
         panel={s:b.get(id) for s,id in zip(('status','primary','composer','footer','action'),ids)}
         content_id, action_id = COMPOSER_INNER[mode]
         panel['inner']=dict(content=b.get(content_id),action=b.get(action_id),
-                            tools=b.get(COMPOSER_TOOLS[mode]),
+                            **composer_tools(mode, b),
                             outerScroller='HanhuaComposerScrollViewer' in b if mode=='hanhua' else False)
         for k,id in [('workspace','WorkspaceLayoutHost'),('toolbar','WorkspaceModeToolbar'),('rail','WorkspaceRail'),('title','ChapterTitle'),('art','ChapterArtwork'),('label','SectionLabel')]:
             panel[k]=b.get(id)
@@ -579,7 +696,10 @@ def inspect(client,out,record,label,dense,baseline=False):
         panel.update(welcome=home,split=bool(split))
         required=['workspace','composer','action','primary','rail']
         if not home: required+=['toolbar']
-        if not home and not split and mode!='video': required+=['footer']
+        if not home and not split and mode!='video':
+            if mode=='hanhua' and not panel['footer']:
+                check(any(k in b for k in COMPOSER_TOOL_ITEMS[mode]),'hanhua lost task controls with the footer hidden')
+            else: required+=['footer']
         for key in required:
             check(panel[key] is not None,mode+' missing '+key)
         if home:
@@ -751,7 +871,7 @@ def inspect(client,out,record,label,dense,baseline=False):
         check('CloseSettingsButton' not in read()['bounds'],'settings did not close')
     b=standard_rects['bounds']
     tabs=b['SettingsSectionSelector']
-    for ident in ['StarterSettingsSectionItem','AppearanceSettingsSectionItem']:
+    for ident in ['StarterSettingsSectionItem','AppearanceSettingsSectionItem','ImageSettingsSectionItem']:
         check(ident in b and contains(tabs,b[ident]),ident+' clipped')
     for error in geometry.state_errors(state):
         check(False,error)
@@ -779,6 +899,8 @@ def inspect_history(client,out,record):
     for name,mode,surface,read_action,picker,empty_id,records in cases:
         client.click(mode)
         before=client.req('rects')['bounds']
+        from design_parity import recent_route_errors
+        record['errors'].extend(recent_route_errors(name, before))
         prefix='RailHistory_'+name.title()+'_'
         if any(id.startswith('RailHistory_') and not id.startswith(prefix) for id in before):
             record['errors'].append(f'history: {name} displays entries from another workspace')
@@ -855,8 +977,9 @@ def inspect_rail_guidance(client, record):
     record['states'].append(state)
     expected = {
         'ChatModeItem': ('对话', 'Ctrl+1'),
-        'VideoModeItem': ('视频创作', 'Ctrl+2'),
-        'HanhuaModeItem': ('游戏汉化', 'Ctrl+3'),
+        'VideoModeItem': ('视频', 'Ctrl+2'),
+        'HanhuaModeItem': ('汉化', 'Ctrl+3'),
+        'ImageDockButton': ('生图', 'Ctrl+4'),
     }
     expected_history = {
         'RailHistory_Hanhua_hanhua-history': ('汉化验收游戏', False),
@@ -870,7 +993,12 @@ def inspect_rail_guidance(client, record):
         client.resize(width, height)
         observed = client.req('rail-guidance')
         state['widths'].append(dict(label=label, width=width, modes=observed['modes'], history=observed['history']))
+        if [mode['id'] for mode in observed['modes']] != list(expected):
+            record['errors'].append(f'rail guidance: {label} order is {[mode["id"] for mode in observed["modes"]]!r}')
         for mode in observed['modes']:
+            if mode['id'] not in expected:
+                record['errors'].append(f'rail guidance: {label} has unknown entry {mode["id"]!r}')
+                continue
             name, accelerator = expected[mode['id']]
             captions = mode['captions']
             visible_guidance = [caption for caption in captions if caption in (name, accelerator)]
@@ -907,13 +1035,15 @@ def inspect_rail_guidance(client, record):
 
 HEIGHT_BARS={
     'chat':('ChatModeItem','ChatInputResizeHandle','ChatInputResizeReset','ChatComposerSurface'),
-    'video':('VideoModeItem','VideoInputResizeHandle','VideoInputResizeReset','VideoComposerSurface'),
-    'hanhua':('HanhuaModeItem','HanhuaInputResizeHandle','HanhuaInputResizeReset','HanhuaComposerSurface'),
+    'video':('VideoModeItem','StudioHomeResizeHandle','StudioHomeResizeReset','StudioHomeCard'),
+    'hanhua':('HanhuaModeItem','StudioHomeResizeHandle','StudioHomeResizeReset','StudioHomeCard'),
+    'image':('ImageDockButton','ImageInputResizeHandle','ImageInputResizeReset','ImageComposerSurface'),
 }
 
 
 def composer_heights(client, out=None, phase=None):
-    """Read the three cards after normal page navigation, not injected ratios."""
+    """Read the cards after normal page navigation, not injected ratios."""
+    assert tuple(HEIGHT_BARS) == geometry.HEIGHT_WORKSPACES
     values={}
     for mode,(tab,_,_,surface) in HEIGHT_BARS.items():
         client.click(tab)
@@ -950,7 +1080,7 @@ def require_shared_card_geometry(client, record, phase, tolerance=2):
         client.click(tab)
         bounds=client.req('rects')['bounds']
         card=bounds.get(surface)
-        action=bounds.get(MODES[mode][-1])
+        action=bounds.get({'chat':'SendButton','video':'BeginVideoStudio','hanhua':'BeginHanhuaStudio','image':'ImageSubmit'}[mode])
         if not card or not action:
             record['errors'].append(f'height: {phase} {mode} is missing its card or primary action')
             continue
@@ -982,6 +1112,43 @@ def wait_reading_layout(client, expected_manual, seconds=3):
     raise AssertionError(f'reading layout did not reach manual={expected_manual}')
 
 
+def inspect_home_resize(client, record):
+    """Cross both edges of the compact recents row in each direction."""
+    _, handle, reset, card = HEIGHT_BARS['chat']
+    samples = record['heightSync']['homeResize'] = []
+    bounds = client.req('rects')['bounds']
+    room = bounds['WorkspaceLayoutHost']['h'] - bounds[card]['h']
+    # Sample either side of the former jumps, including the picture disappearing
+    # before the last recent item folded. The same size must work in reverse.
+    steps = [422, 418, 374, 370, 352, 351, 350, 348, 316, 312, 310, 304, 302, 300, 229, 225, 190]
+    for target in steps + steps[-2::-1]:
+        client.resize_composer(handle, room - target)
+        room = target
+        b = client.req('rects')['bounds']
+        art = b.get('ChapterArtwork', {})
+        current = dict(room=target, card=b[card]['h'], grip=b[handle]['y'], title=b['ChapterTitle']['h'],
+                       art=art.get('h', 0), width=art.get('w', 0))
+        # The visible line sits in the middle of the taller pointer target.
+        if current['title'] > 60 or bottom(b['ChapterTitle']) >= current['grip'] + b[handle]['h'] / 2:
+            record['errors'].append(f'height: default title wrapped or clipped at {target}: {current}')
+        if samples:
+            prev = samples[-1]
+            delta = prev['room'] - target
+            # Allow layout rounding at both ends. A taller card must not move
+            # the grip down, enlarge the picture, or consume more than its delta.
+            for key, scale in (('grip', 1), ('art', 1), ('width', 2)):
+                change = (prev[key] - current[key]) / scale
+                if not min(0, delta) - 1.5 <= change <= max(0, delta) + 1.5:
+                    record['errors'].append(f'height: {key} jumped {prev} -> {current}')
+            if abs(current['card'] - prev['card'] - delta) > 1.5:
+                record['errors'].append(f'height: resize did not reach {target}: {current}')
+        samples.append(current)
+    if samples[0]['art'] < 90 or samples[0]['art'] - min(s['art'] for s in samples) < 50:
+        record['errors'].append('height: expected a visible illustration that shrinks on drag')
+    client.restore_automatic(reset)
+    wait_reading_layout(client, False)
+
+
 def inspect_shared_height(client,out,record):
     """Exercise the same routed resize behavior from every workspace.
 
@@ -993,6 +1160,7 @@ def inspect_shared_height(client,out,record):
     record['heightSync']=dict(mechanism='test-hook-resize-event',
                               physicalPointer='not reliable on private desktop',phases={})
     client.resize(880,740)
+    inspect_home_resize(client,record)
     initial=composer_heights(client,out,'initial')
     require_shared_height(record,'initial',initial)
     require_shared_card_geometry(client,record,'initial')
@@ -1026,7 +1194,7 @@ def inspect_shared_height(client,out,record):
                 record['errors'].append(
                     f'height: {mode} +96 did not move the card top upward enough '
                     f'({initial_top:.2f} -> {grown_top:.2f})')
-            # composer_heights ends on Hanhua; return to the actual origin so
+            # composer_heights ends on the last tab; return to the actual origin so
             # the following DragDelta calls stay on the same gesture path.
             client.click(tab)
             extra_grow=client.resize_composer(handle,64)

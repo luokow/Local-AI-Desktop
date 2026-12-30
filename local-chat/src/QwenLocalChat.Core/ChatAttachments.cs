@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace QwenLocalChat.Core;
 
 public enum ChatAttachmentKind
@@ -109,7 +111,7 @@ public sealed record ChatAttachmentPolicy
             || (value.Contains('.', StringComparison.Ordinal) && !value.StartsWith('.')))
             value = Path.GetExtension(value);
         if (string.IsNullOrWhiteSpace(value)) return "";
-        if (!value.StartsWith('.')) value = "." + value.TrimStart('.');
+        if (!value.StartsWith('.')) value = "." + value;
         return value.ToLowerInvariant();
     }
 }
@@ -161,6 +163,14 @@ public sealed record ChatAttachmentLoadResult(
 {
     public IReadOnlyList<ChatAttachment> Readable => Attachments.Where(item => item.IsReadable).ToArray();
 
+    // An older draft can name one file twice. A readable file serves only one slot.
+    public IReadOnlyList<string> UnavailablePaths(IEnumerable<string> paths)
+    {
+        var available = Readable.Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return paths.Where(path => ChatAttachmentComposer.ResolvePath(path) is not { } full
+            || !available.Remove(full)).ToArray();
+    }
+
     public ChatAttachment? FindByPath(string path)
     {
         var full = ChatAttachmentComposer.ResolvePath(path);
@@ -173,6 +183,25 @@ public sealed record ChatAttachmentBudget(int ReadableCharacters, int IncludedCh
 
 public static class ChatAttachmentComposer
 {
+    private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+    private static readonly Encoding Utf16Le = new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
+    private static readonly Encoding Utf16Be = new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
+
+    private static string DecodeText(ReadOnlySpan<byte> bytes)
+    {
+        var encoding = bytes.StartsWith(Utf16Le.Preamble) ? Utf16Le
+            : bytes.StartsWith(Utf16Be.Preamble) ? Utf16Be : Utf8;
+        if (bytes.StartsWith(encoding.Preamble)) bytes = bytes[encoding.Preamble.Length..];
+        return encoding.GetString(bytes);
+    }
+
+    // Source offsets and limits count UTF-16 code units. Keep the pair together at a cut.
+    internal static int PrefixLength(string text, int limit)
+    {
+        var length = Math.Min(text.Length, limit);
+        return length > 0 && char.IsSurrogatePair(text, length - 1) ? length - 1 : length;
+    }
+
     public static ChatAttachmentBudget FitToContext(IReadOnlyList<ChatAttachment> attachments, int availableCharacters)
     {
         var readable = (attachments ?? []).Where(item => item.HasTextForModel).ToArray();
@@ -182,11 +211,12 @@ public static class ChatAttachmentComposer
         var truncated = 0;
         foreach (var item in readable)
         {
-            var length = item.TextContent?.Length ?? 0;
-            var take = Math.Min(length, remaining);
+            var text = item.TextContent!;
+            var take = PrefixLength(text, remaining);
             included += take;
-            remaining -= take;
-            if (take < length || item.Truncated) truncated++;
+            // As in the actual send, a partial file ends the readable prefix.
+            remaining = take < text.Length ? 0 : remaining - take;
+            if (take < text.Length || item.Truncated) truncated++;
         }
         return new(total, included, total - included, truncated);
     }
@@ -200,6 +230,15 @@ public static class ChatAttachmentComposer
         {
             return null;
         }
+    }
+
+    // Keep the draft's original paths and order. Only distinct new files consume slots.
+    public static IReadOnlyList<string> AdditionalPaths(
+        IEnumerable<string> existing, IEnumerable<string> picked, int remaining)
+    {
+        var seen = existing.Select(ResolvePath).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return picked.Where(path => ResolvePath(path) is { } full && seen.Add(full))
+            .Take(remaining).ToArray();
     }
 
     public static ChatAttachmentLoadResult Load(IEnumerable<string> paths, ChatAttachmentPolicy policy)
@@ -325,14 +364,19 @@ public static class ChatAttachmentComposer
         string text;
         try
         {
-            var bytes = File.ReadAllBytes(fullPath);
-            if (bytes.Contains((byte)0))
+            text = DecodeText(File.ReadAllBytes(fullPath));
+            if (text.Contains('\0'))
             {
                 var message = $"{name} 不是可读取的文本文件。";
                 errors.Add(message);
                 return new(fullPath, name, kind, Error: message);
             }
-            text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+        }
+        catch (DecoderFallbackException)
+        {
+            var message = $"无法读取 {name}：文本编码无效，请另存为 UTF-8 或带 BOM 的 UTF-16。";
+            errors.Add(message);
+            return new(fullPath, name, kind, Error: message);
         }
         catch (Exception error)
         {
@@ -344,7 +388,7 @@ public static class ChatAttachmentComposer
         var truncated = false;
         if (text.Length > policy.MaxCharsPerFile)
         {
-            text = text[..policy.MaxCharsPerFile];
+            text = text[..PrefixLength(text, policy.MaxCharsPerFile)];
             truncated = true;
         }
         return new(fullPath, name, kind, text, truncated);

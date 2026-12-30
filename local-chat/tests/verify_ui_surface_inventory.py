@@ -22,9 +22,11 @@ KIND_PATTERNS = {
     "review-entry": re.compile(r"\bHanhuaCommand\.Review(?!(?:Work|ImageLocations)\b)\w*\s*\("),
     "content-dialog": re.compile(r"(?:\bnew\s+(?:\w+\.)*ContentDialog\b|\bContentDialog\??\s+\w+\s*=\s*new\s*\()"),
     "xaml-content-dialog": re.compile(r"<(?:\w+:)?ContentDialog(?=\s|/?>)"),
+    "preview-dismiss": re.compile(r"\bDialogAppearance\s*\.\s*AllowPreviewDismiss\s*\("),
     "content-dialog-factory": re.compile(r"\bContentDialog\s+\w+\s*\("),
-    "dialog-factory-call": re.compile(r"\b(?:ChatDialog|GameDialogAsync)\s*\("),
+    "dialog-factory-call": re.compile(r"\b(?:ChatDialog|GameDialogAsync|ArtDialog|new\s+StudioSheet|WorkspaceConfirmation\s*\.\s*AskAsync)\s*\("),
     "content-dialog-subclass": re.compile(r"\bclass\s+\w+\s*:\s*(?:\w+\.)*ContentDialog\b"),
+    "workspace-menu-call": re.compile(r"\bQueueWorkspaceMenu\s*\(\s*\w+\s*,"),
     "menu-flyout": re.compile(r"(?:\bnew\s+(?:\w+\.)*MenuFlyout\b|\bMenuFlyout\??\s+\w+\s*=\s*new\s*\()"),
     "flyout": re.compile(r"(?:\bnew\s+(?:\w+\.)*Flyout\b|\bFlyout\??\s+\w+\s*=\s*new\s*\()"),
     "popup": re.compile(r"(?:\bnew\s+(?:\w+\.)*Popup\b|\bPopup\??\s+\w+\s*=\s*new\s*\()"),
@@ -43,7 +45,7 @@ KIND_PATTERNS = {
     "overlay": re.compile(r"x:Name=\"[^\"]*(?:Overlay|OverlayHost|CloseOverlay)[^\"]*\""),
 }
 
-POPUP_KINDS = {"content-dialog", "xaml-content-dialog", "content-dialog-factory", "content-dialog-subclass", "dialog-factory-call", "menu-flyout", "flyout", "popup", "xaml-menu-flyout", "xaml-flyout", "xaml-popup"}
+POPUP_KINDS = {"workspace-menu-call", "preview-dismiss", "content-dialog", "xaml-content-dialog", "content-dialog-factory", "content-dialog-subclass", "dialog-factory-call", "menu-flyout", "flyout", "popup", "xaml-menu-flyout", "xaml-flyout", "xaml-popup"}
 REQUIRED_FIELDS = ("id", "path", "kind", "locator", "group")
 REQUIRED_GROUP_FIELDS = ("id", "owner", "shared_relation", "independent_purpose", "real_window")
 
@@ -139,17 +141,30 @@ def discover(source_root: Path) -> list[dict[str, object]]:
             elif path.suffix != ".cs":
                 continue
             for match in pattern.finditer(text):
-                if kind == "dialog-factory-call":
-                    line = raw_text.splitlines()[line_of(text, match.start()) - 1]
-                    if re.search(r"\b(?:private|public|protected|internal)\b.*\b(?:ChatDialog|GameDialogAsync)\s*\(", line):
-                        continue
                 locator = locator_of(match)
+                if kind == "dialog-factory-call":
+                    # Do not discard an expression-bodied caller merely because
+                    # "public" and a factory invocation share a line.
+                    prefix = text[max(match.start() - 120, 0):match.start()]
+                    if re.search(r"(?:\bContentDialog|\bTask\s*<\s*ContentDialogResult\s*>)\s*$", prefix):
+                        continue
+                    if "WorkspaceConfirmation" in locator:
+                        action = re.match(r'\s*\w+\s*,\s*(?:\w+\s*\?\s*)?"([\w-]+)"(?:\s*:\s*"([\w-]+)")?', raw_text[match.end():])
+                        if action:
+                            names = ", ".join(f'"{name}"' for name in action.groups() if name)
+                            locator = f'WorkspaceConfirmation.AskAsync({names})'
+                    elif "StudioSheet" in locator or "ArtDialog" in locator:
+                        name = "StudioSheet" if "StudioSheet" in locator else "ArtDialog"
+                        literal = re.match(r'\s*(?:this\s*,\s*)?"([\w-]+)"', raw_text[match.end():])
+                        if literal:
+                            locator = f'{name}("{literal[1]}")'
                 findings.append({
                     "path": relative,
                     "kind": kind,
                     "locator": locator,
                     "line": line_of(text, match.start()),
                 })
+    findings.extend(discover_workspace_navigation(source_root))
     # Include the actual review tools. Ordinary CLI file prompts and stand-alone
     # editors are recorded too, so each new use must be classified by its caller.
     tools = source_root.resolve().parent.parent.parent / "hanhua" / "tools"
@@ -185,17 +200,151 @@ def discover(source_root: Path) -> list[dict[str, object]]:
     return findings
 
 
+def named_element_span(text: str, name: str) -> tuple[int, int] | None:
+    """Return the span of one named XAML element, including nested children."""
+    token = re.compile(r"</?([\w:.]+)\b[^>]*?/?>", re.S)
+    start: re.Match[str] | None = None
+    depth = 0
+    tag_name = ""
+    for match in token.finditer(text):
+        raw = match.group(0)
+        if start is None:
+            if raw.startswith("</") or not re.search(rf'\bx:Name="{re.escape(name)}"', raw):
+                continue
+            if raw.rstrip().endswith("/>"):
+                return match.start(), match.end()
+            start, tag_name, depth = match, match.group(1), 1
+            continue
+        if re.match(rf"</{re.escape(tag_name)}\s*>", raw):
+            depth -= 1
+            if depth == 0:
+                return start.start(), match.end()
+        elif not raw.startswith("</") and match.group(1) == tag_name and not raw.rstrip().endswith("/>"):
+            depth += 1
+    return None
+
+
+def discover_workspace_navigation(source_root: Path) -> list[dict[str, object]]:
+    """Discover named module rows in the real workspace-navigation container.
+
+    A named ListViewItem under ModeSelector is a module; a ListViewItem moved
+    elsewhere under ModePill remains one too.  A shortcut-bearing Button in
+    that container is also a module, so an accidental side launcher cannot
+    escape the shared navigation checks.  Ordinary rail
+    actions (search and settings) live outside that container.
+    """
+    path = source_root / "MainPage.xaml"
+    if not path.is_file():
+        return []
+    raw = path.read_text(encoding="utf-8-sig")
+    text = mask_noncode(raw, True)
+    pill_span = named_element_span(text, "ModePill")
+    if pill_span is None:
+        return []
+    findings: list[dict[str, object]] = []
+    token = re.compile(r"</?([\w:.]+)\b[^>]*?/?>", re.S)
+    stack: list[tuple[str, str | None]] = []
+    for item in token.finditer(text, pill_span[0], pill_span[1]):
+        raw = item.group(0)
+        tag = item.group(1)
+        if raw.startswith("</"):
+            if stack:
+                stack.pop()
+            continue
+        name_match = re.search(r'\bx:Name="([^"]+)"', raw)
+        name = name_match.group(1) if name_match else None
+        in_selector = any(parent[1] == "ModeSelector" for parent in stack)
+        in_pill = any(parent[1] == "ModePill" for parent in stack)
+        is_selector_item = tag == "ListViewItem" and in_selector
+        is_pill_list_item = tag == "ListViewItem" and in_pill and not in_selector
+        is_pill_launcher = tag == "Button" and in_pill and not in_selector \
+            and "AutomationProperties.AcceleratorKey" in raw
+        if name and (is_selector_item or is_pill_list_item or is_pill_launcher):
+            container = "ModeSelector" if is_selector_item else "ModePill"
+            findings.append({
+                "path": "MainPage.xaml",
+                "kind": "workspace-navigation",
+                "locator": f"{container}/{name}",
+                "line": line_of(text, item.start()),
+                "item": name,
+                "in_mode_selector": is_selector_item,
+            })
+        if not raw.rstrip().endswith("/>"):
+            stack.append((tag, name))
+    return findings
+
+
 def group_for(finding: dict[str, object]) -> str:
     kind = str(finding["kind"])
     if kind in {"tool-window", "review-entry"} or finding["path"] == "ReviewWindow.cs":
         return "reviews"
     if kind in {"settings-selector", "settings-section"}:
         return "settings-navigation"
-    if kind in {"content-dialog", "xaml-content-dialog", "content-dialog-factory", "content-dialog-subclass", "dialog-factory-call"}:
+    if kind in {"preview-dismiss", "content-dialog", "xaml-content-dialog", "content-dialog-factory", "content-dialog-subclass", "dialog-factory-call"}:
         return "dialogs"
-    if kind in {"menu-flyout", "flyout", "popup", "xaml-menu-flyout", "xaml-flyout", "xaml-popup"}:
+    if kind in {"workspace-menu-call", "menu-flyout", "flyout", "popup", "xaml-menu-flyout", "xaml-flyout", "xaml-popup"}:
         return "popups"
     return "shell"
+
+
+def probe_navigation_items(source_root: Path) -> tuple[list[str] | None, bool | None, str | None]:
+    """Read the shared module probe's declared rail entries without running it."""
+    path = source_root.parent.parent / "tests" / "WorkspaceWindowProbe" / "workspace_modules.py"
+    if not path.is_file():
+        return None, None, f"Workspace module probe is missing: {path}"
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    except SyntaxError as error:
+        return None, None, f"Workspace module probe cannot be parsed: {error.msg}"
+    items: list[str] | None = None
+    truncated = False
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        names = {target.id for target in targets if isinstance(target, ast.Name)}
+        value = node.value
+        if "ITEMS" in names:
+            try:
+                candidate = ast.literal_eval(value)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(candidate, (list, tuple)) and all(isinstance(item, str) for item in candidate):
+                items = list(candidate)
+        if isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) \
+                and value.value.id == "ITEMS" and isinstance(value.slice, ast.Slice):
+            truncated = True
+    return items, truncated, None
+
+
+def workspace_navigation_errors(source_root: Path, findings: list[dict[str, object]]) -> list[str]:
+    """Keep the rail inventory and the real shared-module probe in lockstep."""
+    source = source_root / "MainPage.xaml"
+    text = mask_noncode(source.read_text(encoding="utf-8-sig"), True) if source.is_file() else ""
+    rail_span = named_element_span(text, "RailModes") if text else None
+    pill_span = named_element_span(text, "ModePill") if text else None
+    selector_span = named_element_span(text, "ModeSelector") if text else None
+    errors: list[str] = []
+    if rail_span is not None and pill_span is None:
+        errors.append("RailModes must contain the ModePill workspace-navigation container.")
+    if pill_span is not None and (selector_span is None or not (pill_span[0] <= selector_span[0] < pill_span[1])):
+        errors.append("ModePill must contain ModeSelector for shared workspace navigation.")
+    entries = [item for item in findings if item["kind"] == "workspace-navigation"]
+    if not entries:
+        return errors
+    actual = [str(item["item"]) for item in entries]
+    probe_items, truncated, problem = probe_navigation_items(source_root)
+    if problem is not None:
+        return errors + [problem]
+    for entry in entries:
+        if not entry["in_mode_selector"]:
+            errors.append(f"Workspace module {entry['item']} must be a ModeSelector item, not a launcher outside ModeSelector.")
+    if probe_items != actual:
+        errors.append("Workspace module probe ITEMS must exactly list every ModeSelector entry "
+                      f"in visual order: expected {actual!r}, found {probe_items!r}.")
+    if truncated:
+        errors.append("Workspace module probe must not derive a shorter subset from ITEMS.")
+    return errors
 
 
 GROUPS = [
@@ -203,7 +352,7 @@ GROUPS = [
     {"id": "dialogs", "owner": "各工作区和设置的调用方", "shared_relation": "弹窗共享应用主题资源、主次操作层级和键盘焦点。", "independent_purpose": "保留各任务的取消、确认和持久化范围。", "real_window": "tests/WorkspaceWindowProbe/overlay_theme.py"},
     {"id": "popups", "owner": "各工作区和设置的调用方", "shared_relation": "菜单和浮层共享弹出层表面、边框、文字与反馈。", "independent_purpose": "保留局部选择和命令对象，不跨工作区写入。", "real_window": "tests/WorkspaceWindowProbe/overlay_theme.py"},
     {"id": "settings-navigation", "owner": "设置页", "shared_relation": "选择器与对应内容区成对出现，维持设置列宽和窄窗可达性。", "independent_purpose": "每个分区保留自己的偏好和保存范围。", "real_window": "tests/WorkspaceWindowProbe/settings_layout.py"},
-    {"id": "shell", "owner": "三工作区共用壳层", "shared_relation": "页面、用户控件和覆盖层保持既有工作区几何、文字和可达性。", "independent_purpose": "保留对应任务状态和关闭语义。", "real_window": "tests/WorkspaceWindowProbe/run.py"},
+    {"id": "shell", "owner": "工作区共用壳层", "shared_relation": "页面、用户控件和覆盖层保持既有工作区几何、文字和可达性。", "independent_purpose": "保留对应任务状态和关闭语义。", "real_window": "tests/WorkspaceWindowProbe/run.py"},
 ]
 
 
@@ -235,12 +384,111 @@ def load_manifest(path: Path) -> list[dict[str, object]]:
     return surfaces
 
 
+def button_style_errors(source_root: Path) -> list[str]:
+    """Check the button itself. A child TextBlock style cannot theme its parent."""
+    errors = []
+    create = re.compile(r"\b(?:(?:var|(?:\w+\.)*Button)\s+(?P<var>\w+)\s*=\s*)?"
+                        r"new\s+(?:\w+\.)*Button\b\s*(?:\(\s*\))?"
+                        r"|\b(?:\w+\.)*Button\s+(?P<typed>\w+)\s*=\s*new\s*\(\s*\)")
+    for path in sorted(source_root.rglob("*")):
+        rel = path.relative_to(source_root)
+        if path.suffix not in {".cs", ".xaml"} or {"bin", "obj"}.intersection(rel.parts):
+            continue
+        raw = path.read_text(encoding="utf-8-sig")
+        if "Button" not in raw:
+            continue
+        code = mask_noncode(raw, path.suffix == ".xaml")
+
+        def flag(start: int) -> None:
+            errors.append(f"{rel.as_posix()}:{line_of(code, start)} gives a button no shared style. "
+                          "Apply a themed button style to the control, including inside popups.")
+
+        if path.suffix == ".xaml":
+            for tag in re.finditer(r"<Button(?=\s|/?>)(?P<attrs>[^>]*)>", code):
+                attrs = tag["attrs"]
+                body = "" if attrs.rstrip().endswith("/") else code[tag.end():].split("</Button>", 1)[0]
+                if re.search(r"\bStyle\s*=", attrs) or "<Button.Style>" in body:
+                    continue
+                # Transparent image, resize and icon targets have separate roles.
+                if (re.search(r"""\bBackground\s*=\s*["']Transparent["']""", attrs)
+                        and (not re.search(r"\bContent\s*=", attrs) and body.strip().startswith("<")
+                             or re.search(r"""\bForeground\s*=\s*["']\{(?:Static|Theme)Resource\s+""", attrs))):
+                    continue
+                flag(tag.start())
+            continue
+
+        for match in create.finditer(code):
+            end = code.find(";", match.end())
+            if end < 0:
+                continue
+            init = code[match.end():end]
+            while "{" in init and "}" in init:
+                outer = re.sub(r"\{[^{}]*\}", " ", init)
+                if outer == init or "{" not in outer:
+                    break
+                init = outer
+            name = match["var"] or match["typed"]
+            setters = ""
+            if name:
+                # Include adjacent assignments on this instance, not an unrelated
+                # button with the same local name in another method.
+                at = end + 1
+                while (setter := re.match(rf"\s*{re.escape(name)}\.(\w+\s*=[^;]*);", code[at:])):
+                    setters += " " + setter[1]
+                    at += setter.end()
+            fields = init + setters
+            if re.search(r"\bStyle\s*=", fields):
+                continue
+            if (re.search(r"\bBackground\s*=[^,;]*\.Transparent\b", fields)
+                    and re.search(r"\bOpacity\s*=\s*0?\.0+1\b", fields)
+                    and re.search(r'\bContent\s*=\s*""', raw[match.end():end])):
+                continue
+            if re.search(r"\bContent\s*=", fields):
+                flag(match.start())
+    return errors
+
+
+def workspace_menu_errors(source_root: Path) -> list[str]:
+    """Catch click handlers that build and immediately show a fresh native menu.
+
+    Keep the declaration and the invocation in the same scope. A button's
+    declared ContextFlyout and ordinary Flyout dialogs have separate lifetimes.
+    """
+    errors = []
+    local = re.compile(
+        r"\b(?P<type>var|(?:\w+\.)*MenuFlyout)\s+(?P<id>\w+)\s*=\s*new\s*"
+        r"(?P<menu>(?:\w+\.)*MenuFlyout\b)?\s*(?=[({])")
+    for path in sorted(source_root.glob("MainPage*.cs")):
+        code = mask_noncode(path.read_text(encoding="utf-8-sig"), False)
+        for declaration in local.finditer(code):
+            if declaration["type"] == "var" and not declaration["menu"]:
+                continue
+            depth = 0
+            end = len(code)
+            for brace in re.finditer(r"[{}]", code[declaration.end():]):
+                depth += 1 if brace[0] == "{" else -1
+                if depth < 0:
+                    end = declaration.end() + brace.start()
+                    break
+            show = re.compile(r"\b" + re.escape(declaration["id"]) + r"\s*\??\.\s*ShowAt\s*\(")
+            for call in show.finditer(code, declaration.end(), end):
+                errors.append(f"{path.name}:{line_of(code, call.start())} opens a fresh MenuFlyout directly. "
+                              "Use the workspace menu queue to preserve the owner and rebuild current rows.")
+    return errors
+
+
 def style_errors(source_root: Path, findings: list[dict[str, object]]) -> list[str]:
-    errors: list[str] = []
+    errors = button_style_errors(source_root) + workspace_menu_errors(source_root)
     route = source_root / "HanhuaPanel.Vision.cs"
     if route.is_file():
         code = mask_noncode(route.read_text(encoding="utf-8-sig"), False)
-        if not re.search(r"new\s+ReviewSession\(start\)[^{}]*?Process\.Start\(start\)", code, re.S):
+        review_start = re.search(
+            r"new\s+ReviewSession\s*\(\s*(?P<start>[A-Za-z_]\w*)\s*\).*?"
+            r"Process\s*\.\s*Start\s*\(\s*(?P=start)\s*\)",
+            code,
+            re.S,
+        )
+        if review_start is None:
             errors.append("ReviewSession must attach the native UI before the review process starts.")
     app = (source_root / "App.xaml").read_text(encoding="utf-8-sig")
     if any(f["kind"] in POPUP_KINDS for f in findings):
@@ -319,6 +567,7 @@ def verify(source_root: Path, manifest_path: Path, change_ledger: Path | None = 
         key = (entry["path"], entry["kind"], entry["locator"])
         if key not in discovered_keys:
             errors.append(f"stale UI inventory entry {entry['id']} no longer matches {entry['path']} [{entry['kind']}]")
+    errors.extend(workspace_navigation_errors(source_root, findings))
     errors.extend(style_errors(source_root, findings))
     if review_receipt is not None and change_ledger is None:
         errors.append("Native review receipt requires a change ledger")

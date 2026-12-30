@@ -7,6 +7,7 @@ from pathlib import Path
 
 import run
 from footer_actions import wait_until
+from offline_preservation import close_parameters, open_parameters
 from video_film_fixture import configure, events, fixture, paths, read
 from video_studio import play,sha
 from video_versions_real import state
@@ -143,8 +144,28 @@ def verify(args):
             wait_until(c,lambda:state(c,'VideoPromptInput')==STORY)
             wait_until(c,lambda:c.req('video-plan')['primary']=='生成 3 镜')
             assert current()['selectedVersionId']==vs[-1]['id']
-            c.click('RestoreVideoDraftButton')
+            wait_until(c,lambda:c.info('ReuseVideoVersionButton')['enabled'])
+            c.click('ReuseVideoVersionButton')
+            c.click_clip_action('RestoreVideoDraftButton')
             wait_until(c,lambda:state(c,'VideoPromptInput')==spare)
+            c.click_clip_action('RestoreVideoDraftButton')
+            wait_until(c,lambda:state(c,'VideoPromptInput')==STORY)
+            # The visible prompt and the film ID stay the same when only a setting changes.
+            seed=vs[0]['request']['settings']['seed']
+            changed_seed=31415 if seed!=31415 else 31416
+            open_parameters(c)
+            c.set_value('VideoJobSeedSetting',str(changed_seed))
+            close_parameters(c)
+            wait_until(c,lambda:current().get('seed')==changed_seed)
+            assert current()['draftPrompt']==STORY and current()['draftSourceId']==vs[-1]['id']
+            c.click('ReuseVideoVersionButton')
+            wait_until(c,lambda:current().get('seed')==seed)
+            c.click_clip_action('RestoreVideoDraftButton')
+            wait_until(c,lambda:current().get('seed')==changed_seed)
+            c.click_clip_action('RestoreVideoDraftButton')
+            wait_until(c,lambda:current().get('seed')==seed)
+            assert current()['selectedVersionId']==vs[-1]['id'] and current()['draftPrompt']==STORY
+            results['reusedSeed']={'original':seed,'restoredEdit':changed_seed}
             assert not rt.exists()
             plan(STORY)
             assert plan(EDIT)['primary']=='重拍一镜'

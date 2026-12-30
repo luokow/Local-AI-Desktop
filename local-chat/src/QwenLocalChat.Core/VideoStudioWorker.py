@@ -1,5 +1,6 @@
 """Embedded, local-only timeline processing. No model service, shell or network calls."""
 import hashlib
+from contextlib import ExitStack, nullcontext
 import base64
 import io
 import math
@@ -8,6 +9,7 @@ import os
 import sys
 import time
 from fractions import Fraction
+from itertools import islice
 
 import av
 import numpy as np
@@ -261,7 +263,7 @@ def mix_audio(clip, start, end, fps, finish, music, voices):
         if hi <= lo:
             continue
         use = slice(lo-first, hi-first)
-        if "sourceGain" not in finish or finish["sourceGain"] == 1 and not finish.get("keepLevel"):
+        if finish.get("voiceGain", 1) != 0 and finish.get("sourceGain", 1) == 1 and not finish.get("keepLevel"):
             # Ramp into and out of narration, including narration spanning a cut.
             positions = np.arange(lo-at, hi-at)
             edge = np.minimum(positions, values.shape[1]-1-positions)
@@ -275,7 +277,42 @@ def mix_audio(clip, start, end, fps, finish, music, voices):
     return first, pcm
 
 
-def subtitle_layer(text, size):
+def word_lines(text, font, width):
+    """Keep each word with its punctuation. Prefer a balanced break at a phrase."""
+    output = []
+    for paragraph in text.split("\n"):
+        line = paragraph.strip()
+        if font.getlength(line) <= width:
+            output.append(line)
+            continue
+        if " " not in line or not any(c.isascii() and c.isalpha() for c in line):
+            return None
+        words = line.split(" ")
+        rows = []
+        current = ""
+        for word in words:
+            if font.getlength(word) > width:
+                return None
+            candidate = current + " " + word if current else word
+            if font.getlength(candidate) > width:
+                rows.append(current.rstrip())
+                current = word
+            else:
+                current = candidate
+        rows.append(current.rstrip())
+        if len(rows) == 2:
+            def cost(pair):
+                a, b = (font.getlength(s) for s in pair)
+                if max(a, b) > width:
+                    return math.inf
+                return abs(a - b) - (.18 * width if pair[0].endswith((",", ".", "!", "?")) else 0)
+            options = ((line[:i].rstrip(), line[i+1:].lstrip()) for i, ch in enumerate(line) if ch == " ")
+            rows = min(options, key=cost)
+        output.extend(rows)
+    return output
+
+
+def subtitle_layer(text, size, *, legacy=False):
     """Fit each cue inside the title-safe area without ellipsis or horizontal cropping."""
     w, h = size
     font_path = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "msyhbd.ttc")
@@ -283,18 +320,22 @@ def subtitle_layer(text, size):
         raise ValueError("no-font")
     for pixels in range(max(14, round(min(w, h)*.055)), 10, -1):
         font = ImageFont.truetype(font_path, pixels)
-        lines = []
-        line = ""
-        for char in text.strip():
-            if char == "\n" or font.getlength(line + char) > w * .86:
-                lines.append(line.strip())
-                line = ""
-            if char != "\n":
-                line += char
-        lines.append(line.strip())
+        lines = None if legacy else word_lines(text.strip(), font, w * .86)
+        if lines is None:
+            lines = []
+            line = ""
+            for char in text.strip():
+                if char == "\n" or font.getlength(line + char) > w * .86:
+                    lines.append(line.strip())
+                    line = ""
+                if char != "\n":
+                    line += char
+            lines.append(line.strip())
         if len(lines) <= 3 and (pixels+6)*len(lines) < h*.36:
             break
     else:
+        if not legacy:
+            return subtitle_layer(text, size, legacy=True)
         raise ValueError("caption-too-long")
     if not any(lines):
         raise ValueError("missing-script")
@@ -312,10 +353,15 @@ def subtitle_layer(text, size):
     return overlay.crop(box), box[:2]
 
 
-def intervals(items, seconds):
+def intervals(items, seconds, source_end=None):
     previous = 0
-    for item in items:
+    for index, item in enumerate(items):
         start, end = item["start"], item["end"]
+        # layout rounds the total source length to complete output frames.
+        # Only a final cue tied to that exact source end follows a shorter cut.
+        if (source_end is not None and index == len(items)-1 and end > seconds
+                and math.isclose(end, source_end, rel_tol=0, abs_tol=1e-9)):
+            end = seconds
         if not 0 <= previous <= start < end <= seconds+.001:
             raise ValueError("bad-cue")
         yield start, end, item
@@ -431,10 +477,47 @@ def layout(clips, fps):
     return ends
 
 
-def filtered_frames(clip, size, base_fps, fps, count, denoise):
-    """A fresh motion estimator per cut. Give the bidirectional filter a terminal lookahead."""
+def movie_segments(clips, base_fps, fps, timing):
+    """Use the same cumulative rounding as VideoFilmPlan.RenderTiming, never per-shot rounding."""
+    if timing is None:
+        return None
+    ends = timing["boundaries"]
+    if (len(clips) != 1 or clips[0]["rate"] != base_fps or timing["fps"] != float(base_fps)
+            or len(ends) < 2 or any(type(n) is not int or n <= prev for n, prev in zip(ends, [0]+ends))
+            or ends[-1] != round(clips[0]["length"] * base_fps)):
+        raise ValueError("bad-timeline")
+    result = []
+    before = after = 0
+    for end in ends:
+        next_end = round(float(end / base_fps) * float(fps))
+        if next_end <= after:
+            raise ValueError("bad-timeline")
+        result.append((end-before, next_end-after))
+        before, after = end, next_end
+    return result
+
+
+def filtered_frames(clip, size, base_fps, fps, count, denoise, segments=None):
+    """Decode once. Keep temporal filters and their lookahead inside each recorded shot."""
     if base_fps == fps and not denoise:
         yield from frames(clip, size, fps, count)
+        return
+    if segments is None:
+        source_count = max(1, round(clip["length"] * base_fps)) if base_fps != fps else count
+        segments = [(source_count, count)]
+    source = iter(frames(clip, size, base_fps, sum(n for n, _ in segments)))
+    for source_count, target_count in segments:
+        yield from filter_shot(islice(source, source_count), size, base_fps, fps,
+                               source_count, target_count, denoise)
+
+
+def filter_shot(images, size, base_fps, fps, source_count, count, denoise):
+    if source_count == 1:
+        image = next(images, None)
+        if image is None:
+            raise ValueError("short-source")
+        for _ in range(count):
+            yield image
         return
     graph = av.filter.Graph()
     node = graph.add("buffer", args=f"video_size={size[0]}x{size[1]}:pix_fmt=yuv420p:"
@@ -470,8 +553,7 @@ def filtered_frames(clip, size, base_fps, fps, count, denoise):
         current.pts, current.time_base = pts, 1 / base_fps
         graph.push(current)
 
-    source_count = max(1, round(clip["length"] * base_fps)) if base_fps != fps else count
-    for i, image in enumerate(frames(clip, size, base_fps, source_count)):
+    for i, image in enumerate(images):
         push(image, i)
         yield from drain()
     if base_fps != fps:
@@ -501,8 +583,11 @@ def check_result(dest, width, height, fps, ends, audio):
             sound = c.streams.audio[0]
             if not sound.duration or abs(sound.duration * sound.time_base - duration) > Fraction(1, RATE)+stream.time_base:
                 raise ValueError("audio-sync")
-    return dict(width=width, height=height, durationSeconds=float(duration), hasAudio=audio, frames=count,
-                fps=float(fps), boundaries=ends)
+    result = dict(width=width, height=height, durationSeconds=float(duration), hasAudio=audio, frames=count,
+                  fps=float(fps), boundaries=ends)
+    if fps.denominator > 1:
+        result["fpsDenominator"] = fps.denominator
+    return result
 
 
 class DetailReview:
@@ -867,6 +952,69 @@ def background_shift(a,b):
     return float(np.linalg.norm(centre)) if np.sum(np.linalg.norm(moves-centre,axis=1)<=1.5)>=3 else 0.
 
 
+def caption_candidates(text, size):
+    # Older exports can contain hard breaks inside a word. Verify both known
+    # drawings of the same saved cue, never an arbitrary patch over the picture.
+    current = subtitle_layer(text, size)
+    if " " not in text or not any(c.isascii() and c.isalpha() for c in text):
+        return (current,)
+    try:
+        old = subtitle_layer(text, size, legacy=True)
+    except ValueError as error:
+        if str(error) != "caption-too-long":
+            raise
+        return (current,)
+    return (current,) if old == current else (current, old)
+
+
+def check_master(master, width, height, fps, count, previous):
+    """Require the same cut. Accept compression noise and the saved lettering only."""
+    if ((master["width"], master["height"]) != (width, height) or master["rate"] != fps
+            or master["origin"] != 0 or abs(master["length"] - count/fps) > Fraction(1, RATE)):
+        raise ValueError("caption-cut-changed")
+    intervals_before = iter(intervals(previous, float(count / fps)))
+    cue = next(intervals_before, None)
+    layer = None
+    with media(master["path"]) as clip:
+        for pos, frame in enumerate(clip.decode(video=0)):
+            if pos >= count or abs(frame.pts * frame.time_base - pos/fps) > frame.time_base:
+                raise ValueError("caption-cut-changed")
+            stamp = float(pos/fps)
+            while cue and stamp >= cue[1]:
+                cue, layer = next(intervals_before, None), None
+            if cue and stamp >= cue[0] and layer is None:
+                layer = caption_candidates(cue[2]["text"], (width, height))
+            yield frame.to_image(), layer if cue and stamp >= cue[0] else None
+
+
+def verify_picture(original, prior, clean):
+    def close(candidate):
+        delta = np.abs(np.asarray(original, dtype=np.int16) - np.asarray(candidate, dtype=np.int16))
+        return delta.mean() <= 5 and np.count_nonzero(delta > 40) <= delta.size * .01
+    if close(clean):
+        return
+    for tile, position in prior or ():
+        previous = clean.copy()
+        previous.paste(tile, position, tile)
+        if close(previous):
+            return
+    raise ValueError("caption-cut-changed")
+
+
+def master_packets(container, out=None, stream=None):
+    digest = hashlib.sha256()
+    for packet in container.demux(audio=0):
+        if not packet.size:
+            continue
+        if packet.dts is None:
+            raise ValueError("caption-audio")
+        digest.update(bytes(packet))
+        if out is not None:
+            packet.stream = stream
+            out.mux(packet)
+    return digest.digest()
+
+
 def run(path, dest, request):
     if os.path.exists(dest):
         raise FileExistsError(dest)
@@ -888,16 +1036,23 @@ def run(path, dest, request):
     if finish.get("upscale"):
         up = Upscaler(request.get("weights"), request.get("allowGpu", True))
         width, height = width*2, height*2
-    ends = layout(clips, fps)
+    segments = movie_segments(clips, base_fps, fps, request.get("sourceTiming"))
+    ends = [sum(n for _, n in segments)] if segments else layout(clips, fps)
     duration = float(ends[-1] / fps)
+    source_end = float(sum(clip["length"] for clip in clips))
     voices = [(round(start*RATE), sound_layer(item["path"], round(end*RATE)-round(start*RATE), narration=True))
-              for start, end, item in intervals(request.get("voices", []), duration)]
+              for start, end, item in intervals(request.get("voices", []), duration, source_end)]
     music = sound_layer(finish["musicPath"], round(duration*RATE)) if finish.get("musicPath") else None
     if finish.get("silent") and (voices or music is not None):
         raise ValueError("audio-conflict")
     sound = not finish.get("silent") and bool(voices or music is not None or (
         finish.get("sourceGain", 1) and any(c["audio"] for c in clips)))
-    captions = iter(intervals(request.get("subtitles", []), duration))
+    master = describe(request["captionMaster"]) if request.get("captionMaster") else None
+    source_frames = None
+    if master:
+        sound = master["audio"]
+        source_frames = check_master(master, width, height, fps, ends[-1], request["priorCaptions"])
+    captions = iter(intervals(request.get("subtitles", []), duration, source_end))
     cue = next(captions, None)
     layer = None
     # The default MP4 movie clock is millisecond based. At 24 fps a full 124-frame H3 shot
@@ -905,20 +1060,31 @@ def run(path, dest, request):
     clock = math.lcm(RATE, fps.numerator)
     if clock > 2**31-1:
         clock = RATE
-    with open(dest, "xb") as f, av.open(f, "w", format="mp4", options={"movie_timescale": str(clock)}) as out:
+    soundtrack = media(master["path"]) if master and sound else nullcontext()
+    with soundtrack as final_mix, open(dest, "xb") as f, av.open(f, "w", format="mp4", options={"movie_timescale": str(clock)}) as out:
         video = out.add_stream("libx264", rate=fps, options={"crf": "16", "preset": "veryfast"})
         video.width, video.height, video.pix_fmt = width, height, "yuv420p"
         video.codec_context.time_base = 1 / fps
-        audio = out.add_stream("aac", rate=RATE) if sound else None
-        if sound:
+        if final_mix is not None:
+            tracks = final_mix.streams.audio
+            if len(tracks) != 1 or tracks[0].codec_context.name != "aac" or not hasattr(out, "add_stream_from_template"):
+                raise ValueError("caption-audio")
+            audio = out.add_stream_from_template(tracks[0])
+        elif sound:
+            audio = out.add_stream("aac", rate=RATE)
             audio.layout = "stereo"
             audio.bit_rate = 192000
         start = 0
         for clip, end in zip(clips, ends):
-            pictures = filtered_frames(clip, size, base_fps, fps, end-start, finish.get("denoise"))
+            pictures = filtered_frames(clip, size, base_fps, fps, end-start, finish.get("denoise"), segments)
             for pos, image in enumerate(pictures, start):
                 if up is not None:
                     image = up(image)
+                if source_frames is not None:
+                    check = next(source_frames, None)
+                    if check is None:
+                        raise ValueError("caption-cut-changed")
+                    verify_picture(*check, image)
                 stamp = float(pos/fps)
                 while cue and stamp >= cue[1]:
                     cue, layer = next(captions, None), None
@@ -930,14 +1096,22 @@ def run(path, dest, request):
                 frame = av.VideoFrame.from_image(image)
                 frame.pts, frame.time_base = pos, 1/fps
                 out.mux(video.encode(frame))
-            if sound:
+            if sound and not master:
                 first, pcm = mix_audio(clip, start, end, fps, finish, music, voices)
                 write_audio(out, audio, pcm, first)
             start = end
+        if source_frames is not None and next(source_frames, None) is not None:
+            raise ValueError("caption-cut-changed")
         out.mux(video.encode())
-        if sound:
+        if final_mix is not None:
+            original_audio = master_packets(final_mix, out, audio)
+        elif sound:
             out.mux(audio.encode())
     receipt = check_result(dest, width, height, fps, ends, sound)
+    if master and sound:
+        with media(dest) as output:
+            if master_packets(output) != original_audio:
+                raise ValueError("caption-audio")
     if base_fps != fps:
         receipt["interpolation"] = "minterpolate"
     if up is not None:
@@ -1033,8 +1207,50 @@ def mandarin(request):
     return result
 
 
+def render_boards(request):
+    """Each held panel is a real timeline source, never a synthetic model job."""
+    fps = Fraction(request["fps"])
+    shots = request["sources"]
+    targets = request["destinations"]
+    if fps <= 0 or not shots or len(shots) != len(targets):
+        raise ValueError("bad-timeline")
+    framing = describe(request["framing"]) if request.get("framing") else None
+    with ExitStack() as rollback:
+        results = []
+        for shot, target in zip(shots, targets):
+            count = round(Fraction(str(shot["seconds"])) * fps)
+            if count < 1:
+                raise ValueError("bad-timeline")
+            with Image.open(shot["path"]) as source:
+                pic = ImageOps.exif_transpose(source).convert("RGBA")
+            width, height = pic.width + pic.width % 2, pic.height + pic.height % 2
+            canvas = Image.new("RGB", (width, height), "black")
+            canvas.paste(pic, mask=pic.getchannel("A"))
+            if framing and (width, height) != (framing["width"], framing["height"]):
+                width, height = framing["width"], framing["height"]
+                canvas = ImageOps.pad(canvas, (width, height), method=Image.Resampling.LANCZOS, color="black")
+            with open(target, "xb") as stream:
+                rollback.callback(os.remove, target)
+                with av.open(stream, "w", format="mp4") as out:
+                    video = out.add_stream("libx264", rate=fps, options={"crf": "14", "preset": "veryfast"})
+                    video.width, video.height, video.pix_fmt = width, height, "yuv420p"
+                    video.codec_context.time_base = 1 / fps
+                    frame = av.VideoFrame.from_image(canvas).reformat(format="yuv420p")
+                    for index in range(count):
+                        frame.pts = index
+                        for packet in video.encode(frame):
+                            out.mux(packet)
+                    for packet in video.encode():
+                        out.mux(packet)
+            results.append(check_result(target, width, height, fps, [count], False))
+        rollback.pop_all()
+        return results
+
+
 def main(request):
     kind = request["operation"]
+    if kind == "boards":
+        return render_boards(request)
     if kind == "mandarin":
         return mandarin(request)
     if kind == "reference":
@@ -1050,6 +1266,17 @@ def main(request):
         return items
     if kind != "export":
         raise ValueError("invalid-operation")
+    if request.get("captionMaster"):
+        # A rejected reconstruction must never appear as a usable MP4 on disk.
+        import tempfile
+        target = request["destination"]
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(target)) as staging:
+            temporary = os.path.join(staging, "checked.mp4")
+            receipt = run(request["sources"][0]["path"], temporary, request)
+            if os.path.exists(target):
+                raise FileExistsError(target)
+            os.rename(temporary, target)
+            return receipt
     return run(request["sources"][0]["path"], request["destination"], request)
 
 

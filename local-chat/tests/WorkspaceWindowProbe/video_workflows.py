@@ -14,6 +14,7 @@ import win32con
 import win32service
 
 import run
+from overlay_theme import enter_video_studio
 from first_question import close_test_server
 from footer_actions import wait_until
 from video_relocation import drive_native_file_picker
@@ -32,6 +33,13 @@ def pick(client, control, file):
 
 def ready(client, target):
     return target in client.req("rects")["bounds"]
+
+
+def open_workflows(client):
+    client.click("VideoComposerMoreButton")
+    wait_until(client, lambda: "VideoWorkflowsButton" in client.req("interactive-rects")["bounds"])
+    client.click("VideoWorkflowsButton")
+    wait_until(client, lambda: ready(client, "WorkflowClose"))
 
 
 def now(message):
@@ -112,16 +120,17 @@ def verify(exe, source, out, comfy=None, shared=None, grouped=None, clip_history
         client.start(configure=setup)
         client.resize(1120, 835)
         client.click("VideoModeItem")
+        enter_video_studio(client)
         now("Video workspace")
         if clip_history:
             wait_until(client, lambda: ready(client, "VideoVersionPicker"), seconds=12)
-            client.click("VideoWorkflowsButton")
+            open_workflows(client)
             show_editor("WorkflowViewVersion")
             client.click("WorkflowClose")
             client.click("WorkflowClose")
         client.set_value("VideoPromptInput", "雨滴落在平静的湖面，固定机位。")
         capture("entry")
-        client.click("VideoWorkflowsButton")
+        open_workflows(client)
         pick(client, "WorkflowAddMedia", source)
         wait_until(client, lambda: Path(source).name in str(client.req("video-plan")["choices"]), seconds=12)
         now("Selected through one media picker")
@@ -146,7 +155,7 @@ def verify(exe, source, out, comfy=None, shared=None, grouped=None, clip_history
                 receipt["routes"].append(dict(text=words, mode=mode))
                 assert not client.req("video-plan")["warning"]
             client.set_value("VideoPromptInput", "雨滴落在平静的湖面，固定机位。")
-            client.click("VideoWorkflowsButton")
+            open_workflows(client)
         else:
             client.popup_select("WorkflowQualityPicker", "auto")
         receipt["auto"] = value(client, "WorkflowSummary")
@@ -243,7 +252,8 @@ def verify(exe, source, out, comfy=None, shared=None, grouped=None, clip_history
         client.start(configure=setup, preserve_settings=True)
         client.resize(1080, 810)
         client.click("VideoModeItem")
-        client.click("VideoWorkflowsButton")
+        enter_video_studio(client)
+        open_workflows(client)
         receipt["reopened"] = value(client, "WorkflowSummary")
         assert expected["name"] in receipt["reopened"], (expected,receipt)
         assert read_session(sessions)["workflow"] == expected
@@ -253,11 +263,11 @@ def verify(exe, source, out, comfy=None, shared=None, grouped=None, clip_history
         client.set_value("VideoJobWidthSetting", "320")
         client.set_value("VideoJobHeightSetting", "256")
         client.set_value("VideoJobStepsSetting", "13")
-        client.click("VideoJobParametersExpander")
+        client.click("CloseVideoJobParametersButton")
         client.set_value("VideoPromptInput", "高清展示雨滴，固定机位。")
         wait_until(client, lambda: read_session(sessions)["steps"] == 13)
         assert read_session(sessions)["width"] == 320
-        client.click("VideoWorkflowsButton")
+        open_workflows(client)
         receipt["manual"] = value(client,"WorkflowSummary")
         assert "320×256" in receipt["manual"] and "13" in receipt["manual"]
         client.click("WorkflowClose")

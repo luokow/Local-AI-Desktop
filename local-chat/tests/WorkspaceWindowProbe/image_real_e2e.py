@@ -65,8 +65,7 @@ def wait_for_job(path, seconds):
 
 
 def verify_empty_glossary(client):
-    client.click("HanhuaMoreButton")
-    client.click("HanhuaMoreGlossaryItem")
+    client.open_hanhua_glossary()
     value = client.req("value", "HanhuaGlossaryText").get("value", "")
     assert not value.strip(), "real image test must run with an empty glossary"
     return value
@@ -79,6 +78,8 @@ def main(executable, source, saved, out, pack, python, mit, server, model, timeo
     previous_work_root = os.environ.get("LOCAL_AI_HANHUA_WORK_ROOT")
     os.environ["LOCAL_AI_HANHUA_WORK_ROOT"] = str(out / "work")
     try:
+        saved = run.check_save_destination(saved)
+        source = run.check_open_file(source)
         with tempfile.TemporaryDirectory(prefix="localai-image-real-e2e-", ignore_cleanup_errors=True) as temporary:
             root = Path(temporary)
             client = run.Client(executable, root, False)
@@ -128,7 +129,7 @@ def main(executable, source, saved, out, pack, python, mit, server, model, timeo
                 })
                 assert client.info("HanhuaSaveImageButton")["enabled"], "completed single image has no export action"
                 client.click("HanhuaSaveImageButton")
-                receipt["savePicker"] = _dialog(client, saved)
+                receipt["savePicker"] = _dialog(client, saved, saving=True)
                 wait_for_export(client, saved, hash_file(rendered))
                 receipt["saved"] = str(saved)
                 receipt["savedSha256"] = hash_file(saved)

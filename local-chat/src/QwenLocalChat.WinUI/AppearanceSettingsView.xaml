@@ -55,7 +55,7 @@
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock x:Name="PreviewCaption" AutomationProperties.AutomationId="PreviewCaption" VerticalAlignment="Center" Style="{StaticResource StudioSectionTitleStyle}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="CurrentAppearanceText" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource ComposerTitleTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="CurrentAppearanceText" AutomationProperties.LiveSetting="Polite" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource ComposerTitleTextStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                     <Button Grid.Column="2" x:Name="PreviewSizeButton" AutomationProperties.AutomationId="AppearancePreviewSize" Visibility="Collapsed" Style="{StaticResource ToolbarButtonStyle}" Click="TogglePreview_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock x:Name="PreviewSizeLabel" />
@@ -64,12 +64,12 @@
                     </Button>
                 </Grid>
                 <Grid x:Name="AppearanceHeroPreview" CornerRadius="12" Background="{StaticResource WindowBackgroundBrush}">
-                    <Border x:Name="PreviewBackdrop" IsHitTestVisible="False"/>
+                    <Border x:Name="PreviewBackdrop" IsHitTestVisible="False" AutomationProperties.AutomationId="AppearancePreviewBackdrop" />
                     <Grid x:Name="PreviewCanvas" Padding="16,18" RowSpacing="12">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="PreviewComposerColumn" Width="0"/></Grid.ColumnDefinitions>
                         <StackPanel x:Name="PreviewCover" VerticalAlignment="Center" Spacing="12">
-                            <Border x:Name="HeroArtwork" Height="136" MaxWidth="276" />
+                            <Border x:Name="HeroArtwork" Height="136" MaxWidth="276" AutomationProperties.AutomationId="AppearancePreviewArtwork" />
                             <TextBlock x:Name="PreviewHeading" AutomationProperties.AutomationId="PreviewHeading" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource ChapterInkBrush}"
                                        TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
@@ -80,12 +80,12 @@
                                            FontSize="{Binding InputFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}"/>
                                 <Grid>
                                     <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                                        <FontIcon Glyph="&#xE723;" FontSize="15" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                        <FontIcon Glyph="&#xE8F2;" FontSize="15" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <FontIcon x:Name="PreviewAttach" Glyph="&#xE723;" FontSize="15" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <FontIcon x:Name="PreviewChat" Glyph="&#xE8F2;" FontSize="15" Foreground="{StaticResource TextSecondaryBrush}"/>
                                     </StackPanel>
                                     <Border x:Name="AppearancePreviewSend" Padding="14,6" CornerRadius="10" HorizontalAlignment="Right"
                                             Background="{StaticResource PrimaryActionFillBrush}">
-                                        <TextBlock x:Name="PreviewSendText" FontWeight="SemiBold" Foreground="{StaticResource PrimaryActionTextBrush}"/>
+                                        <TextBlock x:Name="PreviewSendText" MaxWidth="160" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Foreground="{StaticResource PrimaryActionTextBrush}"/>
                                     </Border>
                                 </Grid>
                             </StackPanel>
@@ -98,7 +98,7 @@
                 <StackPanel x:Name="AppearancePreviewReply" Spacing="8" Margin="2,0,0,16">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Image x:Name="PreviewAssistantIcon" Width="22" Height="22" Stretch="Uniform"/>
-                        <TextBlock Text="Qwen" Style="{StaticResource ComposerTitleTextStyle}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PreviewAuthor" Text="Qwen" Style="{StaticResource ComposerTitleTextStyle}" VerticalAlignment="Center"/>
                     </StackPanel>
                     <TextBlock x:Name="PreviewReplyText" TextWrapping="Wrap" Foreground="{StaticResource TextPrimaryBrush}"
                                FontSize="{Binding BodyFontSize, Source={StaticResource ReadingTypeScale}, Mode=OneWay}"
@@ -120,6 +120,8 @@
         <StackPanel.Resources>
             <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="WorkspacePanelBrush" />
             <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="WorkspaceRuleBrush" />
+            <Thickness x:Key="ExpanderHeaderBorderThickness">0</Thickness>
+            <Thickness x:Key="ExpanderContentBorderThickness">0</Thickness>
         </StackPanel.Resources>
         <Grid x:Name="ThemeHeading" Margin="1,4,1,0" ColumnSpacing="12" RowSpacing="2">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -297,7 +299,7 @@
                         </Grid>
                     </Expander.Header>
                     <StackPanel Spacing="8" Margin="0,8,0,4">
-                        <TextBlock x:Uid="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackgroundDescription" Text="默认跟随上面的全局背景。为对话、视频或汉化单独选择后，只影响该页面。" Style="{StaticResource SettingsSectionHintStyle}" />
+                        <TextBlock x:Uid="AppearanceSettingsViewSettingsCardWorkspaceArtworkBackgroundDescription" Text="默认跟随上面的全局背景。为某个工作区单独选择后，只影响该页面。" Style="{StaticResource SettingsSectionHintStyle}" />
                         <Grid ColumnSpacing="12" RowSpacing="8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -305,6 +307,7 @@
                                 <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemChat" Content="对话" Tag="chat" />
                                 <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemVideo" Content="视频" Tag="video" />
                                 <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemTranslation" Content="汉化" Tag="hanhua" />
+                                <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemImages" Content="生图" Tag="image" />
                             </ComboBox>
                             <ComboBox x:Uid="AppearanceSettingsViewWorkspaceArtworkPicker" x:Name="WorkspaceArtworkPicker" Grid.Column="1" HorizontalAlignment="Stretch" Header="背景图片" SelectionChanged="WorkspaceArtworkDraft_Changed" AutomationProperties.AutomationId="WorkspaceArtworkPicker" AutomationProperties.Name="工作区背景图片" />
                         </Grid>
@@ -335,14 +338,17 @@
                         </Grid>
                     </Expander.Header>
                     <StackPanel Spacing="10" Margin="0,8,0,4">
-                        <TextBlock x:Uid="AppearanceSettingsViewSettingsCardHomePageTextDescription" Text="在这里单独保存。留空可隐藏对应的文字。" Style="{StaticResource SettingsSectionHintStyle}" />
+                        <TextBlock x:Uid="AppearanceSettingsViewSettingsCardHomePageTextDescription" Text="在这里单独保存。按钮文字留空恢复默认，其他文字留空隐藏。" Style="{StaticResource SettingsSectionHintStyle}" />
                         <ComboBox x:Uid="AppearanceSettingsViewPageTextWorkspace" x:Name="PageTextWorkspace" HorizontalAlignment="Stretch" Header="工作区" SelectionChanged="PageTextWorkspace_SelectionChanged" AutomationProperties.AutomationId="PageTextWorkspace">
                             <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemChat2" Content="对话" Tag="chat" />
                             <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemVideo2" Content="视频" Tag="video" />
                             <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemTranslation2" Content="汉化" Tag="hanhua" />
+                            <ComboBoxItem x:Uid="AppearanceSettingsViewComboBoxItemImages2" Content="生图" Tag="image" />
                         </ComboBox>
                         <TextBox x:Uid="AppearanceSettingsViewPageTextSection" x:Name="PageTextSection" Header="栏目名" TextChanged="PageTextDraft_Changed" MaxLength="48" AutomationProperties.AutomationId="PageTextSection" />
                         <TextBox x:Uid="AppearanceSettingsViewPageTextHeading" x:Name="PageTextHeading" Header="标题" TextChanged="PageTextDraft_Changed" MaxLength="100" AutomationProperties.AutomationId="PageTextHeading" />
+                        <TextBox x:Name="PageTextEntry" TextChanged="PageTextDraft_Changed" MaxLength="12" AutomationProperties.AutomationId="PageTextEntry" />
+                        <TextBox x:Name="PageTextAction" TextChanged="PageTextDraft_Changed" MaxLength="12" AutomationProperties.AutomationId="PageTextAction" />
                         <TextBox x:Uid="AppearanceSettingsViewPageTextDescription" x:Name="PageTextDescription" Header="说明" TextChanged="PageTextDraft_Changed" TextWrapping="Wrap" MaxLength="240" AutomationProperties.AutomationId="PageTextDescription" />
                         <TextBox x:Uid="AppearanceSettingsViewPageTextIdle" x:Name="PageTextIdle" Header="空闲提示" TextChanged="PageTextDraft_Changed" MaxLength="120" AutomationProperties.AutomationId="PageTextIdle" />
                         <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="8">
@@ -355,6 +361,11 @@
         </Border>
 
         <Expander x:Uid="AppearanceSettingsViewAppearanceCustomColorsExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="自定义颜色" ExpandDirection="Down" AutomationProperties.AutomationId="AppearanceCustomColorsExpander" AutomationProperties.Name="自定义外观颜色">
+            <!-- This is a standalone group, not a row inside the bordered detail card. -->
+            <Expander.Resources>
+                <Thickness x:Key="ExpanderHeaderBorderThickness">1</Thickness>
+                <Thickness x:Key="ExpanderContentBorderThickness">1</Thickness>
+            </Expander.Resources>
             <StackPanel Spacing="8" Margin="0,8,0,4">
                 <TextBlock x:Uid="AppearanceSettingsViewTextBlockSelectASwatchOrEnterA" Text="点色块选颜色，也可以输入 HEX 色值。调好后点击应用。" Style="{StaticResource SettingsSectionHintStyle}" />
                 <Grid ColumnSpacing="8">

@@ -1,5 +1,25 @@
 using QwenLocalChat.Core;
 
+// The opt-in media test in video_worker_timing.py supplies a silent, numbered clip.
+if (args.Length == 4 && args[0] == "--caption-overlay-helper")
+{
+    var samplePath = Path.Combine(args[2], "source.mp4");
+    var sampleHash = await VideoVersionFiles.DigestAsync(samplePath);
+    var cutTime = double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture);
+    var captionRenderer = new QwenLocalChat.Captions.VideoCaptionRenderer(new(args[1], args[2]));
+    var captioned = await captionRenderer.RenderAsync(samplePath, sampleHash,
+        new(cutTime, 2 * cutTime, "CUT"), "overlay.mp4", writeSrt: true);
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(captioned.Metadata));
+    return 0;
+}
+
+if (args.Length == 3 && args[0] == "--movie-cuts-helper")
+{
+    var timing = await VideoRenderTimingTests.ConvertJoinedMovie(args[1], args[2]);
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(timing));
+    return 0;
+}
+
 if (args.Length == 5 && args[0] == "--model-lock-helper")
 {
     var lockPath = args[1];
@@ -103,8 +123,22 @@ if (args.Length == 3 && args[0] == "--live-comfy-lifecycle")
 var selected = args.Length == 0 ? null : args[0];
 var tests = new (string Name, Action Body)[]
 {
+    ("creative-studio", CreativeStudioTests.Run),
+    ("studio-image-delivery", StudioImageDeliveryTests.Run),
+    ("studio-board-inputs", StudioBoardTests.Run),
+    ("studio-work-cards", StudioWorkCardTests.Run),
+    ("studio-caption-exports", StudioCaptionTests.Run),
+    ("video-board-preview", VideoBoardPreviewTests.KeepSourcesAndVersions),
+    ("video-creative-shot-anchor", CreativeShotTests.AnchorsRejectReplacedShotAndKeepPriorDraft),
+    ("image-creation", ImageCreationTests.Run),
+    ("image-generation-receipts", ImageGenerationTests.Receipts),
+    ("image-generation-history", ImageGenerationTests.History),
+    ("image-generation-variations", ImageGenerationTests.Variations),
     ("settings-roundtrip", SettingsRoundTrip),
+    ("settings-legacy-toggles-preserve-other-choices", PreferenceRecoveryTests.LegacyToggles),
+    ("preferences-blocked-read-preserves-files-until-reload", PreferenceRecoveryTests.BlockedReads),
     ("workspace-visibility-history-and-submit-keys", WorkspacePreferenceTests.Run),
+    ("hanhua-glossary-file-integrity", GlossaryFileIntegrityTests.Run),
     ("chat-customization-regressions", ChatCustomizationRegressionTests.Run),
     ("manuscript-editing-preserves-sources-and-undo", VisualManuscriptTests.Run),
     ("storyboard-editing-roundtrip-and-bounds", VisualStoryTests.Run),
@@ -123,8 +157,17 @@ var tests = new (string Name, Action Body)[]
     ("appearance-workspace-artwork-overrides-roundtrip-and-fallback", AppearanceWorkspaceArtworkOverridesRoundTripAndFallback),
     ("appearance-artwork-visibility-roundtrip-and-fallback", AppearanceArtworkVisibilityRoundTripAndFallback),
     ("workspace-history-policy-keeps-meaningful-work-and-stable-order", WorkspaceHistoryPolicyKeepsMeaningfulWorkAndStableOrder),
+    ("workspace-independent-continuations", WorkspaceContinuationTests.Run),
+    ("workspace-translation-path-hints", WorkspaceContinuationTests.TranslationPathHints),
+    ("workspace-api-catalog", WorkspaceApiTests.Catalog),
+    ("workspace-api-media-wire", MediaApiTests.Run),
     ("reading-layout-is-independent-and-normalized", ReadingLayoutIsIndependentAndNormalized),
     ("hanhua-composer-bounds-preserve-task-controls", HanhuaComposerBoundsPreserveTaskControls),
+    ("chat-attachments-selection", TextImportIntegrityTests.Selection),
+    ("chat-text-import-decoding", TextImportIntegrityTests.Decode),
+    ("chat-text-import-limits", TextImportIntegrityTests.Limits),
+    ("chat-text-import-context", TextImportIntegrityTests.Context),
+    ("chat-attachments-pdf-page-limit", QwenLocalChat.Tests.PdfAttachmentTextRegressionTests.ExactPageLimitReportsOnlyOmittedText),
     ("chat-attachments-default-text-only-and-compose", ChatAttachmentsDefaultTextOnlyAndCompose),
     ("chat-attachments-extract-pdf-text", ChatAttachmentsExtractPdfText),
     ("chat-attachments-pdf-preserves-column-boundaries", QwenLocalChat.Tests.PdfAttachmentTextRegressionTests.PreservesWideVisualColumnBreaks),
@@ -139,6 +182,91 @@ var tests = new (string Name, Action Body)[]
     ("video-edit-request", VideoEditTests.Run),
     ("video-finish-request", VideoProductionTests.FinishRequest),
     ("video-film-plan", VideoProductionTests.FilmPlan),
+    ("api-protocol-endpoint-shapes", ChatApiProtocolTests.EndpointShapes),
+    ("api-preview-draft-lifecycle", () => ChatApiPreviewTests.DraftLifecycle().GetAwaiter().GetResult()),
+    ("api-preview-route-and-inputs", () => ChatApiPreviewTests.RouteAndInputs().GetAwaiter().GetResult()),
+    ("api-preview-stale-editor", () => ChatApiPreviewTests.StaleEditor().GetAwaiter().GetResult()),
+    ("api-preview-legacy-read-only", () => ChatApiPreviewTests.LegacyReadOnly().GetAwaiter().GetResult()),
+    ("api-directory-protocol-requests", () => ChatApiDirectoryTests.ProtocolRequests().GetAwaiter().GetResult()),
+    ("api-directory-provider-routes", () => ChatApiDirectoryTests.ProviderDirectories().GetAwaiter().GetResult()),
+    ("api-directory-stored-key-and-selection", () => ChatApiDirectoryTests.StoredKeyAndSelection().GetAwaiter().GetResult()),
+    ("api-directory-names-and-capabilities", () => ChatApiDirectoryTests.NamesAndCapabilities().GetAwaiter().GetResult()),
+    ("api-directory-invalid-ids", () => ChatApiDirectoryTests.InvalidIds().GetAwaiter().GetResult()),
+    ("api-directory-fixed-errors-and-redirects", () => ChatApiDirectoryTests.FixedErrorsAndRedirects().GetAwaiter().GetResult()),
+    ("api-directory-secret-echo", () => ChatApiDirectoryTests.SecretEcho().GetAwaiter().GetResult()),
+    ("api-directory-broken-pagination", () => ChatApiDirectoryTests.BrokenPagination().GetAwaiter().GetResult()),
+    ("api-directory-page-and-id-limits", () => ChatApiDirectoryTests.PageAndIdLimits().GetAwaiter().GetResult()),
+    ("api-directory-response-bytes", () => ChatApiDirectoryTests.ResponseBytes().GetAwaiter().GetResult()),
+    ("api-directory-caller-cancellation", () => ChatApiDirectoryTests.CallerCancellation().GetAwaiter().GetResult()),
+    ("api-directory-read-timeout", () => ChatApiDirectoryTests.ReadTimeout().GetAwaiter().GetResult()),
+    ("api-test-model-fixed-message-and-limit", () => ChatApiModelTestTests.FixedMessageAndLimit().GetAwaiter().GetResult()),
+    ("api-test-model-streaming-smaller-limit", () => ChatApiModelTestTests.StreamingSmallerLimit().GetAwaiter().GetResult()),
+    ("api-test-model-reject-unsafe-replies", () => ChatApiModelTestTests.RejectUnsafeReplies().GetAwaiter().GetResult()),
+    ("api-test-model-block-key-echo", () => ChatApiModelTestTests.BlockKeyEcho().GetAwaiter().GetResult()),
+    ("api-test-model-cancel-and-timeout", () => ChatApiModelTestTests.CancelAndTimeout().GetAwaiter().GetResult()),
+    ("api-protocol-parameter-boundaries", ChatApiProtocolTests.ParameterBoundaries),
+    ("api-catalog-gemini-catalog-round-trip", ChatApiCatalogTests.GeminiCatalogRoundTrip),
+    ("api-catalog-legacy-upgrade-keeps-scope", ChatApiCatalogTests.LegacyUpgradeKeepsScope),
+    ("api-catalog-isolated-services-and-revisions", ChatApiCatalogTests.IsolatedServicesAndRevisions),
+    ("api-catalog-route-and-model-changes", ChatApiCatalogTests.RouteAndModelChanges),
+    ("api-catalog-catalog-lock-and-recovery", ChatApiCatalogTests.CatalogLockAndRecovery),
+    ("api-catalog-catalog-integrity", ChatApiCatalogTests.CatalogIntegrity),
+    ("api-transport-chat-protocol-requests", ChatApiWireTests.ChatProtocolRequests),
+    ("api-transport-json-fallback", ChatApiWireTests.JsonFallback),
+    ("api-transport-event-boundaries", ChatApiWireTests.EventBoundaries),
+    ("api-transport-reject-bad-frames", ChatApiWireTests.RejectBadFrames),
+    ("api-transport-independent-requests", ChatApiWireTests.IndependentRequests),
+    ("api-anthropic-json-request", AnthropicAdapterTests.JsonRequest),
+    ("api-anthropic-authentication-failure", AnthropicAdapterTests.AuthenticationFailure),
+    ("api-anthropic-tool-input-rejected-before-send", AnthropicAdapterTests.ToolInputRejectedBeforeSend),
+    ("api-anthropic-invalid-json-replies", AnthropicAdapterTests.InvalidJsonReplies),
+    ("api-anthropic-streaming-reply", AnthropicAdapterTests.StreamingReply),
+    ("api-anthropic-terminal-events", AnthropicAdapterTests.TerminalEvents),
+    ("api-anthropic-block-isolation", AnthropicAdapterTests.BlockIsolation),
+    ("api-anthropic-split-key-echo", AnthropicAdapterTests.SplitKeyEcho),
+    ("api-gemini-generate-content", GeminiAdapterTests.GenerateContent),
+    ("api-gemini-stream-generate-content", GeminiAdapterTests.StreamGenerateContent),
+    ("api-gemini-optional-parameters-and-json-fallback", GeminiAdapterTests.OptionalParametersAndJsonFallback),
+    ("api-gemini-selected-model-and-key", GeminiAdapterTests.SelectedModelAndKey),
+    ("api-gemini-explicit-finish-required", GeminiAdapterTests.ExplicitFinishRequired),
+    ("api-gemini-unsafe-responses", GeminiAdapterTests.UnsafeResponses),
+    ("api-responses-json-history-and-options", ResponsesAdapterTests.JsonHistoryAndOptions),
+    ("api-responses-same-model-different-services", ResponsesAdapterTests.SameModelDifferentServices),
+    ("api-responses-stream-deltas", ResponsesAdapterTests.StreamDeltas),
+    ("api-responses-stream-fallbacks", ResponsesAdapterTests.StreamFallbacks),
+    ("api-responses-output-limit", ResponsesAdapterTests.OutputLimit),
+    ("api-responses-reject-invalid-output", ResponsesAdapterTests.RejectInvalidOutput),
+    ("api-responses-reject-broken-streams", ResponsesAdapterTests.RejectBrokenStreams),
+    ("api-responses-reject-secret-echo", ResponsesAdapterTests.RejectSecretEcho),
+    ("api-queue-legacy-queue-and-reopen", ChatRouteAcceptanceTests.LegacyQueueAndReopen),
+    ("api-queue-twin-routes-and-cancellation", ChatRouteAcceptanceTests.TwinRoutesAndCancellation),
+    ("api-queue-queued-model-and-key-rotation", ChatRouteAcceptanceTests.QueuedModelAndKeyRotation),
+    ("api-queue-removed-scopes-stay-offline", ChatRouteAcceptanceTests.RemovedScopesStayOffline),
+    ("api-store-legacy-isolation-and-clear", ChatApiStoreTests.LegacyIsolationAndClear),
+    ("api-store-scope-and-endpoint-binding", ChatApiStoreTests.ScopeAndEndpointBinding),
+    ("api-store-address-and-input-rules", ChatApiStoreTests.AddressAndInputRules),
+    ("api-store-unreadable-store", ChatApiStoreTests.UnreadableStore),
+    ("api-store-locked-store", ChatApiStoreTests.LockedStore),
+    ("api-wire-json-request", ChatApiClientTests.JsonRequest),
+    ("api-wire-stream-response", ChatApiClientTests.StreamResponse),
+    ("api-wire-secret-echo", ChatApiClientTests.SecretEcho),
+    ("api-wire-continuation-boundary", ChatApiClientTests.ContinuationBoundary),
+    ("api-wire-single-answer", ChatApiClientTests.SingleAnswer),
+    ("api-wire-http-errors", ChatApiClientTests.HttpErrors),
+    ("api-wire-redirect-rejected", ChatApiClientTests.RedirectRejected),
+    ("api-wire-interrupted-stream", ChatApiClientTests.InterruptedStream),
+    ("api-wire-cancel-pending", ChatApiClientTests.CancelPending),
+    ("api-wire-reasoning-only", ChatApiClientTests.ReasoningOnly),
+    ("api-history-session-round-trip", ChatApiHistoryTests.SessionRoundTrip),
+    ("api-history-local-revisions-stay-private", ChatApiHistoryTests.LocalRevisionsAreNotRemoteHistory),
+    ("api-history-recent-rounds", ChatApiHistoryTests.RecentRounds),
+    ("api-history-invalid-pair-stops-history", ChatApiHistoryTests.InvalidPairStopsHistory),
+    ("api-history-rotated-scope-and-interrupted-turn", ChatApiHistoryTests.RotatedScopeAndInterruptedTurn),
+    ("caption-file-cancel-retry", CaptionFileIntegrityTests.CancelAndRetry),
+    ("caption-file-preserve-lines", CaptionFileIntegrityTests.PreserveCueLines),
+    ("caption-file-single-block", CaptionFileIntegrityTests.KeepOneCueAcrossBreaks),
+    ("caption-file-existing", CaptionFileIntegrityTests.KeepExistingOutputs),
+    ("caption-file-invalid", CaptionFileIntegrityTests.RejectBadCues),
     ("video-film-retake", VideoProductionTests.FilmRetake),
     ("video-film-history", VideoProductionTests.FilmHistory),
     ("video-film-observations", VideoProductionTests.Observations),
@@ -168,6 +296,10 @@ var tests = new (string Name, Action Body)[]
     ("chat-composition-links", ChatCompositionTests.Links),
     ("chat-composition-boundaries", ChatCompositionTests.Boundaries),
     ("chat-composition-facts", ChatCompositionTests.Facts),
+    ("chat-composition-long-draft", LongDraftReviewTests.Sparse),
+    ("chat-composition-long-draft-fallback", LongDraftReviewTests.Fallback),
+    ("chat-composition-change-context", LongDraftReviewTests.ContextFollowsTheEdit),
+    ("chat-composition-related-context", LongDraftReviewTests.RelatedContextKeepsCharacters),
     ("chat-composition-diff", ChatCompositionTests.Diff),
     ("chat-composition-manuscript", ChatCompositionTests.Manuscript),
     ("chat-composition-same-section", ChatCompositionTests.SameSection),
@@ -204,6 +336,7 @@ var tests = new (string Name, Action Body)[]
     ("chat-ambiguous-legacy-order", ChatContinuityTests.AmbiguousLegacyOrder),
     ("chat-reference-roundtrip", ChatContinuityTests.ReferenceRoundtrip),
     ("chat-reference-source", ChatContinuityTests.ReferenceSource),
+    ("chat-revision-selection", ChatRevisionTests.Selection),
     ("chat-revision-roundtrip", ChatRevisionTests.RoundTrip),
     ("chat-revision-semantic", ChatRevisionTests.Semantic),
     ("chat-revision-evidence", ChatRevisionTests.Evidence),
@@ -215,6 +348,7 @@ var tests = new (string Name, Action Body)[]
     ("chat-revision-price", ChatRevisionTests.MoneyLinks),
     ("chat-revision-words", ChatRevisionTests.Wording),
     ("chat-reference-search", ChatContinuityTests.ReferenceSearch),
+    ("chat-quote-integrity", ChatQuoteIntegrityTests.Run),
     ("settings-defaults-and-legacy-migration", SettingsDefaultsAndLegacyMigration),
     ("startup-model-selection-persists-and-normalizes", StartupModelSelectionPersistsAndNormalizes),
     ("startup-page-stays-on-the-saved-choice", StartupPageStaysOnTheSavedChoice),
@@ -223,6 +357,7 @@ var tests = new (string Name, Action Body)[]
     ("video-generation-settings-persist-and-validate", VideoGenerationSettingsPersistAndValidate),
     ("video-generation-overrides-apply-without-changing-defaults", VideoGenerationOverridesApplyWithoutChangingDefaults),
     ("video-generation-preset-store-is-profile-scoped-and-keeps-old-data-on-load-error", VideoGenerationPresetStoreIsProfileScopedAndKeepsOldDataOnLoadError),
+    ("preset-integrity", PresetIntegrityTests.Run),
     ("composer-height-is-bounded-and-adaptive", ComposerHeightIsBoundedAndAdaptive),
     ("video-preview-layout-fits-media-aspect", VideoPreviewLayoutFitsMediaAspect),
     ("video-preview-restores-latest-output", VideoPreviewRestoresLatestOutput),
@@ -270,16 +405,27 @@ var tests = new (string Name, Action Body)[]
     ("input-history-navigates-newest-first", InputHistoryNavigatesNewestFirst),
     ("input-history-restores-unsent-draft", InputHistoryRestoresUnsentDraft),
     ("input-history-clear-removes-navigation-records", InputHistoryClearRemovesNavigationRecords),
+    ("input-history-preserves-preview-draft-and-turn", RecallDraftTests.PreserveDraftAndSource),
     ("composer-enter-sends-and-shift-enter-breaks", ComposerEnterSendsAndShiftEnterBreaks),
     ("busy-composer-keeps-editable-appearance", BusyComposerKeepsEditableAppearance),
     ("settings-dirty-and-save-notice", SettingsDirtyAndSaveNotice),
     ("conversation-export-and-continue-policy", ConversationExportAndContinuePolicy),
+    ("conversation-export-markdown-integrity", DialogueMarkdownIntegrityTests.PreservesBodyWhitespace),
+    ("conversation-export-markdown-filters", DialogueMarkdownIntegrityTests.KeepsFiltersAndLayout),
+    ("conversation-export-repeated-save", DialogueMarkdownIntegrityTests.RepeatedSave),
     ("conversation-session-workspace", ConversationSessionWorkspaceTests),
     ("conversation-session-sort-modes", ConversationSessionSortModesTests),
+    ("question-draft-roundtrip", QuestionDraftRoundTrip),
     ("conversation-session-store-roundtrip", ConversationSessionStoreRoundTrip),
     ("conversation-session-store-corrupt-falls-back", ConversationSessionStoreCorruptFallsBack),
+    ("history-ids-controls", HistoryIdentityTests.Controls),
+    ("history-ids-chat", HistoryIdentityTests.Chat),
+    ("history-ids-video", HistoryIdentityTests.Video),
+    ("history-ids-video-versions", HistoryIdentityTests.Versions),
+    ("history-ids-hanhua", HistoryIdentityTests.Translation),
     ("video-session-workspace-new-clear-and-switch", VideoSessionWorkspaceNewClearAndSwitch),
     ("video-session-store-roundtrip", VideoSessionStoreRoundTrip),
+    ("video-draft-roundtrip", VideoDraftRoundtripTests.Run),
     ("video-chat-transfer-source-persistence-and-legacy", VideoChatTransferRegressionTests.PersistsSourceWithoutChangingExistingVideoAndClearsIt),
     ("video-chat-transfer-opens-legacy-without-source", VideoChatTransferRegressionTests.OpensLegacySessionsWithoutTheOptionalSource),
     ("video-edit-and-continue", VideoVersionRegression.EditAndContinue),
@@ -288,6 +434,7 @@ var tests = new (string Name, Action Body)[]
     ("video-continuation-history", VideoVersionRegression.ContinueHistory),
     ("video-edited-history", VideoVersionRegression.EditHistory),
     ("video-versions-lock-inputs-seed-and-parent", VideoVersionRegression.TakeHistory),
+    ("video-reuse-same-take", ReuseSameTakeTests.Run),
     ("video-version-queue-retains-authored-input", VideoVersionRegression.Queue),
     ("video-versions-survive-draft-save", VideoVersionRegression.RoundTrip),
     ("video-job-slot-policy-reserves-future-parallel", VideoJobSlotPolicyReservesFutureParallel),
@@ -301,6 +448,7 @@ var tests = new (string Name, Action Body)[]
     ("healthy-model-is-reused", HealthyModelIsReused),
     ("partial-model-reuse-is-audited", PartialModelReuseIsAudited),
     ("cold-start-waits-for-health-and-records-ownership", ColdStartWaitsForHealthAndRecordsOwnership),
+    ("startup-exit-during-props-is-not-ready", StartupExitDuringPropsIsNotReady),
     ("model-launch-command-uses-runtime-settings", ModelLaunchCommandUsesRuntimeSettings),
     ("chat-client-sends-context-and-reads-visible-answer", ChatClientSendsContextAndReadsVisibleAnswer),
     ("model-session-cache-resets-when-thread-changes", ModelSessionCacheResetsWhenThreadChanges),
@@ -313,12 +461,16 @@ var tests = new (string Name, Action Body)[]
     ("long-form-planner-segments-long-asks", LongFormPlannerSegmentsLongAsks),
     ("slogan-chain-detector-flags-idiom-salad", SloganChainDetectorFlagsIdiomSalad),
     ("memory-writes-remain-ordered", MemoryWritesRemainOrdered),
+    ("memory-write-outcomes-stay-with-originating-session", MemoryWriteOutcomesStayWithOriginatingSession),
     ("app-paths-handle-trailing-directory-separator", AppPathsHandleTrailingDirectorySeparator),
     ("app-paths-keep-installed-program-files-and-user-workspace-separate", AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate),
     ("app-paths-prefer-nested-installed-payload-over-source-ancestor", AppPathsPreferNestedInstalledPayloadOverSourceAncestor),
     ("window-placement-restores-visible-normal-bounds-and-state", WindowPlacementRestoresVisibleNormalBoundsAndState),
+    ("window-placement-detached-display", DetachedDisplayTests.RestoreAfterDisconnect),
     ("occupied-unhealthy-port-blocks-model-launch", OccupiedUnhealthyPortBlocksModelLaunch),
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
+    ("markdown-formula-text-survives-reading-and-copy", QwenLocalChat.Tests.FormulaPreservationTests.FormulaTextSurvivesReadingAndCopy),
+    ("markdown-formula-contexts-keep-structure", QwenLocalChat.Tests.FormulaPreservationTests.FormulaContextsKeepStructure),
     ("markdown-table-keeps-rows-and-copy-text", MarkdownTableKeepsRowsAndCopyText),
     ("markdown-strong-is-presented-without-markers", MarkdownStrongIsPresentedWithoutMarkers),
     ("markdown-streaming-reuses-stable-rendered-prefix", QwenLocalChat.Tests.MarkdownPresentationRegressionTests.IncrementalBlocksReuseOnlyStablePrefix),
@@ -417,6 +569,7 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-sessions-queue-when-the-running-slot-is-full", HanhuaSessionsQueueWhenTheRunningSlotIsFull),
     ("hanhua-session-store-roundtrip", HanhuaSessionStoreRoundtrip),
     ("hanhua-session-regressions-retain-results-and-queue", HanhuaSessionRegressionTests.Run),
+    ("creative-dialogue-location-safety", CreativeDialogueTests.Run),
     ("hanhua-play-only-the-verified-game-copy", HanhuaGameCopyTests.Run),
     ("hanhua-progress-survives-a-shared-reader", HanhuaPersistenceTests.BriefReader),
     ("hanhua-recovered-eligibility-survives-history-pruning", HanhuaPersistenceTests.RecoverEligibility),
@@ -730,6 +883,56 @@ static void ConversationSessionSortModesTests()
     var settings = LocalChatSettings.SafeDefaults with { SessionSortMode = "updated" };
     Equal(SessionSortMode.UpdatedDesc, settings.ResolveSessionSortMode(), "settings resolve updated mode");
     Equal(false, LocalChatSettings.SafeDefaults.IsSameAs(settings), "sort mode change must dirty settings");
+}
+
+static void QuestionDraftRoundTrip()
+{
+    var path = Path.Combine(Path.GetTempPath(), $"question-{Guid.NewGuid():N}", "sessions.json");
+    try
+    {
+        var store = new ConversationSessionStore(path);
+        var workspace = new ConversationSessionWorkspace();
+        var owner = workspace.EnsureBootstrap();
+        var id = Guid.NewGuid().ToString("N");
+        var original = new ChatTurnInput("original", []);
+        owner.History = [new ChatMessage("user", "original") { TurnId = id },
+            new ChatMessage("assistant", "answer") { TurnId = id }];
+        owner.Transcript = [new ConversationTurn("你", "original") { TurnId = id },
+            new ConversationTurn("Qwen", "answer") { TurnId = id }];
+        owner.DraftInput = "next question";
+        Equal(true, ChatQuestionDraft.Capture(id, original, original) is null, "unchanged edit has no draft");
+        store.Save(workspace);
+        Equal(false, File.ReadAllText(path).Contains("questionDraft"), "leave existing sessions unchanged");
+        var textOnly = ChatQuestionDraft.Capture(id, original, new("", []))!;
+        Equal("", textOnly.Restore(original).Prompt, "intentional blank must survive");
+        var image = new ChatAttachment(@"D:\hidden-source\frame.png", "frame.png", ChatAttachmentKind.Image)
+            { ImageBytes = [1, 2, 3, 4, 5] };
+        var edited = new ChatTurnInput("  still writing  ", [image]);
+        owner.QuestionDraft = ChatQuestionDraft.Capture(id, original, edited);
+        store.Save(workspace);
+        var json = File.ReadAllText(path);
+        Equal(false, json.Contains("hidden-source") || json.Contains("AQIDBAU="), "draft must omit paths and bytes");
+        var loaded = new ConversationSessionWorkspace();
+        Equal(true, store.LoadInto(loaded).Restored, "restore draft store");
+        var restored = loaded.Active.QuestionDraft!.Restore(original);
+        Equal(edited.Prompt, restored.Prompt, "preserve unsubmitted whitespace");
+        Equal(true, restored.Missing, "image must be reselected");
+        Equal("frame.png", restored.Files.Single().FileName, "keep only a display name");
+        Equal("original", loaded.Active.History[0].Content, "no unsubmitted edit in model history");
+        Equal("next question", loaded.Active.DraftInput, "separate footer draft");
+        var removed = ChatQuestionDraft.Capture(id, edited, new("changed", []))!;
+        Equal(0, removed.Restore(edited).Files.Count, "removed sources stay removed");
+        owner.QuestionDraft = textOnly with { TurnId = "another-turn" };
+        store.Save(workspace);
+        loaded = new ConversationSessionWorkspace();
+        Equal(true, store.LoadInto(loaded).Restored, "ignore only unmatched draft");
+        Equal(true, loaded.Active.QuestionDraft is null, "an orphan cannot attach by text or row");
+        Equal(2, loaded.Active.Transcript.Count, "keep the original conversation");
+    }
+    finally
+    {
+        if (Directory.Exists(Path.GetDirectoryName(path))) Directory.Delete(Path.GetDirectoryName(path)!, true);
+    }
 }
 
 static void ConversationSessionStoreRoundTrip()
@@ -1176,6 +1379,26 @@ static void ColdStartWaitsForHealthAndRecordsOwnership()
     Equal(4242, availability.OwnedProcessId, "the owned process id must be retained");
     Equal(true, manager.Value.OwnsModel, "the service manager must expose process ownership");
     Equal(true, manager.Value.IsHealthyAsync().GetAwaiter().GetResult(), "EnsureAvailable must not return before health succeeds");
+}
+
+static void StartupExitDuringPropsIsNotReady()
+{
+    var port = FindUnusedPort();
+    var health = new ToggleHealthHandler();
+    var launcher = new CountingLauncher(() => health.Healthy = true);
+    health.OnProps = () => launcher.LastProcess!.HasExited = true;
+    var options = new LocalModelOptions(new Uri($"http://127.0.0.1:{port}/health"),
+        new Uri($"http://127.0.0.1:{port}/v1/chat/completions"), "server.exe", "test.gguf",
+        Path.Combine(Path.GetTempPath(), "server.log"), port, "fixture", 4096, 0, false, false, 1, 30);
+    using var manager = new AsyncDisposableAdapter(new QwenServiceManager(options, launcher, new HttpClient(health)));
+    Throws<InvalidOperationException>(() => manager.Value.EnsureAvailableAsync().GetAwaiter().GetResult(),
+        "a process that exited during metadata discovery cannot be reported as running");
+    Equal(false, manager.Value.OwnsModel, "an exited service is not running");
+    health.OnProps = null;
+    health.Healthy = false;
+    var retry = manager.Value.EnsureAvailableAsync().GetAwaiter().GetResult();
+    Equal(false, retry.Reused, "a retry must start a new service");
+    Equal(true, manager.Value.OwnsModel, "a healthy retry is ready");
 }
 
 static void ModelLaunchCommandUsesRuntimeSettings()
@@ -1635,6 +1858,30 @@ static void MemoryWritesRemainOrdered()
     Equal("第一,第二", string.Join(',', written), "memory writes must execute in enqueue order");
 }
 
+static void MemoryWriteOutcomesStayWithOriginatingSession()
+{
+    var outcomes = new List<MemoryWriteOutcome>();
+    using var queue = new MemoryWriteQueue();
+    queue.Completed += (_, outcome) => outcomes.Add(outcome);
+
+    var failedA = queue.Enqueue("chat-a-stable-id", _ => throw new InvalidOperationException("A failed"));
+    var succeededB = queue.Enqueue("chat-b-stable-id", _ => Task.CompletedTask);
+    var succeededA = queue.Enqueue("chat-a-stable-id", _ => Task.CompletedTask);
+    queue.DrainAsync().GetAwaiter().GetResult();
+
+    Equal(3, outcomes.Count, "each queued memory write must publish its own outcome");
+    Equal(failedA, outcomes[0].Sequence, "the first outcome keeps its write sequence");
+    Equal("chat-a-stable-id", outcomes[0].SessionId, "A failure must retain A's stable chat ID");
+    Equal("A failed", outcomes[0].Error?.Message, "A failure must remain attached to its own outcome");
+    Equal(false, outcomes[0].Succeeded, "a failed A write is not successful");
+    Equal(succeededB, outcomes[1].Sequence, "B success must stay a separate event");
+    Equal("chat-b-stable-id", outcomes[1].SessionId, "B success must not inherit A's session");
+    Equal(true, outcomes[1].Succeeded, "B success must not replay A's error");
+    Equal(succeededA, outcomes[2].Sequence, "a later A success must get a new event");
+    Equal(true, outcomes[2].Succeeded, "later success is reported independently");
+    Equal(null, queue.LastError, "a completed success must not leave an old error as the current queue state");
+}
+
 static void AppPathsHandleTrailingDirectorySeparator()
 {
     const string root = "D:\\codex\\experiments\\memos-local-codex\\local-chat\\";
@@ -1992,9 +2239,14 @@ static void AppearanceRefreshesOnlyTheCompleteLegacyDefault()
     {
         var appearancePath = Path.Combine(directory, "appearance.json");
         File.WriteAllText(appearancePath, """
-            {"PaletteId":"apricot","ArtworkId":"apricot","Placement":"header","IconId":"apricot","Library":[],"IconLibrary":[],"Saved":[]}
+            {"PaletteId":"apricot","ArtworkId":"apricot","Placement":"header","IconId":"apricot","Library":[],"IconLibrary":[],"Saved":[],
+             "StyleOrder":["tempo","pine","apricot","lemon"]}
             """);
-        var refreshed = new AppearanceStore(directory).Load(out _);
+        var refreshed = new AppearanceStore(directory).Load(out var refreshWarning);
+        Equal(null, refreshWarning, "replacing built-in defaults is not a missing image");
+        Equal(true, refreshed.ManageableAppearances.Take(3).Select(style => style.Id).SequenceEqual(["gilt", "pine", "lemon"]),
+            "the replacement presets must inherit the original display slots");
+        Equal(3, refreshed.StyleOrder.Length, "old and new names for a preset must share one slot");
         Equal("lemon", refreshed.PaletteId, "the complete former 杏庭 default must open as the new 柠夏 preset");
         Equal("lemon", refreshed.ArtworkId, "the complete former 杏庭 default must follow the new 柠夏 artwork");
         Equal("lemon", refreshed.IconId, "the complete former 杏庭 default must follow the new 柠夏 mark");
@@ -2017,6 +2269,15 @@ static void AppearanceRefreshesOnlyTheCompleteLegacyDefault()
         Equal("tempo", saved.ArtworkId, "a saved legacy pairing must retain its selected old artwork");
         Equal("apricot", saved.IconId, "a saved legacy pairing must retain its selected old mark");
         Equal("apricot", saved.ArtworkFor("video").ArtworkId, "a workspace-specific old artwork must remain independent of the global refresh");
+
+        var store = new AppearanceStore(directory);
+        store.Save(saved with { PaletteId = "tempo", StyleOrder = ["tempo", "apricot", "pine"],
+            Saved = [saved.Saved.Single() with { Id = "tempo" }] });
+        var personal = store.Load(out var personalWarning);
+        Equal(null, personalWarning, "a saved override may still use an old ID and artwork");
+        Equal("tempo", personal.PaletteId, "an old slot owned by a saved combination must keep its identity");
+        Equal(true, personal.StyleOrder.SequenceEqual(["tempo", "lemon", "pine"]),
+            "only unclaimed built-in slots migrate to replacement IDs");
     }
     finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
 }
@@ -2231,6 +2492,13 @@ static void WorkspaceHistoryPolicyKeepsMeaningfulWorkAndStableOrder()
     var emptyHanhua = new HanhuaSession("empty", HanhuaSession.DraftTitle, "", HanhuaKind.Game, HanhuaEngine.LocalQwen, null);
     var taskHanhua = new HanhuaSession("task", "任务", "", HanhuaKind.Game, HanhuaEngine.LocalQwen, "job");
     Equal(false, WorkspaceHistoryPolicy.HasHanhuaWork(emptyHanhua), "empty Hanhua draft must not appear in recent work");
+    var termsOnly = emptyHanhua with { Id = "terms", Glossary = "灯台 = 灯塔" };
+    var blankTerms = emptyHanhua with { Id = "blanks", Glossary = " \r\n\t " };
+    Equal(true, WorkspaceHistoryPolicy.HasHanhuaWork(termsOnly), "the glossary must be reachable before a source is chosen");
+    Equal(false, WorkspaceHistoryPolicy.HasHanhuaWork(blankTerms), "whitespace alone must not hide the new-task page");
+    var translationHistory = WorkspaceHistoryPolicy.MostRecent(new[] { blankTerms, termsOnly, emptyHanhua, taskHanhua },
+        WorkspaceHistoryPolicy.HasHanhuaWork, item => item.UpdatedAt);
+    Equal("terms,task", string.Join(',', translationHistory.Select(item => item.Id)), "only work, in saved order");
     Equal(true, WorkspaceHistoryPolicy.HasHanhuaWork(taskHanhua), "a queued Hanhua task must be recoverable");
 
     var old = DateTimeOffset.Parse("2026-12-05T08:00:00+08:00");
@@ -2280,6 +2548,22 @@ static void AppearanceMaintenanceRejectsInvalidOrInUseArtwork()
     var removed = saved.RemoveCombination(saved.PaletteId).RemoveImage(image.Id);
     Equal(0, removed.Library.Count, "artwork can be deleted after its saved combination is removed");
     Equal("none", removed.ArtworkId, "deleting the active imported artwork must leave the safe no-artwork choice");
+
+    var assigned = new AppearancePreferences().AddImage(image).WithImage("coast", "header")
+        .SetWorkspaceArtwork("chat", image.Id, "background", .41)
+        .SetWorkspaceArtwork("image", image.Id, "header", .27)
+        .SetWorkspaceArtwork("video", "none", "header", .16)
+        .SetWorkspaceArtwork("hanhua", "folio", "background", .34);
+    var cleared = assigned.RemoveImage(image.Id);
+    Equal(2, cleared.WorkspaceArtworkOverrides.Count, "removing a picture must clear only its own page assignments");
+    Equal("coast", cleared.ArtworkFor("chat").ArtworkId, "the affected page must follow the global image immediately");
+    var reimported = cleared.AddImage(image).WithImage("orbit", "header");
+    foreach (var key in new[] { "chat", "image" })
+        Equal(new WorkspaceArtwork("orbit", "header", .16), reimported.ArtworkFor(key),
+            "reimporting the same bytes must not resurrect an old assignment or opacity");
+    Equal("none", reimported.ArtworkFor("video").ArtworkId, "explicitly hidden artwork must stay hidden");
+    Equal(new WorkspaceArtwork("folio", "background", .34), reimported.ArtworkFor("hanhua"),
+        "unrelated workspace artwork must keep its placement and opacity");
 }
 
 static void AppearanceDisplayOrderIsIndependent()
@@ -2305,6 +2589,12 @@ static void AppearanceDisplayOrderIsIndependent()
         var hidden = restored.RemoveCombination("coast");
         Equal(false, hidden.ManageableAppearances.Any(x => x.Id == "coast"), "ordering cannot unhide");
         Equal("coast", hidden.RestoreBuiltIn("coast").ManageableAppearances[1].Id, "restore prior position");
+        store.Save(hidden.MoveStyle("pine", "orbit"));
+        var rearranged = store.Load(out _);
+        Equal(false, rearranged.ManageableAppearances.Any(x => x.Id == "coast"), "a move must not reveal a hidden style");
+        Equal(true, rearranged.RestoreBuiltIn("coast").ManageableAppearances.Take(5).Select(x => x.Id)
+            .SequenceEqual([id, "coast", "lemon", "pine", "orbit"]),
+            "moving other cards while a style is hidden must retain its saved slot after restart");
         Equal(false, restored.RemoveCombination(id).StyleOrder.Contains(id), "remove stale custom key");
         Equal("pine", (restored with { StyleOrder = [] }).ManageableAppearances[0].Id, "reset order only");
     }
@@ -2411,6 +2701,20 @@ static void AppearanceStoreRemovesMissingImportedArtworkOnLoad()
         var preferences = new AppearancePreferences()
             .WithColors(new AppearanceColors("#123456", "#FDFBF5", "#24624F"))
             .AddImage(image);
+        var icon = store.StoreIcon("valid.png", [137, 80, 78, 71, 13, 10, 26, 10]);
+        store.Save(preferences with
+        {
+            Library = [image, new(null!, "no id", "bad.png"), new(icon.Id, "wrong gallery", icon.FileName)],
+            IconLibrary = [icon, new(null!, "no id", "bad.png"), new(image.Id, "wrong gallery", image.FileName)],
+            IconId = icon.Id
+        });
+        var recovered = store.Load(out var partialWarning);
+        Equal(image, recovered.Library.Single(), "an invalid entry must not discard the valid artwork or accept an icon");
+        Equal(icon, recovered.IconLibrary.Single(), "an invalid entry must not discard the valid icon or accept artwork");
+        Equal(image.Id, recovered.ArtworkId, "unrelated broken entries must not replace active artwork");
+        Equal(icon.Id, recovered.IconId, "the active valid icon must survive");
+        Equal(preferences.Colors, recovered.Colors, "the personal colors must survive a partial gallery failure");
+        Equal(true, partialWarning != null, "the unreadable entries must be reported");
         store.Save(preferences);
         store.DeleteImage(image);
 
@@ -2458,6 +2762,8 @@ static void ReadingLayoutIsIndependentAndNormalized()
         Equal(true, normalizedDock.PinHistory, "valid history preference must round-trip with navigation");
         Equal(false, normalizedDock.InterfaceMotion, "valid motion preference must round-trip with navigation");
         Equal("right", (new ReadingLayoutPreferences { NavigationDock = "RIGHT" }).Normalize().NavigationDock, "navigation position is case-insensitive");
+        Equal("appearance,general,text,video,hanhua,reading,starter,image", new ReadingLayoutPreferences { SettingsSectionOrder = "appearance,appearance,unknown" }.Normalize().SettingsSectionOrder, "settings section order must discard duplicates and unknown entries while appending missing pages");
+        Equal("starter,general,text,video,hanhua,reading,appearance,image", new ReadingLayoutPreferences { SettingsSectionOrder = "starter,general" }.Normalize().SettingsSectionOrder, "settings section order must preserve a valid user order");
 
         File.WriteAllText(path, """{"BodyFontSize":17,"ManualInputRatio":0.32}""");
         var previous = store.Load().Preferences;
@@ -2488,12 +2794,14 @@ static void ReadingLayoutIsIndependentAndNormalized()
             ManualInputRatio = .24, VideoInputRatio = .55, HanhuaInputRatio = .65, CompactDensity = true, WideSettings = true,
             VideoPreviewActualSize = true, WrapCode = false, LogFollow = false, LineSpacingPercent = 120,
             NavigationDock = "left", PinHistory = true, InterfaceMotion = false,
+            SettingsSectionOrder = "starter,appearance,reading,hanhua,video,text,general",
         }).Normalize();
         Equal(.24, normalized.ManualInputRatio, "new saves must keep one shared composer height");
         Equal(null, normalized.VideoInputRatio, "new saves must discard legacy video height");
         Equal(null, normalized.HanhuaInputRatio, "new saves must discard legacy translation height");
         Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, VideoPreviewActualSize = false }, normalized.ResetWorkspace("video"), "restoring video automatic height must restore every workspace");
         Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, LogFollow = true }, normalized.ResetWorkspace("hanhua"), "restoring translation automatic height must restore every workspace");
+        Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null }, normalized.ResetWorkspace("image"), "resetting image height must restore every composer without changing other page settings");
         Equal(normalized with { WideSettings = false }, normalized.ResetWorkspace("settings"), "reset only settings");
         Equal(normalized with { ManualInputRatio = null, VideoInputRatio = null, HanhuaInputRatio = null, WrapCode = true }, normalized.ResetWorkspace("chat"), "restoring chat automatic height must restore every workspace");
         Equal(135, (normalized with { LineSpacingPercent = 180 }).Normalize().LineSpacingPercent, "bound line spacing");
@@ -2506,6 +2814,23 @@ static void ReadingLayoutIsIndependentAndNormalized()
         Equal(false, json.Contains("model_path", StringComparison.Ordinal), "reading layout must not write model configuration");
         Equal(false, json.Contains("video_generation", StringComparison.Ordinal), "reading layout must not write generation settings");
         Equal(0, Directory.GetFiles(directory, "*.tmp").Length, "atomic reading layout save must not leave a temporary file");
+
+        if (OperatingSystem.IsWindows())
+        {
+            // Allow in-place writes but block replacement. A direct overwrite would corrupt the old layout.
+            var original = File.ReadAllBytes(path);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                try
+                {
+                    store.Save(ReadingLayoutPreferences.SafeDefaults);
+                    throw new InvalidOperationException("a locked layout must not be overwritten in place");
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+            Equal(true, original.SequenceEqual(File.ReadAllBytes(path)), "failed replacement must preserve the previous layout");
+            Equal(0, Directory.GetFiles(directory, "*.tmp").Length, "failed replacement must clean up its temporary file");
+        }
 
         File.WriteAllText(path, "{");
         var corrupt = store.Load();
@@ -3447,6 +3772,8 @@ static void StartupPageStaysOnTheSavedChoice()
         "a saved hanhua page stays on hanhua when video work can resume");
     Equal("video", StartupPageSelection.Resolve("video", hanhuaCanResume: true, videoCanResume: false),
         "a saved video page stays on video when hanhua work can resume");
+    Equal("image", StartupPageSelection.Resolve("image", hanhuaCanResume: true, videoCanResume: true),
+        "a saved image page remains available even when other workspaces can resume");
     Equal(false, StartupPageSelection.ResumeInterruptedVideo("chat", videoCanResume: true),
         "resumable video work must not start while the saved page is chat");
     Equal(true, StartupPageSelection.ResumeInterruptedVideo("video", videoCanResume: true),
@@ -3461,8 +3788,8 @@ static void StartupPageStaysOnTheSavedChoice()
     try
     {
         var path = Path.Combine(directory, "settings.json");
-        new SettingsStore(path).Save(LocalChatSettings.SafeDefaults with { StartupPage = "video" });
-        Equal("video", new SettingsStore(path).Load().Settings.StartupPage,
+        new SettingsStore(path).Save(LocalChatSettings.SafeDefaults with { StartupPage = "image" });
+        Equal("image", new SettingsStore(path).Load().Settings.StartupPage,
             "the selected startup page must survive settings save and reload");
 
         File.WriteAllText(path, "{\"use_memos\":false}");
@@ -3683,6 +4010,21 @@ static void WindowsFileRevealSelectsExactOutput()
     {
         var file = Path.Combine(directory, "exists.mp4");
         File.WriteAllText(file, "x");
+        if (OperatingSystem.IsWindows())
+        {
+            const string path = @"D:\中文 图片\成品";
+            Equal(true, WindowsFileReveal.MatchesFolder(path, ["此电脑", "本地磁盘 (D:)", "中文 图片", "成品"]), "full path");
+            Equal(false, WindowsFileReveal.MatchesFolder(path, ["C:", "中文 图片", "成品"]), "another drive");
+            Equal(false, WindowsFileReveal.MatchesFolder(path, ["D:", "其他", "中文 图片", "成品"]), "suffix only");
+            Equal(false, WindowsFileReveal.MatchesFolder(path, ["中文 图片", "成品"]), "drive missing");
+        }
+        Equal(true, WindowsFileReveal.MatchesDisplayName(file, "exists"), "unique hidden extension");
+        File.WriteAllText(Path.Combine(directory, "exists.png"), "x");
+        Equal(false, WindowsFileReveal.MatchesDisplayName(file, "exists"), "ambiguous hidden extension");
+        Equal(true, WindowsFileReveal.MatchesDisplayName(file, "exists.mp4"), "unambiguous full name");
+        File.WriteAllText(file + ".txt", "x");
+        Equal(false, WindowsFileReveal.MatchesDisplayName(file, "exists.mp4"), "double extension lookalike");
+        Equal(false, WindowsFileReveal.MatchesDisplayName(file, "exists.png"), "another sibling");
         var preferFile = WindowsFileReveal.CreateExplorerRevealStartInfo(file, directory);
         Equal($"/select,\"{Path.GetFullPath(file)}\"", preferFile.Arguments, "reveal must prefer selecting an existing file");
 
@@ -6065,6 +6407,7 @@ static LocalChatSettings HanhuaFixtureSettings(string root)
 
 static void SettingsSectionFollowsWorkspace()
 {
+    Equal("image", SettingsSectionKind.Normalize("image"), "image settings must not fall back to text");
     Equal(SettingsSectionKind.Hanhua, SettingsSectionKind.ForWorkspace(videoSelected: false, hanhuaSelected: true), "hanhua page settings must open the hanhua section, not text");
     Equal(SettingsSectionKind.Video, SettingsSectionKind.ForWorkspace(videoSelected: true, hanhuaSelected: false), "video page settings stay on video");
     Equal(SettingsSectionKind.Text, SettingsSectionKind.ForWorkspace(videoSelected: false, hanhuaSelected: false), "chat page settings stay on text");
@@ -6100,6 +6443,7 @@ static void HanhuaSettingsDefaultAndRoundTrip()
             HanhuaFillProfileId = "my-fill",
             HanhuaCloudConfig = @"D:\cloud.json",
             HanhuaEngine = "aliyun",
+            HanhuaDefaultKind = "image",
         };
         new SettingsStore(path).Save(settings);
         var reloaded = new SettingsStore(path).Load().Settings;
@@ -6109,11 +6453,26 @@ static void HanhuaSettingsDefaultAndRoundTrip()
         Equal("my-fill", reloaded.HanhuaFillProfileId, "hanhua fill profile must round-trip");
         Equal(@"D:\cloud.json", reloaded.HanhuaCloudConfig, "hanhua cloud config must round-trip");
         Equal("aliyun", reloaded.HanhuaEngine, "hanhua engine must round-trip");
+        Equal(HanhuaKind.Image, reloaded.NewHanhuaKind, "a new translation remembers the preferred source kind");
+        var gameDefaults = reloaded with { HanhuaDefaultKind = "game" };
+        Equal(true, reloaded.HanhuaFieldsChanged(gameDefaults), "source kind changes must be savable");
+        Equal(HanhuaKind.Game, (reloaded with { HanhuaDefaultKind = "other" }).NewHanhuaKind, "fallback for unknown source kind");
+        var store = new HanhuaSessionStore(Path.Combine(directory, "sessions.json"));
+        var fresh = store.Load([], HanhuaEngine.LocalQwen, reloaded.NewHanhuaKind).Workspace;
+        Equal(HanhuaKind.Image, fresh.Active.Kind, "empty installation follows the selected kind");
+        var savedImage = fresh.Active.Id;
+        store.Save(fresh, []);
+        var reopened = store.Load([], HanhuaEngine.LocalQwen, gameDefaults.NewHanhuaKind).Workspace;
+        Equal(savedImage, reopened.Active.Id, "new defaults cannot replace an existing draft");
+        Equal(HanhuaKind.Image, reopened.Active.Kind, "existing draft retains the selected kind");
+        Equal(HanhuaKind.Game, reopened.NewSession(HanhuaEngine.LocalQwen, gameDefaults.NewHanhuaKind).Kind, "only new drafts follow changed settings");
+        Equal(HanhuaEngine.Aliyun, reopened.NewSession(HanhuaEngine.Aliyun, HanhuaKind.Image).Engine, "engine and source kind are independent");
         Equal(true, reloaded.EnforceTextVideoModelExclusivity, "saving hanhua paths must not disable exclusivity");
 
         File.WriteAllText(path, "{\"use_memos\":false,\"hanhua_engine\":\"nope\"}");
         var normalized = new SettingsStore(path).Load().Settings.Normalized();
         Equal(HanhuaEngineCodec.Local, normalized.HanhuaEngine, "unknown hanhua engine must fall back to local");
+        Equal(HanhuaKind.Game, normalized.NewHanhuaKind, "old settings retain the game default");
         Equal("", normalized.HanhuaPackRoot, "missing pack path must stay empty so the user can fill settings");
         Equal("", normalized.HanhuaFillProfileId, "missing fill profile must stay empty");
 
@@ -6850,7 +7209,7 @@ static void HanhuaErrorSummarizesMitQuitAndNextAction()
         HanhuaProgressStatus.EmptyHint(HanhuaKind.Image),
         "empty state must describe the automatic image pipeline");
     Equal(
-        "漫画图片分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。",
+        "图片汉化分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。",
         HanhuaProgressStatus.StartBanner(HanhuaKind.Image),
         "start banner must say the three steps run by themselves");
 }
@@ -7292,19 +7651,24 @@ sealed class LoopbackHealthServer : IDisposable
 sealed class CountingLauncher(Action? onStart = null) : IModelProcessLauncher
 {
     public int StartCount { get; private set; }
+    public FakeOwnedModelProcess? LastProcess { get; private set; }
     public IOwnedModelProcess Start(LocalModelOptions options)
     {
         StartCount++;
         onStart?.Invoke();
-        return new FakeOwnedModelProcess();
+        return LastProcess = new FakeOwnedModelProcess();
     }
 }
 
 sealed class ToggleHealthHandler : HttpMessageHandler
 {
     public bool Healthy { get; set; }
+    public Action? OnProps { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        => Task.FromResult(new HttpResponseMessage(Healthy ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable));
+    {
+        if (request.RequestUri?.AbsolutePath == "/props") OnProps?.Invoke();
+        return Task.FromResult(new HttpResponseMessage(Healthy ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable));
+    }
 }
 
 sealed class VideoClosingHandler(Action close) : HttpMessageHandler
@@ -7499,7 +7863,7 @@ sealed class ComfyUiHealthHandler(bool hasH3Node) : HttpMessageHandler
 sealed class FakeOwnedModelProcess : IOwnedModelProcess
 {
     public int Id => 4242;
-    public bool HasExited => false;
+    public bool HasExited { get; set; }
     public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

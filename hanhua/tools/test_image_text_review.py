@@ -65,7 +65,8 @@ class ImageMemoryTests(unittest.TestCase):
             review.main()
         rows = json.loads(stream.getvalue())
         self.assertTrue(rows)
-        self.assertTrue(all({"id", "file", "box", "source", "translation"} <= set(row) for row in rows))
+        self.assertTrue(all({"id", "file", "box", "source", "translation", "review_state", "needs_review", "unpublished_edit"} <= set(row) for row in rows))
+        self.assertTrue(all(row["review_state"] in {"reviewable", "needs_review", "unpublished_edit"} for row in rows))
         self.assertEqual(rows[0]["file"], "a.png")
         self.assertEqual(self.state.review_path.read_bytes(), before)
 
@@ -77,6 +78,22 @@ class ImageMemoryTests(unittest.TestCase):
             review.main()
         self.assertTrue(json.loads(stream.getvalue()))
         self.assertFalse((album / self.state.review_path.name).exists())
+
+    def test_locations_json_separates_review_warning_from_unpublished_edit(self):
+        import io
+        import sys
+        review_target, edit_target = [row for row in self.state.rows() if row["file"] == "b.png"]
+        self.state.edit(review_target["id"], review_target["source"])
+        self.state.edit(edit_target["id"], "好呀")
+        with patch.object(sys, "argv", ["image_text_review.py", "--work", str(self.work), "--locations-json"]), \
+                patch("sys.stdout", new_callable=io.StringIO) as stream:
+            review.main()
+        rows = {row["id"]: row for row in json.loads(stream.getvalue())}
+        self.assertTrue(rows[review_target["id"]]["needs_review"])
+        self.assertEqual(rows[review_target["id"]]["review_state"], "needs_review")
+        self.assertFalse(rows[edit_target["id"]]["needs_review"])
+        self.assertTrue(rows[edit_target["id"]]["unpublished_edit"])
+        self.assertEqual(rows[edit_target["id"]]["review_state"], "unpublished_edit")
 
     def test_host_focus_page_and_bubble_id_reaches_review_window_selection(self):
         class Var:

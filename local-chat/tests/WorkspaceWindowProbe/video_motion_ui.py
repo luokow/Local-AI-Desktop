@@ -50,11 +50,24 @@ def exercise(args):
 
         try:
             client.start(configure=setup)
+            wait_until(client, lambda: client.req("workspace-ready")["loaded"], seconds=15)
             client.resize(820 if args.english else 1100, 760)
-            if "VideoPromptInput" not in client.req("rects")["bounds"]:
+            def bounds():
+                return client.req("interactive-rects")["bounds"]
+
+            def draft_text():
+                # A finished take opens in Watch. Open its real editor rather than
+                # reading the hidden composer, including after a version switch.
+                wait_until(client, lambda: "VideoPromptInput" in bounds() or "VideoEditDraft" in bounds(), seconds=15)
+                if "VideoEditDraft" in bounds():
+                    client.click("VideoEditDraft")
+                wait_until(client, lambda: "VideoPromptInput" in bounds())
+                return state(client, "VideoPromptInput")
+
+            if not {"VideoPreview", "VideoPromptInput", "VideoEditDraft"}.intersection(bounds()):
                 client.click("VideoModeItem")
             session = run.get(store)["sessions"][0]
-            draft = state(client, "VideoPromptInput")
+            draft = draft_text()
             for i, version in enumerate(session["versions"]):
                 if i:
                     client.select("VideoVersionPicker", version["id"])
@@ -63,6 +76,9 @@ def exercise(args):
                 wait_until(client, path.exists, seconds=45)
                 review = run.get(path)
                 observed = [v for v in review["Issues"] if v["Code"] == "motion-break"]
+                if "ReviewVideoButton" not in bounds():
+                    client.click("ClipMenuButton")
+                    wait_until(client, lambda: "ReviewVideoButton" in bounds())
                 client.click("ReviewVideoButton")
                 wait_until(client, lambda: client.req("video-review")["open"], seconds=15)
                 dialog = client.req("video-review")
@@ -81,7 +97,7 @@ def exercise(args):
                     assert position["state"] == "Paused" and abs(position["seconds"]-2) < .08, position
                 else:
                     client.req("dialog-choice", "cancel")
-            assert draft == state(client, "VideoPromptInput")
+            assert draft == draft_text()
             assert not (data / "video-job-runtime.json").exists()
             assert cache_path(session, session["versions"][0], "review4").is_file()
             normal_close(client)

@@ -2,7 +2,7 @@
 import time
 import run
 from operations import wait_for_workspace
-from footer_actions import wait_until
+from footer_actions import open_settings, wait_until
 
 
 def panel_position(client, key, dx=0, dy=0):
@@ -42,7 +42,7 @@ def verify(client, root, out):
     def check_title(expected):
         wait_until(client, lambda: client.req("value", "ChapterTitle")["value"] == expected)
     def home(page, heading, cancel=False):
-        client.click(page + "ModeItem")
+        client.click("ImageDockButton" if page == "Image" else page + "ModeItem")
         bounds = client.req("rects")["bounds"]
         if page == "Video" and "VideoStudioHeader" in bounds:
             assert "StudioCanvasLabel" in bounds and "VideoStudioEmptyPreview" in bounds
@@ -88,8 +88,27 @@ def verify(client, root, out):
     positions["dialog"] = panel_position(client, "IndependentDraft")
     positions["dialogMoved"] = move_panel(client, "IndependentDraft", -75, 38)
     assert client.req("dialog-choice", "cancel")["result"] == "None"
+    # Only the button label is a settings draft. A newer title saved from the
+    # home editor must survive both a later settings save and a restart.
+    open_settings(client, "AppearanceSettingsSectionItem", "PageTextWorkspace")
+    client.select("PageTextWorkspace", "chat")
+    client.set_value("PageTextAction", "提问")
+    client.click("CloseSettingsButton")
+    assert run.get(prefs) == initial
     home("Chat", "写一段故事")
+    saved_home = run.get(prefs)
+    open_settings(client, "AppearanceSettingsSectionItem", "PageTextWorkspace")
+    client.select("PageTextWorkspace", "chat")
+    assert client.req("value", "PageTextHeading")["value"] == "写一段故事"
+    assert client.req("value", "PageTextAction")["value"] == "提问"
+    client.click("SavePageText")
+    client.click("CloseSettingsButton")
+    saved_button = run.get(prefs)
+    assert saved_button["PageTextOverrides"] == saved_home["PageTextOverrides"]
+    assert saved_button["WorkspaceArtworkOverrides"] == saved_home["WorkspaceArtworkOverrides"]
+    assert saved_button["ButtonTextOverrides"]["chat"]["Action"] == "提问"
     home("Video", "准备下一镜")
+    home("Image", "画一座灯塔")
     client.resize(500, 720)
     home("Hanhua", "核对译名")
     client.stop()
@@ -97,12 +116,14 @@ def verify(client, root, out):
     client.start(preserve_settings=True)
     wait_for_workspace(client)
     client.resize(960, 740)
-    for page, title in (("Hanhua", "核对译名"), ("Video", "准备下一镜"), ("Chat", "写一段故事")):
-        client.click(page + "ModeItem")
+    for page, title in (("Image", "画一座灯塔"), ("Hanhua", "核对译名"), ("Video", "准备下一镜"), ("Chat", "写一段故事")):
+        client.click("ImageDockButton" if page == "Image" else page + "ModeItem")
         check_title(title)
     cfg = run.get(prefs)
     assert list(cfg["WorkspaceArtworkOverrides"]) == ["chat"] and cfg["PaletteId"] == initial["PaletteId"]
     assert cfg["ArtworkId"] == initial["ArtworkId"]
+    assert cfg["ButtonTextOverrides"] == saved_button["ButtonTextOverrides"]
+    assert cfg["WorkspaceArtworkOverrides"] == saved_home["WorkspaceArtworkOverrides"]
     client.req("sample-dialog", "safe")
     positions["dialogRestart"] = panel_position(client, "IndependentDraft", -75, 38)
     client.click("CenterFloatingPanel")

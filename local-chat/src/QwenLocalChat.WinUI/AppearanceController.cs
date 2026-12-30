@@ -69,8 +69,8 @@ internal static class AppearanceController
     public static void SetPlacement(string placement) => Commit(Current.WithImage(Current.ArtworkId, placement));
     public static void SetWorkspaceArtwork(string workspace, string artworkId, string placement, double opacity)
         => Commit(Current.SetWorkspaceArtwork(workspace, artworkId, placement, opacity));
-    public static void SetPageText(string workspace, WorkspacePageText? text)
-        => Commit(Current.WithPageText(workspace, text));
+    public static void SetPageText(string workspace, WorkspacePageText? text, WorkspaceButtonText buttons)
+        => Commit(Current.WithPageText(workspace, text).WithButtonText(workspace, buttons));
     // Save both parts together, so a failed write cannot leave half a home edit applied.
     public static void SaveWorkspaceHome(AppearancePreferences original, AppearancePreferences edited)
     {

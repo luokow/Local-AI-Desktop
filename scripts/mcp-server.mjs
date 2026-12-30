@@ -15,7 +15,9 @@ import { loadConfig } from "@memtensor/memos-local-plugin/dist/core/config/index
 import { ensureModelService, loadModelServiceConfig, probeModelService } from "./model-service.mjs";
 import { PendingChatMemory } from "./pending-chat-memory.mjs";
 import { chatMemoryContext } from "./chat-memory-context.mjs";
-import { acknowledgementOnly, recentUserEvidence, unrelatedTimeline, quotedValue } from "./chat-user-evidence.mjs";
+import { acknowledgementOnly, declinesHistoryLookup, quotedValue } from "./chat-user-evidence.mjs";
+import { findChatHistoryEvidence } from "./chat-history-recall.mjs";
+import { searchHistoricalUserTraces } from "./history-trace-search.mjs";
 
 for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MEMOS_API_KEY"]) {
   delete process.env[key];
@@ -48,6 +50,8 @@ let opening;
 let core = null;
 let chatOwnedLlama = null;
 let runtimeConfig = null;
+let activeMemoryDbPath = null;
+let activeMemoryRoot = null;
 let shuttingDown = false;
 const knownSessions = new Map();
 const pendingChatMemory = new PendingChatMemory();
@@ -206,21 +210,36 @@ async function recall(args) {
   // A reopened chat can be the model's owner, even when the timeline alone
   // supplies all the relevant evidence. Keep the foreground service contract.
   if (namespace === chatNamespace) await ensureChatModel("foreground_recall");
-  if (namespace === chatNamespace && /项目|读书会|工作室|小队|小组|《|周报|月报|日报|季报|年报|格式|文件|文档|汇报|最初|原先|平时|默认|固定|改口|这周|本周/u.test(query)) {
+  if (namespace === chatNamespace && declinesHistoryLookup(query)) {
+    return { query, hit_count: 0, context: "", hits: [] };
+  }
+  if (namespace === chatNamespace && (/项目|读书会|工作室|小队|小组|《|周报|月报|日报|季报|年报|格式|文件|文档|汇报|最初|原先|原来|以前|最早|旧(?:的|版|命令|记录)|平时|默认|固定|改口|这周|本周|脚本/u.test(query)
+      || /\b[a-z][a-z0-9_.-]*[._-][a-z0-9_.-]*\b/iu.test(query))) {
     try {
       const recent = await core.listTraces({
         limit: 50, ownerAgentKind: namespace.agentKind, ownerProfileId: namespace.profileId,
       });
-      const evidence = recentUserEvidence(query, recent, { limit: top });
-      if (!evidence && unrelatedTimeline(query, recent))
+      const selected = await findChatHistoryEvidence(query, recent, {
+        top,
+        findHistorical: (anchor, limit, options) => searchHistoricalUserTraces({
+          dbPath: activeMemoryDbPath,
+          rootDir: activeMemoryRoot,
+          anchor,
+          ownerAgentKind: namespace.agentKind,
+          ownerProfileId: namespace.profileId,
+          limit,
+          ...options,
+        }),
+      });
+      if (selected.noSubjectEvidence)
         return { query, hit_count: 0, context: "", hits: [], no_subject_evidence: true };
-      if (evidence) {
-        const hits = evidence.rows.map(({id, text}) => ({
+      if (selected.evidence) {
+        const hits = selected.evidence.rows.map(({id, text}) => ({
           refId: id, refKind: "trace", tier: 2, score: 1, snippet: text,
           ownerAgentKind: namespace.agentKind, ownerProfileId: namespace.profileId,
         }));
-        const literal = quotedValue(query, evidence, recent);
-        return { query, hit_count: hits.length, context: evidence.context, hits, ...(literal ? { literal } : {}) };
+        const literal = quotedValue(query, selected.evidence, selected.traces);
+        return { query, hit_count: hits.length, context: selected.evidence.context, hits, ...(literal ? { literal } : {}) };
       }
     } catch {
       console.error("Local AI: recent user evidence unavailable, using ranked results");
@@ -345,6 +364,8 @@ async function openMemory(clientName) {
     initLogging: true,
   }));
   await core.init();
+  activeMemoryDbPath = home.dbFile;
+  activeMemoryRoot = folder;
 }
 
 const server = new Server(

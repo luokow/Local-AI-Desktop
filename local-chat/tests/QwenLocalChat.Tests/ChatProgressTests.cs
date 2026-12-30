@@ -39,6 +39,26 @@ internal static class ChatProgressTests
 
     public static void Continue()
     {
+        var story=ConversationSession.Create();
+        const string initial="《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用一枚白瓷纽扣开闸。警报是三短一长，闸门一开城里所有钟会倒走一分钟。";
+        story.Transcript=[new("你",initial){TurnId="a"},new("AI","收到。"){TurnId="a"}];
+        var original=story.TaskProgress=new ChatProgress(Confirmed:initial,Next:"写开闸").Seal(story);
+        story.Transcript.Add(new("你","改一下，守闸人现在用青铜顶针开闸，白瓷纽扣这个方案废弃。其他设定全部保留。"){TurnId="b"});
+        var current=ChatProgress.ResumeContext(story,"继续") ?? original;
+        Check(current.Confirmed.Contains("青铜顶针") && !current.ResumeRequest("继续").Contains("白瓷纽扣"),
+              "a later explicit change should not be undone by the saved checkpoint");
+        story.Transcript.Add(new("你","改一下，守闸人现在改用银哨开闸，其他设定全部保留。"){TurnId="c"});
+        story.Transcript.Add(new("AI","改用皮绳开闸，其余不变。"));
+        story.Transcript.Add(new("你","改一下，巡夜人现在改用金钥匙开闸，其他设定全部保留。"));
+        story.Transcript.Add(new("你","如果改用铁锤开闸呢？"));
+        story.Transcript.Add(new("你","仅这次改用竹筒开闸，其余不变。"));
+        for (int i=0;i<55;i++) story.Transcript.Add(new("你","另写港口街景。"));
+        var latest=ChatProgress.ResumeContext(story,"接着写开闸这场戏。") ?? original;
+        Check(latest.Confirmed=="《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用银哨开闸。警报是三短一长，闸门一开城里所有钟会倒走一分钟。",
+              "an unrelated user, assistant, hypothetical or one-off must not undo the latest change: "+latest.Confirmed);
+        Check(story.TaskProgress==original && !original.NeedsReview(story),"a request must not replace a manual choice or force review");
+        story.TaskProgress=original with {Mode="pause"};
+        Check(ChatProgress.ResumeContext(story,"继续") is not {InUse:true},"paused checkpoint resumed");
         var chat=ConversationSession.Create();
         chat.SystemInstruction="回答简短";
         chat.TaskProgress=new ChatProgress("只讨论对话","第一至第三阶段","选段原则","虚拟机和鼠标专项","核对后文更正");
@@ -104,6 +124,34 @@ internal static class ChatProgressTests
 
     public static void Suggestions()
     {
+        const string complete = "《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用一枚青铜顶针开闸。警报是三短一长，闸门一开城里所有钟会倒走一分钟。";
+        var story = ConversationSession.Create();
+        var pinned = new ChatProgress(Confirmed:complete, Next:"写开闸场景").Seal(story);
+        story.Transcript.Add(new("你","已确认：改用银哨开闸，其余不变。"){TurnId="change"});
+        var proposal = pinned.Updates(story);
+        Check(proposal.Confirmed=="《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用银哨开闸。警报是三短一长，闸门一开城里所有钟会倒走一分钟。",
+            "partial confirmation must preserve four unrelated facts: "+proposal.Confirmed);
+        Check(!proposal.Seal(story).Origins!.ContainsKey("confirmed") && pinned.Confirmed==complete,
+            "the merge is not a verbatim quote and does not commit itself");
+        story.Transcript=[new("你","已确认：把南厅改为北厅，其他安排不变。")];
+        var place = new ChatProgress(Confirmed:"周五在南厅开会，带清单。");
+        Check(place.Updates(story).Confirmed=="周五在北厅开会，带清单。","explicit replacement preserves the other terms");
+        story.Transcript.Add(new("你","已确认：把清单改为原件，其他安排不变。"));
+        Check(place.Updates(story).Confirmed=="周五在北厅开会，带原件。","merge consecutive partial changes in order");
+        var quoted=new ChatProgress(Confirmed:"周五在南厅开会。保留原话「上次在南厅」。");
+        story.Transcript=[new("你","已确认：把南厅改为北厅，其他安排不变。")];
+        Check(quoted.Updates(story).Confirmed=="周五在北厅开会。保留原话「上次在南厅」。","an explicit quote is not another editable match");
+        story.Transcript=[new("你","把南厅改成北厅，其余不变。"),new("你","已确认：把清单改成原件。其他安排不变。")];
+        Check(place.Updates(story).Confirmed=="周五在北厅开会，带原件。","explicit follow-up rolled back a previous natural change");
+        story.Transcript=[new("你","已确认：把南厅改成北厅，把清单改成原件，其余不变。")];
+        Check(place.Updates(story).Confirmed.Contains("原件"),"do not silently drop the second change in one sentence");
+        story.TaskProgress=place;
+        foreach (var prompt in new[]{"把南厅改成北厅只是个例子。","把南厅改成北厅是原文吗","把南厅改成北厅，仅本次有效。","把南厅改成北厅这句话怎么翻译？"})
+        {
+            story.Transcript=[new("你",prompt)];
+            Check(ChatProgress.ResumeContext(story,"继续")==place,"mistook an example/one-off for a permanent revision: "+prompt);
+        }
+        story.TaskProgress=null;
         var chat=ConversationSession.Create();
         chat.Transcript=[
             new("你","当前目标：优化对话。已完成：一至三期。\n已确认：周五 09:30。"){TurnId="b"},

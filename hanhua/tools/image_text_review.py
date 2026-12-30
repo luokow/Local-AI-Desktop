@@ -920,10 +920,21 @@ def main():
     state = ImageReview(Path(args.work), readonly=args.locations_json)
     if args.locations_json:
         # This is deliberately read-only.  The host needs the stable review id,
-        # page and box so a click can reach the existing per-bubble editor.
-        print(json.dumps([{"id": row["id"], "file": row["file"], "box": row["box"],
-                           "source": row["source"], "translation": row["translation"]}
-                          for row in state.rows()], ensure_ascii=False))
+        # page and box so a click can reach the existing per-bubble editor.  A
+        # review warning and an unrendered manual edit are separate facts: do
+        # not call either one an OCR-confidence result.
+        locations = []
+        for row in state.rows():
+            edit = state.state.get("overrides", {}).get(row["id"], {})
+            digest = state.pages[row["file"]]["hash"]
+            unpublished = bool(edit) and state.state.get("published", {}).get(digest, {}).get(row["id"]) != edit.get("decision")
+            needs_review = row["status"] == "needs_review"
+            locations.append({"id": row["id"], "file": row["file"], "box": row["box"],
+                              "source": row["source"], "translation": row["translation"],
+                              "ordinal": row.get("box_number") or 0,
+                              "review_state": "needs_review" if needs_review else "unpublished_edit" if unpublished else "reviewable",
+                              "needs_review": needs_review, "unpublished_edit": unpublished})
+        print(json.dumps(locations, ensure_ascii=False))
         return
     root = tk.Tk()
     ImageWindow(root, state, focus_page=args.focus_page, focus_id=args.focus_id)

@@ -23,6 +23,29 @@ public sealed record VideoSessionSnapshot(
     string? AssembledOverride = null,
     VideoStoryboardDraft? StoryboardDraft = null);
 
+// Opening and ending are independent even when the picker returns the same path.
+// The reference list, unlike these two slots, has one entry per distinct path.
+public sealed record VideoTransferredImages(string? FirstFrame = null, string? LastFrame = null,
+    IReadOnlyDictionary<string, string>? References = null)
+{
+    // A continuation originally supplies only the opening. Older saves do not
+    // distinguish a swapped ending from a manual choice of the same file.
+    internal static VideoTransferredImages? FromContinuation(VideoContinuation? frame, string? opening) =>
+        frame is { FramePath.Length: > 0, Sha256.Length: > 0 } &&
+        string.Equals(frame.FramePath, opening, StringComparison.OrdinalIgnoreCase)
+            ? new(FirstFrame: frame.Sha256) : null;
+
+    internal string? ChangedInput(VideoMediaInputs media, IReadOnlyDictionary<string, string> hashes)
+    {
+        bool Changed(string? path, string? expected) => path != null && expected != null
+            && hashes.TryGetValue(path, out var actual) && !string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+        if (Changed(media.FirstFramePath, FirstFrame)) return media.FirstFramePath;
+        if (Changed(media.LastFramePath, LastFrame)) return media.LastFramePath;
+        return References != null && VideoMediaCapabilities.IsReferenceFamily(media.Mode)
+            ? VideoVersionFiles.ChangedInput(References, hashes) : null;
+    }
+}
+
 /// <summary>
 /// One video window: prompt/media draft, last clip, and job overrides.
 /// </summary>
@@ -35,6 +58,8 @@ public sealed partial class VideoSession
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
     public string DraftPrompt { get; set; } = string.Empty;
+    public string? ApiScopeId { get; set; }
+    public VideoApiPending? ApiPending { get; set; }
     public string ConditioningMode { get; set; } = VideoMediaCapabilities.ToId(VideoConditioningMode.Text);
     public string? FirstFramePath { get; set; }
     public string? LastFramePath { get; set; }
@@ -59,8 +84,75 @@ public sealed partial class VideoSession
     // video take used for continuation, while this keeps an exact chat snapshot
     // that was explicitly handed off into a new video draft.
     public ChatReference? DraftChatSource { get; set; }
+    // A transfer knows the original bytes even if its source record is later removed.
+    // Ordinary file picks and older drafts have no such receipt.
+    public VideoTransferredImages? TransferredImages { get; internal set; }
     // Only explicit tags in a draft are pinned. Automatically inserted alignment headers follow the selected frames.
     public Dictionary<string, string>? PromptTagSources { get; set; }
+
+    public void SetTransferredImages(IReadOnlyList<(string Path, string Sha256)> images, bool firstFrame)
+    {
+        if (images.Count == 0 || firstFrame && images.Count != 1)
+            throw new ArgumentException("Invalid transferred images.", nameof(images));
+        ConditioningMode = VideoMediaCapabilities.ToId(firstFrame
+            ? VideoConditioningMode.FirstFrame : VideoConditioningMode.SingleReferenceImage);
+        if (firstFrame)
+        {
+            FirstFramePath = images[0].Path;
+            TransferredImages = new(FirstFrame: images[0].Sha256);
+        }
+        else
+        {
+            var unique = images.DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+            TransferredImages = new(References: unique.ToDictionary(p => p.Path, p => p.Sha256, StringComparer.OrdinalIgnoreCase));
+            ReferenceImagePaths = unique.Select(p => p.Path).ToList();
+            ReferenceImagePath = ReferenceImagePaths[0];
+        }
+    }
+
+    public void ReleaseTransferredFrame(bool first)
+    {
+        var images = TransferredImages ?? new VideoTransferredImages();
+        KeepTransferredImages(first ? images with { FirstFrame = null } : images with { LastFrame = null });
+    }
+
+    public void SwapTransferredFrames()
+    {
+        if (TransferredImages is { } images)
+            TransferredImages = images with { FirstFrame = images.LastFrame, LastFrame = images.FirstFrame };
+    }
+
+    public void ReleaseTransferredReference(string path)
+    {
+        if (TransferredImages is not { References: { } references } images) return;
+        var kept = references.Where(p => !string.Equals(p.Key, path, StringComparison.OrdinalIgnoreCase)).ToDictionary();
+        KeepTransferredImages(images with { References = kept.Count == 0 ? null : kept });
+    }
+
+    private void KeepTransferredImages(VideoTransferredImages images)
+    {
+        if (images is { FirstFrame: null, LastFrame: null } && DraftContinuation != null &&
+            !(CreativeShotRetake is { } pending && OwnsRetakeDraft(pending)))
+        {
+            DraftContinuation = null;
+            DraftSourceId = null;
+            InheritedContinuationParameters = null;
+        }
+        // A pending retake still needs its identity for undo. Keep an explicit
+        // empty record so reopening cannot reattach a manually replaced frame.
+        TransferredImages = DraftContinuation == null && images is { FirstFrame: null, LastFrame: null, References: null }
+            ? null : images;
+    }
+
+    public void ReleaseTransferredImages() => KeepTransferredImages(new());
+
+    public async Task<(Dictionary<string, string> Hashes, string? ChangedPath)> DraftInputsAsync(VideoMediaInputs media)
+    {
+        var expected = TransferredImages;
+        var active = media.ActiveInputs();
+        var hashes = await VideoVersionFiles.InputsAsync(active).ConfigureAwait(false);
+        return (hashes, expected?.ChangedInput(active, hashes));
+    }
 
     public static VideoSession Create(string? title = null)
     {
@@ -108,7 +200,9 @@ public sealed partial class VideoSession
         ExtraSound = snapshot.ExtraSound ?? "";
         ExtraMusic = snapshot.ExtraMusic ?? "";
         ExtraIdentity = snapshot.ExtraIdentity ?? "";
-        AssembledOverride = EmptyToNull(snapshot.AssembledOverride);
+        // With a template, null assembles the slots and an empty edit deliberately clears the body.
+        AssembledOverride = DraftTemplate is null ? EmptyToNull(snapshot.AssembledOverride)
+            : snapshot.AssembledOverride?.Trim();
         StoryboardDraft = snapshot.StoryboardDraft;
         UpdatedAt = DateTimeOffset.Now;
         if (Title is EmptyTitle or "")
@@ -120,6 +214,7 @@ public sealed partial class VideoSession
         DraftPrompt = string.Empty;
         StoryboardDraft = null;
         DraftChatSource = null;
+        TransferredImages = null;
         ConditioningMode = VideoMediaCapabilities.ToId(VideoConditioningMode.Text);
         FirstFramePath = null;
         LastFramePath = null;
@@ -133,7 +228,9 @@ public sealed partial class VideoSession
         SelectedVersionId = null;
         DraftSourceId = null;
         DraftContinuation = null;
-        PreviousDraft = null;
+        InheritedContinuationParameters = null;
+        HeldDrafts = [];
+        CreativeShotRetake = null;
         PendingFilm = null;
         DeferredFilms.Clear();
         LastStatus = null;
@@ -238,6 +335,26 @@ public sealed class VideoSessionWorkspace
         _activeId = session.Id;
         ApplySort();
         return session;
+    }
+
+    public VideoSession CreateTransferredDraft(Action<VideoSession> prepare, Action save, Action<string, Action>? commit)
+    {
+        var previous = EnsureBootstrap();
+        var draft = CreateAndActivate(static _ => { });
+        try
+        {
+            prepare(draft);
+            if (commit is null) save();
+            else commit(draft.Id, save);
+            return draft;
+        }
+        catch
+        {
+            // The editor still belongs to the original draft. Never recapture it under the new ID.
+            _sessions.Remove(draft);
+            _activeId = previous.Id;
+            throw;
+        }
     }
 
     public VideoSession? Find(string id)

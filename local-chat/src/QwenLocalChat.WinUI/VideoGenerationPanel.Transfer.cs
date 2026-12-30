@@ -10,12 +10,47 @@ public sealed partial class VideoGenerationPanel
     /// <summary>Lets the owning workspace return to the exact chat that supplied this draft.</summary>
     public event EventHandler<ChatReference>? ChatSourceRequested;
 
+    private void FlushPendingTransferSource()
+    {
+        if (_draftPersistTimer?.IsRunning != true) return;
+        _draftPersistTimer.Stop();
+        FlushActiveDraft();
+    }
+
+    private VideoSession CreateTransferredDraft(Action<VideoSession> prepare, Action<string, Action>? commit)
+        => _sessions.CreateTransferredDraft(prepare,
+            () => (_sessionStore ?? throw new InvalidOperationException()).Save(_sessions), commit);
+
+    // The image is an opening frame, not a video prompt. Never replace the
+    // current shot, carry its completed media across, or enqueue work here.
+    internal void CreateFirstFrameDraft(string path, string sha256, string title, string text = "", Action<string, Action>? commit = null)
+    {
+        if (CurrentProfileOrNull()?.EffectiveMedia.FirstFrame != true)
+            throw new InvalidOperationException(UiLanguage.Pick("当前视频模型不支持首帧图片。", "The video model does not support a first frame."));
+        if (_sessionStore == null || !File.Exists(path)) throw new FileNotFoundException(path);
+        FlushPendingTransferSource();
+        var session = CreateTransferredDraft(target =>
+        {
+            target.Title = VideoSession.SuggestTitle(title);
+            target.SetTransferredImages([(path, sha256)], firstFrame: true);
+            target.DraftPrompt = text;
+        }, commit);
+        _watchRequestedFor = null;
+        _studioEntrySessions.Add(session.Id);
+        SetJobParametersExpanded(false, focus: false);
+        _ = ApplySessionToUiAsync(session);
+        SessionsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>
     /// Creates a clean video window from an explicitly chosen chat snapshot.  It is
     /// intentionally draft-only: no job is queued and no media or output from the
     /// currently open video window is copied across.
     /// </summary>
     public void CreateChatDraft(ChatReference source, string exactPrompt)
+        => CreateChatDraft(source, exactPrompt, null);
+
+    internal void CreateChatDraft(ChatReference source, string exactPrompt, Action<string, Action>? commit)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.ValidSnapshot()) throw new ArgumentException("聊天来源不完整。", nameof(source));
@@ -28,30 +63,28 @@ public sealed partial class VideoGenerationPanel
         // takes effect unless the user explicitly locked the old duration.
         // The panel may have been constructed off-screen by search. A NumberBox
         // that has not been laid out yet can still contain the profile default.
-        if (_draftPersistTimer?.IsRunning == true)
-        {
-            _draftPersistTimer.Stop();
-            FlushActiveDraft();
-        }
-        var carried = ActiveSession.JobOverrides ?? ReadJobOverrides();
+        FlushPendingTransferSource();
+        var previous = ActiveSession;
+        var carried = previous.JobOverrides ?? ReadJobOverrides();
         var duration = carried.ApplyTo(CurrentSettings).DurationSeconds;
         var requested = VideoCreationIntent.FindRequestedDuration(exactPrompt);
-        var automatic = ActiveSession.JobOverrides?.AutomaticDuration != false && requested.HasValue;
+        var automatic = previous.JobOverrides?.AutomaticDuration != false && requested.HasValue;
         if (automatic)
             duration = Math.Clamp(requested!.Value, CurrentProfile.Capabilities.MinimumDurationSeconds, CurrentProfile.Capabilities.MaximumDurationSeconds);
         var overrides = carried with { DurationSeconds = duration, AutomaticDuration = automatic };
 
         // A hidden editor has no uncommitted changes after the pending save above.
         // Do not overwrite the previous draft, media, metadata or timestamp.
-        var session = _sessions.CreateAndActivate(static _ => { });
-        session.Title = VideoSession.SuggestTitle(exactPrompt);
-        session.DraftPrompt = exactPrompt;
-        session.DraftChatSource = source;
-        session.JobOverrides = overrides;
-        session.UpdatedAt = DateTimeOffset.Now;
+        var session = CreateTransferredDraft(target =>
+        {
+            target.Title = VideoSession.SuggestTitle(exactPrompt);
+            target.DraftPrompt = exactPrompt;
+            target.DraftChatSource = source;
+            target.JobOverrides = overrides;
+            target.UpdatedAt = DateTimeOffset.Now;
+        }, commit);
         SetJobParametersExpanded(false, focus: false);
         _ = ApplySessionToUiAsync(session);
-        PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
     }
 

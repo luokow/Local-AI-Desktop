@@ -1208,8 +1208,6 @@ def completions_url(base: str) -> str:
         return u
     if re.search(r"/chat/completions$", u, re.I):
         return u
-    if re.search(r"/(v1|v3|v4|paas/v4)$", u, re.I):
-        return u + "/chat/completions"
     return u + "/chat/completions"
 
 
@@ -1584,6 +1582,10 @@ def urlopen_http(req: urllib.request.Request, timeout: int, *, bypass_proxy: boo
 
 
 def post_chat(url: str, payload: dict[str, Any], key: str, timeout: int = TIMEOUT) -> dict[str, Any]:
+    if not isinstance(key, str):
+        from workspace_api import Selection
+        if isinstance(key, Selection):
+            return key.post(url, payload, timeout)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),

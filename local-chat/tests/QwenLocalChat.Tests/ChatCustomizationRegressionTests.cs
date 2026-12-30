@@ -11,6 +11,33 @@ internal static class ChatCustomizationRegressionTests
             var starters = new StarterModuleStore(root);
             Require(StarterCatalog.Defaults.Select(item => item.Name).SequenceEqual(["续写小说", "润色文稿", "写视频提示词"]),
                 "a new shortcut library must start with the writing, polish and video-prompt defaults");
+            var video = new StarterModuleStore(root, StarterWorkspace.Video);
+            var hanhua = new StarterModuleStore(root, StarterWorkspace.Hanhua);
+            var image = new StarterModuleStore(root, StarterWorkspace.Image);
+            Require(video.Load(out _).Select(item => item.Name).SequenceEqual(["文生视频", "图生视频", "首尾帧"])
+                && hanhua.Load(out _).Select(item => item.Name).SequenceEqual(["游戏目录", "图片目录", "单张图片"])
+                && image.Load(out _).Select(item => item.Name).SequenceEqual(["写实肖像", "动漫角色", "商品主图"]),
+                "video, translation and image workspaces must have their own built-in shortcut modules");
+            var imageCustom = image.Save(null, "我的生图", "保留原有草稿；只补充柔和侧光。");
+            image.SetPinned(imageCustom.Id, true);
+            image.Reorder([imageCustom.Id, "image-product", "image-anime", "image-portrait"]);
+            var imageReloaded = new StarterModuleStore(root, StarterWorkspace.Image).Load(out _);
+            Require(imageReloaded.Select(item => item.Id).SequenceEqual([imageCustom.Id, "image-product", "image-anime", "image-portrait"])
+                && imageReloaded[0].Pinned && imageReloaded[0].Prompt == "保留原有草稿；只补充柔和侧光。"
+                && new StarterModuleStore(root, StarterWorkspace.Video).Load(out _).Count == 3,
+                "image shortcuts must persist their prompt, pin/order state and remain isolated from video");
+            var videoCopy = video.Save(null, "我的首尾帧", "保留镜头草稿", "video-frames");
+            Require(new StarterModuleStore(root, StarterWorkspace.Video).Load(out _).Single(item => item.Id == videoCopy.Id).Action == "video-frames",
+                "a video shortcut must persist its selected real action alongside optional draft text");
+            bool rejectedCrossWorkspaceAction = false;
+            try { hanhua.Save(null, "错误动作", "", "video-image"); } catch (ArgumentException) { rejectedCrossWorkspaceAction = true; }
+            Require(rejectedCrossWorkspaceAction, "a shortcut action must be validated against its workspace");
+            video.Remove("video-image");
+            video.Save(null, "我的视频", "描述镜头");
+            Require(!new StarterModuleStore(root, StarterWorkspace.Video).Load(out _).Any(item => item.Id == "video-image")
+                && new StarterModuleStore(root, StarterWorkspace.Hanhua).Load(out _).Count == 3
+                && new StarterModuleStore(root).Load(out _).Count == 3,
+                "editing one workspace must neither rewrite nor hide another workspace's starters");
             var custom = starters.Save(null, "拜访复盘", "只按原文整理。");
             Require(starters.Load(out _).First().Id == custom.Id,
                 "a custom shortcut without a manual order must lead the unpinned default display");
@@ -33,6 +60,41 @@ internal static class ChatCustomizationRegressionTests
             Require(reorderedAfterRestart.Take(2).All(item => item.Pinned)
                 && reorderedAfterRestart.Skip(2).All(item => !item.Pinned),
                 "reorder must keep pinned starters ahead of the unpinned group");
+            var library = Path.Combine(root, "starter-modules.json");
+            var beforeCrossing = File.ReadAllBytes(library);
+            // Drag the first of two pins past an unpinned card. Regrouping
+            // the result would still swap the two pins behind the user's back.
+            starters.Reorder(["organize", "polish", custom.Id, "compare"]);
+            Require(File.ReadAllBytes(library).SequenceEqual(beforeCrossing)
+                && new StarterModuleStore(root).Load(out _).SequenceEqual(reorderedAfterRestart),
+                "a rejected cross-group drag must not reorder other pins or persist a partial move");
+            starters.Reorder(["organize", custom.Id, "polish", "compare"]);
+            Require(new StarterModuleStore(root).Load(out _).Select(item => item.Id)
+                .SequenceEqual(["organize", custom.Id, "polish", "compare"]),
+                "a valid drag between two pins must still persist");
+
+            var boundaryRoot = Path.Combine(root, "pin-boundary");
+            Directory.CreateDirectory(boundaryRoot);
+            var boundary = new StarterModuleStore(boundaryRoot);
+            boundary.SetPinned("organize", true);
+            var beforeBlockedMove = boundary.Load(out _).Select(item => item.Id).ToArray();
+            boundary.Move("organize", 1);
+            Require(boundary.Load(out _).Select(item => item.Id).SequenceEqual(beforeBlockedMove),
+                "moving the only pinned shortcut must not leave a hidden cross-group order change");
+            var attemptedCrossGroupDrag = new[] { "polish", "organize", "compare" };
+            boundary.Reorder(attemptedCrossGroupDrag);
+            Require(boundary.Load(out _).Select(item => item.Id).SequenceEqual(beforeBlockedMove),
+                "a drag across the pinned boundary must preserve the effective visible order");
+            boundary.SetPinned("organize", false);
+            Require(boundary.Load(out _).Select(item => item.Id).SequenceEqual(["organize", "polish", "compare"]),
+                "unpinning after a blocked move or drag must not reveal a deferred reorder");
+
+            var sameGroupRoot = Path.Combine(root, "same-group-order");
+            Directory.CreateDirectory(sameGroupRoot);
+            var sameGroup = new StarterModuleStore(sameGroupRoot);
+            sameGroup.Move("polish", -1);
+            Require(sameGroup.Load(out _).Select(item => item.Id).SequenceEqual(["polish", "organize", "compare"]),
+                "moving within one visible group must still persist the requested order");
 
             var legacyRoot = Path.Combine(root, "legacy");
             Directory.CreateDirectory(legacyRoot);

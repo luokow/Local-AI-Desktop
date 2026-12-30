@@ -51,7 +51,10 @@ def cloud_config_path() -> Path:
     return CONF
 
 
-def load_upstream() -> tuple[str, str, str]:
+def load_upstream():
+    if "HANHUA_API_SCOPE" in os.environ:
+        from workspace_api import upstream
+        return upstream(cloud_config_path(), os.environ["HANHUA_API_SCOPE"])
     cfg = json.loads(cloud_config_path().read_text(encoding="utf-8"))
     url = local_qwen.completions_url(str(cfg["baseUrl"]))
     return url, str(cfg["apiKey"]), str(cfg["model"])
@@ -155,7 +158,9 @@ def call(
     url: str, key: str, model: str, texts: list[str], *, engine: str,
     glossary: str = "", source_language: str = "Japanese", contexts: list[Any] | None = None,
 ) -> list[str]:
-    if engine == "local" or not local_qwen.is_qwen_mt(model):
+    managed = getattr(key, "protocol", None)
+    mt = managed == "QwenMt" if managed else local_qwen.is_qwen_mt(model)
+    if engine == "local" or not mt:
         options: dict[str, Any] = {
             "timeout": local_qwen.TIMEOUT if engine == "local" else 180,
             "glossary": glossary,
@@ -214,6 +219,8 @@ def _call_with_retry(
     options: dict[str, Any] = {"engine": engine, "glossary": glossary, "source_language": source_language}
     if contexts and any(item is not None for item in contexts):
         options["contexts"] = contexts
+    if getattr(key, "protocol", None):
+        return call(url, key, model, batch, **options)
     for attempt, wait in enumerate((1, 2, 4), 1):
         try:
             return call(url, key, model, batch, **options)
@@ -925,6 +932,8 @@ def translate_mapping(
                 if prompt:
                     out = [_restore_controls(prompt[0], out[0], prompt[1])] if len(out) == 1 else [""]
         except Exception as exc:  # noqa: BLE001
+            if getattr(key, "protocol", None):
+                raise
             if plan:
                 # Preserve the normal empty-batch stop and its saved checkpoint.
                 if not isinstance(exc, (ValueError, OSError, RuntimeError, TimeoutError)):

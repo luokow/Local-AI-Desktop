@@ -21,6 +21,7 @@ internal static class VideoVersionRegression
 
     public static void EditAndContinue() => InWorkspace((file, store, workspace) =>
     {
+        CheckJoinOrigin();
         var session = workspace.EnsureBootstrap();
         session.DraftPrompt = "保留我";
         session.ConditioningMode = "first_last_frame";
@@ -46,6 +47,66 @@ internal static class VideoVersionRegression
         Require(back.RestoreDraft() && back.DraftSourceId == b!.Id && back.DraftContinuation == frame, "lost paused source");
         back.ClearWindow();
         Require(back.DraftContinuation is null && back.Versions.Count == 0, "stale continuation after clearing");
+        RepeatContinuationTests.Unchanged(file);
+    });
+
+    private static void CheckJoinOrigin() => InWorkspace((_, store, workspace) =>
+    {
+        var owner = workspace.EnsureBootstrap();
+        owner.Title = "同名稿";
+        owner.DraftPrompt = "甲手写";
+        owner.ExtraSound = "甲录音";
+        owner.ConditioningMode = "first_frame";
+        owner.FirstFramePath = "甲.png";
+        owner.JobOverrides = new() { Seed=77, RandomSeed=false };
+        var other = VideoSession.Create(owner.Title);
+        other.DraftPrompt = "乙手写";
+        other.FirstFramePath = "乙.png";
+        workspace.ReplaceAll([owner,other],owner.Id);
+
+        VideoClipVersion Take(string name, string prompt, int seed) => owner.RecordOutput(
+            new(owner.Id,prompt,new() { Seed=seed, RandomSeed=false },VideoMediaInputs.TextOnly)
+            { Origin=new(new(prompt),null,"h3",null,new Dictionary<string,string>()) },
+            name,name+".mp4",CreativePiece.Digest(name));
+        VideoClipVersion Save(string name, VideoClipVersion parent, VideoFilmPlan? film)
+        {
+            Require(owner.SelectVersion(parent.Id),"Select a source before saving an edit.");
+            return owner.RecordEdit(parent,name+".mp4",CreativePiece.Digest(name),
+                new(parent.Id,new(Mute:film == null),640,360,film?.Duration ?? 4,film != null,film))!;
+        }
+        static VideoScene Scene(VideoClipVersion v) => new(v.OutputPath,v.OutputPath,2,v.Id,v.OutputSha256);
+        var a = Take("a","海边白船",11);
+        var b = Take("b","书房台灯",22);
+        var captions = new VideoFilmPlan("title","",[Scene(a)],new(Captions:"手工字幕。"),0,a.Id);
+        var c = Save("c",a,captions);
+        var join = new VideoFilmPlan("join","",[Scene(a),Scene(c)],new(),0,b.Id);
+        var d = Save("d",b,join);
+        var post = Save("post",d,join.AddPass("pass",d.Id,new(Denoise:true),out var rebuilt));
+        var muted = Save("muted",post,null);
+        var old = Save("legacy",b,join with { Id="old", ParentId=null });
+        var single = Save("single",c,captions.AddPass("extra",c.Id,new(Denoise:true),out var reprocessed));
+        var recipe = new VideoFilmRecipe(new("整片原稿"),VideoMediaInputs.TextOnly,new Dictionary<string,string>(),"h3",null,true);
+        var whole = Save("whole",b,new("original","整片原稿",[Scene(a),Scene(b)],new(),24,Recipe:recipe));
+        var extended = Save("extend",b,new("prefix","接着走",[Scene(whole),Scene(b)],new(),24,whole.Id));
+        Require(!rebuilt && !reprocessed && owner.SelectVersion(d.Id),"Select the join before reopening.");
+        store.Save(workspace);
+        var reopened = new VideoSessionWorkspace();
+        Require(store.LoadInto(reopened).Restored,"Reopen edited movies.");
+        var loaded = reopened.Active;
+        VideoClipVersion Read(VideoClipVersion saved) => loaded.Versions.Single(v => v.Id == saved.Id);
+        foreach (var saved in new[]{d,post,muted,old})
+            Require(loaded.GenerationFor(Read(saved)) == null && loaded.OriginalFilm(Read(saved)) == null,
+                "A manual join borrowed the unrelated preview's shooting instructions: "+saved.OutputPath);
+        Require(loaded.GenerationFor(Read(c))?.Id == a.Id && loaded.GenerationFor(Read(single))?.Id == a.Id &&
+            loaded.OriginalFilm(Read(extended))?.Id == "original" && loaded.GenerationFor(Read(whole))?.Id == b.Id &&
+            loaded.PreviousVersion(Read(d))?.Id == b.Id, "Keep ordinary edits, whole scripts, prefix extensions and navigation.");
+        Require(loaded.ContinueFrom(Read(d),new("pause.png","frame",1,24)) && loaded.DraftSourceId == d.Id &&
+            loaded.FirstFramePath == "pause.png" && loaded.JobOverrides?.Seed == 77,
+            "Continuation must use the joined picture without inheriting the preview's seed.");
+        Require(loaded.RestoreDraft() && loaded.DraftPrompt == "甲手写" && loaded.ExtraSound == "甲录音" &&
+            loaded.FirstFramePath == "甲.png" && Read(c).Edit?.Film?.Finish.Captions == "手工字幕。" &&
+            reopened.Find(other.Id) is { DraftPrompt:"乙手写", FirstFramePath:"乙.png" },
+            "Changing source resolution must preserve the other draft, original captions and manual inputs.");
     });
 
     public static void ContinueHistory() => InWorkspace((file, store, workspace) =>
@@ -69,6 +130,7 @@ internal static class VideoVersionRegression
         Require(saved.TryGetProperty("draftContinuation", out var basis) && basis.GetProperty("frameIndex").GetInt32() == 60
                 && basis.GetProperty("frameSeconds").GetDouble() == 2.5 && saved.GetProperty("firstFramePath").GetString() == "cut.png",
             "Lost paused frame when exchanging drafts");
+        RepeatContinuationTests.Changed(file);
     });
 
     public static void EditHistory() => InWorkspace((file, store, workspace) =>

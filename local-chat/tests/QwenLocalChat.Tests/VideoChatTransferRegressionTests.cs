@@ -16,11 +16,41 @@ internal static class VideoChatTransferRegressionTests
             old.LastOutputPath = "old.mp4";
             old.ReferenceImagePaths = ["old-reference.png"];
             old.JobOverrides = new VideoGenerationOverrides { DurationSeconds = 8, AutomaticDuration = false };
+            store.Save(workspace);
+            var before = File.ReadAllBytes(path);
+            var blocked = new IOException("destination refused");
+            foreach (var failure in new[] { "prepare", "link", "save" })
+            {
+                try
+                {
+                    workspace.CreateTransferredDraft(
+                        draft =>
+                        {
+                            draft.DraftPrompt = "未交付";
+                            if (failure == "prepare") throw blocked;
+                        },
+                        () => throw blocked,
+                        (id, save) =>
+                        {
+                            Check(id != old.Id && workspace.Active.Id == id, "link must refer to the new draft");
+                            if (failure == "link") throw blocked;
+                            save();
+                        });
+                    throw new Exception("A rejected transfer was reported as saved.");
+                }
+                catch (IOException e) when (ReferenceEquals(e, blocked)) { }
+                Check(workspace.Sessions.Count == 1 && ReferenceEquals(workspace.Active, old)
+                    && before.SequenceEqual(File.ReadAllBytes(path)), "a rejected transfer lost the original draft");
+            }
 
             var source = new ChatReference("removed-chat", "已删除会话", 3, "turn-4", "AI", "纸船穿过晨雾。", "stale-digest", "raw");
-            var fresh = workspace.CreateAndActivate(static _ => { });
-            fresh.DraftPrompt = source.Excerpt;
-            fresh.DraftChatSource = source;
+            string? target = null;
+            var fresh = workspace.CreateTransferredDraft(draft =>
+            {
+                draft.DraftPrompt = source.Excerpt;
+                draft.DraftChatSource = source;
+            }, () => store.Save(workspace), (id, save) => { save(); target = id; });
+            Check(target == fresh.Id && workspace.Sessions.Count == 2, "retry created a duplicate or stale link");
 
             Check(old.DraftPrompt == "原视频草稿" && old.LastOutputPath == "old.mp4"
                 && old.ReferenceImagePaths.SequenceEqual(["old-reference.png"])
@@ -29,7 +59,6 @@ internal static class VideoChatTransferRegressionTests
             Check(fresh.DraftChatSource == source && source.Resolve([]) is null,
                 "an unavailable original chat must remain a readable saved source, not block the new draft");
 
-            store.Save(workspace);
             using (var saved = JsonDocument.Parse(File.ReadAllText(path)))
             {
                 var sessions = saved.RootElement.GetProperty("sessions");

@@ -1,4 +1,28 @@
+using System.Text.Json.Serialization;
+
 namespace QwenLocalChat.Core;
+
+public sealed record VideoOpeningFrame(string Path, string Sha256, string ImageId, string FrameId, string Caption)
+{
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioArea SourceArea { get; init; } = StudioArea.Image;
+    public static VideoOpeningFrame FromReturn(string path, CreativePiece output)
+    {
+        var result = new VideoOpeningFrame(path,output.Picture ?? "",output.Item,output.Session,output.Caption)
+            { SourceArea=output.Area };
+        if (!result.Valid || !output.MatchesPictureVersion(output.Picture)) throw new InvalidDataException("frame-source");
+        return result;
+    }
+
+    [JsonIgnore] public bool Valid => !string.IsNullOrWhiteSpace(Path) &&
+        Sha256 is { Length: 64 } && Sha256.All(char.IsAsciiHexDigit) &&
+        Guid.TryParseExact(FrameId,"N",out _) && (SourceArea switch
+        {
+            StudioArea.Image => Guid.TryParseExact(ImageId,"N",out _),
+            StudioArea.Translation => ImageId?.Split('/') is ["manual" or "translated", { Length: > 0 }],
+            _ => false
+        });
+}
 
 /// <summary>
 /// User-authored storyboard metadata. It is deliberately separate from legacy
@@ -6,7 +30,8 @@ namespace QwenLocalChat.Core;
 /// authoritative source and is never rewritten on load.
 /// </summary>
 public sealed record VideoStoryboardShot(string Action, int Seconds, string? Camera = null,
-    string? Transition = null, string? Reference = null)
+    string? Transition = null, string? Reference = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoOpeningFrame? OpeningFrame = null)
 {
     public VideoStoryboardShot Normalize(int minimumSeconds, int maximumSeconds)
         => this with
@@ -21,14 +46,35 @@ public sealed record VideoStoryboardShot(string Action, int Seconds, string? Cam
 
 public sealed record VideoStoryboardDraft(VideoStoryboardShot[] Shots, string? PostProduction = null, string? SharedDirections = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReviewEachShot { get; init; }
+
+    // The saved job owns the user's decision. A newer draft may now describe another film.
+    // A job on its own (unfinished) index still follows normal interruption recovery.
+    public static bool AwaitingShotReview(VideoQueuedJob? job) =>
+        job is { FilmIndex: >= 0, Film: { BoardPreview: false,
+            Recipe.Editor.Storyboard.ReviewEachShot: true, Next: > 0 } film } &&
+        job.FilmIndex < film.Next && film.Scenes[job.FilmIndex] is { ClipId.Length: > 0, Sha256.Length: 64 };
+
+    public bool TryUpdateOpening(VideoStoryboardDraft prior, VideoConditioningMode mode, string? current, out string? opening)
+    {
+        opening = Shots[0].OpeningFrame?.Path;
+        // A card on a later shot does not own the editor's opening image.
+        return opening is not null ||
+            mode == VideoConditioningMode.FirstFrame && prior.Shots.FirstOrDefault()?.OpeningFrame is { } previous &&
+            string.Equals(previous.Path, current, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static VideoStoryboardDraft FromStory(VideoStory story) =>
-        new(story.Scenes.Select(scene => new VideoStoryboardShot(scene.Action, (int)Math.Round(scene.Seconds))).ToArray(),
+        new(story.Scenes.Select(scene => new VideoStoryboardShot(scene.Action, (int)Math.Round(scene.Seconds),
+            OpeningFrame: scene.OpeningFrame)).ToArray(),
             story.FinishingDirections, story.SharedDirections);
 
     public VideoStoryboardDraft? Normalize(VideoGenerationCapabilities caps)
     {
         if (Shots is not { Length: > 1 and <= 1000 } || caps.ValidateDefinition().Count > 0
-            || Shots.Any(shot => shot is null || string.IsNullOrWhiteSpace(shot.Action))) return null;
+            || Shots.Any(shot => shot is null || string.IsNullOrWhiteSpace(shot.Action) ||
+                shot.OpeningFrame is { Valid: false })) return null;
         var clean = Shots.Select(shot => shot.Normalize(caps.MinimumDurationSeconds, caps.MaximumDurationSeconds)).ToArray();
         return this with { Shots = clean, PostProduction = PostProduction?.Trim(), SharedDirections = SharedDirections?.Trim() };
     }
@@ -60,12 +106,14 @@ public sealed record VideoStoryboardDraft(VideoStoryboardShot[] Shots, string? P
         var parsed = VideoStory.Plan(prompt, caps, audioPath: audioPath);
         if (parsed is { Error: not VideoEditReason.None }) return parsed;
         if (parsed is null || parsed.Scenes.Length != Shots.Length || Shots.Any(shot =>
-                shot.Seconds < caps.MinimumDurationSeconds || shot.Seconds > caps.MaximumDurationSeconds))
+                shot.Seconds < caps.MinimumDurationSeconds || shot.Seconds > caps.MaximumDurationSeconds ||
+                shot.OpeningFrame is { Valid: false }))
             return new VideoStory(prompt, [], new(), VideoEditReason.InvalidTimeline);
         var scenes = parsed.Scenes.Select((scene, index) => scene with
         {
             Action = Shots[index].Action.Trim(),
-            Seconds = Shots[index].Seconds
+            Seconds = Shots[index].Seconds,
+            OpeningFrame = Shots[index].OpeningFrame
         }).ToArray();
         return parsed with { Scenes = scenes };
     }

@@ -203,6 +203,28 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
         }
     }
 
+    /// <summary>
+    /// Stops only the ComfyUI process launched by this manager, after confirming
+    /// its own queue has no running or pending work. It never falls back to
+    /// stopping or unloading a reused listener.
+    /// </summary>
+    public async Task<bool> TryStopOwnedIdleAsync(CancellationToken cancellationToken = default)
+    {
+        await _startGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!OwnsModel || await HasRunningOrQueuedWorkAsync(cancellationToken)
+                || !await IsHealthyAsync(cancellationToken))
+                return false;
+            await StopOwnedCoreAsync(cancellationToken);
+            return !OwnsModel && !await IsHealthyAsync(cancellationToken);
+        }
+        finally
+        {
+            _startGate.Release();
+        }
+    }
+
     public async Task StopIdleServiceAsync(CancellationToken cancellationToken = default)
     {
         if (!LocalServicePort.HasNoListener(configuration.Port) && await HasRunningOrQueuedWorkAsync(cancellationToken))

@@ -166,21 +166,23 @@ def verify_menus(client, root, out, receipt):
     assert "OpenHanhuaOutputButton" not in empty_hanhua, "An empty task cannot offer a result"
     assert "HanhuaGlossaryQuickButton" in empty_hanhua and client.info("HanhuaGlossaryQuickButton")["enabled"]
     assert "HanhuaGameSegment" in empty_hanhua or "HanhuaKind" in empty_hanhua
-    if "HanhuaMoreButton" in empty_hanhua:
-        client.click("HanhuaMoreButton")
-        assert client.info("HanhuaMoreGlossaryItem")["enabled"]
-        assert client.info("HanhuaMoreOptionsItem")["enabled"]
-        assert not client.info("HanhuaMoreLogItem")["enabled"]
-    else:
-        client.click("HanhuaComposerMoreButton")
-        assert client.info("HanhuaComposerGlossaryMenuItem")["enabled"]
-        assert client.info("HanhuaComposerInfoMenuItem")["enabled"]
+    assert "HanhuaComposerMoreButton" not in empty_hanhua
+    assert "HanhuaMoreButton" not in empty_hanhua
+    client.open_hanhua_glossary()
+    assert "HanhuaGlossaryText" in client.req("rects")["bounds"]
+    client.click("HanhuaGlossaryClose")
+    assert "HanhuaResultToolsButton" not in empty_hanhua
+    assert "HanhuaInlineReviewButton" not in empty_hanhua
     assert "HanhuaMoreResultItem" not in client.req("interactive-rects")["bounds"]
     client.select("HanhuaSessionPicker", "hanhua-history")
     eligible_hanhua = wait_until(
         client, lambda: "HanhuaCatchUpButton" in client.req("rects")["bounds"])
     assert client.info("OpenHanhuaOutputButton")["enabled"], (
         "Hanhua footer lost the current-task result action")
+    current_hanhua = client.req("rects")["bounds"]
+    assert "HanhuaMoreButton" in current_hanhua
+    assert "HanhuaResultToolsButton" not in current_hanhua
+    assert "HanhuaInlineReviewButton" not in current_hanhua
     assert "CancelHanhuaButton" not in client.req("rects")["bounds"], (
         "An idle Hanhua task exposed a cancellation action")
 
@@ -268,6 +270,7 @@ def verify_hanhua_engine_scope(client, root, out, receipt):
 
     open_settings(client, "HanhuaSettingsSectionItem", "HanhuaDefaultEngineSetting")
     client.select("HanhuaDefaultEngineSetting", "aliyun")
+    client.select("HanhuaDefaultKindSetting", "image")
     client.shot(out / "hanhua-default-engine-settings.png")
     client.click("HeaderSaveSettingsButton")
     wait_until(client, lambda: run.get(settings_path).get("hanhua_engine") == "aliyun")
@@ -275,12 +278,14 @@ def verify_hanhua_engine_scope(client, root, out, receipt):
 
     client.click("HanhuaModeItem")
     client.select("HanhuaSessionPicker", "hanhua-history")
+    assert run.get(settings_path).get("hanhua_default_kind") == "image"
     assert selected_id(client, "HanhuaEngine") == "local", (
         "Changing the default rewrote a previous task's engine")
 
     client.click("NewSessionButton")
     new_id = selected_id(client, "HanhuaSessionPicker")
     assert new_id not in {"hanhua-history", "hanhua-empty"}, new_id
+    assert selected_id(client, "HanhuaKind") == "image"
     assert selected_id(client, "HanhuaEngine") == "aliyun", (
         "A new task did not inherit the saved default engine")
 

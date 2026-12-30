@@ -17,6 +17,56 @@ public sealed class DialogAppearance : DependencyObject
     public static bool GetFollowOwner(DependencyObject obj) => (bool)obj.GetValue(FollowOwnerProperty);
     public static void SetFollowOwner(DependencyObject obj, bool value) => obj.SetValue(FollowOwnerProperty, value);
 
+    // Preview is an explicit opt-in. A button count cannot distinguish a
+    // preview with navigation commands from a form or a confirmation.
+    private static readonly DependencyProperty PreviewProperty = DependencyProperty.RegisterAttached(
+        "Preview", typeof(bool), typeof(DialogAppearance), new PropertyMetadata(false));
+
+    public static ContentDialog AllowPreviewDismiss(ContentDialog dialog)
+    {
+        if ((bool)dialog.GetValue(PreviewProperty)) return dialog;
+        dialog.SetValue(PreviewProperty, true);
+        // WinUI moves the smoke layer into another popup. The visual state
+        // DialogShowingWithoutSmokeLayer forces LayoutRoot.Background to null,
+        // so use its outer border for the hit area outside the card.
+        dialog.Loaded += static (sender, _) =>
+        {
+            if (PreviewSurface((ContentDialog)sender) is { } grid &&
+                VisualTreeHelper.GetParent(grid) is Border { Name: "Container" } host)
+                host.Background ??= (Brush)Application.Current.Resources["TransparentBrush"];
+        };
+        dialog.AddHandler(UIElement.TappedEvent, new Microsoft.UI.Xaml.Input.TappedEventHandler(static (sender, e) =>
+        {
+            if (sender is ContentDialog owner && DismissPreview(owner, e.OriginalSource as DependencyObject))
+                e.Handled = true;
+        }), true);
+        return dialog;
+    }
+
+    private static Grid? PreviewSurface(ContentDialog dialog)
+    {
+        // Stop before the card. Controls inside it can also have a LayoutRoot.
+        DependencyObject node = dialog;
+        while (VisualTreeHelper.GetChildrenCount(node) == 1)
+        {
+            node = VisualTreeHelper.GetChild(node, 0);
+            if (node is Grid { Name: "LayoutRoot" } grid) return grid;
+        }
+        return null;
+    }
+
+    private static bool DismissPreview(ContentDialog dialog, DependencyObject? source)
+    {
+        if (!(bool)dialog.GetValue(PreviewProperty) || !dialog.IsLoaded) return false;
+        if (source is Microsoft.UI.Xaml.Shapes.Rectangle { Name: "SmokeLayerBackground" })
+            source = VisualTreeHelper.GetParent(source);
+        var grid = PreviewSurface(dialog);
+        if (grid == null || (source != grid &&
+            !(source is Border { Name: "Container" } && source == VisualTreeHelper.GetParent(grid)))) return false;
+        dialog.Hide();
+        return true;
+    }
+
     private static void OnFollowOwnerChanged(DependencyObject obj, DependencyPropertyChangedEventArgs args)
     {
         if (obj is not ContentDialog dialog) return;
@@ -78,11 +128,30 @@ public sealed class DialogAppearance : DependencyObject
 public static class AppearanceTheme
 {
     private static readonly Dictionary<string, Color> PineColors = [];
-    private static bool _usePine;
 
-    public static void Apply(AppearanceColors colors)
+
+    public static void Apply(AppearanceColors colors) => Render(colors, null);
+
+    public static Dictionary<string, Color> Preview(AppearanceColors colors)
     {
-        _usePine = colors == AppearanceCatalog.Presets[0].Colors;
+        var preview = new Dictionary<string, Color>();
+        Render(colors, preview);
+        return preview;
+    }
+
+    private static void Render(AppearanceColors colors, Dictionary<string, Color>? preview)
+    {
+        // The editor uses the exact saved palette, including the built-in Pine exceptions.
+        var usePine = colors == AppearanceCatalog.Presets[0].Colors;
+        void Set(string key, Color color)
+        {
+            var brush = (SolidColorBrush)Application.Current.Resources[key];
+            var target = usePine ? PineColors.GetValueOrDefault(key, brush.Color) : color;
+            if (preview is not null) { preview[key] = target; return; }
+            PineColors.TryAdd(key, brush.Color);
+            if (!brush.Color.Equals(target)) brush.Color = target;
+        }
+
         var rail = Parse(colors.Rail, ColorHelper.FromArgb(255, 24, 60, 53));
         var canvas = Parse(colors.Canvas, ColorHelper.FromArgb(255, 248, 246, 239));
         var accent = Parse(colors.Accent, ColorHelper.FromArgb(255, 36, 98, 79));
@@ -169,6 +238,7 @@ public static class AppearanceTheme
         Set("VideoCanvasTextBrush", Contrast(videoCanvas));
         Set("HanhuaDeskBrush", Mix(accent, surface, 0.88));
         Set("HanhuaMarkBrush", Mix(accent, surface, 0.48));
+        if (preview is not null) return;
         ApplyMaterial("InputMaterial", Color("ComposerSurfaceBrush"));
         ApplyMaterial("RailMaterial", Color("RailBrush"));
         // Soft reflections remain legible on dark paper and asymmetric custom palettes.
@@ -181,7 +251,7 @@ public static class AppearanceTheme
         pane[3].Color = WithOpacity(Mix(accent, railText, .27), 40);
 
         var requestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        foreach (var window in App.WorkspaceWindows)
+        if (App.Window is MainWindow window)
             window.ApplyAppearanceTheme(requestedTheme, primary, accent);
     }
 
@@ -200,13 +270,6 @@ public static class AppearanceTheme
             ? brush.Color
             : Colors.Black;
 
-    private static void Set(string key, Color color)
-    {
-        var brush = (SolidColorBrush)Application.Current.Resources[key];
-        PineColors.TryAdd(key, brush.Color);
-        var target = _usePine ? PineColors[key] : color;
-        if (!brush.Color.Equals(target)) brush.Color = target;
-    }
 
     private static Color Parse(string? value, Color fallback)
     {

@@ -43,28 +43,8 @@ def wait_for_export(client, destination, expected_hash, seconds=15):
     raise AssertionError(f"No export completion for {destination.name}. Last status: {status}")
 
 
-def _dialog(client, destination=None, *, seconds=12):
-    """Drive the modern native file dialog using its writable edit control."""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        for window in client.desk.EnumDesktopWindows():
-            if run.gui.GetClassName(window) != "#32770" or not run.gui.IsWindowVisible(window):
-                continue
-            if destination is None:
-                run.gui.PostMessage(window, run.con.WM_CLOSE, 0, 0)
-                return "cancelled"
-            fields = []
-            def visit(child, ignored):
-                if run.gui.GetClassName(child) == "Edit" and run.gui.IsWindowVisible(child):
-                    fields.append(child)
-            run.gui.EnumChildWindows(window, visit, None)
-            if not fields:
-                continue
-            run.gui.SendMessage(fields[-1], run.con.WM_SETTEXT, 0, str(destination))
-            run.gui.PostMessage(run.gui.GetDlgItem(window, 1), run.con.BM_CLICK, 0, 0)
-            return "selected"
-        time.sleep(.05)
-    raise TimeoutError("Native file dialog was unavailable")
+def _dialog(client, destination=None, *, seconds=12, saving=False):
+    return run.drive_native_file_picker(client, destination, saving=saving, seconds=seconds)
 
 
 def prepare(root, image, rendered):
@@ -106,6 +86,9 @@ def main(executable, image, replacement_image, rendered, saved, out):
     report = {"status": "RUNNING", "executable": str(executable), "image": str(image)}
     put(out / "receipt.json", report)
     try:
+        saved = run.check_save_destination(saved)
+        image = run.check_open_file(image)
+        replacement_image = run.check_open_file(replacement_image)
         with tempfile.TemporaryDirectory(prefix="localai-single-image-", ignore_cleanup_errors=True) as temporary:
             root = Path(temporary)
             client = run.Client(executable, root, False)
@@ -137,7 +120,7 @@ def main(executable, image, replacement_image, rendered, saved, out):
                 assert client.info("HanhuaSaveImageButton")["enabled"], (
                     "The completed image no longer offered export after returning from a new image")
                 client.click("HanhuaSaveImageButton")
-                report["savePicker"] = _dialog(client, saved)
+                report["savePicker"] = _dialog(client, saved, saving=True)
                 wait_for_export(client, saved, hash_file(rendered))
                 report.update({
                     "originalSession": original_session,

@@ -31,6 +31,11 @@ def verify(client, root, out):
         close("primary")
         return next(x for x in run.get(path)["Custom"] if x["Name"] == name)["Id"]
 
+    def video_order():
+        bounds = rects()
+        return [key for _, key in sorted((box["x"], key.removeprefix("StarterModule_"))
+                                        for key, box in bounds.items() if key.startswith("StarterModule_video-"))]
+
     key = "StarterModule_organize"
     width = rects()[key]["w"]
     assert client.info(key)["canDrag"] and client.info(key)["allowDrop"]
@@ -90,12 +95,34 @@ def verify(client, root, out):
             else:
                 assert frame["StarterModule_" + long_id]["w"] > width
             client.shot(out / "five.png")
+    # The welcome card already owns video-image. Move across it in one click
+    # without moving that entry in the full settings list.
+    chat_before = path.read_bytes()
+    video_path = path.with_name("video-starter-modules.json")
+    client.click("VideoModeItem")
+    wait_until(client, lambda: video_order() == ["video-prompt", "video-frames"])
+    select("Later", "video-prompt")
+    wait_until(client, video_path.exists)
+    moved = run.get(video_path)["Order"]
+    assert moved == ["video-frames", "video-image", "video-prompt"], moved
+    wait_until(client, lambda: video_order() == ["video-frames", "video-prompt"])
+    client.click("ChatModeItem")
+    wait_until(client, lambda: key in rects())
+    assert path.read_bytes() == chat_before
     client.stop()
     client.start(preserve_settings=True)
     from operations import wait_for_workspace
     wait_for_workspace(client)
     client.resize(960, 740)
     assert rects()["StarterModule_" + mode]["x"] < rects()[key]["x"]
+    client.click("VideoModeItem")
+    wait_until(client, lambda: video_order() == ["video-frames", "video-prompt"])
+    select("Earlier", "video-prompt", context=True)
+    wait_until(client, lambda: video_order() == ["video-prompt", "video-frames"])
+    assert run.get(video_path)["Order"] == ["video-prompt", "video-image", "video-frames"]
+    client.click("ChatModeItem")
+    wait_until(client, lambda: key in rects())
+    assert path.read_bytes() == chat_before
     select("Delete", mode)
     assert "章节续写" in close("cancel")["title"]
     assert len(run.get(path)["Custom"]) == 2
@@ -107,5 +134,6 @@ def verify(client, root, out):
     assert abs(frame[key]["w"] - width) < 2 and frame["StarterModule_" + long_id]["w"] > width
     client.click(key)
     assert "请根据下面的前文续写小说" in client.req("value", "MessageInput")["value"]
-    return {"width": width, "byWindowWidth": widths, "restoredPin": True, "cancelAndDelete": True, "usedOverflow": True}
+    return {"width": width, "byWindowWidth": widths, "restoredPin": True, "cancelAndDelete": True,
+            "usedOverflow": True, "videoOrderAcrossHiddenAction": moved}
 

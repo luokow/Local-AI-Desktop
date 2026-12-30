@@ -32,12 +32,6 @@ public sealed class H3LoraNames(string dataDirectory)
             values[Path.GetFullPath(item.FileName, root)] = name;
 
         Directory.CreateDirectory(dataDirectory);
-        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(values));
-            File.Move(temporary, _path, overwrite: true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        AtomicTextFile.Write(_path, JsonSerializer.Serialize(values));
     }
 }

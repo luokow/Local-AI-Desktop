@@ -2544,8 +2544,7 @@ def dump_file_jp_with_audit(path: Path) -> tuple[set[str], UnityExtractionAudit]
                 _walk_dump_strings(parsed, object_found)
                 bc = parsed.get("bytecode") if isinstance(parsed, dict) else None
                 if bc is not None:
-                    raw_bc = bytes(bc) if not isinstance(bc, (bytes, bytearray)) else bytes(bc)
-                    for text in iter_bytecode_strings(raw_bc):
+                    for text in iter_bytecode_strings(bytes(bc)):
                         object_found.update(bytecode_display_keys(text))
         except Exception:
             opaque_object_count += 1
@@ -4132,6 +4131,7 @@ def write_play_bridge(root: Path, *, local_model: str = "", local_port: str = ""
         # cloud settings from the game directory.
         'os.environ["HANHUA_UNITY_ENGINE"] = "local"\n'
         'os.environ.pop("HANHUA_CLOUD_CONFIG", None)\n'
+        'os.environ.pop("HANHUA_API_SCOPE", None)\n'
         "import one_click_unity\n"
         "raise SystemExit(one_click_unity.main(sys.argv[1:]))\n"
     )
@@ -4546,23 +4546,14 @@ def pending_count(root: Path, *, preserve_existing: bool = False, prepare_terms:
     if not preserve_existing:
         merge_ui_into(mapping, terms=parse_xuat(folder / TERMS_NAME))
         seed_terms_from_mapping(folder, mapping)
-    pending = set(
-        pending_for_fill(
-            mapping,
-            japanese_string_table_keys=table_keys,
-            accepted_same_form_keys=accepted_same_form,
-            contextual_only_keys=contextual_only,
-            tskt_han_only_review_keys=han_only_review,
-        )
-        if not preserve_existing
-        else pending_for_catch_up(
-            mapping,
-            japanese_string_table_keys=table_keys,
-            accepted_same_form_keys=accepted_same_form,
-            contextual_only_keys=contextual_only,
-            tskt_han_only_review_keys=han_only_review,
-        )
-    )
+    select_pending = pending_for_catch_up if preserve_existing else pending_for_fill
+    pending = set(select_pending(
+        mapping,
+        japanese_string_table_keys=table_keys,
+        accepted_same_form_keys=accepted_same_form,
+        contextual_only_keys=contextual_only,
+        tskt_han_only_review_keys=han_only_review,
+    ))
     if not preserve_existing or prepare_terms:
         pending.update(pending_terms(folder, contextual_only, preserve_existing))
     return len(pending)
@@ -4592,13 +4583,8 @@ def fill_dump(
     if not preserve_existing:
         merge_ui_into(mapping, terms=parse_xuat(folder / TERMS_NAME))
     dump = dump_path(root)
-    order = list(parse_xuat(dump)) if dump.is_file() else list(mapping)
-    seen = set(order)
-    for src in mapping:
-        if src in seen:
-            continue
-        order.append(src)
-        seen.add(src)
+    # Keep dump order first, then append keys found only in the other dictionaries.
+    order = list(parse_xuat(dump) | mapping) if dump.is_file() else list(mapping)
     if not preserve_existing:
         seed_terms_from_mapping(folder, mapping)
     # Seeded candidates can become usable terms in this same one-click run.
@@ -4606,25 +4592,21 @@ def fill_dump(
     # narrow name-residue repair (default/general glossaries stay prompt-only).
     terms = load_term_dests(folder)
     explicit_name_terms = parse_xuat(folder / TERMS_NAME)
-    pending = (
-        pending_for_fill(
+
+    def pending_sources() -> list[str]:
+        select_pending = pending_for_catch_up if preserve_existing else pending_for_fill
+        sources = select_pending(
             mapping,
             japanese_string_table_keys=table_keys,
             accepted_same_form_keys=accepted_same_form,
             contextual_only_keys=contextual_only,
             tskt_han_only_review_keys=han_only_review,
         )
-        if not preserve_existing
-        else pending_for_catch_up(
-            mapping,
-            japanese_string_table_keys=table_keys,
-            accepted_same_form_keys=accepted_same_form,
-            contextual_only_keys=contextual_only,
-            tskt_han_only_review_keys=han_only_review,
-        )
-    )
-    if only_sources is not None:
-        pending = [src for src in pending if src in only_sources]
+        if only_sources is not None:
+            return [src for src in sources if src in only_sources]
+        return sources
+
+    pending = pending_sources()
     term_keys = pending_terms(folder, contextual_only, preserve_existing) if not preserve_existing or prepare_terms else []
     total = len(set(pending).union(term_keys))
     filled = 0
@@ -4690,26 +4672,9 @@ def fill_dump(
 
     if term_keys:
         filled += fill_term_dests(folder, mapping, translate, term_keys)
-    pending = (
-        pending_for_fill(
-            mapping,
-            japanese_string_table_keys=table_keys,
-            accepted_same_form_keys=accepted_same_form,
-            contextual_only_keys=contextual_only,
-            tskt_han_only_review_keys=han_only_review,
-        )
-        if not preserve_existing
-        else pending_for_catch_up(
-            mapping,
-            japanese_string_table_keys=table_keys,
-            accepted_same_form_keys=accepted_same_form,
-            contextual_only_keys=contextual_only,
-            tskt_han_only_review_keys=han_only_review,
-        )
-    )
-    if only_sources is not None:
-        pending = [src for src in pending if src in only_sources]
-    total = max(total, len(pending))
+        # Term translations can satisfy keys that were pending in the first pass.
+        pending = pending_sources()
+        total = max(total, len(pending))
     leftover: list[str] = []
     for src in pending:
         dest = short_vocal_dest(src)

@@ -186,9 +186,24 @@ public sealed partial class MainPage
         var done = MaterialAction(UiLanguage.Pick("完成", "Done"), "FinishInlineReading");
         var undo = MaterialAction(UiLanguage.Pick("撤销本次调整", "Undo adjustments"), "UndoInlineReading");
         tools.Children.Add(new StackPanel { Spacing = 8, Orientation = Orientation.Horizontal, Children = { done, undo } });
+        bool restoring = false;
+        void Restore(ReadingLayoutPreferences saved)
+        {
+            // Change reads the whole flyout, so reset every field before the next edit.
+            restoring = true;
+            try
+            {
+                font.Value = saved.BodyFontSize;
+                input.Value = saved.InputFontSize;
+                spacing.Value = saved.LineSpacingPercent;
+                width.SelectedItem = width.Items.OfType<ComboBoxItem>()
+                    .First(item => Equals(item.Tag, saved.ChatReadingWidth.ToString()));
+            }
+            finally { restoring = false; }
+        }
         void Change()
         {
-            if (_disposed || !int.TryParse(ChoiceKey(width), out int readingWidth)) return;
+            if (_disposed || restoring || !int.TryParse(ChoiceKey(width), out int readingWidth)) return;
             var next = _reading with
             {
                 BodyFontSize = (int)font.Value, InputFontSize = (int)input.Value,
@@ -213,7 +228,12 @@ public sealed partial class MainPage
             popup.Hide();
         };
         done.Click += (_, _) => popup.Hide();
-        popup.Closed += (_, _) => { if (!_disposed) FlushLayoutSave(); };
+        popup.Opened += (_, _) => ReadingPreviewRejected += Restore;
+        popup.Closed += (_, _) =>
+        {
+            ReadingPreviewRejected -= Restore;
+            if (!_disposed) FlushLayoutSave();
+        };
         popup.ShowAt(owner);
     }
 }

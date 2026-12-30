@@ -1163,10 +1163,23 @@ class UnityXuatTests(unittest.TestCase):
             self.assertEqual(got["前半です。……後半です。\ue000"], "前半。……後半。\ue000")
 
     def test_fill_dump_order_skips_seen_keys(self) -> None:
-        src = (TOOLS / "unity_xuat.py").read_text(encoding="utf-8")
-        self.assertIn("seen = set(order)", src)
-        self.assertIn("if src in seen:", src)
-        self.assertIn("skip_names={VARIANT_NAME}", src)
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = unity_xuat.text_dir(root)
+            folder.mkdir(parents=True)
+            (folder / "_A.txt").write_text("また明日=明天见\n", encoding="utf-8")
+            unity_xuat.dump_path(root).write_text("行こう=走吧\nおはよう=早上好\n", encoding="utf-8")
+            filled = folder / "01_filled.txt"
+            filled.write_text("行こう=我们走吧\n", encoding="utf-8")
+            (folder / unity_xuat.VARIANT_NAME).write_text("おはよう……=早上好……\n", encoding="utf-8")
+
+            unity_xuat.fill_dump(root, lambda _: self.fail("already translated"), preserve_existing=True)
+
+            # Read the actual rows. A dictionary would hide repeated keys.
+            rows = filled.read_text(encoding="utf-8-sig").strip().splitlines()
+            self.assertEqual(rows, ["行こう=我们走吧", "おはよう=早上好", "また明日=明天见"])
 
     def test_fill_dump_does_not_persist_variant_keys(self) -> None:
         import tempfile

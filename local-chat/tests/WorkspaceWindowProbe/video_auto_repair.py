@@ -75,7 +75,7 @@ def exercise(args):
                 if session.get('selectedVersionId')!=parent['id']:
                     client.select("VideoVersionPicker",parent["id"])
                 time.sleep(.6)
-                client.click("ReviewVideoButton")
+                client.click_clip_action("ReviewVideoButton")
                 wait_until(client,lambda:client.req("video-review")["open"],seconds=15)
                 dialog=client.req("video-review")
                 label="疑似变形" if code=="limb-break" else "疑似滑动"
@@ -91,7 +91,7 @@ def exercise(args):
             before_reopen = len(sessions(store)[1]["versions"])
             normal_close(client); client.stop()
             client = run.Client(args.exe, root, False); client.start(configure=lambda home: configure(root))
-            wait_until(client, lambda: "VideoPromptInput" in client.req("rects")["bounds"], seconds=25)
+            client.edit_video_draft(seconds=25)
             restored = sessions(store)[1]["versions"]
             assert len(restored) == before_reopen
             assert sha(Path(restored[0]["outputPath"])) == parent_hash

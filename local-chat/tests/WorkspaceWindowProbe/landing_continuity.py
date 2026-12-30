@@ -21,10 +21,11 @@ SIZES = (("wide", 1720, 1026), ("medium", 960, 740), ("narrow", 460, 675))
 WORKSPACES = {
     "chat": ("ChatModeItem", "SessionPicker", "ChatComposerSurface", "ChatCommandSurface", "ChatTaskStatusSurface"),
     "video": ("VideoModeItem", "VideoSessionPicker", "VideoComposerSurface", "VideoCommandSurface", "VideoTaskStatusSurface"),
+    "image": ("ImageDockButton", "ImageHistory", "ImageComposerSurface", None, "ImageStatus"),
     "hanhua": ("HanhuaModeItem", "HanhuaSessionPicker", "HanhuaComposerSurface", "HanhuaCommandSurface", "HanhuaTaskStatusSurface"),
 }
 
-# Three welcome pages use the same geometry. The original split is still
+# Four welcome pages use the same geometry. The original split is still
 # required when a user opens a real video or translation workspace.
 WIDE_SPLIT_MINIMUM = 860
 WORKBENCH_STAGES = {
@@ -112,9 +113,13 @@ def _prepare_upgrade(run, root: Path) -> None:
     run.put(path, data)
 
 
-def _upgrade_landing(run, client, out: Path) -> dict:
+def _upgrade_landing(run, client, out: Path, progress: dict | None = None) -> dict:
     """Restore saved windows without issuing New. A fresh window cannot test this."""
     pages, errors, selected = {}, [], []
+    if progress is None:
+        progress = {}
+    # Keep completed picks and the in-flight id if a real menu interaction raises.
+    progress.update(selected=selected, errors=errors, pending=None)
     for name in ("chat", "video", "hanhua", "video"):
         client.click(WORKSPACES[name][0])
         label = name if name not in pages else name + "-return"
@@ -127,10 +132,12 @@ def _upgrade_landing(run, client, out: Path) -> dict:
         if len(pages) == 3:
             errors.extend(_cross_page_errors(run, pages, "wide"))
     for key in [*OLD_VIDEO_NOTICES, "external-status"]:
+        progress["pending"] = key
         if key != "video-empty":
             client.select("VideoSessionPicker", key)
         actual = client.req("selected", "VideoSessionPicker")["id"]
         selected.append(actual)
+        progress["pending"] = None
         if actual != key:
             errors.append(f"upgrade: wanted {key}, selected {actual}")
         bounds = client.req("rects")["bounds"]
@@ -147,12 +154,15 @@ def _upgrade_landing(run, client, out: Path) -> dict:
             errors.append(f"upgrade: {key} lost its record or retained the expired notice on save")
     if states.get("external-status") != CUSTOM_STATUS:
         errors.append("upgrade: lost the user-defined status during save")
-    return {"selected": selected, "errors": errors}
+    return progress
 
 
 def _set_dock(client, direction: str) -> None:
     client.click("SettingsButton")
-    client.click("ReadingSettingsSectionItem")
+    if "CompactSettingsPagePicker" in client.req("rects")["bounds"]:
+        client.popup_select("CompactSettingsPagePicker", "ReadingSettingsSectionItem")
+    else:
+        client.click("ReadingSettingsSectionItem")
     client.click("NavigationDock" + direction)
     client.click("CloseSettingsButton")
 
@@ -308,14 +318,31 @@ def check_pointer_targets(client, frame, ids, label, record):
 HOME_CONTROLS = {
     "chat": ("MessageInput", "AttachChatFileButton", "ChatInstructionButton", "ComposerModelButton",
              "ChatInputInfoButton", "ExpandChatInputButton", "MoreActionsButton", "SendButton"),
-    "video": ("StudioHomePrompt", "ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"),
-    "hanhua": ("HomeFolderPicker", "HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"),
+    "video": ("StudioHomePrompt", "ExpandHomeVideoPrompt", "ImportFirstFrame", "StudioHomeMore", "BeginVideoStudio"),
+    "image": ("ImagePrompt", "ImageParameters", "ExpandImagePrompt", "ImageSubmit"),
+    "hanhua": ("HomeGameKind", "HomeImageKind", "StudioHomeMore", "BeginHanhuaStudio"),
 }
+
+
+def draft_alignment(before, after, composer):
+    """Short input may hide shortcuts. It must leave the title, artwork and card in place."""
+    movement = {}
+    for key in ("ChapterArtwork", "ChapterTitle", composer):
+        old, new = before["bounds"].get(key), after["bounds"].get(key)
+        if not old and not new and key != composer:
+            continue
+        if not old or not new:
+            raise AssertionError(f"{key} disappeared or appeared on short input: {old} → {new}")
+        movement[key] = {k: round(new[k] - old[k], 3) for k in ("x", "y", "w", "h")}
+    return movement
 
 
 def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_settle: bool) -> dict:
     mode_id, picker, _, _, _ = WORKSPACES[workspace]
     client.click(mode_id)
+    # New image reuses a blank draft. Give the outgoing one real work first.
+    if workspace == "image":
+        client.set_value("ImagePrompt", "保留草稿 " + label)
     prior = client.req("selected", picker).get("id")
     client.click("NewSessionButton")
     selected = client.req("selected", picker)
@@ -336,20 +363,53 @@ def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_se
     result = {"selected": selected, "frame": frame, "restored": restored, "errors": errors}
     # Every size must expose the editor (or game type) and main action after switching back.
     controls = HOME_CONTROLS[workspace]
-    errors.extend(check_pointer_targets(client, restored, (controls[0], controls[-1]),
+    if workspace == "hanhua" and "HomeFolderPicker" in restored["bounds"]:
+        errors.append(f"{label}: duplicate source chooser")
+    if workspace == "video" and "ExpandHomeVideoPrompt" not in restored["bounds"]:
+        errors.append(f"{label}: missing expand action")
+    target_frame = restored
+    if workspace == "image":
+        # A disabled WinUI button passes pointer hits to its background. Record
+        # the empty home first, then exercise the same action with a real draft.
+        if client.info("ImageSubmit")["enabled"]:
+            errors.append(f"{label}: image submit enabled without a prompt")
+        client.set_value("ImagePrompt", "生图按钮验证")
+        if not client.info("ImageSubmit")["enabled"]:
+            errors.append(f"{label}: image submit disabled with a prompt")
+        target_frame = client.req("rects")
+    errors.extend(check_pointer_targets(client, target_frame, (controls[0], controls[-1]),
                                         f"{label}-{workspace}-return", result))
+    if workspace != "hanhua":
+        # Keep the original empty/home and hit tests. The high-level click
+        # helper can open More, so observe the actual draft before invoking New.
+        if workspace != "image":
+            client.set_value(controls[0], "保留未发的草稿")
+            target_frame = client.req("rects")
+        result["draftAlignment"] = draft_alignment(restored, target_frame, design_parity.CARDS[workspace])
+        for key, movement in result["draftAlignment"].items():
+            if any(abs(delta) > 2 for delta in movement.values()):
+                errors.append(f"{label}-{workspace}: {key} moved while entering the draft: {movement}")
+        command = result["draftCommand"] = client.req("new-command")
+        if not command["present"] or not command["IsEnabled"] or not command["name"]:
+            errors.append(f"{label}-{workspace}: draft has no visible, enabled New command: {command}")
+        errors.extend(check_pointer_targets(client, target_frame, ("NewSessionButton",),
+                                            f"{label}-{workspace}-draft", result))
+        client.set_value(controls[0], "")
+        visible = "NewSessionButton" in client.req("rects")["bounds"]
+        if visible != label.startswith(("left-", "right-")):
+            errors.append(f"{label}-{workspace}: duplicate or missing New after clearing a draft")
     return result
 
 
 def _cross_page_errors(run, pages: dict[str, dict], size_name: str) -> list[str]:
-    """Compare the same landing state after all three real page transitions."""
+    """Compare the same landing state after actual page transitions."""
     errors = []
     # Keep the welcome area aligned independently of the working views.
     errors.extend(design_parity.compare_homes({name: page["restored"] for name,page in pages.items()}))
     baseline = next(iter(pages.values()))["restored"]["bounds"]
     for workspace, result in pages.items():
         bounds = result["restored"]["bounds"]
-        for key in ("WorkspaceRail", "WorkspaceLayoutHost", "ChatModeItem", "VideoModeItem", "HanhuaModeItem"):
+        for key in ("WorkspaceRail", "WorkspaceLayoutHost", "ChatModeItem", "VideoModeItem", "HanhuaModeItem", "ImageDockButton"):
             actual, expected = bounds.get(key), baseline.get(key)
             if not actual or not expected:
                 errors.append(f"{workspace}: missing shared {key}")
@@ -428,7 +488,8 @@ def check(run, operations, exe: Path, out: Path, desktop) -> dict:
             client.start(configure=lambda root: _prepare_upgrade(run, root))
             operations.wait_for_workspace(client)
             client.resize(1720, 1026, allow_offscreen=True)
-            receipt["upgrade"] = _upgrade_landing(run, client, out)
+            receipt["upgrade"] = {}
+            _upgrade_landing(run, client, out, receipt["upgrade"])
             receipt["errors"].extend(receipt["upgrade"]["errors"])
             for direction in DOCKS:
                 _set_dock(client, direction)
@@ -466,10 +527,22 @@ def check(run, operations, exe: Path, out: Path, desktop) -> dict:
             receipt["traceback"] = traceback.format_exc()
             try:
                 _save(run, client, out, "landing-error")
+                if receipt.get("upgrade", {}).get("pending"):
+                    receipt["afterFailure"] = {
+                        "selected": client.req("selected", "VideoSessionPicker")["id"],
+                        "popups": [p["childType"] for p in client.req("open-tooltips")["popups"] if p["isOpen"]],
+                    }
             except Exception:
                 pass
         finally:
             client.stop()
+    if not receipt["errors"]:
+        import video_entry
+        try:
+            receipt["videoEntry"] = video_entry.check(exe, out / "video-entry", desktop)
+            receipt["errors"].extend(receipt["videoEntry"]["errors"])
+        except Exception as exc:
+            receipt["errors"].append(f"Video entry: {type(exc).__name__}: {exc}")
     receipt["status"] = "PASS" if not receipt["errors"] else "FAIL"
     run.put(out / "receipt.json", receipt)
     return receipt

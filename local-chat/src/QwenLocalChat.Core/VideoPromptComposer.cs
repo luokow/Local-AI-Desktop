@@ -8,7 +8,23 @@ public sealed record VideoPromptExtras(
     string Action = "",
     string Sound = "",
     string Music = "",
-    string Identity = "");
+    string Identity = "")
+{
+    private static bool SameText(string? a, string? b) =>
+        (a ?? "").ReplaceLineEndings("\n") == (b ?? "").ReplaceLineEndings("\n");
+
+    internal bool SameFields(VideoPromptExtras other) =>
+        SameText(Action, other.Action) && SameText(Sound, other.Sound)
+        && SameText(Music, other.Music) && SameText(Identity, other.Identity);
+
+    // Old clients filled hidden slots from the plain draft on open. Discard only
+    // a duplicate of the old body, and only when the user actually replaces it.
+    public VideoPromptExtras ForPlainEdit(string before, string after, VideoPromptTemplatePhrases? phrases)
+    {
+        if (this == new VideoPromptExtras() || SameText(before, after)) return this;
+        return SameFields(VideoPromptComposer.ReadExtras(before, phrases)) ? new() : this;
+    }
+}
 
 /// <summary>
 /// H3 only attends to official IR fields. User slots, duration, and trailing
@@ -100,10 +116,36 @@ public static class VideoPromptComposer
         var parts = Parse(submitted);
         if (parts is null) return new(submitted, submitted.Trim(), "", "", "");
         var blocks = parts.Blocks;
-        return new(submitted, (blocks.GetValueOrDefault("integrated_multimodal_description")
-            ?? blocks.GetValueOrDefault("detailed_description") ?? "").Trim(),
+        return new(submitted, (PictureBlock(blocks) ?? "").Trim(),
             (blocks.GetValueOrDefault("overall_soundscape") ?? "").Trim(),
             (blocks.GetValueOrDefault("non_diegetic_music") ?? "").Trim(), parts.Preamble.Trim());
+    }
+
+    private static T? PictureBlock<T>(Dictionary<string, T> blocks)
+        => blocks.TryGetValue("integrated_multimodal_description", out var picture)
+            ? picture : blocks.GetValueOrDefault("detailed_description");
+
+    // Keep raw offsets for editing. Parse normalizes line endings and the same
+    // words may also occur in a summary, in the sound field or in an older block.
+    internal static Range PictureRange(string text)
+    {
+        var blocks = new Dictionary<string, Range>(StringComparer.OrdinalIgnoreCase);
+        string? key = null;
+        int start = 0, offset = 0;
+        foreach (var line in text.Split(['\r', '\n'], StringSplitOptions.None))
+        {
+            var field = FieldHeader.Match(line);
+            if (field.Success)
+            {
+                if (key != null) blocks[key] = start..offset;
+                key = field.Groups[1].Value;
+                start = offset + field.Groups[2].Index;
+            }
+            offset += line.Length + 1;
+        }
+        if (key == null) return Range.All;
+        blocks[key] = start..text.Length;
+        return PictureBlock(blocks);
     }
 
     /// <summary>
@@ -121,6 +163,8 @@ public static class VideoPromptComposer
         VideoConditioningMode? conditioningMode = null)
     {
         var copy = (phrases ?? VideoPromptTemplatePhrases.OfficialDefaults).WithDefaults();
+        if (assembledOverride is not null && !string.IsNullOrWhiteSpace(template)
+            && string.IsNullOrWhiteSpace(assembledOverride)) return "";
         if (!string.IsNullOrWhiteSpace(assembledOverride))
             return Finalize(assembledOverride, copy, durationSeconds);
 

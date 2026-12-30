@@ -16,19 +16,29 @@ public sealed partial class MainPage
 
     private ListViewItem WorkspaceItem(string key) => key switch
     {
-        "chat" => ChatModeItem, "video" => VideoModeItem, "hanhua" => HanhuaModeItem,
+        "chat" => ChatModeItem, "video" => VideoModeItem, "hanhua" => HanhuaModeItem, "image" => ImageDockButton,
         _ => throw new ArgumentOutOfRangeException(nameof(key))
     };
 
     private static string WorkspaceDefaultName(string key) => key switch
     {
         "chat" => UiLanguage.Pick("对话", "Chat"),
-        "video" => UiLanguage.Pick("视频创作", "Video creation"),
-        "hanhua" => UiLanguage.Pick("游戏汉化", "Game translation"),
+        "video" => UiLanguage.Pick("视频", "Video"),
+        "hanhua" => UiLanguage.Pick("汉化", "Translation"),
+        "image" => UiLanguage.Pick("生图", "Images"),
         _ => throw new ArgumentOutOfRangeException(nameof(key))
     };
 
-    private string WorkspaceName(string key) => NavigationOptions.Alias(key) ?? WorkspaceDefaultName(key);
+    private string WorkspaceName(string key)
+    {
+        if (NavigationOptions.Alias(key) is { } alias) return alias;
+        // A saved alias can match a newer (or newly localized) default.
+        string name = WorkspaceDefaultName(key);
+        var aliases = NavigationOptions.Keys().Select(NavigationOptions.Alias).ToArray();
+        if (!aliases.Contains(name, StringComparer.OrdinalIgnoreCase)) return name;
+        var qualified = UiLanguage.Pick(name + "工作区", name + " workspace");
+        return aliases.Contains(qualified, StringComparer.OrdinalIgnoreCase) ? name + " (2)" : qualified;
+    }
 
     private void ConnectWorkspaceNavigation()
     {
@@ -91,7 +101,7 @@ public sealed partial class MainPage
     private void RailFaceLoaded(object sender, RoutedEventArgs args)
     {
         if (sender is not FrameworkElement face || VisualTreeHelper.GetParent(face) is not ListViewItem item ||
-            item != ChatModeItem && item != VideoModeItem && item != HanhuaModeItem) return;
+            !ModeSelector.Items.Contains(item)) return;
         // A move may reattach a previously loaded template.
         face.IsHoldingEnabled = false;
         face.ManipulationMode = ManipulationModes.None;
@@ -291,13 +301,9 @@ public sealed partial class MainPage
             SetNotice(UiLanguage.Pick("导航未保存。", "Navigation was not saved. ") + error.Message, WarningText);
             return false;
         }
-        // Change only the navigator. Do not reload sessions or reset a pending layout edit in another window.
-        foreach (var editor in OtherEditors.Prepend(this))
-        {
-            editor._reading = editor._reading with { Workspaces = editor._reading.Workspaces with { Navigation = next } };
-            editor.SettingsPanel.SetReadingLayout(editor._reading);
-            editor.ApplyWorkspaceNavigation();
-        }
+        _savedReading = _reading = updated;
+        SettingsPanel.SetReadingLayout(_reading);
+        ApplyWorkspaceNavigation();
         return true;
     }
 
@@ -307,11 +313,15 @@ public sealed partial class MainPage
         foreach (string key in keys)
         {
             var item = WorkspaceItem(key);
-            var label = key switch { "chat" => ChatRailLabel, "video" => VideoRailLabel, _ => HanhuaRailLabel };
+            var label = key switch
+            {
+                "chat" => ChatRailLabel, "video" => VideoRailLabel, "hanhua" => HanhuaRailLabel,
+                "image" => ImageDockLabel, _ => throw new ArgumentOutOfRangeException(nameof(key))
+            };
             var alias = NavigationOptions.Alias(key);
-            string name = alias ?? WorkspaceDefaultName(key);
+            string name = WorkspaceName(key);
             label.Text = name;
-            label.TextWrapping = alias is not null || key == "chat" ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            label.TextWrapping = alias is not null ? TextWrapping.NoWrap : TextWrapping.Wrap;
             label.TextTrimming = alias is null ? TextTrimming.None : TextTrimming.CharacterEllipsis;
             AutomationProperties.SetName(item, name);
             string tooltip = name + "  " + AutomationProperties.GetAcceleratorKey(item);

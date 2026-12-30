@@ -19,6 +19,7 @@ FIELDS = (
 
 
 def select_file(client, path):
+    path = run.check_open_file(path)
     gui = run.gui
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
@@ -36,6 +37,7 @@ def select_file(client, path):
             time.sleep(.22)
             if run._picker_text(target) != str(path):
                 continue
+            run.check_open_file(path)
             gui.PostMessage(gui.GetDlgItem(window, 1), run.con.BM_CLICK, 0, 0)
             return "selected"
     raise AssertionError("The file picker did not accept the requested filename")

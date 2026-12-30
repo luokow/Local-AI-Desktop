@@ -12,6 +12,10 @@ from footer_actions import open_settings, reveal_preset
 
 
 TOGGLE = "StreamResponsesSetting"
+PRESET_ACCENTS = (("pine", "#24624F"), ("coast", "#27648B"), ("lemon", "#694309"),
+               ("orbit", "#BDACEB"), ("folio", "#C96B45"), ("cinema", "#E45A4E"),
+               ("gilt", "#F4CB75"), ("monotype", "#202020"),
+               ("localai", "#343565"), ("ripple", "#0B7068"))
 
 
 def seed_custom_palette(root: Path):
@@ -98,11 +102,7 @@ def verify(client, root: Path, out: Path | None = None):
     # Exercise every shipped palette. Pine and Coast prove same-light changes,
     # Folio covers the reported paper theme, and Orbit/Cinema/Gilt cover dark
     # templates with distinct accents.
-    presets = (("pine", "#24624F"), ("coast", "#27648B"), ("lemon", "#694309"),
-               ("orbit", "#BDACEB"), ("folio", "#C96B45"), ("cinema", "#E45A4E"),
-               ("gilt", "#F4CB75"), ("monotype", "#202020"),
-               ("localai", "#343565"), ("ripple", "#0B7068"))
-    for preset, accent in presets:
+    for preset, accent in PRESET_ACCENTS:
         track, selector_indicator = _apply_preset(client, preset)
         contrast = _require_thumb_contrast(client.toggle_track_colors(TOGGLE))
         observed[preset] = track

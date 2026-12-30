@@ -22,6 +22,13 @@ public sealed partial class VideoGenerationPanel
     private static int ShootSeconds(VideoScene scene, VideoGenerationCapabilities caps)
         => Math.Clamp((int)Math.Ceiling(scene.Seconds), caps.MinimumDurationSeconds, caps.MaximumDurationSeconds);
 
+    private static void CheckOpeningReferences(VideoScene scene, int index, string prompt, VideoMediaInputs media)
+    {
+        if (scene.OpeningFrame != null && media is { Mode: VideoConditioningMode.FirstFrame, FirstFramePath: { } path } &&
+            VideoShotRequirements.FindOpeningConflict(prompt, path) is { } conflict)
+            throw new InvalidOperationException(OpeningReferenceIssue(index + 1, conflict));
+    }
+
     private async Task<VideoContinuation> EndFrameAsync(VideoClipVersion clip, double seconds, int fps,
         CancellationToken token, bool opening = false)
     {
@@ -30,7 +37,7 @@ public sealed partial class VideoGenerationPanel
         {
             var at = opening ? 0 : Math.Max(0, (Math.Round(seconds*fps)-1)/fps);
             var info = await new VideoClipProcessor(CurrentProfile.Service.ComfyUiRoot)
-                .FrameAsync(clip, path, TimeSpan.FromSeconds(at), token);
+                .FrameAsync(clip, path, VideoClipProcessor.FrameTime(at), token);
             if (info.FrameSeconds + 2d/fps < at) throw new InvalidDataException("short-source");
             var hash = await VideoVersionFiles.DigestAsync(path, token);
             return new(path, hash, info.FrameSeconds, info.FrameIndex);
@@ -50,14 +57,25 @@ public sealed partial class VideoGenerationPanel
         var scene = film.Scenes[index];
         var parent = Source(owner, film.Scenes[index-1]);
         var settings = previous.Settings with { DurationSeconds = ShootSeconds(scene, CurrentProfile.Capabilities) };
-        var closing = index == film.Scenes.Length - 1 ? film.ClosingFrame : null;
-        var media = previous.Media.ActiveInputs();
+        // A chosen storyboard opening is an explicit image-to-video request; do not
+        // silently turn its final shot into first-and-last-frame conditioning.
+        var closing = scene.OpeningFrame is null && index == film.Scenes.Length - 1 ? film.ClosingFrame : null;
+        var references = await VideoFilmReferences.ReadAsync(film, index, token);
+        var media = references?.Media ?? previous.Media.ActiveInputs();
         var wasAutoReference = previous.FilmIndex >= 0 && previous.FilmIndex < film.Scenes.Length
             && film.Scenes[previous.FilmIndex].SubjectReference;
         VideoContinuation? frame = null, reused = null;
+        var ownsFrame = false;
         try
         {
-            if (scene.FreshLocation)
+            // A confirmed card for this shot has priority over both continuation and
+            // automatic appearance references.  It is a user artifact, not a frame we own.
+            if (scene.OpeningFrame is not null)
+            {
+                frame = await ResolveOpeningFrameAsync(scene, token);
+                media = OpeningFrameMedia(frame!);
+            }
+            else if (scene.FreshLocation)
                 media = VideoMediaInputs.TextOnly;
             else if (scene.SubjectReference)
             {
@@ -85,17 +103,19 @@ public sealed partial class VideoGenerationPanel
                         DiscardStudioTemp(path);
                         throw;
                     }
+                    ownsFrame = true;
                     media = new(VideoConditioningMode.SingleReferenceImage,ReferenceImagePath:frame.FramePath);
                 }
             }
-            else if (wasAutoReference || !VideoMediaCapabilities.IsReferenceFamily(media.Mode))
+            else if (references == null && (wasAutoReference || !VideoMediaCapabilities.IsReferenceFamily(media.Mode)))
             {
                 frame = await EndFrameAsync(parent with { OutputSha256 = film.Scenes[index-1].Sha256 },
                     film.Scenes[index-1].Seconds, film.Fps, token);
+                ownsFrame = true;
                 media = new(closing == null ? VideoConditioningMode.FirstFrame : VideoConditioningMode.FirstLastFrame,
                     frame.FramePath, closing);
             }
-            var hashes = await VideoVersionFiles.InputsAsync(media, token);
+            var hashes = references?.Hashes ?? await VideoVersionFiles.InputsAsync(media, token);
             if (previous.Origin != null && VideoVersionFiles.ChangedInput(previous.Origin.MediaHashes, hashes) is not null)
                 throw new InvalidDataException("source-changed");
             if (closing != null && hashes.GetValueOrDefault(closing) != film.ClosingHash)
@@ -106,13 +126,13 @@ public sealed partial class VideoGenerationPanel
             return new VideoQueuedJob(owner.Id, prompt, settings, media)
             {
                 Film = film, FilmIndex = index,
-                Origin = new(new(scene.Prompt), scene.FreshLocation ? null : scene.SubjectReference ? film.Scenes[0].ClipId : parent.Id,
+                Origin = new(new(scene.Prompt), scene.OpeningFrame is not null || scene.FreshLocation ? null : scene.SubjectReference ? film.Scenes[0].ClipId : parent.Id,
                     CurrentProfile.Id, previous.Origin?.WorkflowSha256, hashes, Continuation: frame ?? reused)
             };
         }
         catch
         {
-            if (frame != null) DiscardStudioTemp(frame.FramePath);
+            if (frame != null && ownsFrame) DiscardStudioTemp(frame.FramePath);
             throw;
         }
     }
@@ -153,10 +173,22 @@ public sealed partial class VideoGenerationPanel
             if (_detaching || _sessions.Find(owner.Id) != owner) throw new OperationCanceledException();
             var checkpoint = job.ResumeRequested ? _checkpointStore?.Load() : null;
             if (checkpoint?.SessionId != owner.Id || checkpoint?.Prompt != job.Prompt) checkpoint = null;
-            ObserveTake(job,promptId);
+            if (!string.IsNullOrWhiteSpace(promptId)) ObserveTake(job,promptId);
             if (string.IsNullOrWhiteSpace(promptId) || !await TryAttachRunningJobAsync(promptId,job,token))
             {
                 token.ThrowIfCancellationRequested();
+                var restored = await VideoFilmReferences.RestoreAsync(job, token);
+                if (!ReferenceEquals(restored, job))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (_detaching || _sessions.Find(owner.Id) != owner) throw new OperationCanceledException();
+                    job = restored;
+                    SaveFilmProgress(owner, job);
+                }
+                // Old pending films can predate the per-shot preview check. Inspect
+                // the frozen submission only after restoring any non-card references.
+                CheckOpeningReferences(film.Scenes[index], index, job.Prompt, job.Media);
+                if (string.IsNullOrWhiteSpace(promptId)) ObserveTake(job, null);
                 await RunSegmentedGenerationAsync(job.Prompt,job.Settings,job.Media,checkpoint,token);
             }
             promptId = null;
@@ -185,6 +217,11 @@ public sealed partial class VideoGenerationPanel
             if (VideoGenerationCheckpoint.CanClearAfterVerifiedOutput(_checkpointStore?.Load(),owner.Id))
                 _checkpointStore?.Clear();
             if (IsViewingSession(owner.Id)) UpdateVideoResultPresentation();
+            if (VideoStoryboardDraft.AwaitingShotReview(job))
+            {
+                if (IsViewingSession(owner.Id)) await TryOpenVersionAsync(output,owner.Id);
+                return;
+            }
         }
         await AssembleFilmAsync(owner,film,token);
     }
@@ -206,6 +243,7 @@ public sealed partial class VideoGenerationPanel
                 var output = Path.Combine(StudioFolder(), $"film-{Guid.NewGuid():N}.mp4");
                 stage.Add(output);
                 var info = await RenderTimelineAsync(studio,owner,film,output,token);
+                film = film with { Rendered = info.Rendered };
                 var digest = await CheckOutputAsync(output);
                 token.ThrowIfCancellationRequested();
                 if (_detaching || _sessions.Find(owner.Id) != owner) throw new OperationCanceledException();
@@ -242,6 +280,36 @@ public sealed partial class VideoGenerationPanel
     {
         if (IsGenerating || _restoreQueued || _detaching || _clipOperation is not null ||
             ActiveSession.PendingFilm is not { Film: { } film } job || job.SessionId != ActiveSession.Id) return;
+        var next = film.Next;
+        if (next >= 0 && film.Scenes[next] is { OpeningFrame: { } opening } scene)
+        {
+            var prompt = next == job.FilmIndex ? job.Prompt : scene.Submitted ?? scene.Prompt;
+            if (VideoShotRequirements.FindOpeningConflict(prompt, opening.Path) is { } conflict)
+            {
+                ShowVersionMessage(OpeningReferenceIssue(next + 1, conflict));
+                return;
+            }
+        }
+        if (VideoStoryboardDraft.AwaitingShotReview(job))
+        {
+            var owner = ActiveSession;
+            var backing = film.Scenes[job.FilmIndex];
+            var clip = owner.Versions.SingleOrDefault(v => v.Id == backing.ClipId);
+            try
+            {
+                if (clip == null || !File.Exists(clip.OutputPath) ||
+                    !string.Equals(await VideoVersionFiles.DigestAsync(clip.OutputPath,CancellationToken.None),
+                        backing.Sha256,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("source-changed");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                if (owner == ActiveSession) ShowVersionMessage(Pick("上一镜已变动，恢复原文件后再继续。","The previous shot changed. Restore its file before continuing."));
+                return;
+            }
+            if (_detaching || owner != ActiveSession || owner.PendingFilm != job ||
+                IsGenerating || _restoreQueued || _clipOperation is not null) return;
+        }
         FlushActiveDraft();
         var resume = film.Next == job.FilmIndex && film.Next >= 0 && GetResumableCheckpointForActiveSession() is { } checkpoint
             && checkpoint.Prompt == job.Prompt && checkpoint.SessionId == job.SessionId;

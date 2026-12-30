@@ -332,22 +332,28 @@ public sealed record VideoMediaInputs(
     public IReadOnlyList<string> ResolvedReferenceAudios()
         => ResolvePaths(ReferenceAudioPaths, null);
 
-    /// <summary>Append incoming local paths onto the current list, drop blanks/duplicates, and cap at <paramref name="max"/>.</summary>
+    /// <summary>Keep existing picks in order. Only new picks need a free slot under <paramref name="max"/>.</summary>
     public static IReadOnlyList<string> MergeReferencePaths(
         IEnumerable<string>? current,
         IEnumerable<string>? incoming,
         int max)
     {
-        var cap = Math.Max(0, max);
         var merged = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in (current ?? []).Concat(incoming ?? []))
+        void Add(string path)
         {
-            if (merged.Count >= cap) break;
-            if (string.IsNullOrWhiteSpace(path)) continue;
+            if (string.IsNullOrWhiteSpace(path)) return;
             var trimmed = path.Trim();
-            if (!seen.Add(trimmed)) continue;
-            merged.Add(trimmed);
+            if (seen.Add(trimmed)) merged.Add(trimmed);
+        }
+
+        // Restoring a draft under a stricter profile must not delete its media.
+        // ValidateIssues enforces the active profile's limits before submission.
+        foreach (var path in current ?? []) Add(path);
+        foreach (var path in incoming ?? [])
+        {
+            if (merged.Count >= max) break;
+            Add(path);
         }
         return merged;
     }

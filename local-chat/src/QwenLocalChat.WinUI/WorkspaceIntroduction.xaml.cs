@@ -139,19 +139,21 @@ public sealed partial class WorkspaceIntroduction : UserControl
         var height = ActualHeight;
         var roomy = width >= 530 && height >= 112;
         var wide = width >= 700 && height >= 156;
-        // The welcome image and its heading form one centered vertical unit.
-        // On a shallow landing area, keep the heading rather than clipping a
-        // watercolor banner; when it is shown, Uniform keeps its transparent
-        // margins and whole silhouette intact.
-        var art = ChapterImage.Source != null && width >= 268 && height >= 132;
+        // Let the banner shrink all the way to zero. A change in caption
+        // alignment or the appearance of the section label must not resize it.
+        const double compactSpread = 207; // 130 illustration + 77 for the title and spacing
+        double extraInset = wide ? Math.Clamp((height - compactSpread) / 2, 0, 14) : 0;
+        // Custom copy needs 43 more DIP once the section label fits at 245.
+        // Hold the art at the same size while reserving that space.
+        double caption = SimpleChatHome ? 77 + extraInset : Math.Clamp(height - 117, 85, 128);
+        double artBudget = Math.Clamp(height - caption, 0, SimpleChatHome ? 165 : 166);
+        bool art = ChapterImage.Source != null && width >= 268 && artBudget > 0;
         ChapterArtwork.Visibility = art ? Visibility.Visible : Visibility.Collapsed;
-        ChapterSpread.RowSpacing = art ? (height >= 252 ? 11 : 5) : 0;
-        // Anchor a complete spread to the grip on roomy homes. For a short
-        // window give all available height to the existing fit checks.
-        bool anchor = SimpleChatHome && height >= 265;
+        ChapterSpread.RowSpacing = art ? Math.Min(artBudget, Math.Clamp(5 + (height - 235) * .3, 5, 11)) : 0;
+        bool anchor = SimpleChatHome && (height >= 265 || (art && wide && height >= compactSpread));
+        double inset = anchor ? (wide ? 8 + extraInset : 22) : 0;
         ChapterSpread.VerticalAlignment = anchor ? VerticalAlignment.Bottom : VerticalAlignment.Center;
-        ChapterSpread.Margin = new Thickness(0, 0, 0, anchor ? 22 : 0);
-        var artBudget = SimpleChatHome ? Math.Clamp(height - 77, 40, 165) : Math.Min(166, Math.Max(0, height - (height >= 245 ? 128 : 85)));
+        ChapterSpread.Margin = new Thickness(0, 0, 0, inset);
         ChapterArtwork.Width = art ? Math.Min(width * .76, artBudget * 2) : 0;
         ChapterArtwork.Height = art ? ChapterArtwork.Width / 2 : 0;
         ChapterSpread.Padding = new Thickness(0);
@@ -162,8 +164,16 @@ public sealed partial class WorkspaceIntroduction : UserControl
         bool editByArt = art && width < 530;
         if (_homeEditButton is not null) Grid.SetRow(_homeEditButton, editByArt ? 0 : 1);
         Copy.MaxWidth = Math.Max(1, Math.Min(620, width - (_homeEditButton is null || editByArt ? 24 : 84)));
+        // A tight, centered TextBlock can round its measured width down at
+        // fractional font sizes and wrap the last characters during a drag.
+        // Center the text in the available column instead.
+        ChapterTitle.Width = Copy.MaxWidth;
         Copy.Spacing = height >= 245 ? 8 : 4;
-        ChapterTitle.FontSize = SimpleChatHome && wide ? 38 : wide ? 32 : roomy ? 28 : height > 64 && width >= 217 ? 26 : 20;
+        // Interpolate the heading too, so crossing the former 156 DIP step
+        // does not displace the picture and title as a unit.
+        ChapterTitle.FontSize = width >= 700 && roomy
+            ? 28 + (SimpleChatHome ? 10 : 4) * Math.Clamp((height - 124) / 32, 0, 1)
+            : roomy ? 28 : height > 64 && width >= 217 ? 26 : 20;
         ChapterTitle.Padding = PunctuationInset(ChapterTitle);
         ChapterSubtitle.Padding = PunctuationInset(ChapterSubtitle);
         ChapterTitle.Visibility = string.IsNullOrEmpty(Heading) ? Visibility.Collapsed : Visibility.Visible;

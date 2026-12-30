@@ -1,5 +1,8 @@
 namespace QwenLocalChat.Core;
 
+// A remote take has no local graph, profile or reproducible random seed.
+public sealed record VideoApiOrigin(VideoDraftText Editor, IReadOnlyDictionary<string,string> MediaHashes);
+
 public sealed record VideoQueuedJob(
     string SessionId,
     string Prompt,
@@ -9,6 +12,10 @@ public sealed record VideoQueuedJob(
 {
     // Kept with the queued/running job: the editor can switch or change while we wait.
     public VideoTakeOrigin? Origin { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApiReceipt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public VideoApiOrigin? ApiOrigin { get; init; }
     public VideoFilmPlan? Film { get; init; }
     public int FilmIndex { get; init; } = -1;
 }

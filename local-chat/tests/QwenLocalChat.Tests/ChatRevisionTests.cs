@@ -7,6 +7,39 @@ internal static class ChatRevisionTests
         if (!ok) throw new InvalidOperationException(why);
     }
 
+    public static void Selection()
+    {
+        static void Expect(string markdown, string selection, int expected)
+        {
+            var actual = MarkdownPresentation.EditableSelectionStart(markdown, selection);
+            Check(actual == expected, $"Selection '{selection}' in '{markdown}' targeted {actual}, expected {expected}.");
+        }
+
+        // The one exact match in the source belongs to a different visible sentence or link URL.
+        Expect("第一处 **北门**，午后。第二处 北门，傍晚。", "北门，", -1);
+        Expect("手写 星河\\! 故事。旁白 星河! 保留。", "星河!", -1);
+        Expect("题头 **North**-Gate。[地图](https://example.org/North-Gate)", "North-Gate", -1);
+        Expect("题头 North\\-Gate。[地图](https://example.org/North-Gate)", "North-Gate", -1);
+        Expect("> 停船。\n\n│ 停船。", "│ 停船。", -1);
+        Expect("---\n\n旁白 ──────────────── 结束。", "────────────────", -1);
+        Expect("- 停靠。\n\n• 停靠。保留", "• 停靠。", -1);
+        Expect("1) 起航。\n8) 靠岸。\n\n保留 2) 靠岸。", "2) 靠岸。", -1);
+        Expect("> 停船。\n\n│ 离岸。", "停船。", 2);
+        Expect("- **停靠**。\n\n• 已走。", "停靠", 4);
+        Expect("---\n\n旁白 结束。", "结束", 8);
+        Check(MarkdownPresentation.ToPlainText("> 停船。\n\n---\n\n- 上岸。") == "> 停船。\n\n────────\n\n• 上岸。",
+            "the editor's rendered marker check changed copied or exported text");
+        Expect("纸**船**在水面。", "纸船", -1);
+        Expect("会议。会议。", "会议", -1);
+        Expect("正文。", "正文。", -1);
+        Expect("只改这一句。", "这一句", 2);
+        Expect("**旁句** 只改这一句。", "只改这一句", 7);
+        Expect("前段 **加粗**。", "加粗", 5);
+        Expect("前段 `行内`。", "行内", 4);
+        Expect("前段 [原名](https://example.org/)。", "原名", 4);
+        Expect("前面 \\! 之后的港口。", "港口", 9);
+    }
+
     public static void RoundTrip()
     {
         const string old = "周报初稿，周五评审会 10:30。";
@@ -154,6 +187,153 @@ internal static class ChatRevisionTests
         session.Transcript[0] = new ConversationTurn("你", "仅可见提问\n\n附件：旧文件.txt");
         Check(ConversationEdit.GetInput(session,null,session.Transcript[0].Text,0) is { Missing:true },
             "show the replace/remove options when a pre-existing filename has lost its contents");
+        MissingLegacyAttachmentDraft();
+        RetryWithoutMovingHistory();
+        TemporarilyUnreadableHistory();
+    }
+
+    private static void TemporarilyUnreadableHistory()
+    {
+        var root = Directory.CreateTempSubdirectory("chat-history-read-");
+        try
+        {
+            var store = new ConversationSessionStore(Path.Combine(root.FullName, "sessions.json"));
+            var workspace = new ConversationSessionWorkspace();
+            var first = store.LoadInto(workspace);
+            Check(!first.Restored && first.Warning is null && first.CorruptBackupPath is null
+                && workspace.Sessions.Count == 1 && !File.Exists(store.Path), "missing history is an ordinary first run");
+            const string valid = """
+                {"version":1,"activeId":"A","sessions":[
+                  {"id":"A","title":"码头","draftInput":"聊天左岸"},
+                  {"id":"B","title":"码头","draftInput":"聊天右岸"}]}
+                """;
+            File.WriteAllText(store.Path, valid);
+            if (OperatingSystem.IsWindows())
+            {
+                var current = workspace.Active;
+                current.DraftInput = "等待重试的草稿";
+                using (File.Open(store.Path, FileMode.Open, FileAccess.Read, FileShare.Delete))
+                {
+                    var blocked = store.LoadInto(workspace);
+                    Check(!blocked.Restored && blocked.Warning is not null && blocked.CorruptBackupPath is null
+                        && workspace.Active == current && current.DraftInput == "等待重试的草稿",
+                        "a read lock must not archive valid history or replace a live draft");
+                    try
+                    {
+                        store.LoadInto(new ConversationSessionWorkspace(), backupOnError: false);
+                        throw new InvalidOperationException("retry did not report the continuing read lock");
+                    }
+                    catch (IOException) { }
+                }
+            }
+            foreach (var backupOnError in new[] { false, true })
+            {
+                var recovered = new ConversationSessionWorkspace();
+                var result = store.LoadInto(recovered, backupOnError);
+                Check(result.Restored && result.Warning is null && result.CorruptBackupPath is null
+                    && recovered.Active.Id == "A" && recovered.Active.DraftInput == "聊天左岸"
+                    && recovered.Find("B")?.DraftInput == "聊天右岸" && recovered.Sessions.Count == 2
+                    && File.ReadAllText(store.Path) == valid && root.GetFiles().Length == 1,
+                    "the two intact drafts must reopen in place after the lock is released");
+            }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static void RetryWithoutMovingHistory()
+    {
+        var root = Directory.CreateTempSubdirectory("chat-history-retry-");
+        try
+        {
+            var store = new ConversationSessionStore(Path.Combine(root.FullName, "sessions.json"));
+            const string incomplete = "{\"version\":1,\"sessions\":[";
+            File.WriteAllText(store.Path, incomplete);
+            var workspace = new ConversationSessionWorkspace();
+            var current = workspace.EnsureBootstrap();
+            current.DraftInput = "暂时打不开历史时写下的新稿";
+            try
+            {
+                store.LoadInto(workspace, backupOnError: false);
+                throw new InvalidOperationException("a failed history retry must reach the caller");
+            }
+            catch (System.Text.Json.JsonException) { }
+            Check(File.ReadAllText(store.Path) == incomplete && root.GetFiles().Length == 1
+                && workspace.Active == current && current.DraftInput == "暂时打不开历史时写下的新稿",
+                "a failed retry moved the original history or replaced the live draft");
+            var regular = store.LoadInto(new ConversationSessionWorkspace());
+            Check(!regular.Restored && regular.CorruptBackupPath is { } backup && File.ReadAllText(backup) == incomplete,
+                "the ordinary load no longer preserves corrupt history in a backup");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static void MissingLegacyAttachmentDraft()
+    {
+        const string prompt = "仅可见提问", answer = "同一句回答。";
+        const string visible = prompt + "\n\n附件：旧文件.txt";
+        const string edited = "手改提问，删除缺失附件，保留底部独立稿和原有答复。";
+        ConversationSession Example(string id, string? existingId = null) => new()
+        {
+            Id = id, Title = "同一标题", DraftInput = "独立底稿" + id, DraftAttachmentPaths = [id + ".txt"],
+            History = [new("user", prompt) { TurnId = existingId }, new("assistant", answer) { TurnId = existingId }],
+            Transcript = [new("你", visible) { TurnId = existingId }, new("AI", answer) { TurnId = existingId }]
+        };
+
+        var other = Example("other");
+        other.History[0] = new("user", "另一轮问题");
+        var wrongAnswer = Example("reply");
+        wrongAnswer.Transcript[1] = new("AI", "另一轮回答");
+        var reversed = Example("reversed");
+        reversed.Transcript.Reverse();
+        var extra = Example("extra");
+        extra.Transcript[0] = new("你", visible + "\n另一段正文");
+        var ambiguous = Example("ambiguous");
+        ambiguous.History.AddRange(Example("duplicate").History);
+        ambiguous.Transcript.AddRange(Example("duplicate").Transcript);
+        var mapped = Example("mapped");
+        mapped.History[0] = new("user", prompt) { Sources = new(prompt, [new("旧文件.txt", 99, 12, false)]) };
+        var multi = Example("multi");
+        multi.Transcript[0] = new("你", prompt + "\r\n\r\n附件：另一份.txt");
+        multi.History.AddRange([new("user", "正常提问"), new("assistant", answer)]);
+        multi.Transcript.AddRange([new("你", "正常提问"), new("AI", answer)]);
+        var workspace = new ConversationSessionWorkspace();
+        workspace.ReplaceAll([Example("A"), Example("B", "known-17"), other, wrongAnswer, reversed, extra, ambiguous, mapped, multi], "A");
+        var root = Directory.CreateTempSubdirectory("chat-legacy-draft-");
+        try
+        {
+            var store = new ConversationSessionStore(Path.Combine(root.FullName, "sessions.json"));
+            store.Save(workspace);
+            Check(store.LoadInto(workspace).Restored, "legacy attachment load failed");
+            foreach (var key in new[] { "other", "reply", "reversed", "extra", "ambiguous", "mapped" })
+            {
+                var rejected = workspace.Find(key)!;
+                Check(rejected.History.All(m => m.TurnId is null) && rejected.Transcript.All(t => t.TurnId is null),
+                    "linked an unverified legacy attachment turn: " + key);
+            }
+            var a = workspace.Active;
+            var turn = a.Transcript[0].TurnId;
+            Check(!string.IsNullOrEmpty(turn) && a.History.All(m => m.TurnId == turn) && a.Transcript[1].TurnId == turn,
+                "the editable legacy question has no stable draft owner");
+            var turns = workspace.Find("multi")!.Transcript;
+            Check(turns[0].TurnId is not null && turns[2].TurnId is not null && turns[0].TurnId != turns[2].TurnId,
+                "different prompts with the same short answer must retain separate turns");
+            var original = ConversationEdit.GetInput(a, turn, visible, 0);
+            Check(original is { Missing: true, Prompt: prompt }, "missing attachment was silently dropped");
+            a.QuestionDraft = ChatQuestionDraft.Capture(turn!, original!, new(edited, []));
+            store.Save(workspace);
+            Check(store.LoadInto(workspace).Restored, "legacy attachment edit did not reopen");
+            a = workspace.Active;
+            var restored = a.QuestionDraft?.Restore(ConversationEdit.GetInput(a, turn, visible, 0)!);
+            Check(a.QuestionDraft?.TurnId == turn && restored is { Prompt: edited, Files.Count: 0 }
+                && a.History[0].Content == prompt && a.Transcript[0].Text == visible && a.History[1].Content == answer
+                && a.DraftInput == "独立底稿A" && a.DraftAttachmentPaths.SequenceEqual(["A.txt"]),
+                "lost the edit or file removal, or changed the original question or separate footer");
+            var b = workspace.Find("B")!;
+            Check(b.Transcript[0].TurnId == "known-17" && b.QuestionDraft is null && b.DraftInput == "独立底稿B"
+                && b.DraftAttachmentPaths.SequenceEqual(["B.txt"]) && workspace.Find("mapped")!.History[0].Sources is not null,
+                "another session, stable ID or existing source map changed");
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     public static void Meeting()

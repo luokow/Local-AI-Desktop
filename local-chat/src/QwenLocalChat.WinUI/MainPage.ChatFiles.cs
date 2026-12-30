@@ -56,7 +56,8 @@ public sealed partial class MainPage
                 ? UiLanguage.Pick("内容会按单文件上限截断，以下是实际读入的内容。", "This file is trimmed to the per-file limit. The text below is what will be read.")
                 : UiLanguage.Pick("以下是本次会读入模型的内容。", "This is the text that will be read for this message.");
             body.Children.Add(ChatNote(state));
-            body.Children.Add(Identify(new TextBox { Text = attachment.TextContent, IsReadOnly = true, AcceptsReturn = true,
+            // A single-line TextBox drops everything after the first line when Text is assigned.
+            body.Children.Add(Identify(new TextBox { AcceptsReturn = true, IsReadOnly = true, Text = attachment.TextContent,
                 TextWrapping = TextWrapping.Wrap, MinHeight = 100, MaxHeight = 250 }, "ChatAttachmentPreviewText"));
         }
         else if (attachment?.HasImageForModel == true)
@@ -73,7 +74,7 @@ public sealed partial class MainPage
         else body.Children.Add(ChatNote(UiLanguage.Pick("这个附件当前无法读入。请重选或移除。", "This attachment cannot currently be read. Replace it or remove it.")));
         var preview = ChatDialog(UiLanguage.Pick("附件预览：", "Attachment preview: ") + name, body, "");
         preview.CloseButtonText = UiLanguage.Pick("关闭", "Close");
-        _ = preview.ShowAsync();
+        _ = DialogAppearance.AllowPreviewDismiss(preview).ShowAsync();
     }
 
     private int OccurrenceFromEnd(TranscriptEntry entry)

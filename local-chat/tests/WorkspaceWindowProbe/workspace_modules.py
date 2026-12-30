@@ -1,4 +1,4 @@
-"""Exercise the three real workspace entries on an inactive private desktop."""
+"""Exercise the sortable workspace rail and the active workspace after switching and returning."""
 import argparse
 import json
 import os
@@ -14,8 +14,8 @@ import run
 from footer_actions import wait_until
 from theme_caption import native_frame
 
-ITEMS = ["ChatModeItem", "VideoModeItem", "HanhuaModeItem"]
-LABELS = ["对话", "视频创作", "游戏汉化"]
+ITEMS = ["ChatModeItem", "VideoModeItem", "HanhuaModeItem", "ImageDockButton"]
+LABELS = ["对话", "视频", "汉化", "生图"]
 
 
 def visible_slots(frame, regions):
@@ -25,7 +25,10 @@ def visible_slots(frame, regions):
 
 def verify(client, root, out, report, phase):
     def modes():
-        return client.req("rail-guidance")["modes"]
+        # Bind labels to stable identities. layout() separately asserts visual order.
+        rows = client.req("rail-guidance")["modes"]
+        assert len(rows) == len(ITEMS), rows
+        return sorted(rows, key=lambda row: ITEMS.index(row["id"]))
 
     def choose(key, command):
         client.req("context-menu-open", key)
@@ -71,21 +74,35 @@ def verify(client, root, out, report, phase):
         wait_until(client, lambda: press(None, "read")["cue"])
 
     def tap(index, slip=False):
+        assert index < len(ITEMS)
         press(index, "begin")
         if slip:
             press(index, "slip")
         result = press(index, "release")
         assert result["selected"] == ITEMS[index] and not result["cue"], result
-        wait_until(client, lambda: ["MessageInput","StudioHomePrompt","HomeFolderPicker"][index] in client.req("rects")["bounds"])
+        wait_until(client, lambda: ["MessageInput","StudioHomePrompt","BeginHanhuaStudio","ImagePrompt"][index] in client.req("rects")["bounds"])
+
+    def open_image_and_return(selected, axis="x"):
+        client.click("ImageDockButton")
+        wait_until(client, lambda: "ImageBack" in client.req("rects")["bounds"])
+        state = press(None, "read")
+        assert state["selected"] == "ImageDockButton", state
+        layout([ITEMS.index(row["id"]) for row in state["bounds"]], 3, axis)
+        client.click("ImageBack")
+        wait_until(client, lambda: ["MessageInput", "StudioHomePrompt", "BeginHanhuaStudio"][selected]
+                   in client.req("rects")["bounds"])
+        layout([ITEMS.index(row["id"]) for row in state["bounds"]], selected, axis)
 
     client.resize(1210, 780, allow_offscreen=True)
     if phase == "initial":
         check_labels(LABELS)
         client.shot(out / "before.png")
         rename(ITEMS[1], "片场")
-        check_labels(["对话", "片场", "游戏汉化"])
+        rename(ITEMS[3], "画室")
+        check_labels(["对话", "片场", "汉化", "画室"])
         rename(ITEMS[0], "不应保存", False)
-        check_labels(["对话", "片场", "游戏汉化"])
+        rename(ITEMS[3], "不应保存", False)
+        check_labels(["对话", "片场", "汉化", "画室"])
         client.shot(out / "renamed.png")
         def drag(src, dest):
             assert not press(src, "begin")["cue"]
@@ -102,7 +119,8 @@ def verify(client, root, out, report, phase):
             box = bounds["bounds"][key]
             regions.append([round(scale * (box[v] + box[d] * fraction))
                             for v,d,fraction in [("x","w",.09), ("y","h",.17), ("x","w",.91), ("y","h",.83)]])
-        assert drag(1, 0) == [ITEMS[1], ITEMS[0], ITEMS[2]]
+        # Moving a workspace must not select it. A short tap must select it.
+        assert drag(3, 0) == [ITEMS[3], ITEMS[0], ITEMS[1], ITEMS[2]]
         start = time.monotonic()
         record = []
         for i in range(7):
@@ -111,100 +129,130 @@ def verify(client, root, out, report, phase):
             record.append((round((time.monotonic()-start)*1000), visible_slots(file, regions)))
         report.update(frames=record, regions=regions, after=press(0, "read"))
         assert all(min(r[1]) > 56 for r in record), record
-        layout([1,0,2],0)
+        layout([3,0,1,2],0)
         client.shot(out / "moved.png")
         tap(1, slip=True)
-        layout([1,0,2],1)
+        layout([3,0,1,2],1)
         tap(0)
         hold(2)
         assert not press(None,"move")["cue"]
         press(None,"release")
-        layout([1,0,2],0)
-        hold(1)
+        layout([3,0,1,2],0)
+        hold(3)
         press(2,"move")
         press(None,"cancel")
-        layout([1,0,2],0)
-        for k in (0,1,2):
+        layout([3,0,1,2],0)
+        for k in range(len(ITEMS)):
             owners = client.req("workspace-shortcut-owners")
             assert all(t["targetHit"] for t in owners["tips"])
+            assert owners["imageShortcuts"] == ["ImageDockButton"], owners
+            assert "Ctrl+4" in client.info("ImageDockButton")["tooltip"]
             assert {s["owner"]:s["key"] for s in owners["shortcuts"] if s["modifiers"] == "Control"} == {
                 key: f"Number{i+1}" for i,key in enumerate(ITEMS)}, owners
-            client.click(ITEMS[k])
-            layout([1,0,2],k)
-        hold(2)
-        press(2,"release")
-        wait_until(client, lambda: client.info(ITEMS[2]+"Earlier")["enabled"])
-        client.click(ITEMS[2]+"Earlier")
-        layout([1,2,0],2)
-        choose(ITEMS[2],"Later")
-        layout([1,0,2],2)
+            tap(k)
+            layout([3,0,1,2],k)
+            bounds = client.req("rects")["bounds"]
+            for key in [*ITEMS, "SearchDockButton", "TasksDockButton", "SettingsButton"]:
+                rect = bounds[key]
+                point = "{:.3f},{:.3f}".format(rect["x"]+rect["w"]/2, rect["y"]+rect["h"]/2)
+                assert client.req("hit-test-point", key, point)["ownsFirst"], (ITEMS[k], key)
+            report.setdefault("activeModules", []).append(ITEMS[k])
+        tap(2)
+        # Back returns to the previous workspace without changing its draft.
+        open_image_and_return(2)
+        choose(ITEMS[3], "Later")
+        layout([0,3,1,2],2)
+        choose(ITEMS[3], "Earlier")
+        layout([3,0,1,2],2)
         rename(ITEMS[0],"书桌")
         rename(ITEMS[2],"游戏工坊")
-        check_labels(["书桌","片场","游戏工坊"])
+        check_labels(["书桌","片场","游戏工坊", "画室"])
         client.resize(536,740,allow_offscreen=True)
-        layout([1,0,2],2)
+        layout([3,0,1,2],2)
         client.shot(out / "compact.png")
         report["compact"] = modes()
         for m in report["compact"]:
             assert m["accessibleName"] not in m["captions"] and m["accessibleName"] in m["tooltip"], m
     elif phase == "reopen":
-        check_labels(["书桌","片场","游戏工坊"])
-        layout([1,0,2],0)
+        check_labels(["书桌","片场","游戏工坊", "画室"])
+        layout([3,0,1,2],0)
         client.shot(out / "reopen.png")
         choose(ITEMS[0],"ResetName")
-        check_labels(["对话","片场","游戏工坊"])
-        layout([1,0,2],0)
+        check_labels(["对话","片场","游戏工坊", "画室"])
+        layout([3,0,1,2],0)
         choose(ITEMS[1],"ResetOrder")
-        layout([0,1,2],0)
-        check_labels(["对话","片场","游戏工坊"])
+        layout([0,1,2,3],0)
+        check_labels(["对话","片场","游戏工坊", "画室"])
         rename(ITEMS[2],"一段比较长的名称用于核对导航截断")
         client.shot(out / "long.png")
         assert modes()[2]["accessibleName"] == "一段比较长的名称用于核对导航截断"
         choose(ITEMS[2],"ResetName")
         choose(ITEMS[1],"ResetName")
+        choose(ITEMS[3],"ResetName")
+        check_labels(LABELS)
+    elif phase == "legacy-name":
+        check_labels(["视频", "视频工作区", "汉化", "生图"])
+        choose(ITEMS[0], "ResetName")
         check_labels(LABELS)
     elif phase == "side":
-        layout([0,2],0,"y")
-        hold(2)
+        layout([0,2,3],0,"y")
+        hold(3)
         assert press(0, "move")["cue"]
         client.shot(out / "side-cue.png")
         press(0, "release")
-        layout([2,0],0,"y")
+        layout([3,0,2],0,"y")
         client.shot(out / "side.png")
+        verify_image_inset(client, report)
+        open_image_and_return(0, "y")
         tap(2)
-        layout([2,0],2,"y")
+        layout([3,0,2],2,"y")
         choose(ITEMS[0], "Earlier")
-        layout([0,2],2,"y")
+        layout([0,3,2],2,"y")
         hold(2)
         press(0,"move")
         press(0,"release")
-        layout([2,0],2,"y")
+        layout([2,0,3],2,"y")
         rename(ITEMS[2],"译制")
         saved = run.get(root / "local-chat/data/reading-layout.json")["Workspaces"]
         assert saved["Navigation"]["Hanhua"] == "译制" and not saved["VideoVisible"]
         assert saved["RecentCount"] == 3 and saved["Pins"] == ["chat/untouched"]
     elif phase == "side-reopen":
-        layout([2,0],0,"y")
+        layout([2,0,3],0,"y")
         assert press(None,"read")["bounds"][0]["name"]=="译制"
         client.shot(out / "side-reopen.png")
+
+
+def verify_image_inset(client, report):
+    bounds = client.req("rects")["bounds"]
+    # Verify the actual text origin. Matching outer widths can hide different template insets.
+    left = {key: bounds[key]["x"] for key in ("HanhuaRailLabel", "ChatRailLabel", "ImageDockLabel")}
+    report["sidebarLabelX"] = left
+    assert max(left.values()) - min(left.values()) <= 1, left
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--suite-owns-desktop", action="store_true",
+                        help="Run as a child of the installed release suite, which already holds the desktop mutex.")
     args = parser.parse_args()
     exe, out = args.exe.resolve(strict=True), args.out.resolve()
-    assert exe.parent != Path(os.environ["LOCALAPPDATA"]) / "Programs/Local AI"
-    mutex = win32event.CreateMutex(None, False, r"Local\LocalAI-InstalledRelease-Probes")
-    if win32event.WaitForSingleObject(mutex, 0) not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
-        raise RuntimeError("Another window probe is active")
+    mutex = None
+    if not args.suite_owns_desktop:
+        assert exe.parent != Path(os.environ["LOCALAPPDATA"]) / "Programs/Local AI"
+        mutex = win32event.CreateMutex(None, False, r"Local\LocalAI-InstalledRelease-Probes")
+        if win32event.WaitForSingleObject(mutex, 0) not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
+            mutex.Close()
+            raise RuntimeError("Another window probe is active")
     out.mkdir(exist_ok=False)
     report = dict(executable=str(exe), sha=run.sha(exe), status="FAIL", labels=[], foreground=False, samples=0)
     try:
         with tempfile.TemporaryDirectory(prefix="module-nav-") as folder:
             root = Path(folder)
-            for phase in ["initial", "reopen", "side", "side-reopen"]:
+            for phase in ["initial", "reopen", "legacy-name", "side", "side-reopen"]:
+                if phase == "legacy-name":
+                    run.put(root / "local-chat/data/reading-layout.json", dict(Workspaces=dict(Navigation=dict(Chat="视频"))))
                 if phase == "side":
                     data = root / "local-chat/data"
                     run.put(data / "reading-layout.json", dict(NavigationDock="left", InterfaceMotion=False,
@@ -241,8 +289,9 @@ def main():
         report["error"] = traceback.format_exc()
         raise
     finally:
-        win32event.ReleaseMutex(mutex)
-        mutex.Close()
+        if mutex is not None:
+            win32event.ReleaseMutex(mutex)
+            mutex.Close()
         (out / "receipt.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(report["status"], out)
 

@@ -140,7 +140,9 @@ public sealed partial class MainPage
             input.TextChanged+=(_,_)=>{ UpdateOrigin(); Check(); };
             if (updates is not null && updates.Value(k).Length>0)
             {
-                var candidate=Identify(ChatNote(UiLanguage.Pick("后来说过　","Later message   ")+updates.Value(k)),"ProgressNew_"+k);
+                var merged=updates.Origins?.TryGetValue(k,out var basis)==true && basis.Excerpt!=updates.Value(k);
+                var label=merged ? UiLanguage.Pick("合并后请核对　","Check merged text   ") : UiLanguage.Pick("后来说过　","Later message   ");
+                var candidate=Identify(ChatNote(label+updates.Value(k)),"ProgressNew_"+k);
                 section.Children.Add(candidate);
                 var take=MaterialAction(UiLanguage.Pick("改用这条","Use this update"),"ProgressUse_"+k);
                 take.Click+=(_,_)=>

@@ -45,8 +45,7 @@ public sealed partial record ChatRevisionPlan(string Original, string Draft, str
     public string Context(ChatRelatedChange change)
     {
         var (offset, line) = Line(Draft, change.Start);
-        var left = Math.Max(0, change.Start - offset - 36);
-        return ConversationSession.ShortTitle(line[left..], 96);
+        return ChatTextChange.Preview(line, change.Start - offset);
     }
 
     private static (int Start, string Text) Line(string text, int position)

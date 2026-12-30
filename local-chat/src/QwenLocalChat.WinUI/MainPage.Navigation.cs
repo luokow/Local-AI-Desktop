@@ -9,10 +9,8 @@ namespace QwenLocalChat_WinUI;
 
 public sealed partial class MainPage
 {
-    private enum RailHistoryWorkspace { Chat, Video, Hanhua }
-
     private sealed record RailHistoryItem(
-        RailHistoryWorkspace Workspace,
+        WorkspaceKind Workspace,
         string SessionId,
         string Title,
         string Glyph,
@@ -58,33 +56,46 @@ public sealed partial class MainPage
         WorkspaceLayoutHost.Margin = new Thickness(inset, _reading.NavigationDock == "top" ? 7 : 36, inset + (docked ? 268 : 0),
             _reading.NavigationDock == "bottom" ? 6 : 16);
         var width = ActualWidth - railWidth - WorkspaceLayoutHost.Margin.Left - WorkspaceLayoutHost.Margin.Right;
+        ArrangeSessionHeader(Math.Min(width, WorkspaceSessionBar.MaxWidth));
+    }
+
+    private void ArrangeSessionHeader(double width)
+    {
+        if (width <= 0) return;
+        // The reading column, a pinned drawer or a side rail can each be the
+        // limiting width, even when the outer window is maximized.
         var extra = Math.Max(0, _reading.UiFontSize - 14);
-        var modelWidth = UiLanguage.IsEnglish ? 364 + 9 * extra : 320 + 5 * extra;
-        SeparateModelRow.IsActive = SelectedWorkspace != ChatModeItem && width < modelWidth + (Across ? 370 : 255);
-        var sessionWidth = SeparateModelRow.IsActive ? width : width - modelWidth;
+        var newWidth = Across && !double.IsNaN(NewSessionButton.Width) ? NewSessionButton.Width : 0;
+        var sessionWidth = width - newWidth - (Across ? WorkspaceLayoutMetrics.SessionCommandGap : 0);
+        VideoSessionPicker.MaxWidth = HanhuaSessionPicker.MaxWidth = Math.Clamp(sessionWidth - 154, 105, 380);
+        OpenClipsText.Visibility = sessionWidth >= 276 + 5 * extra ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceCrumb.Visibility = Visibility.Collapsed;
         SessionGlyph.Glyph = SelectedWorkspace == VideoModeItem ? "\uE714"
-            : SelectedWorkspace == HanhuaModeItem ? "\uE8C1" : "\uE8BD";
-        SessionGlyph.Visibility = sessionWidth >= 316 ? Visibility.Visible : Visibility.Collapsed;
+            : SelectedWorkspace == HanhuaModeItem ? "\uE8C1"
+            : SelectedWorkspace == ImageDockButton ? "\uEB9F" : "\uE8BD";
+        SessionGlyph.Visibility = sessionWidth >= 254 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string? CurrentWorkspaceKey => SelectedWorkspace == ChatModeItem ? "chat"
-        : SelectedWorkspace == VideoModeItem ? "video" : SelectedWorkspace == HanhuaModeItem ? "hanhua" : null;
+        : SelectedWorkspace == VideoModeItem ? "video"
+        : SelectedWorkspace == HanhuaModeItem ? "hanhua"
+        : SelectedWorkspace == ImageDockButton ? "image" : null;
 
     private void ApplyWorkspaceVisibility(string? preferred)
     {
         var workspaces = _reading.Workspaces;
         // Hiding Chat changes the studio navigation. Keep already-open chat
         // windows usable until their drafts have been saved and closed.
-        var target = IsStudio ? workspaces.Resolve(preferred) : "chat";
-        ChatModeItem.Visibility = !IsStudio || workspaces.ChatVisible ? Visibility.Visible : Visibility.Collapsed;
+        var target = workspaces.Resolve(preferred);
+        ChatModeItem.Visibility = workspaces.ChatVisible ? Visibility.Visible : Visibility.Collapsed;
         VideoModeItem.Visibility = workspaces.VideoVisible ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var entry in TranscriptItems) entry.SetVideoAvailable(workspaces.VideoVisible);
+        foreach (var entry in TranscriptItems) entry.SetDraftAvailability(workspaces.VideoVisible, workspaces.ImageVisible);
         HanhuaModeItem.Visibility = workspaces.HanhuaVisible ? Visibility.Visible : Visibility.Collapsed;
+        ImageDockButton.Visibility = workspaces.ImageVisible ? Visibility.Visible : Visibility.Collapsed;
         ModeSelector.SelectedItem = target switch { "chat" => ChatModeItem, "video" => VideoModeItem,
-            "hanhua" => HanhuaModeItem, _ => null };
+            "hanhua" => HanhuaModeItem, "image" => ImageDockButton, _ => null };
         var show = target is null ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceLayoutHost.Visibility = NewSessionButton.Visibility = ModeSelector.Visibility = show;
+        WorkspaceLayoutHost.Visibility = NewSessionButton.Visibility = show;
         RailGroupLabel.Visibility = !CompactRail && target is not null ? Visibility.Visible : Visibility.Collapsed;
         RefreshRailHistory();
     }
@@ -105,11 +116,19 @@ public sealed partial class MainPage
     {
         var workspace = CurrentWorkspaceKey;
         var preferences = _reading.Workspaces;
-        var eligible = SelectedWorkspace == VideoModeItem
+        var eligible = SelectedWorkspace == ImageDockButton && LoadImages(out _)
+            ? WorkspaceHistoryPolicy.MostRecent(_images!.Sessions,
+                HasImageWork, session => session.UpdatedAt, maximum: int.MaxValue)
+                .Select(session => new RailHistoryItem(
+                    WorkspaceKind.Image, session.Id, DisplayImageTitle(session), "\uEB9F",
+                    session.Id == _images.Active.Id, session.UpdatedAt,
+                    ImageHistorySummary(session)))
+                .ToArray()
+            : SelectedWorkspace == VideoModeItem
             ? WorkspaceHistoryPolicy.MostRecent(VideoPanel.Sessions,
                 WorkspaceHistoryPolicy.HasVideoWork, session => session.UpdatedAt, maximum: int.MaxValue)
                 .Select(session => new RailHistoryItem(
-                    RailHistoryWorkspace.Video, session.Id, DisplayVideoTitle(session), "\uE714",
+                    WorkspaceKind.Video, session.Id, DisplayVideoTitle(session), "\uE714",
                     session.Id == VideoPanel.ActiveSession.Id, session.UpdatedAt,
                     session.LastPrompt ?? session.DraftPrompt))
                 .ToArray()
@@ -117,21 +136,24 @@ public sealed partial class MainPage
                 ? WorkspaceHistoryPolicy.MostRecent(HanhuaPanel.Sessions,
                     WorkspaceHistoryPolicy.HasHanhuaWork, session => session.UpdatedAt, maximum: int.MaxValue)
                     .Select(session => new RailHistoryItem(
-                        RailHistoryWorkspace.Hanhua, session.Id, DisplayHanhuaTitle(session), "\uE8C1",
+                        WorkspaceKind.Hanhua, session.Id, DisplayHanhuaTitle(session), "\uE8C1",
                             session.Id == HanhuaPanel.ActiveSession.Id, session.UpdatedAt,
                             session.SourcePath))
                     .ToArray()
                 : WorkspaceHistoryPolicy.MostRecent(_sessions.Sessions,
                     WorkspaceHistoryPolicy.HasConversationContent, session => session.UpdatedAt, maximum: int.MaxValue)
                     .Select(session => new RailHistoryItem(
-                        RailHistoryWorkspace.Chat, session.Id, DisplayConversationTitle(session), "\uE8BD",
+                        WorkspaceKind.Chat, session.Id, DisplayConversationTitle(session), "\uE8BD",
                         session.Id == _sessions.Active.Id, session.UpdatedAt,
-                        session.Transcript.LastOrDefault()?.Text ?? session.DraftInput))
+                        ChatSearchSummary(session)))
                     .ToArray();
 
+        UpdateRunningShortcut();
         eligible = AddHistoryDistinguishers(eligible);
 
-        RailHistoryTitle.Text = SelectedWorkspace == VideoModeItem
+        RailHistoryTitle.Text = SelectedWorkspace == ImageDockButton
+            ? UiLanguage.Pick("最近生图", "Recent images")
+            : SelectedWorkspace == VideoModeItem
             ? UiLanguage.Pick("最近视频", "Recent videos")
             : SelectedWorkspace == HanhuaModeItem
                 ? UiLanguage.Pick("最近汉化", "Recent translations")
@@ -198,18 +220,20 @@ public sealed partial class MainPage
             ApplyRailSelection(button, item.IsActive);
             var kind = item.Workspace switch
             {
-                RailHistoryWorkspace.Video => UiLanguage.Pick("视频", "video"),
-                RailHistoryWorkspace.Hanhua => UiLanguage.Pick("汉化任务", "translation task"),
+                WorkspaceKind.Image => UiLanguage.Pick("生图", "image"),
+                WorkspaceKind.Video => UiLanguage.Pick("视频", "video"),
+                WorkspaceKind.Hanhua => UiLanguage.Pick("汉化任务", "translation task"),
                 _ => UiLanguage.Pick("对话", "conversation")
             };
             AutomationProperties.SetName(button, UiLanguage.IsEnglish
                 ? $"Open {kind} {item.Title}{(item.Detail is null ? "" : $"  {item.Detail}")}"
                 : $"打开{kind} {item.Title}{(item.Detail is null ? "" : $"  {item.Detail}")}");
             AutomationProperties.SetAutomationId(button, $"RailHistory_{item.Workspace}_{item.SessionId}");
-            title.IsTextTrimmedChanged += (_, _) =>
-                ToolTipService.SetToolTip(button, item.Detail is null
-                    ? title.IsTextTrimmed ? title.Text : null
-                    : $"{title.Text}  {item.Detail}");
+            if (item.Detail is not null)
+                ToolTipService.SetToolTip(button, HistoryToolTip(item, $"{title.Text}  {item.Detail}"));
+            else
+                title.IsTextTrimmedChanged += (_, _) =>
+                    ToolTipService.SetToolTip(button, title.IsTextTrimmed ? title.Text : null);
             button.ContextFlyout = CreateHistoryContextMenu(item);
             ItemReorder.Attach(button, $"{workspace}/{(pinned ? "pinned" : "recent")}", item.SessionId, horizontal: false,
                 (sourceId, targetId) => MoveHistoryItem(item.Workspace, pinned, sourceId, targetId));
@@ -226,13 +250,13 @@ public sealed partial class MainPage
 
     private void ToggleHistoryPin(RailHistoryItem item)
     {
-        var workspace = item.Workspace.ToString().ToLowerInvariant();
+        var workspace = WorkspaceIdentity.Key(item.Workspace);
         ReadingLayoutChanged(_reading with { Workspaces = _reading.Workspaces.TogglePin(workspace, item.SessionId) });
     }
 
     private MenuFlyout CreateHistoryContextMenu(RailHistoryItem item)
     {
-        var workspace = item.Workspace.ToString().ToLowerInvariant();
+        var workspace = WorkspaceIdentity.Key(item.Workspace);
         bool pinned = _reading.Workspaces.IsPinned(workspace, item.SessionId);
         var menu = new MenuFlyout();
         var toggle = new MenuFlyoutItem
@@ -242,6 +266,9 @@ public sealed partial class MainPage
         AutomationProperties.SetAutomationId(toggle, $"HistoryPin_{item.Workspace}_{item.SessionId}");
         toggle.Click += (_, _) => ToggleHistoryPin(item);
         menu.Items.Add(toggle);
+        if (item.Workspace != WorkspaceKind.Image && CanContinue(item))
+            menu.Items.Add(ContinuationCommand(item, ContinuationLabel(item.Workspace),
+                $"HistoryBranch_{item.Workspace}_{item.SessionId}"));
 
         var group = HistoryGroupItems(item.Workspace, pinned);
         int index = Array.FindIndex(group, candidate => candidate.SessionId == item.SessionId);
@@ -264,18 +291,18 @@ public sealed partial class MainPage
         return menu;
     }
 
-    private RailHistoryItem[] HistoryGroupItems(RailHistoryWorkspace workspace, bool pinned)
+    private RailHistoryItem[] HistoryGroupItems(WorkspaceKind workspace, bool pinned)
     {
-        var key = workspace.ToString().ToLowerInvariant();
+        var key = WorkspaceIdentity.Key(workspace);
         return _recentItems.Where(item => item.Workspace == workspace
             && _reading.Workspaces.IsPinned(key, item.SessionId) == pinned).ToArray();
     }
 
-    private void MoveHistoryItem(RailHistoryWorkspace workspace, bool pinned, string sourceId, string targetId)
+    private void MoveHistoryItem(WorkspaceKind workspace, bool pinned, string sourceId, string targetId)
     {
         var group = HistoryGroupItems(workspace, pinned);
         if (!group.Any(item => item.SessionId == sourceId) || !group.Any(item => item.SessionId == targetId)) return;
-        var key = workspace.ToString().ToLowerInvariant();
+        var key = WorkspaceIdentity.Key(workspace);
         var preferences = _reading.Workspaces.MoveHistoryItem(key, pinned, sourceId, targetId,
             group.Select(item => item.SessionId));
         if (preferences.Equals(_reading.Workspaces)) return;
@@ -289,8 +316,10 @@ public sealed partial class MainPage
     }
 
     private void CompactHistory_Click(object sender, RoutedEventArgs e)
+        => QueueWorkspaceMenu(CompactHistoryButton, PopulateCompactHistory, history: true);
+
+    private void PopulateCompactHistory(MenuFlyout menu)
     {
-        var menu = new MenuFlyout();
         var itemWidth = Math.Clamp(ActualWidth - 48, 180, 360);
         if (Across)
         {
@@ -310,7 +339,7 @@ public sealed partial class MainPage
             bool pinned = _reading.Workspaces.IsPinned(CurrentWorkspaceKey!, item.SessionId);
             var display = item.Detail is null ? item.Title : $"{item.Title}  {item.Detail}";
             var action = new MenuFlyoutItem { Text = display, MaxWidth = itemWidth, Icon = new FontIcon { Glyph = pinned ? "\uE718" : item.Glyph } };
-            ToolTipService.SetToolTip(action, display);
+            ToolTipService.SetToolTip(action, HistoryToolTip(item, display));
             AutomationProperties.SetAutomationId(action, $"CompactHistory_{item.Workspace}_{item.SessionId}");
             action.ContextFlyout = CreateHistoryContextMenu(item);
             action.Click += (_, _) => OpenHistoryItem(item);
@@ -324,7 +353,6 @@ public sealed partial class MainPage
             toggle.Click += PinCurrent_Click;
             menu.Items.Add(toggle);
         }
-        menu.ShowAt(CompactHistoryButton);
     }
 
     private void RailHistoryEntry_Click(object sender, RoutedEventArgs e)
@@ -334,23 +362,20 @@ public sealed partial class MainPage
 
     private void OpenHistoryItem(RailHistoryItem item)
     {
-        if (!IsStudio && item.Workspace is RailHistoryWorkspace.Video or RailHistoryWorkspace.Hanhua)
-        {
-            BringStudioForward();
-            if (!_studio.SettingsPanel.IsHitTestVisible && !_studio.ExpandedEditorOverlay.IsHitTestVisible)
-                _studio.OpenHistoryItem(item);
-            return;
-        }
-        if (!_reading.Workspaces.IsVisible(item.Workspace.ToString().ToLowerInvariant())) return;
+        if (!_reading.Workspaces.IsVisible(WorkspaceIdentity.Key(item.Workspace))) return;
         switch (item.Workspace)
         {
-            case RailHistoryWorkspace.Video:
+            case WorkspaceKind.Image:
+                ModeSelector.SelectedItem = ImageDockButton;
+                OpenImages(item.SessionId);
+                break;
+            case WorkspaceKind.Video:
                 ModeSelector.SelectedItem = VideoModeItem;
                 _writingOnHome = null;
                 if (VideoPanel.TryActivateSession(item.SessionId))
                     RefreshVideoSessionPicker();
                 break;
-            case RailHistoryWorkspace.Hanhua:
+            case WorkspaceKind.Hanhua:
                 ModeSelector.SelectedItem = HanhuaModeItem;
                 if (HanhuaPanel.TryActivateSession(item.SessionId))
                     RefreshHanhuaSessionPicker();
@@ -366,17 +391,33 @@ public sealed partial class MainPage
         }
     }
 
+    private static string ImageHistorySummary(ImageSession session)
+    {
+        // Long prompts may only differ beyond the shortened title. Keep that
+        // context, but don't repeat a complete image title before its draft.
+        if (session.State == ImageState.Completed && session.Prompt.Trim() == session.Title)
+            return session.Draft.Trim() == session.Title ? "" : session.Draft;
+        return session.Draft == session.Prompt ? session.Prompt : session.Prompt + "  " + session.Draft;
+    }
+
+    private static string HistoryToolTip(RailHistoryItem item, string label)
+        => item.Workspace == WorkspaceKind.Hanhua && !string.IsNullOrWhiteSpace(item.Summary)
+            && !label.Contains(item.Summary, StringComparison.Ordinal) ? label + "\n" + item.Summary : label;
+
     private static RailHistoryItem[] AddHistoryDistinguishers(RailHistoryItem[] items)
     {
         var details = DuplicateChoiceDetails(items, item => item.SessionId, item => item.Title,
-            item => item.UpdatedAt, item => item.Summary);
+            item => item.UpdatedAt, item => item.Summary, pathSummary: item => item.Workspace == WorkspaceKind.Hanhua);
         return details.Count == 0 ? items : items.Select(item => details.TryGetValue(item.SessionId, out var detail)
             ? item with { Detail = detail } : item).ToArray();
     }
 
     private void UpdateRailWorkspaceAction()
     {
-        var (label, name, tooltip) = SelectedWorkspace == VideoModeItem
+        var (label, name, tooltip) = SelectedWorkspace == ImageDockButton
+            ? (UiLanguage.Pick("新建生图", "New image"), UiLanguage.Pick("新建生图", "New image"),
+                UiLanguage.Pick("新建生图记录。正在生成的图片会留在原记录。", "Create an image record. A generating image remains in its current record."))
+            : SelectedWorkspace == VideoModeItem
             ? (UiLanguage.Pick("新建视频", "New video"), UiLanguage.Pick("新建视频窗口", "New video window"),
                 UiLanguage.Pick("新建视频窗口。正在生成的任务会留在原窗口。", "Create a new video window. Generating jobs remain in their current window."))
             : SelectedWorkspace == HanhuaModeItem
@@ -390,6 +431,11 @@ public sealed partial class MainPage
 
     private void NewWorkspaceSession()
     {
+        if (SelectedWorkspace == ImageDockButton)
+        {
+            NewImageSession();
+            return;
+        }
         if (SelectedWorkspace == VideoModeItem)
         {
             NewVideoSession();
@@ -403,11 +449,38 @@ public sealed partial class MainPage
         NewChatSession();
     }
 
-    private void StarterPrompt_Click(object sender, RoutedEventArgs e)
+    private async void StarterPrompt_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: StarterModule item } || InputBox.Text.Length > 0) return;
-        InputBox.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine) + Environment.NewLine;
-        InputBox.Focus(FocusState.Keyboard);
-        InputBox.SelectionStart = InputBox.Text.Length;
+        if (sender is not FrameworkElement { Tag: StarterModule item }) return;
+        switch (item.Action)
+        {
+            case "video-prompt" when SelectedWorkspace == VideoModeItem:
+                if (!VideoPanel.TrySelectTextMode()) return;
+                if (string.IsNullOrWhiteSpace(StudioPrompt.Text) && !string.IsNullOrWhiteSpace(item.Prompt))
+                    StudioPrompt.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine);
+                EnterVideo_Click(sender, e);
+                break;
+            case "video-image" or "video-frames" when SelectedWorkspace == VideoModeItem:
+                var chosen = item.Action == "video-image" ? await PickStudioSourceAsync(true) : await PickStudioFramesAsync();
+                if (chosen && string.IsNullOrWhiteSpace(VideoPanel.HomePrompt) && !string.IsNullOrWhiteSpace(item.Prompt))
+                    VideoPanel.BeginStudioDraft(item.Prompt.ReplaceLineEndings(Environment.NewLine));
+                break;
+            case "hanhua-game" or "hanhua-image" when SelectedWorkspace == HanhuaModeItem:
+                await PickStudioSourceAsync(false, kind: item.Action == "hanhua-game" ? HanhuaKind.Game : HanhuaKind.Image);
+                break;
+            case "hanhua-single-image" when SelectedWorkspace == HanhuaModeItem:
+                await PickStudioSourceAsync(false, single: true);
+                break;
+            case "prompt" when ShowingImages && ImagePrompt.Text.Length == 0 && !ImagePrompt.IsReadOnly:
+                ImagePrompt.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine);
+                ImagePrompt.Focus(FocusState.Keyboard);
+                ImagePrompt.SelectionStart = ImagePrompt.Text.Length;
+                break;
+            case "prompt" when SelectedWorkspace == ChatModeItem && InputBox.Text.Length == 0:
+                InputBox.Text = item.Prompt.ReplaceLineEndings(Environment.NewLine) + Environment.NewLine;
+                InputBox.Focus(FocusState.Keyboard);
+                InputBox.SelectionStart = InputBox.Text.Length;
+                break;
+        }
     }
 }

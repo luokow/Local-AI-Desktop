@@ -7,7 +7,11 @@ namespace QwenLocalChat.Core;
 
 public sealed record VideoInput(string Path, [property: JsonIgnore] string? Sha256, double? Seconds = null);
 public sealed record VideoMetadata(int Width, int Height, double DurationSeconds, bool HasAudio, double Fps,
-    int Frames = 0, int[]? Boundaries = null, string? Interpolation = null, string? Upscaler = null, string? Device = null);
+    int Frames = 0, int[]? Boundaries = null, string? Interpolation = null, string? Upscaler = null, string? Device = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? FpsDenominator { get; init; }
+}
 public sealed record VideoFlag(string Code, double Seconds, double Value = 0);
 public sealed record VideoFaceSample(double Seconds, string Jpeg);
 public sealed record VideoReview(int Width, int Height, double DurationSeconds, bool HasAudio, double Fps, int Frames,
@@ -51,6 +55,11 @@ public sealed class VideoStudio(string root)
     public Task<VideoMetadata[]> ProbeAsync(VideoInput[] sources, CancellationToken token)
         => InvokeAsync<VideoMetadata[]>(new { operation = "info", sources }, sources, token);
 
+    internal Task<VideoMetadata[]> RenderBoardsAsync(VideoInput[] sources, string[] destinations,
+        int fps, CancellationToken token, VideoInput? framing = null)
+        => InvokeAsync<VideoMetadata[]>(new { operation = "boards", sources, destinations, fps, framing },
+            framing is null ? sources : sources.Append(framing), token);
+
     public Task<VideoContinuation> ReferenceAsync(VideoInput source, string destination, VideoReviewRequest check, CancellationToken token)
         => InvokeAsync<VideoContinuation>(new { operation = "reference", source, destination,
             subject = check.Subject, expected = Math.Max(1,check.Faces), detectorRoot = DetectorRoot }, [source], token);
@@ -65,7 +74,8 @@ public sealed class VideoStudio(string root)
             stillCamera = check.StillCamera, direction = check.Direction }, [new(version.OutputPath, version.OutputSha256)], token);
 
     public Task<VideoMetadata> RenderAsync(VideoInput[] sources, VideoFilmPlan film, string destination,
-        VideoCue[] subtitles, VideoCue[] voices, bool allowGpu, CancellationToken token)
+        VideoCue[] subtitles, VideoCue[] voices, bool allowGpu, CancellationToken token,
+        VideoInput? captionMaster = null, VideoCue[]? priorCaptions = null, VideoFilmPlan? priorMovie = null)
     {
         if (File.Exists(destination)) throw new IOException("Output already exists.");
         if (sources.Length == 0 || sources.Length != film.Scenes.Length || film.Next >= 0 ||
@@ -73,11 +83,24 @@ public sealed class VideoStudio(string root)
                 || !string.Equals(s.Sha256, film.Scenes[i].Sha256, StringComparison.OrdinalIgnoreCase)).Any())
             throw new InvalidDataException("bad-timeline");
         var finish = film.Finish;
+        // A later temporal filter sees one movie. Only use cuts actually recorded
+        // for this input, never the editor's estimates for an old project.
+        var clock = sources.Length == 1 && (finish.FrameRate != null || finish.Denoise)
+            ? priorMovie?.ShotClock() : null;
+        var sourceTiming = clock?.HasRecordedCuts(film.Duration) == true
+            ? new { clock.Fps, Boundaries=clock.RecordedEnds } : null;
         var inputs = new List<VideoInput>(sources);
+        if (captionMaster != null)
+        {
+            if (captionMaster.Sha256 is not { Length:64 } || priorCaptions == null || voices.Length != 0 ||
+                (finish with { Captions=null,AutoCaptions=false }).HasEffects) throw new InvalidDataException("bad-timeline");
+            inputs.Add(captionMaster);
+        }
         if (finish.MusicPath is { } music) inputs.Add(new(music, finish.MusicSha256));
         inputs.AddRange(voices.Select(c => new VideoInput(c.Path ?? throw new InvalidDataException("missing-script"), null)));
         return InvokeAsync<VideoMetadata>(new { operation = "export", destination, sources, finish, fps = film.Fps,
-            subtitles, voices, allowGpu, weights = finish.Upscale ? WeightsPath : null }, inputs, token);
+            subtitles, voices, allowGpu, captionMaster, priorCaptions, sourceTiming,
+            weights = finish.Upscale ? WeightsPath : null }, inputs, token);
     }
 
     private async Task<T> InvokeAsync<T>(object request, IEnumerable<VideoInput> inputs, CancellationToken token)

@@ -91,7 +91,7 @@ public sealed record ChatProgress(
                 if (ch is not ('。' or ';' or '；')) continue;
                 var tail=text.AsSpan(i+1).TrimStart();
                 if (tail.StartsWith("保留") || tail.StartsWith("原话") || tail.StartsWith("原句")
-                    || tail.StartsWith("请保留") || tail.StartsWith("须保留")) continue;
+                    || tail.StartsWith("请保留") || tail.StartsWith("须保留") || ConfirmedRevision.StartsWithRetention(tail)) continue;
             }
             if (i>begin) yield return text[begin..i].Trim();
             begin=i+1;
@@ -101,23 +101,42 @@ public sealed record ChatProgress(
     }
 
     public static ChatProgress Suggest(ConversationSession session,int start=0)
+        => Suggest(session,start,"");
+
+    private static IEnumerable<(int Row,string Text)> UserPrompts(ConversationSession session,int start)
     {
-        var origins=new Dictionary<string,ChatReference>();
-        var result=new ChatProgress(Origins:origins);
         Dictionary<string,string>? prompts=null;
         for (var i=Math.Max(start,0); i<session.Transcript.Count; i++)
         {
             var message=session.Transcript[i];
             if (!TranscriptPresentationPolicy.CanEdit(message.Label)) continue;
             var text=message.Text;
-            if (!Status.IsMatch(text.TrimStart().Split(['\r','\n'],2)[0])
-                && text.IndexOfAny(['。','；',';','\n','\r'])<0) continue;
             if (message.TurnId is { Length:>0 } id)
             {
                 prompts??=session.History.Where(m=>m.Role=="user" && m.TurnId!=null && m.Sources!=null)
                     .GroupBy(m=>m.TurnId!).ToDictionary(g=>g.Key,g=>g.First().Sources!.Prompt ?? "");
                 if (prompts.TryGetValue(id,out var plain)) text=plain;
             }
+            yield return (i,text);
+        }
+    }
+
+    private static ChatProgress Suggest(ConversationSession session,int start,string confirmed)
+    {
+        var origins=new Dictionary<string,ChatReference>();
+        var result=new ChatProgress(Origins:origins);
+        foreach (var (i,text) in UserPrompts(session,start))
+        {
+            var message=session.Transcript[i];
+            // An explicitly confirmed partial edit must not resurrect a previous value
+            // when an earlier unlabelled turn changed a different field.
+            if (confirmed.Length>0 && ConfirmedRevision.TryApply(confirmed,text) is { } revised)
+            {
+                confirmed=revised;
+                if (result.Confirmed.Length>0) result=result with { Confirmed=confirmed };
+            }
+            if (!Status.IsMatch(text.TrimStart().Split(['\r','\n'],2)[0])
+                && text.IndexOfAny(['。','；',';','\n','\r'])<0) continue;
             foreach (var clause in Statements(text))
             {
                 if (clause.Length>1500 || clause.Contains('？') || clause.Contains('?')) continue;
@@ -126,18 +145,33 @@ public sealed record ChatProgress(
                 var value=match.Groups["value"].Value.Trim();
                 if (value.Length==0 || !message.Text.Contains(value,StringComparison.Ordinal) || value is "吗" or "了吗" or "了" or ":" or "：") continue;
                 var key=Key(match.Groups["label"].Value);
-                result=result.With(key,value);
+                if (key=="confirmed") confirmed=ConfirmedRevision.Proposal(confirmed,value);
+                result=result.With(key,key=="confirmed" ? confirmed : value);
                 origins[key]=ChatReference.From(session,i,value,"raw");
             }
         }
         return result;
     }
 
-    // An explicit next step can be resumed even after the original line falls
-    // out of context. Do not turn an inferred checkpoint into a standing rule.
+    // For an existing checkpoint produce a request-only view. Never commit
+    // inferred changes or use quoted source/assistant text as a user decision.
     public static ChatProgress? ResumeContext(ConversationSession session, string message)
     {
-        if (session.TaskProgress is not null || session.ProgressDismissed || !Resuming(message)) return null;
+        if (session.TaskProgress is { } saved)
+        {
+            if (!saved.InUse || saved.Confirmed.Length==0) return saved;
+            var confirmed=saved.Confirmed;
+            var from=saved.FirstUnseen(session);
+            if (saved.SeenUser is not null && from==0) return saved;
+            foreach (var (_,text) in UserPrompts(session,from))
+            {
+                if (text.Contains('改') || text.Contains('换') || text.Contains('用'))
+                    confirmed=ConfirmedRevision.TryApply(confirmed,text) ?? confirmed;
+            }
+            confirmed=ConfirmedRevision.TryApply(confirmed,message) ?? confirmed;
+            return confirmed==saved.Confirmed ? saved : saved with {Confirmed=confirmed};
+        }
+        if (session.ProgressDismissed || !Resuming(message)) return null;
         var draft=Suggest(session);
         if (draft.IsEmpty || draft.Filled<2 && draft.Next.Length==0) return null;
         if (draft.Next.Length==0 && !IsStatusQuestion(message)) return null;
@@ -215,11 +249,13 @@ public sealed record ChatProgress(
         return this with {Origins=kept, SeenUser=last?.TurnId, SeenRows=session.Transcript.Count};
     }
 
+    private int FirstUnseen(ConversationSession session)
+        => SeenUser is null ? Math.Clamp(SeenRows,0,session.Transcript.Count)
+            : session.Transcript.FindLastIndex(t=>t.TurnId==SeenUser && TranscriptPresentationPolicy.CanEdit(t.Label))+1;
+
     public ChatProgress Updates(ConversationSession session)
     {
-        var start=SeenUser is null ? Math.Min(session.Transcript.Count,SeenRows)
-            : session.Transcript.FindLastIndex(t=>t.TurnId==SeenUser && TranscriptPresentationPolicy.CanEdit(t.Label))+1;
-        var found=Suggest(session,start);
+        var found=Suggest(session,FirstUnseen(session),Value("confirmed"));
         foreach (var key in Keys)
             if (found.Value(key)==Value(key)) found=found.With(key,"");
         return found;

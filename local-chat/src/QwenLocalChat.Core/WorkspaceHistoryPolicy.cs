@@ -6,6 +6,48 @@ namespace QwenLocalChat.Core;
 /// </summary>
 public static class WorkspaceHistoryPolicy
 {
+    // Narrow history rows clip the right edge. Lead with the first distinct
+    // parent instead of repeating the root of every translation project.
+    public static IReadOnlyDictionary<string, string> TranslationPathHints(IEnumerable<string?> sources)
+    {
+        var hints = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pending = sources.OfType<string>().Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.Ordinal)
+            .Select(path => (Path: path, Parts: path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)))
+            .ToList();
+        for (int depth = 2; pending.Count > 0; depth++)
+        {
+            var next = new List<(string Path, string[] Parts)>();
+            foreach (var group in pending.GroupBy(item => string.Join("\\", item.Parts.TakeLast(depth)),
+                StringComparer.OrdinalIgnoreCase))
+            {
+                var unique = group.Count() == 1;
+                foreach (var item in group)
+                {
+                    if (item.Parts.Length <= depth || item.Path.Length <= 28)
+                        hints[item.Path] = item.Path;
+                    else if (unique)
+                        hints[item.Path] = @"…\" + group.Key;
+                    else
+                        next.Add(item);
+                }
+            }
+            pending = next;
+        }
+        return hints;
+    }
+
+    // A parked blank with an older canvas or seed cannot be reached via NewDraft.
+    public static bool HasImageWork(ImageSession session, ImageGenerationSettings preferences)
+        => HasImageWork(session) || (session.State == ImageState.Draft && session.DraftSettings != preferences);
+
+    public static bool HasImageWork(ImageSession session)
+        => session.State == ImageState.Completed
+            || !string.IsNullOrWhiteSpace(session.Prompt) || !string.IsNullOrWhiteSpace(session.Draft)
+            || session.DraftCount > 1 || session.LocalSettings || session.ChatSource != null || session.FromWorkspace
+            || session.DraftPlan.HasContent || session.ParentId != null
+            || session.PreviousMaterials is { Materials.Length: > 0 } or { Following.Length: > 0 };
+
     public static bool HasConversationContent(ConversationSession session)
         => session.Manuscript is { HasWork:true } || session.TaskProgress is { IsEmpty:false }
         || session.DraftReference is not null || !string.IsNullOrWhiteSpace(session.DraftInput)
@@ -58,8 +100,12 @@ public static class WorkspaceHistoryPolicy
             ? VideoSession.SuggestTitle(VideoRecoveryContent(session))
             : session.Title;
 
+    public static bool HasHanhuaGlossary(HanhuaSession session)
+        => !string.IsNullOrWhiteSpace(session.Glossary);
+
     public static bool HasHanhuaWork(HanhuaSession session)
-        => !string.IsNullOrWhiteSpace(session.SourcePath) || !string.IsNullOrWhiteSpace(session.JobId);
+        => !string.IsNullOrWhiteSpace(session.SourcePath) || !string.IsNullOrWhiteSpace(session.JobId)
+            || HasHanhuaGlossary(session);
 
     // OrderByDescending is stable. Older Hanhua records without a persisted UpdatedAt
     // therefore keep their saved order while later work rises to the top.

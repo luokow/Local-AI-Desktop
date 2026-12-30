@@ -1,27 +1,22 @@
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using QwenLocalChat.Core;
-using Windows.System;
 
 namespace QwenLocalChat_WinUI;
 
 public sealed partial class MainPage
 {
-    // All windows use the application's UI dispatcher. Each chat view has its own
-    // composer, selection and scroll position. Services, job limits and stores are shared.
-    private readonly MainPage _studio;
-    private readonly WorkspaceRuntime _shared;
+    private readonly WorkspaceRuntime _shared = new();
     private sealed class WorkspaceRuntime
     {
         internal readonly MemoryWriteQueue MemoryQueue = new();
+        // Memory writes are not persisted with the transcript, but their outcome still
+        // belongs to the originating stable chat ID while this application is running.
+        internal readonly Dictionary<string, MemoryWriteOutcome> MemoryWriteFailures = new(StringComparer.Ordinal);
         internal readonly SemaphoreSlim MemosGate = new(1, 1);
         internal AppPaths? Paths;
         internal ModelServiceConfig? ModelConfig;
         internal ModelProfileCatalog? ModelProfiles;
         internal VideoModelProfileCatalog? VideoProfiles;
         internal ConversationSessionStore? SessionStore;
-        internal ConversationSessionWorkspace? RestoreOnExit;
         internal QwenServiceManager? ModelManager;
         internal QwenServiceManager? HanhuaFillManager;
         internal QwenChatClient? ChatClient;
@@ -43,131 +38,81 @@ public sealed partial class MainPage
         internal bool ApplyingSettings;
     }
 
-    private MainPage? _firstModelRequester;
-    internal void RestoreThisChatOnExit() => _shared.RestoreOnExit = _sessions;
     internal MainWindow? HostWindow { get; set; }
-    private bool IsStudio => _studio == this;
-    // Forward the generated x:Load fields without constructing a second panel.
-    // Like the generated fields, use EnsureVideoPanel / EnsureHanhuaPanel before
-    // commands, and conditional access for updates before the workspace opens.
-    private VideoGenerationPanel VideoPanel => _studio.HostedVideo;
-    private HanhuaPanel HanhuaPanel => _studio.HostedTranslation;
-    private IEnumerable<MainPage> OtherEditors => App.WorkspaceWindows
-        .Select(w => w.Page).OfType<MainPage>().Where(p => p != this && !p._disposed && p._initialized);
-    internal bool HasOutstandingChat => _shared.Generations.Values.Any(g => g.Editor == this && !g.Settled);
+    private VideoGenerationPanel VideoPanel => HostedVideo;
+    private HanhuaPanel HanhuaPanel => HostedTranslation;
 
-    internal async Task<bool> ReadyForAnotherWindowAsync()
+    // A page-specific warning can be hidden behind a different workspace.
+    // Keep the exit choices usable and retry only on another explicit click.
+    internal async Task<AppCloseDecision> ConfirmAndSaveWindowAsync()
     {
-        if (_restoreSessions is not null) await _restoreSessions;
-        if (_disposed || _workspaceRecovery != null || _shared.SessionStore is null) return false;
-        if (!_reading.Workspaces.ChatVisible)
+        string? problem = null;
+        while (true)
         {
-            ShowBriefNotice(UiLanguage.Pick("请先在设置中显示聊天工作区，再打开新对话窗口。",
-                "Show Chat in settings before opening another chat window."));
-            return false;
-        }
-        return true;
-    }
-
-    internal void WindowFailed(Exception error) =>
-        SetNotice(UiLanguage.Pick($"无法打开新窗口。{error.Message}", $"Could not open another window. {error.Message}"), ErrorText);
-
-    private void NewWindow_Click(object sender, RoutedEventArgs args) => App.OpenAnotherWindow();
-
-    private void InitializeChatWindow()
-    {
-        _restoreSessions = _studio._restoreSessions;
-        _instructionPresetStore = _studio._instructionPresetStore;
-        _readingStore = _studio._readingStore;
-        ApplyReadingLayout(_studio._reading);
-        _chatLog = NewLog();
-        ModeSelector.IsEnabled = true;
-        ApplySessionToUi(_sessions.Active);
-        ShowWorkspaceModel();
-        UpdateTextModelStatus(_shared.ChatModelState);
-        RefreshSessionPicker();
-        UpdateOtherEditors();
-        InputBox.Focus(FocusState.Keyboard);
-    }
-
-    private void BringStudioForward(ListViewItem? workspace = null)
-    {
-        _studio.HostWindow?.BringToFront();
-        if (workspace != null && !_studio.SettingsPanel.IsHitTestVisible && !_studio.ExpandedEditorOverlay.IsHitTestVisible)
-            _studio.ModeSelector.SelectedItem = workspace;
-    }
-
-    private MainPage? OtherOwner(string id)
-    {
-        var active = OtherEditors.FirstOrDefault(p => p._sessions.Active.Id == id);
-        if (active != null) return active;
-        return FindGeneration(id) is { Editor: var editor } && editor != this && !editor._disposed ? editor : null;
-    }
-
-    private void RevealChat(string id)
-    {
-        HostWindow?.BringToFront();
-        if (SettingsPanel.IsHitTestVisible || ExpandedEditorOverlay.IsHitTestVisible) return;
-        ModeSelector.SelectedItem = ChatModeItem;
-        if (_sessions.Active.Id != id)
-        {
-            RefreshSessionPicker();
-            SessionPicker.SelectedItem = SessionPicker.Items.OfType<SessionPickerItem<ConversationSession>>()
-                .FirstOrDefault(item => item.Session.Id == id);
-        }
-        InputBox.Focus(FocusState.Keyboard);
-    }
-
-    internal bool SaveWindowDraft()
-    {
-        if (_shared.SessionStore is null || _disposed) return true;
-        try
-        {
-            CommitExpandedEditorDraft();
-            CaptureActiveSession();
-            _shared.SessionStore.Save(_sessions);
-            return true;
-        }
-        catch (Exception error)
-        {
-            SetNotice(UiLanguage.Pick($"草稿未保存，暂时保留窗口。{error.Message}",
-                $"This window stayed open because the draft could not be saved. {error.Message}"), ErrorText);
-            return false;
+            var prompt = RequestCloseDecisionAsync();
+            if (problem != null)
+            {
+                ClosePromptMessage.Text = problem + (_runningImage == null ? "" : Environment.NewLine + ClosePromptMessage.Text);
+                CloseCancelButton.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            }
+            var decision = await prompt;
+            if (decision == AppCloseDecision.Cancel || _disposed) return decision;
+            try
+            {
+                if (_restoreSessions is { IsCompleted: false }) await _restoreSessions;
+                problem = SaveWindowDraft();
+                if (problem == null) return decision;
+            }
+            catch (HistoryIdentityException error)
+            {
+                problem = UiLanguage.Pick(error.Message + "新稿未保存。请修复记录后重试退出，或点取消继续编辑。",
+                    "Invalid history IDs. The original file is unchanged and new drafts are unsaved. Repair the history and retry, or cancel to keep editing.");
+                continue;
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Trace.WriteLine(error);
+                problem = UiLanguage.Pick("草稿未保存，窗口已保留。", "Drafts could not be saved. ");
+            }
+            problem += UiLanguage.Pick(
+                "请检查文件占用和可用空间，再点退出重试。点取消可继续编辑。",
+                "Check file access and free space, then try exiting again. Cancel to continue editing.");
         }
     }
 
-    internal void DetachConversationWindow()
+    private string? SaveWindowDraft()
     {
-        if (_disposed || IsStudio) return;
-        _disposed = true;
-        _adviceCancellation?.Cancel();
-        _shared.MemoryQueue.StateChanged -= MemoryQueue_StateChanged;
-        _layoutSaveTimer.Stop();
-        _activityRefreshTimer?.Stop();
-        _sessions.ReleaseWindowView();
-        foreach (var other in OtherEditors) other.RefreshSessionPicker();
-    }
-
-    private void UpdateOtherEditors()
-    {
-        foreach (var other in OtherEditors)
+        CommitExpandedEditorDraft();
+        if (VideoPanel?.TrySaveWindowDraft() == false)
+            return UiLanguage.Pick("视频草稿未保存。", "Video draft not saved. ");
+        if (HanhuaPanel?.TrySaveWindowDraft() == false)
+            return UiLanguage.Pick("汉化记录未保存。", "Translation history not saved. ");
+        if (!SaveImages()) return UiLanguage.Pick("生图记录未保存。", "Image history not saved. ");
+        if (_sessions.Sessions.Count == 0) return null;
+        CaptureActiveSession();
+        if (_shared.SessionStore is { } store)
         {
-            other.RefreshSessionPicker();
-            if (other.ActivityDrawer.IsOpen) other.RefreshActivityDrawer();
+            store.Save(_sessions);
+            return null;
         }
-    }
+        if (_restoreSessions is not { IsCompletedSuccessfully: true } || _shared.Paths == null) return null;
+        if (_sessions.ChatRules.Count == 0 && !_sessions.Sessions.Any(s =>
+                WorkspaceHistoryPolicy.HasConversationContent(s) || !s.IsDefaultTitle || s.Project.Length != 0 ||
+                s.SystemInstruction.Length != 0 || s.SkippedRuleIds.Count != 0 || s.Revisions.Count != 0)) return null;
 
-    private void PublishSettings()
-    {
-        foreach (var other in OtherEditors)
-        {
-            other.ClearRequestPrefix();
-            other._recentImage.Clear();
-            other.ShowWorkspaceModel();
-            other.UpdateTextModelStatus(_shared.ChatModelState);
-            other.UpdateContinueButtonState();
-            other.RefreshSessionPicker();
-            if (other._chatLog is not null) other._chatLog.Enabled = _shared.Settings.SaveChatLogs;
-        }
+        // Startup could not read the old file. Never replace it
+        // with a bootstrap session, or move it aside during an exit attempt.
+        var recovered = new ConversationSessionWorkspace();
+        var retry = new ConversationSessionStore(_shared.Paths.SessionsFile);
+        if (!retry.LoadInto(recovered, backupOnError: false).Restored ||
+            _sessions.Sessions.Any(s => recovered.Find(s.Id) != null))
+            return UiLanguage.Pick("未能安全合并旧会话与新稿。", "Could not safely merge the old chats with the new draft. ");
+        recovered.ReplaceAll([.. _sessions.Sessions, .. recovered.Sessions], _sessions.Active.Id);
+        recovered.LoadRules([.. _sessions.ChatRules, .. recovered.ChatRules]);
+        retry.Save(recovered);
+        _sessions.ReplaceAll(recovered.Sessions, recovered.Active.Id);
+        _sessions.LoadRules(recovered.ChatRules);
+        _shared.SessionStore = retry;
+        return null;
     }
 }

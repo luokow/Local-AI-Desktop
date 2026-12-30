@@ -890,7 +890,7 @@ def translate_one(
             conf = translate_direct.cloud_config_path()
             if not conf.is_file():
                 log(f"找不到 API 配置: {conf}")
-                log("云端翻译需要一份含 baseUrl / model 的 JSON 配置。")
+                log("云端翻译的 JSON 配置须包含 baseUrl、apiKey 和 model。")
                 return 1
         log(f"开始翻译 {empty} 句，可以去干别的，别关这个窗口。")
         local_qwen.emit("phase", "translate", done=0, total=empty, message=f"开始翻译 {empty} 句")

@@ -69,15 +69,18 @@ public static class WindowPlacementPolicy
         int defaultHeight,
         uint dpi)
     {
+        var maximize = false;
         if (saved is { HasUsableNormalBounds: true })
         {
             if (workAreas.Any(area => area.HasReachableCaption(saved))) return saved;
+            // A missing display invalidates the normal rectangle, not the presenter choice.
+            maximize = saved.IsMaximized;
         }
 
         return primaryWorkArea.Center(
             FitDimension(defaultWidth, primaryWorkArea.Width),
             FitDimension(defaultHeight, primaryWorkArea.Height),
-            dpi);
+            dpi) with { IsMaximized = maximize };
     }
 
     public static WindowPlacementPreferences ScaleAndFit(
@@ -120,16 +123,27 @@ public sealed class WindowPlacementStore(string path)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
     public string Path { get; } = path;
+    private bool _readPending;
 
     public WindowPlacementPreferences? Load()
     {
-        if (!File.Exists(Path)) return null;
         try
         {
             var placement = JsonSerializer.Deserialize<WindowPlacementPreferences>(File.ReadAllText(Path), Json);
+            _readPending = false;
             return placement is { HasUsableNormalBounds: true } ? placement : null;
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (!_readPending && error is (FileNotFoundException or DirectoryNotFoundException))
+        {
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Closing a temporarily centered window must not erase unread bounds.
+            _readPending = true;
+            return null;
+        }
+        catch (JsonException)
         {
             return null;
         }
@@ -139,18 +153,10 @@ public sealed class WindowPlacementStore(string path)
     {
         ArgumentNullException.ThrowIfNull(placement);
         if (!placement.HasUsableNormalBounds) return;
+        if (_readPending) throw new IOException("窗口位置未能读取，已保留原文件。");
         var directory = System.IO.Path.GetDirectoryName(Path)
             ?? throw new InvalidOperationException("窗口位置路径缺少目录");
         Directory.CreateDirectory(directory);
-        var temporary = $"{Path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(placement, Json));
-            File.Move(temporary, Path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        AtomicTextFile.Write(Path, JsonSerializer.Serialize(placement, Json));
     }
 }

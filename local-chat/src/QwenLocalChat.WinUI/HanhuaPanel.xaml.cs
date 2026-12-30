@@ -40,6 +40,7 @@ public sealed partial class HanhuaPanel : UserControl
     private HanhuaJobStore? _store;
     private string? _pendingReadyCheckpoint;
     private HanhuaSessionStore? _sessionStore;
+    private bool _sessionSavePending;
     private Func<LocalChatSettings>? _settings;
     private Func<bool>? _chatBusy;
     private Func<bool>? _videoBusy;
@@ -65,6 +66,7 @@ public sealed partial class HanhuaPanel : UserControl
     public HanhuaPanel()
     {
         InitializeComponent();
+        HanhuaComposerMoreButton.Flyout = HanhuaMoreButton.Flyout;
         HanhuaComposerHost.SizeChanged += (_, e) =>
         {
             ArrangeHanhuaActions(e.NewSize.Width);
@@ -104,13 +106,15 @@ public sealed partial class HanhuaPanel : UserControl
     public IReadOnlyList<HanhuaSession> Sessions => _sessions.Sessions;
     public HanhuaSession ActiveSession => _sessions.Active;
     internal bool IsRunning(string id) => _runningSessionId == id && IsBusy;
+    internal bool HasQueuedWork => _queue.Items.Count > 0;
     internal bool IsQueued(string id) => _queue.Position(id) is not null;
 
     // The shell owns the shared empty landing. This panel owns the honest handoff
-    // into its workbench: a saved task, queued work, visible log, or a source that
-    // was actually selected. Merely switching to the Hanhua page is not work.
+    // into its workbench. A recovered task may have a glossary before any
+    // source was selected. Merely switching to the Hanhua page is not work.
     internal bool HasStudioWork => ViewingRunning || WaitingSubmission is not null
-        || HasTaskOrReceiptForActiveSession() || _log.Count > 0 || !string.IsNullOrWhiteSpace(SourcePath);
+        || HasTaskOrReceiptForActiveSession() || _log.Count > 0 || !string.IsNullOrWhiteSpace(SourcePath)
+        || _sessions.Sessions.Count > 0 && WorkspaceHistoryPolicy.HasHanhuaGlossary(_sessions.Active);
 
     private bool ViewingRunning => IsBusy && _runningSessionId == _sessions.Active.Id;
     public string? InterruptedWorkSummary { get; private set; }
@@ -125,7 +129,21 @@ public sealed partial class HanhuaPanel : UserControl
 
     private string? _backgroundNotice;
 
-    public void ShowWorkspaceNotice(string message)
+    private (string Session, string Text)? _modelError;
+
+    internal void ClearModelError()
+    {
+        if (_modelError is not { } error) return;
+        _modelError = null;
+        if (!_sessionStatus.TryGetValue(error.Session, out var text) || text != error.Text) return;
+        _sessionStatus.Remove(error.Session);
+        if (_sessions.Active.Id == error.Session && !ViewingRunning && DisplayedJob() is null && HanhuaStatusBox.Text == text)
+            SetIdleStatus(_idleStatus);
+    }
+
+    public void ShowWorkspaceNotice(string message) => ShowWorkspaceNotice(message, modelError: false);
+
+    internal void ShowWorkspaceNotice(string message, bool modelError)
     {
         if (string.IsNullOrWhiteSpace(message) || _sessions.Sessions.Count == 0) return;
 
@@ -134,6 +152,7 @@ public sealed partial class HanhuaPanel : UserControl
         if (ViewingRunning || DisplayedJob() is not null) return;
 
         var text = OneLine(message);
+        if (modelError) _modelError = (_sessions.Active.Id, text);
         _sessionStatus[_sessions.Active.Id] = text;
         SetIdleStatus(text);
     }
@@ -210,8 +229,9 @@ public sealed partial class HanhuaPanel : UserControl
         // The selected folder, both segmented controls and the glossary button
         // already carry their names. In a short stack reserve the first source row.
         HanhuaInspectorHeader.Visibility = HanhuaInspectorChoices.Visibility = HanhuaInspectorAdvancedChoices.Visibility = tall ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTaskMenuLayout();
         HanhuaFolderCaption.Visibility = tall && labels ? Visibility.Visible : Visibility.Collapsed;
-        InspectorKindLabel.Visibility = InspectorEngineLabel.Visibility = InspectorGlossaryLabel.Visibility =
+        InspectorKindLabel.Visibility = InspectorEngineLabel.Visibility =
             labels ? Visibility.Visible : Visibility.Collapsed;
         HanhuaReviewSurface.Padding = stacked || shortJob ? new Thickness(12, 8, 12, 8) : new Thickness(20, 18, 20, 20);
         JobLogHeader.Margin = new Thickness(0, 0, 0, stacked || shortJob || _compactDensity ? 4 : 16);
@@ -224,7 +244,6 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaComposerHost.Padding = shortJob || stacked ? new Thickness(12,9,12,10) : spacious ? new Thickness(20,18,20,18) : tall ? new Thickness(18) : WorkspaceLayoutMetrics.ComposerPadding(_compactDensity);
         HanhuaComposerHost.Margin = stacked ? new Thickness(0,12,0,0) : new Thickness(0);
         RefreshSegmentedSelectors();
-        HanhuaComposerHost.MinHeight = inspector ? 170 : 0;
     }
 
     private void ResizeInputArea(double delta)
@@ -315,14 +334,13 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (HanhuaGameSegment is null) return;
         var image = SelectedKind == HanhuaKind.Image;
-        HanhuaGameSegment.Content = UiLanguage.Pick("游戏文本", "Game text");
-        HanhuaImageSegment.Content = UiLanguage.Pick("漫画图片", "Manga images");
+        HanhuaGameSegment.Content = UiLanguage.Pick("游戏汉化", "Game translation");
+        HanhuaImageSegment.Content = UiLanguage.Pick("图片汉化", "Image translation");
         HanhuaLocalSegment.Content = UiLanguage.Pick("本机", "Local");
         HanhuaCloudSegment.Content = UiLanguage.Pick("云端", "Cloud");
         InspectorTitle.Text = UiLanguage.Pick("汉化设置", "Translation settings");
         InspectorEngineLabel.Text = UiLanguage.Pick("翻译引擎", "Engine");
         InspectorKindLabel.Text = UiLanguage.Pick("汉化类型", "Content type");
-        InspectorGlossaryLabel.Text = UiLanguage.Pick("术语表", "Glossary");
         HanhuaFolderCaption.Text = image ? UiLanguage.Pick("图片或目录", "Images or folder") : UiLanguage.Pick("原文目录", "Source folder");
         HanhuaGlossaryQuickButton.Content = UiLanguage.Pick("编辑本任务术语表", "Edit task glossary");
         HanhuaGameSegment.IsEnabled = HanhuaImageSegment.IsEnabled = KindBox.IsEnabled;
@@ -419,16 +437,15 @@ public sealed partial class HanhuaPanel : UserControl
             ? Visibility.Collapsed : Visibility.Visible;
         if (confirming || WideHanhuaLayout.IsActive || StackedInspector || _sharedComposerHeight is null)
         {
-            HanhuaComposerHost.ClearValue(FrameworkElement.HeightProperty);
+            HanhuaComposerHost.MinHeight = WideHanhuaLayout.IsActive ? 170 : 0;
             HanhuaComposerRow.Height = GridLength.Auto;
             return;
         }
 
-        // Row heights include the surface margin; setting the card itself keeps its
-        // visible outer height aligned with Chat and Video. The row remains Auto so
-        // the landing tail and command strip retain their normal flow.
+        // Keep the shared size unless the source and actions need more space.
+        // The Auto row measures the localized controls at their current width.
         HanhuaComposerRow.Height = GridLength.Auto;
-        HanhuaComposerHost.Height = _sharedComposerHeight.Value;
+        HanhuaComposerHost.MinHeight = _sharedComposerHeight.Value;
     }
 
     private void ArrangeDuplicateConfirmActions(double cardWidth)
@@ -483,15 +500,29 @@ public sealed partial class HanhuaPanel : UserControl
         HanhuaTaskProgressSurface.Visibility = !sourceReady && (!landing || !IsIdleStatusText(HanhuaStatusBox.Text))
             ? Visibility.Visible
             : Visibility.Collapsed;
-        // New tasks expose all useful controls inside the settings card.  The
-        // legacy command strip only contains result actions at this point and
-        // otherwise sits on top of the primary action.
-        HanhuaCommandSurface.Visibility = (landing || sourceReady) && (WideHanhuaLayout.IsActive || StackedInspector) ? Visibility.Collapsed : Visibility.Visible;
+        // A source may already have a recoverable translation even before this task runs.
+        bool showCommands = !landing && !sourceReady || CatchUpHanhuaButton.Visibility == Visibility.Visible;
+        HanhuaCommandSurface.Visibility = showCommands ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTaskMenuLayout();
         HanhuaLayoutRoot.RowDefinitions[4].Height = new GridLength(
             HanhuaCommandSurface.Visibility == Visibility.Collapsed ? 0 : WorkspaceLayoutMetrics.CommandAreaHeight);
         JobLogTitle.Text = landing || sourceReady ? UiLanguage.Pick("原译文校对", "Review translation") : UiLanguage.Pick("译文日志", "Translation log");
         JobLogHeader.Visibility = !WideHanhuaLayout.IsActive && !StackedInspector && (landing || sourceReady) ? Visibility.Collapsed : Visibility.Visible;
         HanhuaResultHeaderActions.Visibility = landing || sourceReady ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void UpdateTaskMenuLayout()
+    {
+        // Use one menu, anchored in the card only when the command strip isn't present.
+        // The source can provide extra tools, e.g. checking a Unity installation.
+        bool inline = HanhuaCommandSurface.Visibility != Visibility.Visible;
+        bool directGlossary = HanhuaInspectorAdvancedChoices.Visibility == Visibility.Visible;
+        HanhuaMoreGlossaryItem.Visibility = directGlossary ? Visibility.Collapsed : Visibility.Visible;
+        bool onlyGuidance = directGlossary && HanhuaMoreButton.Flyout is MenuFlyout menu
+            && !menu.Items.Any(item => item.Visibility == Visibility.Visible && item != HanhuaMoreInfoItem);
+        HanhuaComposerMoreButton.Visibility = inline && !onlyGuidance ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaComposerInfoButton.Visibility = inline && onlyGuidance ? Visibility.Visible : Visibility.Collapsed;
+        HanhuaSubmitActions.ColumnSpacing = inline ? 10 : 0;
     }
 
     private void UpdateLandingTail()
@@ -534,6 +565,7 @@ public sealed partial class HanhuaPanel : UserControl
     {
         string? restoredStatus = null;
         _settings = settings;
+        _apiCatalog = new ChatApiStore(localChatRoot, WorkspaceKind.Hanhua);
         _chatBusy = chatBusy;
         _videoBusy = videoBusy;
         _prepareGpu = prepareGpu;
@@ -543,11 +575,14 @@ public sealed partial class HanhuaPanel : UserControl
         _fillPort = fillPort;
         _store = new HanhuaJobStore(HanhuaJobStore.DefaultPath(localChatRoot));
         RefreshComposerHint();
-        HanhuaJob? freshInterrupt = null;
-        try { freshInterrupt = _store.MarkInterruptedIfRunning(); }
-        catch (Exception error) when (IsHistoryError(error)) { ReportHistoryError(error); }
+        var freshInterrupt = _store.MarkInterruptedIfRunning(ReportHistoryError);
+        var jobsReadable = _store.TryLoad(out var snapshot);
+        var jobs = snapshot.Jobs;
         if (freshInterrupt is not null)
         {
+            // A read-only file may still say Running. Never restore its inputs
+            // over the editable form just because the status could not be saved.
+            jobs = jobs.Select(job => job.Id == freshInterrupt.Id ? freshInterrupt : job).ToArray();
             HasInterruptedWork = true;
             InterruptedWorkSummary = UiLanguage.Pick("有未完成的汉化任务。打开汉化页后可继续，不会自动开始。", "A translation job was interrupted. Open Translation to continue. It will not start automatically.");
             restoredStatus = freshInterrupt.Message ?? UiLanguage.Pick("上次汉化未完成。", "The previous translation was not completed.");
@@ -557,7 +592,7 @@ public sealed partial class HanhuaPanel : UserControl
         {
             HasInterruptedWork = false;
             InterruptedWorkSummary = null;
-            var parked = _store.Load().Jobs
+            var parked = jobs
                 .Where(job => job.Status == HanhuaJobStatus.Interrupted)
                 .OrderByDescending(job => job.UpdatedUtc)
                 .FirstOrDefault();
@@ -570,7 +605,7 @@ public sealed partial class HanhuaPanel : UserControl
             }
             else
             {
-                var catchUp = HanhuaCatchUp.Latest(_store.Load().Jobs);
+                var catchUp = HanhuaCatchUp.Latest(jobs);
                 if (catchUp is not null)
                 {
                     _job = catchUp;
@@ -584,11 +619,20 @@ public sealed partial class HanhuaPanel : UserControl
         }
         _sessionStore = new HanhuaSessionStore(Path.Combine(localChatRoot, "data", "hanhua-sessions.json"));
         var restored = _sessionStore.Load(
-            _store.Load().Jobs,
-            HanhuaEngineCodec.Parse(settings().HanhuaEngine));
+            jobs,
+            HanhuaEngineCodec.Parse(settings().HanhuaEngine), settings().NewHanhuaKind, jobsReadable);
         _sessions = restored.Workspace;
         _queue.ReplaceAll(restored.Queue);
         foreach (var job in restored.UnconfirmedJobs) PersistJob(job);
+        foreach (var completed in restored.RecoveredResults)
+        {
+            PersistJob(completed);
+            if (_job?.Id != completed.Id) continue;
+            _job = completed;
+            HasInterruptedWork = false;
+            InterruptedWorkSummary = null;
+            restoredStatus = null;
+        }
         HanhuaSession? recoveredSession = null;
         if (_job is not null)
         {
@@ -605,7 +649,7 @@ public sealed partial class HanhuaPanel : UserControl
         ApplyActiveSessionToForm();
         if (_job is not null && recoveredSession is not null && restoredStatus is not null)
             RestoreRecoveredJobState(recoveredSession.Id, _job, restoredStatus);
-        PersistSessions();
+        PersistSessions(SessionSave.Open);
         UpdateButtons();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -616,6 +660,10 @@ public sealed partial class HanhuaPanel : UserControl
     private static string HistorySaveWarning => UiLanguage.Pick(
         "汉化记录暂时无法保存。请检查文件是否被占用及磁盘空间。",
         "Translation history could not be saved. Check file access and free disk space.");
+
+    private static string TranslationIdentityWarning => UiLanguage.Pick(
+        "汉化会话或队列编号异常，原记录已保留。新稿尚未保存，请修复 hanhua-sessions.json 后重试退出。",
+        "Invalid translation session or queue IDs. History is unchanged. New drafts are unsaved. Repair hanhua-sessions.json and try exiting again.");
 
     private void ReportHistoryError(Exception error) =>
         AppendLog(HistorySaveWarning, diagnosticLine: error.ToString());
@@ -637,17 +685,85 @@ public sealed partial class HanhuaPanel : UserControl
         }
     }
 
-    private void PersistSessions()
+    // Checking for the old queue before a command is not an edit. A failed
+    // check must neither create a pending draft nor clear an earlier one.
+    private enum SessionSave { Edit, Open, RetryRead, Close }
+
+    private void PersistSessions(SessionSave reason = SessionSave.Edit)
     {
-        try { _sessionStore?.Save(_sessions, _queue.Items); }
-        catch (Exception error) when (IsHistoryError(error)) { ReportHistoryError(error); }
+        if (_sessionStore is null) return;
+        try
+        {
+            HanhuaSessionState? recovered = null;
+            var jobsPending = _sessionStore.JobsReadPending;
+            if (reason == SessionSave.Close)
+                recovered = _sessionStore.SaveWindowDraft(_sessions, _queue.Items, _store);
+            else if (jobsPending && reason != SessionSave.Open && _store is not null)
+                recovered = _sessionStore.SaveAfterJobRead(_sessions, _store);
+            else _sessionStore.Save(_sessions, _queue.Items);
+            if (recovered is not null)
+            {
+                if (jobsPending)
+                    foreach (var completed in recovered.RecoveredResults) PersistJob(completed);
+                // Another workspace may still veto closing. Future saves need the
+                // complete session list and the original submitted queue.
+                _sessions = recovered.Workspace;
+                _queue.ReplaceAll(recovered.Queue);
+                foreach (var id in _sessionStatus.Where(pair => pair.Value == TranslationIdentityWarning).Select(pair => pair.Key).ToArray())
+                    _sessionStatus.Remove(id);
+                if (_glossaryOwner != _sessions.Active.Id) ApplyActiveSessionToForm();
+                else if (HanhuaStatusBox.Text == TranslationIdentityWarning) SetIdleStatus(_idleStatus);
+                if (HanhuaGlossaryEntryStatus?.Text == TranslationIdentityWarning) RefreshGlossaryEntries();
+                RefreshQueueNotice();
+                UpdateButtons();
+                SessionsChanged?.Invoke(this, EventArgs.Empty);
+            }
+            _sessionSavePending = false;
+        }
+        catch (HistoryIdentityException error)
+        {
+            if (reason == SessionSave.Open || !_sessionSavePending)
+                AppendLog(TranslationIdentityWarning, diagnosticLine: error.ToString());
+            if (reason == SessionSave.Edit) _sessionSavePending = true;
+            ShowWorkspaceNotice(TranslationIdentityWarning);
+            if (HanhuaGlossaryEditor.Visibility == Visibility.Visible) SetGlossaryNotice(TranslationIdentityWarning);
+            if (reason == SessionSave.Close) throw;
+        }
+        catch (Exception error) when (IsHistoryError(error))
+        {
+            if (reason == SessionSave.Edit) _sessionSavePending = true;
+            ReportHistoryError(error);
+        }
+    }
+
+    internal bool TrySaveWindowDraft()
+    {
+        if (_sessionStore is null || _sessions.Sessions.Count == 0) return true;
+        var active = _sessions.Active;
+        // A final bulk edit can still be waiting for TextChanged. Never submit the
+        // search or single-term fields, or copy text from a different task.
+        if (!_suppressGlossary && _glossaryOwner == active.Id &&
+            _boundGlossaryText != GlossaryLineEndings(HanhuaGlossaryBox.Text))
+        {
+            var glossary = GlossaryForDraft();
+            if (glossary != active.Glossary)
+            {
+                _sessions.Remember(active with { Glossary = glossary });
+                _sessionSavePending = true;
+            }
+        }
+        if (!_sessionSavePending) return true;
+        PersistSessions(SessionSave.Close);
+        if (_sessionSavePending && HanhuaGlossaryEditor.Visibility == Visibility.Visible)
+            SetGlossaryNotice(HistorySaveWarning);
+        return !_sessionSavePending;
     }
 
     public void NewSession()
     {
         CaptureActiveForm();
-        var defaultEngine = HanhuaEngineCodec.Parse(_settings?.Invoke().HanhuaEngine);
-        _sessions.NewSession(defaultEngine);
+        var preferences = _settings?.Invoke() ?? LocalChatSettings.SafeDefaults;
+        _sessions.NewSession(HanhuaEngineCodec.Parse(preferences.HanhuaEngine), preferences.NewHanhuaKind);
         ApplyActiveSessionToForm();
         PersistSessions();
         SessionsChanged?.Invoke(this, EventArgs.Empty);
@@ -655,6 +771,11 @@ public sealed partial class HanhuaPanel : UserControl
 
     public bool DeleteActiveSession(out string? blocked)
     {
+        if (_sessionStore?.JobsReadPending == true)
+        {
+            PersistSessions(SessionSave.RetryRead);
+            if (_sessionStore.JobsReadPending) { blocked = HistorySaveWarning; return false; }
+        }
         if (ViewingRunning)
         {
             blocked = UiLanguage.Pick("先取消正在运行的汉化，再删除这个任务。", "Cancel the running translation before deleting this task.");
@@ -668,7 +789,7 @@ public sealed partial class HanhuaPanel : UserControl
         }
         try
         {
-            if (active.JobId is not null) _store?.Remove(active.JobId);
+            if (_sessions.JobIdFor(active, _queue.Items) is { } jobId) _store?.Remove(jobId);
         }
         catch (Exception error) when (IsHistoryError(error))
         {
@@ -691,30 +812,37 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (_sessions.Sessions.All(session => session.Id != id)) return false;
         if (id == _sessions.Active.Id) return true;
-        CaptureActiveForm();
+        var changed = CaptureActiveForm();
         _sessions.Select(id);
         ApplyActiveSessionToForm();
-        PersistSessions();
+        PersistSessions(!changed && _sessionStore?.JobsReadPending == true ? SessionSave.RetryRead : SessionSave.Edit);
         return true;
     }
 
-    private void CaptureActiveForm()
+    private bool CaptureActiveForm(HanhuaSessionWorkspace? destination = null)
     {
-        if (_sessions.Sessions.Count == 0) return;
+        if (_sessions.Sessions.Count == 0) return false;
         var active = _sessions.Active;
         _sessionLogs[active.Id] = _log.ToList();
         if (_backgroundNotice is not null && HanhuaStatusBox.Text == _backgroundNotice)
             _sessionStatus.Remove(active.Id);
         else
             _sessionStatus[active.Id] = HanhuaStatusBox.Text;
-        _sessions.Remember(active with
+        var form = active with
         {
             SourcePath = SourcePath,
             Kind = SelectedKind,
             Engine = SelectedEngine,
             Title = HanhuaSession.TitleFor(WaitingSubmission?.SourcePath ?? SourcePath),
-            Glossary = ActiveGlossary.Length <= MaxGlossaryCharacters ? ActiveGlossary : active.Glossary,
-        });
+            Glossary = GlossaryForDraft(),
+        };
+        // Displaying an old path or glossary can trim it or normalize line endings.
+        // While waiting for the queue, keep the original if only selection changed.
+        var changed = form.SourcePath != (active.SourcePath?.Trim() ?? "") || form.Kind != active.Kind ||
+            form.Engine != active.Engine || (form.Glossary != active.Glossary &&
+                _boundGlossaryText != GlossaryLineEndings(HanhuaGlossaryBox.Text));
+        if (changed || _sessionStore?.JobsReadPending != true) (destination ?? _sessions).Remember(form);
+        return changed;
     }
 
     private void ApplyActiveSessionToForm()
@@ -727,11 +855,7 @@ public sealed partial class HanhuaPanel : UserControl
         _suppressEngine = true;
         SelectTagged(KindBox, active.Kind == HanhuaKind.Image ? "image" : "game");
         SelectTagged(EngineBox, HanhuaEngineCodec.ToJson(active.Engine));
-        _suppressGlossary = true;
-        HanhuaGlossaryBox.Text = active.Glossary ?? "";
-        _suppressGlossary = false;
-        ClearGlossaryLineSelection();
-        RefreshGlossaryEntries();
+        RestoreGlossaryEditor(active.Id, active.Glossary ?? "");
         _suppressEngine = false;
         RefreshComposerHint();
         _log.Clear();
@@ -759,6 +883,24 @@ public sealed partial class HanhuaPanel : UserControl
         _ = ShowPreviewAsync(restored);
     }
 
+    private HanhuaJob? StudioIndexedJob(HanhuaJob? current)
+    {
+        if (current is not { Kind: HanhuaKind.Game, Status: HanhuaJobStatus.Succeeded, OutputPath: { Length: > 0 } output } job)
+            return current;
+        if (job.WorkPath is { Length: > 0 } work && File.Exists(Path.Combine(work,"locations.json"))) return job;
+        if (_settings?.Invoke() is not { } settings) return null;
+        var folder = HanhuaCommand.ReviewWork(settings,output);
+        return File.Exists(Path.Combine(folder,"locations.json")) ? job with { WorkPath = folder } : null;
+    }
+
+    internal HanhuaJob? StudioGameJob => StudioIndexedJob(DisplayedJob()) is
+        { Kind: HanhuaKind.Game, Status: HanhuaJobStatus.Succeeded } game ? game : null;
+
+    internal HanhuaJob? StudioJob(string session)
+        => Sessions.FirstOrDefault(s => s.Id == session) is { } current &&
+            SavedJob(current) is { } job && TranslationResults.SameWork(current.Kind,current.SourcePath,job.Kind,job.SourcePath)
+                ? StudioIndexedJob(job) : null;
+
     private HanhuaJob? DisplayedJob()
     {
         if (ViewingRunning) return _job;
@@ -772,7 +914,10 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (active.JobId is not null && _store is not null)
         {
-            var current = _store.Load().Jobs.FirstOrDefault(job => job.Id == active.JobId);
+            if (_sessions.JobIdFor(active, _queue.Items) is not { } jobId) return null;
+            var current = _store.Load().Jobs.FirstOrDefault(job => job.Id == jobId);
+            if (current is not null && HanhuaSessionWorkspace.NewerResult(active, current) is { } completed)
+                return completed;
             if (current is { IsActive: true } && _job is { IsActive: false } latest && current.Id == latest.Id
                 && latest.UpdatedUtc >= current.UpdatedUtc) return latest;
             if (current is not null) return current;
@@ -782,11 +927,8 @@ public sealed partial class HanhuaPanel : UserControl
 
     private void RestoreRecoveredJobState(string sessionId, HanhuaJob job, string status)
     {
-        _sessionLogs[sessionId] = [status];
         _sessionStatus[sessionId] = status;
         if (_sessions.Active.Id != sessionId || DisplayedJob()?.Id != job.Id) return;
-        _log.Clear();
-        _log.Add(status);
         RenderJobLog(resetScroll: true);
         SetIdleStatus(status);
     }
@@ -805,9 +947,19 @@ public sealed partial class HanhuaPanel : UserControl
 
     private string ActiveGlossary => NormalizeGlossary(HanhuaGlossaryBox.Text);
 
+    private string GlossaryForDraft()
+    {
+        var text = ActiveGlossary;
+        return text.Length <= MaxGlossaryCharacters ? text : _sessions.Active.Glossary;
+    }
+
+    private static string GlossaryLineEndings(string? value)
+        => (value ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+
+    private static string[] GlossaryLines(string? value) => GlossaryLineEndings(value).Split('\n');
+
     private static string NormalizeGlossary(string? value)
-        => string.Join('\n', (value ?? "").Replace("\r\n", "\n").Replace('\r', '\n')
-            .Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+        => string.Join('\n', GlossaryLines(value).Select(line => line.Trim()).Where(line => line.Length > 0));
 
     private static void ValidateGlossaryLength(string glossary)
     {
@@ -826,8 +978,7 @@ public sealed partial class HanhuaPanel : UserControl
             DismissGlossary();
             return;
         }
-        _glossaryReturn = ReferenceEquals(sender, HanhuaMoreGlossaryItem) ? HanhuaMoreButton
-            : ReferenceEquals(sender, HanhuaGlossaryQuickButton) ? HanhuaGlossaryQuickButton : HanhuaComposerMoreButton;
+        _glossaryReturn = ReferenceEquals(sender, HanhuaGlossaryQuickButton) ? HanhuaGlossaryQuickButton : TaskMenuAnchor;
         GlossaryBackdrop.Visibility = HanhuaGlossaryEditor.Visibility = Visibility.Visible;
         RefreshGlossaryEntries();
         // The native menu restores focus to its anchor when it closes.
@@ -856,29 +1007,21 @@ public sealed partial class HanhuaPanel : UserControl
         GlossaryBackdrop.Visibility = HanhuaGlossaryEditor.Visibility = Visibility.Collapsed;
         if (_glossaryReturn?.Focus(FocusState.Programmatic) != true
             && !HanhuaGlossaryQuickButton.Focus(FocusState.Programmatic))
-            HanhuaComposerMoreButton.Focus(FocusState.Programmatic);
+            TaskMenuAnchor.Focus(FocusState.Programmatic);
         _glossaryReturn = null;
+        // Clearing the last term can make the task empty again. Keep the editor
+        // reachable until the user has finished typing a replacement.
+        if (string.IsNullOrWhiteSpace(SourcePath) && _sessions.Active.JobId is null)
+            SessionsChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    private Button TaskMenuAnchor => HanhuaCommandSurface.Visibility == Visibility.Visible
+        ? HanhuaMoreButton : HanhuaComposerMoreButton;
 
     private void ShowHanhuaComposerInfoFromMore_Click(object sender, RoutedEventArgs e)
     {
         if (HanhuaComposerInfoButton.Flyout is Flyout flyout)
-            flyout.ShowAt(HanhuaComposerMoreButton);
-    }
-
-    private void FocusHanhuaTaskOptions_Click(object sender, RoutedEventArgs e)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!KindBox.IsEnabled) return;
-            if (HanhuaInspectorChoices.Visibility == Visibility.Visible)
-            {
-                HanhuaGameSegment.Focus(FocusState.Programmatic);
-                return;
-            }
-            KindBox.Focus(FocusState.Programmatic);
-            KindBox.IsDropDownOpen = true;
-        });
+            flyout.ShowAt(TaskMenuAnchor);
     }
 
     private void FocusHanhuaJobLog_Click(object sender, RoutedEventArgs e)
@@ -887,13 +1030,13 @@ public sealed partial class HanhuaPanel : UserControl
     private void HanhuaGlossaryBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_suppressGlossary || _sessions.Sessions.Count == 0) return;
+        if (_boundGlossaryText == GlossaryLineEndings(HanhuaGlossaryBox.Text)) return;
+        _boundGlossaryText = null;
         ClearGlossaryLineSelection();
         var glossary = ActiveGlossary;
         if (glossary.Length > MaxGlossaryCharacters)
         {
-            SetIdleStatus(UiLanguage.IsEnglish
-                ? $"The glossary supports at most {MaxGlossaryCharacters:N0} characters. The current text was not saved. Split it before importing."
-                : $"术语表最多 {MaxGlossaryCharacters:N0} 个字符，当前内容未保存。请拆分后再导入。");
+            RefreshGlossaryEntries();
             return;
         }
         _sessions.Remember(_sessions.Active with { Glossary = glossary });
@@ -910,19 +1053,40 @@ public sealed partial class HanhuaPanel : UserControl
         picker.FileTypeFilter.Add(".csv");
         picker.FileTypeFilter.Add(".json");
         var file = await picker.PickSingleFileAsync();
-        if (file is null) return;
+        if (file is null || _sessions.Active.Id != requestedSessionId) return;
+
+        void ReportImportError(string summary, string detail)
+        {
+            if (_sessions.Active.Id != requestedSessionId) return;
+            // The overlay hides task status. Don't leave an import failure on the job after a successful retry.
+            if (HanhuaGlossaryEditor.Visibility == Visibility.Visible)
+                SetGlossaryNotice(summary, detail);
+            else
+                SetIdleStatus(UiLanguage.IsEnglish ? $"Could not read glossary: {detail}" : $"读取术语表失败：{detail}");
+        }
+
         try
         {
-            var imported = HanhuaGlossary.Import(await File.ReadAllTextAsync(file.Path), Path.GetExtension(file.Path));
+            var imported = await HanhuaGlossary.ImportFileAsync(file.Path);
             if (_sessions.Active.Id != requestedSessionId) return;
             var combined = string.IsNullOrWhiteSpace(HanhuaGlossaryBox.Text)
                 ? imported : HanhuaGlossaryBox.Text.TrimEnd() + Environment.NewLine + imported;
-            ValidateGlossaryLength(NormalizeGlossary(combined));
-            HanhuaGlossaryBox.Text = combined;
+            TrySetGlossaryEditorText(combined);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or FormatException or ArgumentException)
         {
-            SetIdleStatus(UiLanguage.IsEnglish ? $"Could not read glossary: {error.Message}" : $"读取术语表失败：{error.Message}");
+            var summary = error switch
+            {
+                DecoderFallbackException => UiLanguage.Pick("编码无效，请另存为 UTF-8。", "Invalid encoding. Save as UTF-8."),
+                InvalidDataException => UiLanguage.Pick("请移除空字符（NUL）。", "Remove NUL characters."),
+                FormatException { InnerException: InvalidOperationException } => UiLanguage.Pick("JSON 转义无效。", "Invalid JSON escape."),
+                JsonException => UiLanguage.Pick("JSON 格式有误。", "Invalid JSON."),
+                FormatException when Path.GetExtension(file.Path).Equals(".csv", StringComparison.OrdinalIgnoreCase)
+                    => UiLanguage.Pick("请检查 CSV 两列。", "Check both CSV columns."),
+                FormatException => UiLanguage.Pick("请检查术语表格式。", "Check glossary format."),
+                _ => UiLanguage.Pick("请检查文件和权限。", "Check file access.")
+            };
+            ReportImportError(summary, error is DecoderFallbackException or InvalidDataException ? summary : error.Message);
         }
     }
 
@@ -950,12 +1114,50 @@ public sealed partial class HanhuaPanel : UserControl
     internal Task<bool> BeginStudioSingleImageAsync()
         => PickStudioSourceAsync(HanhuaKind.Image, alternateImageSource: true, forceSingleImage: true);
 
-    /// <summary>
-    /// Adopts a source that a shell-level importer has already accepted. This keeps
-    /// drag/drop and the native picker on one session/result-preservation path.
-    /// </summary>
-    internal bool TrySetStudioSource(HanhuaKind kind, string? path)
-        => TryApplyStudioSource(kind, path);
+    internal bool CanContinueDraft(string id) => !IsQueued(id) && !IsRunning(id) &&
+        _sessions.Sessions.Any(s => s.Id == id &&
+            (!string.IsNullOrWhiteSpace(s.SourcePath) || WorkspaceHistoryPolicy.HasHanhuaGlossary(s)));
+
+    internal void ContinueDraft(string id)
+    {
+        if (!CanContinueDraft(id)) throw new InvalidOperationException();
+        var store = _sessionStore ?? throw new InvalidOperationException(HistorySaveWarning);
+        if (store.JobsReadPending) PersistSessions(SessionSave.RetryRead);
+        var staged = new HanhuaSessionWorkspace();
+        staged.ReplaceAll(_sessions.Sessions, _sessions.Active.Id);
+        CaptureActiveForm(staged);
+        var draft = staged.CreateContinuation(id);
+        store.Save(staged, _queue.Items);
+        _sessions = staged;
+        _sessionSavePending = false;
+        ApplyActiveSessionToForm();
+        SessionsChanged?.Invoke(this, EventArgs.Empty);
+        if (!string.IsNullOrWhiteSpace(draft.SourcePath)) _ = PreviewPickedSourceAsync();
+    }
+
+    internal void CreateStudioImage(string path, Action<string, Action> commit)
+    {
+        var store = _sessionStore ?? throw new InvalidOperationException(HistorySaveWarning);
+        if (!File.Exists(path) || !HanhuaImageFiles.IsSingleImage(path))
+            throw new FileNotFoundException(MissingSourceMessage(HanhuaKind.Image), path);
+        if (store.JobsReadPending) PersistSessions(SessionSave.RetryRead);
+
+        // Keep the editor and its active ID untouched until both the transfer and
+        // the complete image draft are saved. A failed write cannot leak into a later save.
+        var staged = new HanhuaSessionWorkspace();
+        staged.ReplaceAll(_sessions.Sessions, _sessions.Active.Id);
+        CaptureActiveForm(staged);
+        var preferences = _settings?.Invoke() ?? LocalChatSettings.SafeDefaults;
+        var draft = staged.NewSession(HanhuaEngineCodec.Parse(preferences.HanhuaEngine), HanhuaKind.Image);
+        staged.Restore(draft with { SourcePath = path, Title = HanhuaSession.TitleFor(path) });
+        commit(draft.Id, () => store.Save(staged, _queue.Items));
+
+        _sessions = staged;
+        _sessionSavePending = false;
+        ApplyActiveSessionToForm();
+        SessionsChanged?.Invoke(this, EventArgs.Empty);
+        _ = PreviewPickedSourceAsync();
+    }
 
     private async Task<bool> PickStudioSourceAsync(HanhuaKind kind, bool alternateImageSource, bool? forceSingleImage = null)
     {
@@ -1049,13 +1251,13 @@ public sealed partial class HanhuaPanel : UserControl
         if (!TranslationResults.SameWork(active.Kind, active.SourcePath, previous.Kind, previous.SourcePath))
         {
             _sessions.Restore(active with { SourcePath = previous.SourcePath, Kind = previous.Kind,
-                Title = HanhuaSession.TitleFor(previous.SourcePath), Engine = previous.Engine });
+                Title = HanhuaSession.TitleFor(previous.SourcePath), Engine = previous.Engine, ApiScopeId = previous.ApiScopeId });
             _sessionStatus.Remove(active.Id);
         }
-        var glossary = keepGlossary || previous.Kind == HanhuaKind.Image && kind == previous.Kind ? ActiveGlossary : "";
+        var glossary = keepGlossary || previous.Kind == HanhuaKind.Image && kind == previous.Kind ? GlossaryForDraft() : "";
         var draft = _sessions.NewSession(SelectedEngine);
         _sessions.Remember(draft with { SourcePath = path, Title = HanhuaSession.TitleFor(path),
-            Kind = kind, Glossary = glossary });
+            Kind = kind, Glossary = glossary, ApiScopeId = SelectedEngine == HanhuaEngine.Aliyun ? active.ApiScopeId : null });
         ApplyActiveSessionToForm();
     }
 
@@ -1088,7 +1290,8 @@ public sealed partial class HanhuaPanel : UserControl
         if (!_suppressEngine && _sessions.Sessions.Count > 0)
         {
             var active = _sessions.Active;
-            _sessions.Remember(active with { Engine = SelectedEngine });
+            _sessions.Remember(active with { Engine = SelectedEngine,
+                ApiScopeId = SelectedEngine == HanhuaEngine.Aliyun ? active.ApiScopeId : null });
             PersistSessions();
             RefreshQueueNotice();
         }
@@ -1136,20 +1339,13 @@ public sealed partial class HanhuaPanel : UserControl
             {
                 Status = HanhuaJobStatus.Cancelled,
                 Message = message,
+                OutputPath = null,
+                GameReady = null,
                 Error = null,
                 UpdatedUtc = DateTimeOffset.UtcNow,
             };
             PersistJob(cancelled);
-            _sessions.Remember(active with
-            {
-                ResultOutputPath = null,
-                ResultGameReady = null,
-                ResultEngine = cancelled.Engine,
-                ResultKind = cancelled.Kind,
-                ResultSourcePath = cancelled.SourcePath,
-                ResultStatus = cancelled.Status,
-                ResultMessage = cancelled.Message,
-            });
+            _sessions.Remember(active.WithJobReceipt(cancelled));
         }
         ApplyActiveSessionToForm();
         SetIdleStatus(message);
@@ -1177,7 +1373,7 @@ public sealed partial class HanhuaPanel : UserControl
     {
         if (ViewingRunning) return;
         HideDuplicateConfirm();
-        await StartAsync();
+        await StartAsync(startFresh: true);
     }
 
     private void DuplicateCancelButton_Click(object sender, RoutedEventArgs e)
@@ -1213,7 +1409,7 @@ public sealed partial class HanhuaPanel : UserControl
                     SetIdleStatus(MissingImageResult());
                     return;
                 }
-                Process.Start(WindowsFileReveal.CreateExplorerSelectStartInfo(rendered));
+                ExplorerFileReveal.Show(rendered);
                 return;
             }
             var unityBat = Path.Combine(output, "点我启动汉化版.bat");
@@ -1223,9 +1419,10 @@ public sealed partial class HanhuaPanel : UserControl
                 : File.Exists(bat) ? bat
                 : File.Exists(exe) ? exe
                 : output;
-            Process.Start(File.Exists(reveal)
-                ? WindowsFileReveal.CreateExplorerSelectStartInfo(reveal)
-                : WindowsFileReveal.CreateExplorerOpenDirectoryStartInfo(output));
+            if (File.Exists(reveal))
+                ExplorerFileReveal.Show(reveal);
+            else
+                Process.Start(WindowsFileReveal.CreateExplorerOpenDirectoryStartInfo(output))?.Dispose();
         }
         catch (Exception error)
         {
@@ -1301,6 +1498,12 @@ public sealed partial class HanhuaPanel : UserControl
         UpdateButtons();
         try
         {
+            if (SelectedApiScope is { } scope)
+            {
+                var approved = await TranslationApiAsync(settings, scope, output, glossary, live: true);
+                if (approved == null) return;
+                settings = approved;
+            }
             if (engine == HanhuaEngine.LocalQwen)
             {
                 SetIdleStatus(UiLanguage.Pick("正在准备游玩补译使用的本机模型。", "Preparing the local model used for in-game catch-up translation."));
@@ -1336,10 +1539,15 @@ public sealed partial class HanhuaPanel : UserControl
         SetIdleStatus(UiLanguage.Pick("已复制错误详情，任务日志在下方。", "Error details copied. The task log is below."));
     }
 
-    private HanhuaJob? CatchUpTarget(string? sourcePath = null, HanhuaKind? taskKind = null, string? targetId = null)
+    private HanhuaJob? CatchUpTarget(string? sourcePath = null, HanhuaKind? taskKind = null, HanhuaQueuedStart? submission = null)
     {
         var source = sourcePath ?? SourcePath;
         var kind = taskKind ?? SelectedKind;
+        // An update to a waiting catch-up still targets the chosen translation,
+        // even when that job has since dropped out of recent history.
+        if (submission is null && WaitingSubmission is { } waiting && waiting.IsImageCatchUpFor(kind, source))
+            submission = waiting;
+        var targetId = submission?.CatchUpJobId;
         bool Matches(HanhuaJob job) => job.Kind == kind && (targetId is null || job.Id == targetId)
             && (string.IsNullOrWhiteSpace(source) || HanhuaCatchUp.SameSource(job.SourcePath, source));
         var displayed = DisplayedJob();
@@ -1347,9 +1555,12 @@ public sealed partial class HanhuaPanel : UserControl
             return displayed;
         if (_store is null || string.IsNullOrWhiteSpace(source))
             return null;
-        var fromStore = HanhuaCatchUp.Latest(_store.Load().Jobs.Where(Matches));
+        var jobs = _store.Load().Jobs;
+        var fromStore = HanhuaCatchUp.Latest(jobs.Where(Matches));
         if (fromStore is not null)
             return fromStore;
+        if (kind == HanhuaKind.Image && submission is not null && !jobs.Any(job => job.Id == targetId))
+            return HanhuaCatchUp.QueuedImageTarget(submission, displayed);
         var unity = kind == HanhuaKind.Game ? HanhuaCatchUp.UnityFromSource(source) : null;
         return unity is not null && (targetId is null || unity.Id == targetId) ? unity : null;
     }
@@ -1359,8 +1570,9 @@ public sealed partial class HanhuaPanel : UserControl
             && HanhuaCatchUp.ShouldPromptInsteadOfFreshStart(
                 SelectedKind,
                 SourcePath,
-                _job,
-                _store.Load().Jobs);
+                DisplayedJob(),
+                _store.Load().Jobs,
+                WaitingSubmission);
 
     private void ShowDuplicateConfirm()
     {
@@ -1385,11 +1597,18 @@ public sealed partial class HanhuaPanel : UserControl
     }
 
     /// <returns>true once a job was admitted; false when its current input is rejected.</returns>
-    private async Task<bool> StartAsync(bool catchUp = false, HanhuaQueuedStart? submission = null)
+    private async Task<bool> StartAsync(bool catchUp = false, HanhuaQueuedStart? submission = null, bool startFresh = false)
     {
         HideDuplicateConfirm();
         if (_settings is null || _store is null || _prepareGpu is null || _releaseCancelledFillModel is null) return false;
         if (_shuttingDown || (submission is not null && submission.SessionId != _sessions.Active.Id)) return false;
+        if (_sessionStore?.JobsReadPending == true)
+        {
+            PersistSessions(SessionSave.RetryRead);
+            if (_sessionStore.JobsReadPending) { SetIdleStatus(HistorySaveWarning); return false; }
+            // A click on Start must not silently become Update queue.
+            if (WaitingSubmission is not null) return false;
+        }
         // Older builds could persist a new, unsent source on a completed task.
         // Keep that receipt under its original ID when the user submits the edit.
         if (submission is null && WaitingSubmission is null && !ViewingRunning
@@ -1424,16 +1643,28 @@ public sealed partial class HanhuaPanel : UserControl
         catch (ArgumentException error) { SetIdleStatus(error.Message); return false; }
         var blocked = HanhuaArbitration.RefuseHanhua(_chatBusy?.Invoke() == true, _videoBusy?.Invoke() == true);
         if (blocked is not null) { SetIdleStatus(blocked); return false; }
+        var apiScope = submission == null ? SelectedApiScope : submission.ApiScopeId;
+        if (apiScope != null)
+        {
+            if (engine != HanhuaEngine.Aliyun || !HanhuaImageFiles.SourceExists(kind,source))
+            {
+                SetIdleStatus(MissingSourceMessage(kind));
+                return false;
+            }
+            var approved = await TranslationApiAsync(settings, apiScope, source, glossary, queued: submission != null);
+            if (approved == null || _shuttingDown) return false;
+            settings = approved;
+        }
         if (submission is null && ((IsBusy && !HanhuaSlotPolicy.CanStart(1)) || WaitingSubmission is not null))
         {
-            if (!QueueActiveStart(kind, engine, source, catchUp, glossary)) return false;
+            if (!QueueActiveStart(kind, engine, source, catchUp, glossary, startFresh)) return false;
             if (!IsBusy) await StartNextQueuedAsync();
             return true;
         }
         HanhuaJob job;
         if (catchUp)
         {
-            var target = CatchUpTarget(source, kind, submission?.CatchUpJobId);
+            var target = CatchUpTarget(source, kind, submission);
             if (target is null)
             {
                 SetIdleStatus(UiLanguage.Pick("没有可补的汉化任务。漫画请先完成一次；Unity 请选已装过汉化插件的游戏目录。", "There is no translation task to catch up. Complete one image translation first, or select a Unity game folder with the translation plug-in installed."));
@@ -1485,11 +1716,17 @@ public sealed partial class HanhuaPanel : UserControl
 
             var current = DisplayedJob();
             var queued = submission is not null && current is { Status: HanhuaJobStatus.Queued };
-            var resume = current is { CanResume: true }
-                && HanhuaCatchUp.SameSource(current.SourcePath, source)
-                && current.Kind == kind;
-            job = resume
-                ? current! with { Status = HanhuaJobStatus.Running, Engine = engine, Error = null, GameReady = null,
+            var queuedResume = submission?.ResumesImage(current) == true;
+            if (submission?.ResumeJobId is not null && !queuedResume)
+            {
+                SetIdleStatus(UiLanguage.Pick("找不到排队时的汉化进度。请核对原任务后重试。",
+                    "The queued translation checkpoint is unavailable. Check the original task and try again."));
+                return false;
+            }
+            var resume = queuedResume || (!startFresh && current is { CanResume: true }
+                && HanhuaCatchUp.SameSource(current.SourcePath, source) && current.Kind == kind);
+            job = resume && current is not null
+                ? current with { Status = HanhuaJobStatus.Running, Engine = engine, Error = null, GameReady = null,
                     OutputPath = kind == HanhuaKind.Game ? null : current.OutputPath,
                     Message = UiLanguage.Pick("开始汉化", "Starting translation"), UpdatedUtc = DateTimeOffset.UtcNow }
                 : new HanhuaJob(
@@ -1502,6 +1739,7 @@ public sealed partial class HanhuaPanel : UserControl
                     kind == HanhuaKind.Image ? HanhuaCommand.ImageWorkPath(settings.HanhuaPackRoot, Guid.NewGuid().ToString("N")[..12]) : null,
                     null, 0, 0, UiLanguage.Pick("开始汉化", "Starting translation"), null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         }
+        job = job with { ApiScopeId = apiScope };
         if (!PersistJob(job))
         {
             SetIdleStatus(HistorySaveWarning);
@@ -1509,22 +1747,15 @@ public sealed partial class HanhuaPanel : UserControl
         }
         _job = job;
         var active = _sessions.Active;
-        _sessions.Remember(active with
+        _sessions.Remember(active.WithJobReceipt(job) with
         {
-            JobId = job.Id,
             SourcePath = source,
             Kind = kind,
             Engine = job.Engine,
+            ApiScopeId = apiScope,
             Title = HanhuaSession.TitleFor(source),
             Glossary = glossary,
             IsUnsubmittedDraft = false,
-            ResultGameReady = null,
-            ResultOutputPath = null,
-            ResultEngine = null,
-            ResultKind = null,
-            ResultSourcePath = null,
-            ResultStatus = null,
-            ResultMessage = null,
         });
         _runningSessionId = active.Id;
         PersistSessions();
@@ -1619,7 +1850,7 @@ public sealed partial class HanhuaPanel : UserControl
         return true;
     }
 
-    private bool QueueActiveStart(HanhuaKind kind, HanhuaEngine engine, string source, bool catchUp, string glossary)
+    private bool QueueActiveStart(HanhuaKind kind, HanhuaEngine engine, string source, bool catchUp, string glossary, bool startFresh)
     {
         if (!HanhuaImageFiles.SourceExists(kind, source))
         {
@@ -1634,50 +1865,29 @@ public sealed partial class HanhuaPanel : UserControl
         }
         var active = _sessions.Active;
         var existing = DisplayedJob();
-        var job = existing is { Status: HanhuaJobStatus.Queued }
-            ? existing with { SourcePath = source, Kind = kind, Engine = engine,
-                Phase = kind == HanhuaKind.Game ? HanhuaPhase.Copy : HanhuaPhase.Ocr, UpdatedUtc = DateTimeOffset.UtcNow }
-            : new HanhuaJob(
-                Guid.NewGuid().ToString("N")[..12],
-                kind,
-                engine,
-                kind == HanhuaKind.Game ? HanhuaPhase.Copy : HanhuaPhase.Ocr,
-                HanhuaJobStatus.Queued,
-                source,
-                null,
-                null,
-                0,
-                0,
-                null,
-                null,
-                DateTimeOffset.UtcNow,
-                DateTimeOffset.UtcNow);
-        var submitted = new HanhuaQueuedStart(active.Id, source, kind, engine, catchUp, glossary, target?.Id);
+        var request = new HanhuaQueuedStart(active.Id, source, kind, engine, catchUp, glossary, target?.Id)
+        {
+            ApiScopeId = SelectedApiScope,
+            CatchUpWorkPath = target is { Kind: HanhuaKind.Image } ? target.WorkPath : null
+        };
+        var (submitted, job) = request.PrepareQueue(existing, WaitingSubmission, startFresh);
         var position = _queue.Position(submitted.SessionId) ?? _queue.Count + 1;
         var message = QueueSummary(submitted, position);
-        job = job with { Message = message };
+        job = job with { Message = message, ApiScopeId = submitted.ApiScopeId };
         if (!PersistJob(job))
         {
             SetIdleStatus(HistorySaveWarning);
             return false;
         }
         _queue.Enqueue(submitted);
-        _sessions.Remember(active with
+        _sessions.Remember(active.WithJobReceipt(job) with
         {
-            JobId = job.Id,
             SourcePath = source,
             Kind = kind,
             Engine = engine,
             Title = HanhuaSession.TitleFor(source),
             Glossary = glossary,
             IsUnsubmittedDraft = false,
-            ResultGameReady = null,
-            ResultOutputPath = null,
-            ResultEngine = null,
-            ResultKind = null,
-            ResultSourcePath = null,
-            ResultStatus = null,
-            ResultMessage = null,
         });
         SetIdleStatus(message);
         RefreshQueueNotice();
@@ -1733,20 +1943,13 @@ public sealed partial class HanhuaPanel : UserControl
         {
             Status = HanhuaJobStatus.Failed,
             Message = message,
+            OutputPath = null,
+            GameReady = null,
             Error = message,
             UpdatedUtc = DateTimeOffset.UtcNow,
         };
         PersistJob(failed);
-        _sessions.Remember(session with
-        {
-            ResultOutputPath = null,
-            ResultGameReady = null,
-            ResultEngine = failed.Engine,
-            ResultKind = failed.Kind,
-            ResultSourcePath = failed.SourcePath,
-            ResultStatus = failed.Status,
-            ResultMessage = failed.Message,
-        });
+        _sessions.Remember(session.WithJobReceipt(failed));
         PersistSessions();
     }
 
@@ -1963,20 +2166,12 @@ public sealed partial class HanhuaPanel : UserControl
             var session = _sessions.Sessions.FirstOrDefault(item => item.Id == _runningSessionId);
             if (session is not null)
             {
-                _sessions.Remember(session with
+                _sessions.Remember(session.WithJobReceipt(_job) with
                 {
-                    JobId = _job.Id,
                     SourcePath = _job.SourcePath,
                     Kind = _job.Kind,
                     Engine = _job.Engine,
                     Title = HanhuaSession.TitleFor(_job.SourcePath),
-                    ResultOutputPath = _job.OutputPath,
-                    ResultGameReady = _job.GameReady,
-                    ResultEngine = _job.Engine,
-                    ResultKind = _job.Kind,
-                    ResultSourcePath = _job.SourcePath,
-                    ResultStatus = _job.Status,
-                    ResultMessage = _job.Message,
                 });
             }
         }
@@ -2192,6 +2387,15 @@ public sealed partial class HanhuaPanel : UserControl
         UpdateButtons();
     }
 
+    private string _actionOverride = "";
+    internal void RefreshActionLabel()
+    {
+        var label = AppearanceController.Current.ButtonTextFor("hanhua").Action;
+        if (_actionOverride == label) return;
+        _actionOverride = label;
+        UpdateButtons();
+    }
+
     private void UpdateButtons()
     {
         if (_backgroundNotice is not null && !IsBusy)
@@ -2207,19 +2411,20 @@ public sealed partial class HanhuaPanel : UserControl
         var scanning = busy && _job?.GameReady == true;
         var queued = IsActiveSessionQueued();
         RefreshQueueNotice(updateStatus: false);
-        CancelHanhuaButton.Visibility = (busy && !scanning) || queued ? Visibility.Visible : Visibility.Collapsed;
+        // During a run the primary button already cancels. A queued draft needs both update and cancel.
+        CancelHanhuaButton.Visibility = queued ? Visibility.Visible : Visibility.Collapsed;
         var primaryAction = busy
             ? scanning ? UiLanguage.Pick("停止扫描", "Stop scan") : UiLanguage.Pick("取消", "Cancel")
             : queued
                 ? UiLanguage.Pick("更新队列", "Update queue")
                 : IsBusy
                     ? UiLanguage.Pick("加入队列", "Add to queue")
-            : UiLanguage.Pick("开始汉化", "Start translation");
+            : UiWorkspaceText.ActionLabel("hanhua");
         var shortLabels = WorkspaceLayoutMetrics.NeedsShortComposerLabels(HanhuaComposerHost.ActualWidth);
         ComposerStartButton.ContentTemplate = busy || queued || IsBusy || shortLabels
             ? null : (DataTemplate)ComposerStartButton.Resources["TranslateAction"];
         ComposerStartButton.Content = shortLabels && !busy
-            ? queued ? "Update" : IsBusy ? "Queue" : "Translate"
+            ? queued ? "Update" : IsBusy ? "Queue" : _actionOverride.Length > 0 ? primaryAction : "Translate"
             : primaryAction;
         ComposerStartButton.IsEnabled = busy || (!busy && !string.IsNullOrWhiteSpace(SourcePath));
         AutomationProperties.SetName(ComposerStartButton, busy
@@ -2228,7 +2433,7 @@ public sealed partial class HanhuaPanel : UserControl
                 ? UiLanguage.Pick("更新排队汉化", "Update queued translation")
                 : IsBusy
                     ? UiLanguage.Pick("加入汉化队列", "Add translation to queue")
-            : UiLanguage.Pick("开始汉化", "Start translation"));
+            : UiWorkspaceText.ActionLabel("hanhua"));
         KindBox.IsEnabled = !busy;
         EngineBox.IsEnabled = !busy;
         RefreshSegmentedSelectors();
@@ -2269,22 +2474,19 @@ public sealed partial class HanhuaPanel : UserControl
             }
         }
         if (playing && !busy) ComposerStartButton.IsEnabled = false;
-        HanhuaMoreResultItem.Text = displayed?.Kind == HanhuaKind.Game
-            ? UiLanguage.Pick("打开结果目录", "Open result folder") : UiLanguage.Pick("打开已有结果", "Open existing result");
         if (CatchUpHanhuaButton is not null)
             CatchUpHanhuaButton.Visibility = !busy && !play && CatchUpTarget() is not null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         HanhuaMoreGlossaryItem.IsEnabled = !busy;
         HanhuaGlossaryBox.IsReadOnly = busy;
-        HanhuaMoreOptionsItem.IsEnabled = !busy;
-        HanhuaMoreResultItem.IsEnabled = canOpenOutput;
-        HanhuaMoreResultItem.Visibility = canOpenOutput ? Visibility.Visible : Visibility.Collapsed;
+        // Opening the folder is a separate action only when the primary command launches a game.
+        HanhuaMoreResultItem.Visibility = canOpenOutput && (play || copy is not null) ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSaveImageButton.Content = UiLanguage.Pick("另存译图", "Save image as");
         HanhuaSaveImageButton.Visibility = canOpenOutput && !busy && displayed is { Kind: HanhuaKind.Image, Status: HanhuaJobStatus.Succeeded }
             && SelectedKind == HanhuaKind.Image && HanhuaCatchUp.SameSource(displayed.SourcePath, SourcePath)
             && HanhuaImageFiles.IsSingleImage(SourcePath) ? Visibility.Visible : Visibility.Collapsed;
-        HanhuaMoreLogItem.IsEnabled = _log.Count > 0;
+        HanhuaMoreLogItem.Visibility = _log.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateGameActions(matches && TranslationResults.Exists(displayed?.OutputPath) ? displayed : null, busy, play);
         RefreshLandingChrome();
     }

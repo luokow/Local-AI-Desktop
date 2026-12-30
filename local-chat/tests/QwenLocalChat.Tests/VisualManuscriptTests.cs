@@ -42,7 +42,7 @@ internal static class VisualManuscriptTests
         var reordered = book.Reorder([originalIds[2], originalIds[0], originalIds[1]]);
         Check(reordered.Parts.Select(part => part.Id).SequenceEqual([originalIds[2], originalIds[0], originalIds[1]]),
             "drag-list order was not applied by part identity");
-        var restored = reordered.Undo().Undo();
+        var restored = reordered.Undo();
         Check(restored.Parts.Select(part => part.Id).SequenceEqual(originalIds)
             && restored.Parts.Select(part => part.Source.SessionId).SequenceEqual(["first", "second", "third"]),
             "undoing a visual reorder must restore order without losing source linkage");

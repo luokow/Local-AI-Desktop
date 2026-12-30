@@ -109,6 +109,9 @@ def check(exe, out, model=None, prompt="只回复这两个字：春天。", expe
                 run.drive_native_folder_picker(client)
                 client.click("CloseSettingsButton")
                 run.wait_value(client, "MessageInput", prompt)
+                if "ChatWorkspaceStatus" in client.req("rects")["bounds"]:
+                    status = client.req("value", "ChatWorkspaceStatus")["value"]
+                    assert "正在打开" not in status and "Opening" not in status, status
                 report["checks"].append("missing model opens the text setup action and cancellation preserves the first question")
 
                 if model is not None:

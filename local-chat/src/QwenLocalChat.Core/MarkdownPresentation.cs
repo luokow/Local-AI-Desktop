@@ -1,5 +1,6 @@
 using System.Text;
 using Markdig;
+using Markdig.Extensions.Mathematics;
 using Markdig.Extensions.Tables;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
@@ -44,12 +45,59 @@ public static class MarkdownPresentation
         .Build();
 
     public static IReadOnlyList<MarkdownBlock> Parse(string markdown)
-    {
-        if (string.IsNullOrEmpty(markdown)) return [];
+        => string.IsNullOrEmpty(markdown) ? [] : Present(Markdown.Parse(markdown, Pipeline), markdown);
 
+    private static List<MarkdownBlock> Present(MarkdownDocument document, string markdown)
+    {
         var result = new List<MarkdownBlock>();
-        AppendBlocks(Markdown.Parse(markdown, Pipeline), result);
+        AppendBlocks(document, result, markdown);
         return result;
+    }
+
+    // Selection includes these runs. Copy and export intentionally use other markers.
+    public static string DisplayPrefix(MarkdownBlock block) => block.Kind switch
+    {
+        MarkdownBlockKind.ListItem => $"{block.Prefix} ",
+        MarkdownBlockKind.Quote => "│ ",
+        MarkdownBlockKind.Rule => "────────────────",
+        _ => "",
+    };
+
+    /// <summary>Returns the unambiguous source offset, or -1 to edit the whole reply.</summary>
+    public static int EditableSelectionStart(string markdown, string? selected)
+    {
+        if (string.IsNullOrWhiteSpace(selected) || selected.Length >= markdown.Length) return -1;
+        var at = markdown.IndexOf(selected, StringComparison.Ordinal);
+        if (at < 0 || at != markdown.LastIndexOf(selected, StringComparison.Ordinal)) return -1;
+
+        var document = Markdown.Parse(markdown, Pipeline);
+        var visible = string.Join("\n\n", Present(document, markdown).Select(block =>
+            block.Cells is { } cells
+                ? string.Join('\t', cells.Select(cell => string.Concat(cell.Select(run => run.Text))))
+                : DisplayPrefix(block) + string.Concat(block.Inlines.Select(run => run.Text))));
+        var displayAt = visible.IndexOf(selected, StringComparison.Ordinal);
+        if (displayAt < 0 || displayAt != visible.LastIndexOf(selected, StringComparison.Ordinal)) return -1;
+        if (visible == markdown) return at;
+
+        // Even one match in each string can point to different places. A styled
+        // phrase might only occur verbatim in a link destination. Require a text
+        // node covering the original characters, never the surrounding markup.
+        foreach (var node in document.Descendants())
+        {
+            if (node.Span.Start > at || node.Span.End < at + selected.Length - 1) continue;
+            var text = node switch
+            {
+                LiteralInline literal => literal.Content.ToString(),
+                CodeInline code => code.Content,
+                CodeBlock code => code.Lines.ToString(),
+                MathInline => markdown[node.Span.Start..(node.Span.End + 1)],
+                HtmlInline html when !IsLineBreakTag(html.Tag) => html.Tag,
+                HtmlBlock html => html.Lines.ToString(),
+                _ => null,
+            };
+            if (text?.Contains(selected, StringComparison.Ordinal) == true) return at;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -139,6 +187,7 @@ public static class MarkdownPresentation
     private static void AppendBlocks(
         ContainerBlock container,
         List<MarkdownBlock> result,
+        string source,
         MarkdownBlockKind? forcedKind = null,
         int listDepth = 0)
     {
@@ -149,19 +198,24 @@ public static class MarkdownPresentation
                 case ParagraphBlock paragraph:
                     result.Add(new MarkdownBlock(
                         forcedKind ?? MarkdownBlockKind.Paragraph,
-                        ParseInlines(paragraph.Inline)));
+                        ParseInlines(paragraph.Inline, source)));
                     break;
                 case HeadingBlock heading:
-                    result.Add(new MarkdownBlock(MarkdownBlockKind.Heading, ParseInlines(heading.Inline), heading.Level));
+                    result.Add(new MarkdownBlock(MarkdownBlockKind.Heading, ParseInlines(heading.Inline, source), heading.Level));
                     break;
                 case QuoteBlock quote:
-                    AppendBlocks(quote, result, MarkdownBlockKind.Quote);
+                    AppendBlocks(quote, result, source, MarkdownBlockKind.Quote);
                     break;
                 case ListBlock list:
-                    AppendList(list, result, listDepth);
+                    AppendList(list, result, source, listDepth);
                     break;
                 case Table table:
-                    AppendTable(table, result);
+                    AppendTable(table, result, source);
+                    break;
+                case MathBlock math:
+                    result.Add(new MarkdownBlock(
+                        forcedKind ?? MarkdownBlockKind.Paragraph,
+                        [new MarkdownInline(BlockFormulaText(math, source))]));
                     break;
                 case FencedCodeBlock fenced:
                     result.Add(new MarkdownBlock(
@@ -183,21 +237,39 @@ public static class MarkdownPresentation
                     result.Add(new MarkdownBlock(MarkdownBlockKind.Rule, []));
                     break;
                 case ContainerBlock nested:
-                    AppendBlocks(nested, result, forcedKind);
+                    AppendBlocks(nested, result, source, forcedKind);
                     break;
                 case LeafBlock leaf when leaf.Inline is not null:
-                    result.Add(new MarkdownBlock(forcedKind ?? MarkdownBlockKind.Paragraph, ParseInlines(leaf.Inline)));
+                    result.Add(new MarkdownBlock(forcedKind ?? MarkdownBlockKind.Paragraph, ParseInlines(leaf.Inline, source)));
                     break;
             }
         }
     }
 
-    private static void AppendTable(Table table, List<MarkdownBlock> result)
+    private static string BlockFormulaText(MathBlock math, string source)
+    {
+        // An unfinished block's span may end at the opening fence. Inside lists
+        // and quotes, the raw span also includes the container's line prefixes.
+        if (math.Parent is MarkdownDocument)
+        {
+            if (math.ClosingFencedCharCount > 0)
+                return source[math.Span.Start..(math.Span.End + 1)];
+            if (math.IsOpen) return source[math.Span.Start..];
+        }
+
+        var opening = new string(math.FencedChar, math.OpeningFencedCharCount);
+        var body = math.Lines.Count == 0 ? "" : "\n" + math.Lines.ToString();
+        return math.ClosingFencedCharCount == 0
+            ? opening + body
+            : opening + body + "\n" + new string(math.FencedChar, math.ClosingFencedCharCount);
+    }
+
+    private static void AppendTable(Table table, List<MarkdownBlock> result, string source)
     {
         var rows = table.OfType<TableRow>().Select(row => (
             row.IsHeader,
-            Cells: row.OfType<TableCell>().Select(cell => cell.OfType<ParagraphBlock>()
-                .SelectMany(paragraph => ParseInlines(paragraph.Inline))
+            Cells: row.OfType<TableCell>().Select(cell => cell
+                .SelectMany(block => CellInlines(block, source))
                 .ToArray()).ToArray())).ToArray();
 
         foreach (var row in rows)
@@ -211,7 +283,14 @@ public static class MarkdownPresentation
         }
     }
 
-    private static void AppendList(ListBlock list, List<MarkdownBlock> result, int listDepth)
+    private static IReadOnlyList<MarkdownInline> CellInlines(Block block, string source) => block switch
+    {
+        ParagraphBlock paragraph => ParseInlines(paragraph.Inline, source),
+        MathBlock math => [new MarkdownInline(BlockFormulaText(math, source))],
+        _ => [],
+    };
+
+    private static void AppendList(ListBlock list, List<MarkdownBlock> result, string source, int listDepth)
     {
         var number = list.IsOrdered && int.TryParse(list.OrderedStart, out var orderedStart)
             ? orderedStart
@@ -222,7 +301,7 @@ public static class MarkdownPresentation
             var emittedItemText = false;
             // The list item's own paragraphs are at this depth. Nested ListBlocks are
             // discovered while descending through the item and add one level there.
-            AppendBlocks(item, itemBlocks, listDepth: listDepth + 1);
+            AppendBlocks(item, itemBlocks, source, listDepth: listDepth + 1);
             var prefix = list.IsOrdered ? $"{number}{list.OrderedDelimiter}" : "•";
             foreach (var itemBlock in itemBlocks)
             {
@@ -264,20 +343,24 @@ public static class MarkdownPresentation
         }
     }
 
-    private static IReadOnlyList<MarkdownInline> ParseInlines(ContainerInline? container)
+    private static IReadOnlyList<MarkdownInline> ParseInlines(ContainerInline? container, string source)
     {
         if (container is null) return [];
         var result = new List<MarkdownInline>();
-        AppendInlines(container.FirstChild, result, MarkdownInlineStyle.None, null);
+        AppendInlines(container.FirstChild, result, source, MarkdownInlineStyle.None, null);
         return result;
     }
 
-    private static void AppendInlines(Inline? current, List<MarkdownInline> result, MarkdownInlineStyle style, string? link)
+    private static void AppendInlines(Inline? current, List<MarkdownInline> result, string source, MarkdownInlineStyle style, string? link)
     {
         while (current is not null)
         {
             switch (current)
             {
+                case MathInline math:
+                    // Content alone omits the delimiters and can trim spaces inside them.
+                    AddRun(result, source[math.Span.Start..(math.Span.End + 1)], style, link);
+                    break;
                 case LiteralInline literal:
                     AddRun(result, literal.Content.ToString(), style, link);
                     break;
@@ -291,16 +374,16 @@ public static class MarkdownPresentation
                     var emphasisStyle = emphasis.DelimiterCount >= 2
                         ? MarkdownInlineStyle.Strong
                         : MarkdownInlineStyle.Emphasis;
-                    AppendInlines(emphasis.FirstChild, result, style | emphasisStyle, link);
+                    AppendInlines(emphasis.FirstChild, result, source, style | emphasisStyle, link);
                     break;
                 case LinkInline markdownLink:
-                    AppendInlines(markdownLink.FirstChild, result, style, SafeLink(markdownLink.Url));
+                    AppendInlines(markdownLink.FirstChild, result, source, style, SafeLink(markdownLink.Url));
                     break;
                 case HtmlInline html:
                     AddRun(result, IsLineBreakTag(html.Tag) ? "\n" : html.Tag, style, link);
                     break;
                 case ContainerInline nested:
-                    AppendInlines(nested.FirstChild, result, style, link);
+                    AppendInlines(nested.FirstChild, result, source, style, link);
                     break;
             }
             current = current.NextSibling;

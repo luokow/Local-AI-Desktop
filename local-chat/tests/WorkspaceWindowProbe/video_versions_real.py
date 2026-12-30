@@ -201,6 +201,7 @@ def verify(exe, source, comfy, out, timeout):
         client.resize(1150, 860)
         client.click("VideoModeItem")
         wait_until(client, lambda: "VideoVersionPicker" in client.req("rects")["bounds"], seconds=15)
+        client.edit_video_draft()
         restored = read_session(session_file)
         assert restored["selectedVersionId"] == second["id"] and len(restored["versions"]) == 2
         assert state(client, "VideoPromptInput") == B

@@ -33,23 +33,38 @@ def mute(source, dest):
                 output.mux(packet)
 
 
-def snapshot(source, dest, seconds):
+def snapshot(source, dest, seconds, edge=None, end=None):
     info = describe(source)
     if not 0 <= seconds <= info["durationSeconds"] + 0.1:
         raise ValueError("bad-range")
+    if edge is not None and (edge not in ("first", "last") or end is None
+                             or not seconds < end <= info["durationSeconds"] + 0.001):
+        raise ValueError("bad-range")
     chosen = None
     first = None
+    stream = source.streams.video[0]
+    origin = (stream.start_time or 0) * stream.time_base
     for index, frame in enumerate(source.decode(video=0)):
         timestamp = frame.pts * frame.time_base
-        if first is None:
-            first = timestamp
-        # The displayed frame covers [pts, next_pts). The player can stop at the end of the track.
-        if float(timestamp - first) > seconds + 0.00000005:
-            break
+        if edge is None:
+            if first is None:
+                first = timestamp
+            # The frame under the playhead can precede a fractional cut.
+            at = float(timestamp - first)
+            if at > seconds + 0.00000005:
+                break
+        else:
+            at = float(timestamp - origin)
+            if before_cut(at, seconds):
+                continue
+            if not before_cut(at, end):
+                break
         chosen = frame
-        info.update(frameSeconds=float(timestamp - first), frameIndex=index)
+        info.update(frameSeconds=at, frameIndex=index)
+        if edge == "first":
+            break
     if chosen is None:
-        raise ValueError("invalid-video")
+        raise ValueError("bad-range" if edge else "invalid-video")
     with open(dest, "xb") as file:
         chosen.to_image().save(file, format="PNG")
     return info
@@ -155,6 +170,11 @@ def replacement_audio_stream(source, dest, replacement, duration):
             audio_segment(replacement, output, sound, 0, duration, output_duration=duration)
 
 
+def before_cut(at, boundary):
+    # Use the exporter's original tolerance for presentation times, including VFR input.
+    return at < boundary - 1e-8
+
+
 def edit(path, source, dest, change):
     info = describe(source)
     video = source.streams.video[0]
@@ -190,8 +210,8 @@ def edit(path, source, dest, change):
     stop = origin + video.duration * video.time_base
     keep_audio = (source.streams.audio or replacement) and not change.get("mute")
     decode = source.decode(video=0)
-    first = next((f for f in decode if float(f.pts * f.time_base - origin) + 1e-8 >= start), None)
-    if first is None or float(first.pts * first.time_base - origin) >= end - 1e-8:
+    first = next((f for f in decode if not before_cut(float(f.pts * f.time_base - origin), start)), None)
+    if first is None or not before_cut(float(first.pts * first.time_base - origin), end):
         raise ValueError("bad-range")
     base = first.pts * first.time_base
 
@@ -233,7 +253,7 @@ def edit(path, source, dest, change):
 
         for frame in chain((first,), decode):
             timestamp = frame.pts * frame.time_base
-            if float(timestamp - origin) >= end - 1e-8:
+            if not before_cut(float(timestamp - origin), end):
                 stop = timestamp
                 break
             if stabilizer is None:
@@ -265,6 +285,8 @@ def edit(path, source, dest, change):
 
 def run(path, dest, change):
     with open_media(path) as source:
+        if "previewEdge" in change:
+            return snapshot(source, dest, change["startSeconds"], change["previewEdge"], change["endSeconds"])
         if "positionSeconds" in change:
             return snapshot(source, dest, change["positionSeconds"])
         edit(path, source, dest, change)

@@ -9,6 +9,45 @@ namespace QwenLocalChat.Tests;
 
 public static class PdfAttachmentTextRegressionTests
 {
+    public static void ExactPageLimitReportsOnlyOmittedText()
+    {
+        var directory = Directory.CreateTempSubdirectory("chat-pdf-boundary-");
+        var path = Path.Combine(directory.FullName, "chapters.pdf");
+        try
+        {
+            const int limit = 1000;
+            var header = "第 1 页" + Environment.NewLine;
+            var first = new string('A', limit - header.Length);
+            foreach (var (blank, more) in new[] { (false, false), (true, false), (true, true), (false, true) })
+            {
+                var pdf = new PdfDocumentBuilder();
+                var font = pdf.AddStandard14Font(Standard14Font.Helvetica);
+                var page = pdf.AddPage(PageSize.A4);
+                for (var start = 0; start < first.Length; start += 60)
+                    page.AddText(first.Substring(start, Math.Min(60, first.Length - start)), 10,
+                        new PdfPoint(45, 775 - 20 * (start / 60)), font);
+                if (blank) pdf.AddPage(PageSize.A4);
+                if (more) pdf.AddPage(PageSize.A4).AddText("Appendix", 12, new PdfPoint(50, 770), font);
+                File.WriteAllBytes(path, pdf.Build());
+
+                var policy = ChatAttachmentPolicy.SafeDefaults with { MaxCharsPerFile = limit };
+                var item = ChatAttachmentComposer.Load([path], policy).Readable.Single();
+                if (item.TextContent != header + first)
+                    throw new InvalidOperationException("The full first page should fit exactly.");
+                if (item.Truncated != more)
+                    throw new InvalidOperationException($"Expected Truncated={more} at {limit}, blank={blank}, got {item.Truncated}.");
+                var full = PdfAttachmentText.Extract(path, 2000, out var clipped);
+                if (clipped || full.Contains("Appendix", StringComparison.Ordinal) != more)
+                    throw new InvalidOperationException("An available appendix must be readable with a larger limit.");
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
     public static void PreservesWideVisualColumnBreaks()
     {
         var directory = Directory.CreateTempSubdirectory("chat-pdf-");

@@ -170,6 +170,43 @@ internal static class ChatGeneralTests
             sent[^3] == chat[^2] && sent[^2] == chat[^1], "lost the actual question, prefix or latest reply");
         Check(fit.PromptTokens == sent.Sum(m => m.Content.Length) && fit.PromptTokens <= 3686 &&
             chat[5].Content.Length == 4100, "used an uncounted prompt or changed the transcript");
+
+        // The same five facts must survive ordinary continuation and an explicit rewrite.
+        var scenes=new List<ChatMessage> {
+            new("user","《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用一枚白瓷纽扣开闸。警报是三短一长，闸门一开城里所有钟会倒走一分钟。"),
+            new("assistant","好，我记下守闸人的设定。"),
+            new("user","改一下，守闸人现在用青铜顶针开闸，白瓷纽扣这个方案废弃。其他设定全部保留。"),
+            new("assistant","好，按这次改动写。") };
+        for (var i=0; i<38; i++)
+        {
+            scenes.Add(new("user", $"写港口场景第{i+1}段。"));
+            scenes.Add(new("assistant",new string('甲',142)));
+        }
+        FittedPrompt Story(string q, IReadOnlyList<ChatMessage>? history=null, int rounds=50)
+            => ConversationContext.BuildAsync(history ?? scenes, q,
+                new LiteralPromptTokens(ms=>ms.Sum(m=>m.Content.Length)),
+                policy:policy with {MaxHistoryRounds=rounds}).GetAwaiter().GetResult();
+        foreach (var q in new[]{"接着写开闸这场戏。用一段120字左右的小说正文自然写出守闸人的全名、哪侧耳朵听不见、警报的长短顺序、她拿什么开闸和开闸后城里的钟怎样变化。只给正文。",
+                "按我改后的设定，改写开闸这一段，只给正文。","接着写开闸这场戏。","按我改后的设定，接着写开闸这一段，只给正文。"})
+        {
+            var result=Story(q);
+            Check(result.Messages.Contains(scenes[0]) && result.Messages.Contains(scenes[2])
+                && result.Messages[^2]==scenes[^1] && result.Messages[^1].Content==q
+                && result.PromptTokens==result.Messages.Sum(m=>m.Content.Length) && result.PromptTokens<=3686,
+                "missing story facts after clipping: "+q);
+        }
+        foreach (var q in new[]{"不要接着写开闸。","请翻译“接着写开闸这场戏”。","接着写《另一部》的开闸情节。",
+            "换个话题，接着写开闸这场戏。","接着写送货的通知。","改写下面的通知。","‘接着写开闸’是什么意思？"})
+            Check(!Story(q).Messages.Contains(scenes[0]),"story crossed a task boundary: "+q);
+        const string resume="接着写开闸这场戏。";
+        Check(!Story(resume,rounds:5).Messages.Contains(scenes[0]) &&
+            !Story(resume,[..scenes.Take(4),new("user","换个话题，写新故事。"),new("assistant","好。"),..scenes.Skip(4)]).Messages.Contains(scenes[0]) &&
+            !Story(resume,[scenes[0] with { Sources=new("摘录",[]) },..scenes.Skip(1)]).Messages.Contains(scenes[0]),
+            "resurrected a different story, excluded history or an attachment");
+        ChatMessage[] second = [new("user","人物设定：报时员田沐，穿灰衣，靠木笛报时。"),new("assistant","好。"),
+            new("user","更正，换成铜铃报时，其他不变。"),new("assistant","明白。"),..scenes.Skip(4)];
+        var otherStory=Story("续写报时的场面。",second).Messages;
+        Check(otherStory.Contains(second[0]) && otherStory.Contains(second[2]),"second story lost its correction");
     }
 
     public static void CarryChain()

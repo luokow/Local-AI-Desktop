@@ -26,6 +26,7 @@ PAGES = (
     ("reading", "ReadingSettingsSectionItem", "ReadingBodyFontSizeSetting"),
     ("appearance", "AppearanceSettingsSectionItem", "CurrentAppearancePreview"),
     ("starter", "StarterSettingsSectionItem", "StarterModulePicker"),
+    ("image", "ImageSettingsSectionItem", "EditImageDefaults"),
 )
 
 WIDE_VIEWPORT = (1700, 920)
@@ -353,6 +354,8 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
                        "AppearanceArtworkToggle", "AppearanceMotionToggle", "AppearanceStyleManagerExpander", "AppearanceArtworkPicker",
                        "AppearanceLibraryExpander", "AppearanceIconPicker", "AppearanceIconLibraryExpander",
                        "WorkspaceArtworkBackgroundExpander", "HomePageTextExpander"),
+        "Image": ("ImageSettingsOwner", "ImageDefaultsSummary", "EditImageDefaults",
+                  "ImageBlankSummary", "EditImageBlankDefaults"),
         "Starter": ("StarterModulePicker", "StarterModulePromptSetting", "SaveStarterModuleButton",
                     "StarterPinnedSetting", "StarterOrderList"),
     }
@@ -451,6 +454,13 @@ def inspect_large_editors(exe, desktop, receipt):
             client.resize(460, 675)
             open_settings(client)
             client.popup_select("CompactSettingsPagePicker", "VideoSettingsSectionItem")
+            toggle = "VideoRandomSeedSetting"
+            start = client.toggle_state(toggle)["isOn"]
+            for random in (not start, start):
+                client.toggle(toggle)
+                assert client.toggle_state(toggle)["isOn"] == random
+                name = client.info("VideoSeedSetting")["accessibleName"]
+                assert ("未使用" in name or "not used" in name) == random
             for key, value in (("VideoWidthSetting", "1024"), ("VideoSeedSetting", "2147483647")):
                 client.set_value(key, value)
                 sample = check_number(client, key, receipt["errors"], value)
@@ -618,6 +628,7 @@ def inspect(exe, out, receipt):
                     "ReadingSettingsSectionItem": "阅读",
                     "AppearanceSettingsSectionItem": "外观",
                     "StarterSettingsSectionItem": "快捷",
+                    "ImageSettingsSectionItem": "生图",
                 }, errors)
 
                 # Closing through the product control is deliberately the final action;

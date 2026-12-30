@@ -9,6 +9,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from contextlib import contextmanager
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
@@ -147,6 +148,50 @@ def task_glossary(base: str = "") -> str:
     return local_qwen.merge_glossaries(base, str(os.environ.get("HANHUA_GLOSSARY") or ""))
 
 
+_live_lines: dict[Path,dict[tuple[str,str,str],str]] = {}
+
+
+@contextmanager
+def live_translation(root: Path):
+    """The callback and ledger watcher run under the same game lock."""
+    if "HANHUA_API_SCOPE" not in os.environ:
+        yield
+        return
+    _live_lines[root] = {}
+    try:
+        yield
+    finally:
+        _live_lines.pop(root, None)
+
+
+def cloud_lines(root: Path, batch: list[str], glossary: str, language: str) -> list[str]:
+    import translate_direct
+
+    url, key, model = translate_direct.load_upstream()
+    scope = os.environ.get("HANHUA_API_SCOPE")
+    if not scope:
+        return translate_direct.call(url, key, model, batch, engine="mt", glossary=glossary)
+    def send(texts):
+        return translate_direct.call(url, key, model, texts, engine="mt", glossary=glossary, source_language=language)
+    cache = _live_lines.get(root)
+    if cache is None:
+        return send(batch)
+    def identity(text):
+        return scope, language, text
+    fresh = list(dict.fromkeys(text for text in batch if identity(text) not in cache))
+    if fresh:
+        # Reserve before dispatch. A timeout is not evidence that the service
+        # rejected the work. A new launch starts with a fresh confirmation.
+        for text in fresh:
+            cache[identity(text)] = ""
+        results = send(fresh)
+        if len(results) != len(fresh):
+            raise ValueError("翻译回执条数不符，已保留原文。")
+        for text, value in zip(fresh,results):
+            cache[identity(text)] = value
+    return [cache[identity(text)] for text in batch]
+
+
 def make_translate(root: Path, *, automatic: bool = False):
     folder = unity_xuat.text_dir(root)
     engine = selected_engine()
@@ -155,10 +200,7 @@ def make_translate(root: Path, *, automatic: bool = False):
     def translate_raw_lines(batch: list[str]) -> list[str]:
         glossary = task_glossary(unity_xuat.fill_glossary_text(folder, srcs=batch))
         if engine == "aliyun":
-            import translate_direct
-
-            url, key, model = translate_direct.load_upstream()
-            return translate_direct.call(url, key, model, batch, engine="mt", glossary=glossary)
+            return cloud_lines(root, batch, glossary, "Japanese")
         model = os.environ.get("HANHUA_LOCAL_MODEL") or local_qwen.HANHUA_FILL_MODEL
         try:
             return _translate_once(batch, model, local_qwen.GALTRANSL_SYSTEM, glossary, timeout=45 if automatic else local_qwen.TIMEOUT)
@@ -236,10 +278,7 @@ def fill_english_sources(root: Path, sources: list[str], dictionary_name: str, *
 
     def translate(batch: list[str]) -> list[str]:
         if engine == "aliyun":
-            import translate_direct
-
-            url, key, cloud_model = translate_direct.load_upstream()
-            return translate_direct.call(url, key, cloud_model, batch, engine="mt", glossary=task_glossary())
+            return cloud_lines(root, batch, task_glossary(), "English")
         try:
             return _translate_once(
                 batch, model, NANINOVEL_EN_SYSTEM,
@@ -426,7 +465,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
             import translate_direct
 
             _url, _key, model = translate_direct.load_upstream()
-            unity_xuat.log(f"使用 Local AI 选择的阿里云翻译模型 {model}。")
+            unity_xuat.log(f"使用 Local AI 选择的翻译服务模型 {model}。")
     except (OSError, RuntimeError, ValueError, KeyError, json.JSONDecodeError) as exc:
         unity_xuat.log(f"翻译服务不可用: {exc}")
         local_qwen.emit("error", "translate", message="翻译服务不可用。")
@@ -458,7 +497,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
             root, scene_pending, native_assets.ENGLISH_DICTIONARY,
             on_saved=lambda count: on_progress(previous_filled + count, total_pending),
         )
-        if scene_pending and not playing:
+        if scene_pending and not playing and "HANHUA_API_SCOPE" not in os.environ:
             saved = unity_xuat.parse_xuat(unity_xuat.text_dir(root) / native_assets.ENGLISH_DICTIONARY)
             retry = [s for s in scene_pending if not native_assets.english_translation(s, saved.get(s, ""))]
             if retry:
@@ -470,7 +509,8 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
                 )
     except Exception as exc:  # noqa: BLE001
         unity_xuat.log(f"填字暂未完成: {type(exc).__name__}: {exc}")
-        local_qwen.emit("error", "translate", message="翻译暂未完成，将在本局继续重试。")
+        local_qwen.emit("error", "translate", message="API 翻译未完成，请先核对服务记录。" if
+                        "HANHUA_API_SCOPE" in os.environ else "翻译暂未完成，将在本局继续重试。")
         return 3
     remaining = unity_xuat.pending_count(root, preserve_existing=catch_up, prepare_terms=prepare_terms)
     # TSKT's structured manifest is positive evidence that these are story
@@ -480,7 +520,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
     # The normal installer also preserves existing dictionaries on a repeat
     # one-click run. It still prepares terms and should recover its missing
     # story rows. The in-game watcher uses its own retry policy.
-    if remaining and not playing and (not catch_up or prepare_terms):
+    if remaining and not playing and (not catch_up or prepare_terms) and "HANHUA_API_SCOPE" not in os.environ:
         report_path = unity_xuat.text_dir(root) / unity_xuat.PREEXTRACT_SOURCES_NAME
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -553,7 +593,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
             unity_xuat.runtime_known_translation(root, record.source) or "",
         )
     }
-    if retry_sources:
+    if retry_sources and "HANHUA_API_SCOPE" not in os.environ:
         unity_xuat.log(f"Naninovel 本轮未通过，结构化重试 {len(retry_sources)} 句")
         retry_filled, _ = unity_xuat.fill_dump(
             root,

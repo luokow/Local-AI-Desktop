@@ -38,35 +38,45 @@ public sealed class VideoSessionStore(string path)
     };
 
     public string Path { get; } = path;
+    public bool HistoryReadPending { get; private set; }
+    public bool HasIdentityConflict { get; private set; }
+
+    private (List<VideoSession> Sessions, string ActiveId) ReadHistory()
+    {
+        var document = JsonSerializer.Deserialize<SessionsDocument>(File.ReadAllText(Path), JsonOptions)
+            ?? throw new JsonException("视频会话文件内容为空");
+        if (document.Sessions is not { Count: > 0 }) throw new JsonException("视频会话列表为空");
+        HistoryIdentity.RequireUnique(document.Sessions.Select(s => s?.Id), "视频会话");
+        var sessions = document.Sessions.Select(ToSession).ToList();
+        var activeId = HistoryIdentity.ActiveId(sessions.Select(s => s.Id), document.ActiveId, "视频会话");
+        return (sessions, activeId);
+    }
 
     public VideoSessionLoadResult LoadInto(VideoSessionWorkspace workspace)
     {
-        if (!File.Exists(Path))
+        try
+        {
+            var (sessions, activeId) = ReadHistory();
+            workspace.ReplaceAll(sessions, activeId);
+            HistoryReadPending = false;
+            HasIdentityConflict = false;
+            return new(true, sessions.Count, null, null);
+        }
+        catch (Exception error) when (!HistoryReadPending && error is (FileNotFoundException or DirectoryNotFoundException))
         {
             workspace.EnsureBootstrap();
             return new(false, workspace.Sessions.Count, null, null);
         }
-
-        try
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException ||
+                                      HistoryReadPending && error is (JsonException or ArgumentException))
         {
-            var document = JsonSerializer.Deserialize<SessionsDocument>(File.ReadAllText(Path), JsonOptions)
-                ?? throw new JsonException("视频会话文件内容为空");
-            var sessions = document.Sessions
-                .Select(ToSession)
-                .Where(s => s is not null)
-                .Cast<VideoSession>()
-                .ToList();
-            if (sessions.Count == 0)
-                throw new JsonException("视频会话列表为空");
-
-            var activeId = document.ActiveId;
-            if (string.IsNullOrWhiteSpace(activeId) || sessions.All(s => s.Id != activeId))
-                activeId = sessions[0].Id;
-
-            workspace.ReplaceAll(sessions, activeId);
-            return new(true, sessions.Count, null, null);
+            // A sharing or access error says nothing about the file's contents.
+            HistoryReadPending = true;
+            HasIdentityConflict = error is HistoryIdentityException;
+            workspace.EnsureBootstrap();
+            return new(false, workspace.Sessions.Count, $"视频记录暂时无法读取：{error.Message}", null);
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is JsonException or ArgumentException)
         {
             string? backup = null;
             try
@@ -76,26 +86,55 @@ public sealed class VideoSessionStore(string path)
             }
             catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException)
             {
+                HistoryReadPending = true;
                 workspace.EnsureBootstrap();
                 return new(false, workspace.Sessions.Count,
                     $"视频会话文件无法读取且备份失败：{backupError.Message}", null);
             }
 
+            HistoryReadPending = false;
             workspace.EnsureBootstrap();
             return new(false, workspace.Sessions.Count,
                 $"视频会话文件损坏，已恢复空窗口：{error.Message}", backup);
         }
     }
 
+    private static bool HasNewWork(VideoSession session)
+        => WorkspaceHistoryPolicy.HasVideoWork(session) || session.JobOverrides != null ||
+           session.StoryboardDraft != null || session.DraftChatSource != null || session.PreviousDraft != null ||
+           session.PendingFilm != null || session.DeferredFilms.Count != 0 || session.Versions.Count != 0;
+
     public void Save(VideoSessionWorkspace workspace)
     {
         if (workspace.Sessions.Count == 0) return;
 
+        IReadOnlyList<VideoSession> sessions = workspace.Sessions;
+        var activeId = workspace.Active.Id;
+        if (HistoryReadPending)
+        {
+            // Never publish a bootstrap window as a replacement for an unread file.
+            // Stage the union separately so a rejected save can roll back the exact
+            // editor and a retry reads the latest file without duplicating any IDs.
+            if (!sessions.Any(HasNewWork)) return;
+            List<VideoSession> saved;
+            try { saved = ReadHistory().Sessions; }
+            catch (Exception error) when (error is JsonException or ArgumentException)
+            {
+                throw new IOException("无法完整读取视频会话，已保留原记录。", error);
+            }
+            HistoryIdentity.RequireUnique(saved.Concat(sessions).Select(s => s?.Id), "视频会话");
+            saved.AddRange(sessions.Where(item => item.Id == activeId || HasNewWork(item)));
+            sessions = saved;
+        }
+        else HistoryIdentity.RequireUnique(sessions.Select(s => s?.Id), "视频会话");
+        foreach (var session in sessions)
+            HistoryIdentity.CheckVersions(session.Versions, session.SelectedVersionId, session.LastOutputPath);
+
         var document = new SessionsDocument
         {
             Version = CurrentVersion,
-            ActiveId = workspace.Active.Id,
-            Sessions = workspace.Sessions.Select(ToDto).ToList(),
+            ActiveId = activeId,
+            Sessions = sessions.Select(ToDto).ToList(),
         };
 
         var directory = System.IO.Path.GetDirectoryName(Path)
@@ -106,6 +145,12 @@ public sealed class VideoSessionStore(string path)
         {
             File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonOptions));
             File.Move(temporary, Path, overwrite: true);
+            if (HistoryReadPending)
+            {
+                workspace.ReplaceAll(sessions, activeId);
+                HistoryReadPending = false;
+                HasIdentityConflict = false;
+            }
         }
         finally
         {
@@ -123,8 +168,11 @@ public sealed class VideoSessionStore(string path)
         CreatedAt = session.CreatedAt,
         UpdatedAt = session.UpdatedAt,
         DraftPrompt = session.DraftPrompt,
+        ApiScopeId = session.ApiScopeId,
+        ApiPending = session.ApiPending,
         ConditioningMode = session.ConditioningMode,
         FirstFramePath = session.FirstFramePath,
+        TransferredImages = session.TransferredImages,
         LastFramePath = session.LastFramePath,
         ReferenceImagePath = session.ReferenceImagePath,
         ReferenceImagePaths = session.ReferenceImagePaths,
@@ -134,7 +182,10 @@ public sealed class VideoSessionStore(string path)
         SelectedVersionId = session.SelectedVersionId,
         DraftSourceId = session.DraftSourceId,
         DraftContinuation = session.DraftContinuation,
+        InheritedContinuationParameters = session.InheritedContinuationParameters,
         PreviousDraft = session.PreviousDraft,
+        OtherDrafts = session.HeldDrafts.Length > 1 ? session.HeldDrafts[1..] : null,
+        CreativeShotRetake = session.CreativeShotRetake,
         PendingFilm = session.PendingFilm,
         DeferredFilms = session.DeferredFilms.Count == 0 ? null : session.DeferredFilms,
         LastOutputPath = session.LastOutputPath,
@@ -166,15 +217,16 @@ public sealed class VideoSessionStore(string path)
         AutomaticDuration = session.JobOverrides?.AutomaticDuration,
     };
 
-    private static VideoSession? ToSession(SessionDto dto)
+    private static VideoSession ToSession(SessionDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.Id)) return null;
         var created = dto.CreatedAt == default ? DateTimeOffset.Now : dto.CreatedAt;
         var updated = dto.UpdatedAt == default ? created : dto.UpdatedAt;
         VideoGenerationOverrides? overrides = null;
         if (dto.Width is not null || dto.Height is not null || dto.DurationSeconds is not null
             || dto.Steps is not null || dto.Seed is not null || dto.RandomSeed is not null
-            || dto.LoraEnabled is not null || dto.LoraStrength is not null || dto.LoraFileName is not null || dto.Workflow is not null || dto.QualityMode is not null)
+            || dto.LoraEnabled is not null || dto.LoraStrength is not null || dto.LoraFileName is not null
+            || dto.Workflow is not null || dto.QualityMode is not null
+            || dto.AutomaticMedia is not null || dto.AutomaticDuration is not null)
         {
             overrides = new VideoGenerationOverrides
             {
@@ -196,15 +248,19 @@ public sealed class VideoSessionStore(string path)
 
         var session = new VideoSession
         {
-            Id = dto.Id.Trim(),
+            Id = dto.Id!,
             Title = string.IsNullOrWhiteSpace(dto.Title) ? VideoSession.EmptyTitle : dto.Title.Trim(),
             CreatedAt = created,
             UpdatedAt = updated,
             DraftPrompt = dto.DraftPrompt ?? string.Empty,
+            ApiScopeId = dto.ApiScopeId,
+            ApiPending = dto.ApiPending,
             ConditioningMode = string.IsNullOrWhiteSpace(dto.ConditioningMode)
                 ? VideoMediaCapabilities.ToId(VideoConditioningMode.Text)
                 : dto.ConditioningMode.Trim(),
             FirstFramePath = dto.FirstFramePath,
+            TransferredImages = dto.TransferredImages ??
+                VideoTransferredImages.FromContinuation(dto.DraftContinuation, dto.FirstFramePath),
             LastFramePath = dto.LastFramePath,
             ReferenceImagePath = dto.ReferenceImagePath,
             ReferenceImagePaths = VideoSession.NormalizeStoredPaths(dto.ReferenceImagePaths, dto.ReferenceImagePath),
@@ -214,7 +270,12 @@ public sealed class VideoSessionStore(string path)
             LastOutputPath = dto.LastOutputPath,
             DraftSourceId = dto.DraftSourceId,
             DraftContinuation = dto.DraftContinuation,
-            PreviousDraft = dto.PreviousDraft,
+            InheritedContinuationParameters = dto.InheritedContinuationParameters,
+            // Previous builds kept the oldest draft inside the return. Bring it
+            // into the switcher once, even if the old clip can no longer be found.
+            HeldDrafts = (dto.OtherDrafts ?? []).Prepend(dto.PreviousDraft).Append(dto.CreativeShotRetake?.Earlier)
+                .OfType<VideoDraftState>().Where(draft => draft is { Editor.Text: not null, Media: not null }).ToArray(),
+            CreativeShotRetake = dto.CreativeShotRetake is { } retake ? retake with { Earlier = null } : null,
             PendingFilm = dto.PendingFilm is { Film.Scenes.Length: > 0 } pending && pending.SessionId == dto.Id ? pending : null,
             DeferredFilms = dto.DeferredFilms?.Where(j=>j is { Film.Scenes.Length: > 0 } && j.SessionId==dto.Id && j.Film.Id!=dto.PendingFilm?.Film?.Id)
                 .DistinctBy(j=>j.Film!.Id).ToList() ?? [],
@@ -232,7 +293,9 @@ public sealed class VideoSessionStore(string path)
             DraftChatSource = dto.DraftChatSource,
             PromptTagSources = dto.PromptTagSources,
         };
+        HistoryIdentity.CheckVersions(dto.Versions, dto.SelectedVersionId, dto.LastOutputPath);
         session.LoadVersions(dto.Versions, dto.SelectedVersionId);
+        if (dto.OtherDrafts is not { Length: > 0 }) session.RestoreLegacyDraftParameters();
         return session;
     }
 
@@ -241,7 +304,7 @@ public sealed class VideoSessionStore(string path)
         [JsonPropertyName("version")]
         public int Version { get; set; } = CurrentVersion;
 
-        [JsonPropertyName("activeId")]
+        [JsonPropertyName("activeId"), JsonConverter(typeof(HistoryIdConverter))]
         public string ActiveId { get; set; } = string.Empty;
 
         [JsonPropertyName("sessions")]
@@ -250,7 +313,12 @@ public sealed class VideoSessionStore(string path)
 
     private sealed class SessionDto
     {
-        [JsonPropertyName("id")]
+        [JsonPropertyName("apiScopeId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ApiScopeId { get; set; }
+        [JsonPropertyName("apiPending"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public VideoApiPending? ApiPending { get; set; }
+
+        [JsonPropertyName("id"), JsonConverter(typeof(HistoryIdConverter))]
         public string? Id { get; set; }
 
         [JsonPropertyName("title")]
@@ -271,6 +339,8 @@ public sealed class VideoSessionStore(string path)
         [JsonPropertyName("firstFramePath")]
         public string? FirstFramePath { get; set; }
 
+        public VideoTransferredImages? TransferredImages { get; set; }
+
         [JsonPropertyName("lastFramePath")]
         public string? LastFramePath { get; set; }
 
@@ -287,10 +357,14 @@ public sealed class VideoSessionStore(string path)
         public List<string>? ReferenceAudioPaths { get; set; }
 
         public IReadOnlyList<VideoClipVersion>? Versions { get; set; }
+        [JsonConverter(typeof(HistoryIdConverter))]
         public string? SelectedVersionId { get; set; }
         public string? DraftSourceId { get; set; }
         public VideoContinuation? DraftContinuation { get; set; }
+        public VideoGenerationOverrides? InheritedContinuationParameters { get; set; }
         public VideoDraftState? PreviousDraft { get; set; }
+        public VideoDraftState[]? OtherDrafts { get; set; }
+        public CreativeShotRetakeDraft? CreativeShotRetake { get; set; }
         public VideoQueuedJob? PendingFilm { get; set; }
         public List<VideoQueuedJob>? DeferredFilms { get; set; }
 

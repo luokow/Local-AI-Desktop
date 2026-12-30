@@ -207,17 +207,6 @@ def _walk_field_names(value: Any, found: set[str], depth: int = 0) -> None:
             _walk_field_names(child, found, depth + 1)
 
 
-def _has_fungus_say_layout(raw: bytes) -> bool:
-    """Recognize the verified stripped Fungus.Say / CustomSay layout."""
-    fields = aligned_utf8_fields(raw)
-    return any(
-        4 <= len(field.text.strip()) <= 800
-        and fields[index + 1].text in {"\x00", "\x01"}
-        and fields[index + 2].text in {"\x00", "\x01"}
-        for index, field in enumerate(fields[:-2])
-    )
-
-
 def _fungus_string_data_field(raw: bytes) -> Utf8Field | None:
     """Read the verified Fungus StringData.stringValue at offset 0x28."""
     if len(raw) < 44:

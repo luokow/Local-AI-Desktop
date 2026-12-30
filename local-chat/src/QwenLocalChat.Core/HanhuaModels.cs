@@ -85,6 +85,9 @@ public sealed record HanhuaJob(
     [JsonPropertyName("game_ready"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool? GameReady { get; init; }
 
+    [JsonPropertyName("api_scope_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApiScopeId { get; init; }
+
     public bool IsActive => Status is HanhuaJobStatus.Queued or HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling;
 
     public bool CanResume => Status is HanhuaJobStatus.Running or HanhuaJobStatus.Interrupted or HanhuaJobStatus.Cancelling;

@@ -13,8 +13,7 @@ internal sealed class WorkspaceStartup(AppPaths paths)
         Task.Run(() => StartupAppearance.Load(paths.LocalChatRoot));
     public Task<StartupSettings> Settings { get; } =
         Task.Run(() => StartupSettings.Load(paths));
-    public Task<ReadingLayoutLoadResult> Reading { get; } = Task.Run(() =>
-        new ReadingLayoutStore(Path.Combine(paths.LocalChatRoot, "data", "reading-layout.json")).Load());
+    public Task<StartupReading> Reading { get; } = Task.Run(() => StartupReading.Load(paths.LocalChatRoot));
 
     public static WorkspaceStartup? Discover()
     {
@@ -25,6 +24,16 @@ internal sealed class WorkspaceStartup(AppPaths paths)
             System.Diagnostics.Trace.WriteLine(error);
             return null;
         }
+    }
+}
+
+// Keep the store that actually read the file, including its failed-read state.
+internal sealed record StartupReading(ReadingLayoutStore Store, ReadingLayoutLoadResult Result)
+{
+    public static StartupReading Load(string root)
+    {
+        var store = new ReadingLayoutStore(Path.Combine(root, "data", "reading-layout.json"));
+        return new(store, store.Load());
     }
 }
 
@@ -60,7 +69,7 @@ internal sealed record StartupSettings(
         var selectedVideo = video.Resolve(loaded.Settings.SelectedVideoProfileId);
         var service = selectedText.Service;
         // A fresh installation may have a seeded profile without a GGUF.
-        if (service.Validate(checkFiles: true, projectRoot: paths.ProjectRoot).Count == 0)
+        if (!store.ReadPending && service.Validate(checkFiles: true, projectRoot: paths.ProjectRoot).Count == 0)
             modelStore.Save(service);
         var settings = loaded.Settings with
         {
@@ -68,9 +77,9 @@ internal sealed record StartupSettings(
             SelectedVideoProfileId = selectedVideo.Id,
         };
         settings = settings.WithModelService(service);
-        if (model.Migrated
+        if (!store.ReadPending && (model.Migrated
             || !string.Equals(loaded.Settings.SelectedTextProfileId, selectedText.Id, StringComparison.Ordinal)
-            || !string.Equals(loaded.Settings.SelectedVideoProfileId, selectedVideo.Id, StringComparison.Ordinal))
+            || !string.Equals(loaded.Settings.SelectedVideoProfileId, selectedVideo.Id, StringComparison.Ordinal)))
             store.Save(settings);
         return new(store, modelStore, textStore, videoStore, text, video, service, settings, loaded.Warning);
     }

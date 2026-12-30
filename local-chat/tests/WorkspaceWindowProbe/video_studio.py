@@ -34,12 +34,18 @@ def verify(args):
     with fixture(args) as root:
         c=run.Client(args.exe,root,False)
         store,rt=paths(root)
+        history=store.parent/'video-runs.json'
         def setup(home):
             paper(home,args.clips,args.comfy)
             configure(home)
             if args.english:
                 (store.parent/'ui-language.txt').write_text('en-US',encoding='utf8')
                 run.put(store.parent/'appearance.json',dict(PaletteId='orbit',ArtworkId='orbit'))
+                # Clean joins the selected first clip. The next join uses the
+                # original clips again, leaving the new preview out of its input.
+                key=dict(workflow='0'*64,topic='test',mode=0,width=512,height=288,seconds=5,steps=10)
+                run.put(history,[dict(id=hashlib.sha256(v['id'].encode()).hexdigest(),key=key,
+                    elapsed=1,result='ok',selection='revised') for v in run.get(store)['sessions'][0]['versions']])
             if args.audio:
                 doc=run.get(store)
                 doc['sessions'][0].update(conditioningMode='single_reference_image',referenceAudioPaths=[str(args.audio)],
@@ -54,6 +60,7 @@ def verify(args):
             c.resize(824 if args.english else 1170,810)
             if 'VideoPromptInput' not in c.req('rects')['bounds']:c.click('VideoModeItem')
             results['open']=play(c)
+            c.edit_video_draft()
             note=current()['draftPrompt']
             before=[sha(v['outputPath']) for v in current()['versions']]
             for name,text in ([('clean','Join versions 2 and 1'),
@@ -85,6 +92,12 @@ def verify(args):
                 assert state(c,'VideoPromptInput')==note
                 assert not rt.exists() and not events(root),events(root)
                 assert [sha(ver['outputPath']) for ver in s['versions'][:2]]==before
+                if args.english and name in ('clean','join','voice'):
+                    choices={row['id']:row.get('selection') for row in run.get(history)}
+                    marks=[choices[hashlib.sha256(ver['id'].encode()).hexdigest()] for ver in s['versions'][:2]]
+                    # Editing the current joined film itself still uses its shots.
+                    assert marks==['used','used' if name=='voice' else 'revised'],(name,marks)
+                    result['originalSelections']=marks
                 shutil.copyfile(v['outputPath'],args.out/(name+'.mp4'))
                 result['clip']=v
                 run.put(args.out/'receipt.json',results)

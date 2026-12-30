@@ -126,7 +126,7 @@ public sealed partial class VideoGenerationPanel
         if (_soundtrackPaths.Count == 0)
             return ReferenceFamilyPromptTagHint(_referenceImagePaths.Count, _referenceVideoPaths.Count, _referenceAudioPaths.Count);
         var sources = MentionCandidates().Where(item => item.Kind == "Audio")
-            .Select(item => $"{item.Tag} {item.FileName}");
+            .Select(item => $"{item.Tag} {item.FileName}{item.LocationHint}");
         return string.Join("   /   ", sources) + UiLanguage.Pick("　输入 @ 插入", "   Type @ to insert");
     }
 }

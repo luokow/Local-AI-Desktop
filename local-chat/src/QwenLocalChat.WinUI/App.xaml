@@ -107,6 +107,7 @@
                  enough room to grow it.  The larger cap prevents a maximized canvas
                  from leaving the introduction and real input stranded in the middle. -->
             <x:Double x:Key="WorkspaceLandingColumnPreferredWidth">720</x:Double>
+            <x:Double x:Key="SessionCommandGap">18</x:Double>
             <x:Double x:Key="WorkspaceLandingColumnMaximumWidth">840</x:Double>
             <x:Double x:Key="WorkspaceWideInspectorWidth">386</x:Double>
             <x:Double x:Key="WorkspaceInspectorWidth">344</x:Double>

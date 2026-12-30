@@ -30,9 +30,10 @@ def verify(exe, out):
             client.resize(1100, 820)
             client.click("VideoModeItem")
             client.select("VideoSessionPicker", "video-history")
-            wait_until(client, lambda: "CompareVideoVersionsButton" in client.req("rects")["bounds"])
-            assert client.info("CompareVideoVersionsButton")["enabled"], "two playable history versions must compare"
-            client.click("CompareVideoVersionsButton")
+            wait_until(client, lambda: "VideoPreview" in client.req("rects")["bounds"])
+            assert all(client.clip_metadata()), "name and details must remain reachable"
+            client.click_clip_action("CompareVideoVersionsButton")
+            wait_until(client, lambda: "VideoVersionCompareCurrent" in client.req("interactive-rects")["bounds"])
             bounds = client.req("interactive-rects")["bounds"]
             for key in ("VideoVersionComparePrevious", "VideoVersionCompareCurrent", "VideoVersionCompareSync"):
                 assert key in bounds, f"comparison dialog missing {key}"
@@ -61,7 +62,11 @@ def verify(exe, out):
             for key in ("PreviewFirstFrameButton", "PreviewLastFrameButton"):
                 client.click(key)
                 wait_until(client, lambda: "VideoImagePreview" in client.req("interactive-rects")["bounds"])
-                client.req("dialog-choice", "cancel")
+                if key == "PreviewFirstFrameButton":
+                    from overlay_theme import check_dialog_surface
+                    run.put(out / "video-frame-backdrop.json", check_dialog_surface(client, preview=True))
+                else:
+                    client.req("dialog-choice", "cancel")
                 wait_until(client, lambda: "VideoImagePreview" not in client.req("interactive-rects")["bounds"])
             client.click("SwapVideoFramesButton")
             def selected():

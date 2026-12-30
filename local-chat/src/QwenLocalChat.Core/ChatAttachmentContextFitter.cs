@@ -38,7 +38,10 @@ public static class ChatAttachmentContextFitter
         if (fullTokens <= inputTokenBudget)
             return new(Compose(readable, out var fullSources), readable.Sum(item => item.TextContent!.Length), 0, fullTokens,
                 perFileTruncated, [], []) { Sources = fullSources };
-        if (await CountAsync([]) > inputTokenBudget)
+        // Track the count of the last accepted candidate, including the base
+        // prompt if nothing fits. No need to tokenize the same request again.
+        var actualTokens = await CountAsync([]);
+        if (actualTokens > inputTokenBudget)
             throw new InvalidOperationException("当前问题和系统上下文已占满模型窗口，请缩短输入、减少记忆召回或增大上下文窗口。");
 
         var fitted = new List<ChatAttachment>();
@@ -56,6 +59,7 @@ public static class ChatAttachmentContextFitter
             if (withFullTokens <= inputTokenBudget)
             {
                 fitted.Add(item);
+                actualTokens = withFullTokens;
                 continue;
             }
             var text = item.TextContent!;
@@ -63,10 +67,18 @@ public static class ChatAttachmentContextFitter
             var high = text.Length;
             while (low < high)
             {
+                // Keep the existing probe order outside surrogate pairs. Round
+                // up on a probe and down on rejection so both bounds progress.
                 var middle = low + (high - low + 1) / 2;
-                var clipped = item with { TextContent = text[..middle], Truncated = middle < text.Length };
-                if (await CountAsync(fitted.Append(clipped).ToArray()) <= inputTokenBudget) low = middle;
-                else high = middle - 1;
+                if (char.IsSurrogatePair(text, middle - 1)) middle++;
+                var count = middle == text.Length ? withFullTokens
+                    : await CountAsync(fitted.Append(item with { TextContent = text[..middle], Truncated = true }).ToArray());
+                if (count <= inputTokenBudget)
+                {
+                    low = middle;
+                    actualTokens = count;
+                }
+                else high = ChatAttachmentComposer.PrefixLength(text, middle - 1);
             }
             if (low > 0)
             {
@@ -80,8 +92,8 @@ public static class ChatAttachmentContextFitter
             contextOmitted.AddRange(readable.Skip(index + 1).Select(BaseName));
             break;
         }
+        cancellationToken.ThrowIfCancellationRequested();
         var message = Compose(fitted, out var usedSources);
-        var actualTokens = await tokens.CountAsync(prefix.Append(new ChatMessage("user", message)).ToArray(), cancellationToken);
         var included = fitted.Sum(item => item.TextContent!.Length);
         var total = readable.Sum(item => item.TextContent!.Length);
         return new(message, included, total - included, actualTokens,

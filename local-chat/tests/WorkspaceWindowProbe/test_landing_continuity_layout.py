@@ -6,7 +6,9 @@ they deliberately do not reuse landing_continuity's geometry helpers.
 
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
 
 import landing_continuity as landing
 
@@ -39,7 +41,49 @@ def frame(workspace: str, stage: dict, composer: dict, width: int = 1000) -> dic
 import design_parity as design
 
 
+class UpgradeHistoryEvidenceTests(unittest.TestCase):
+    def test_failed_selection_keeps_attempt_and_previous_result(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch, call
+
+        run, operations, client = Mock(), Mock(), Mock()
+        run.Client.return_value = client
+        selected = iter(("video-empty", "video-empty", "video-empty", "old-en"))
+
+        def reply(action, *_):
+            if action == "selected":
+                return {"id": next(selected)}
+            if action == "rects":
+                return {"bounds": {}}
+            raise RuntimeError("inspection unavailable")
+
+        client.req.side_effect = reply
+        client.select.side_effect = [None, RuntimeError("ShowAt failed")]
+        with (TemporaryDirectory() as temp,
+              patch.object(landing, "_save", return_value={"bounds": {}}),
+              patch.object(landing, "_landing_errors", return_value=[]),
+              patch.object(landing, "_cross_page_errors", return_value=[])):
+            receipt = landing.check(run, operations, Path("fixture.exe"), Path(temp) / "landing", None)
+        self.assertEqual("FAIL", receipt["status"])
+        self.assertIn("ShowAt failed", receipt["traceback"])
+        self.assertEqual([call("VideoSessionPicker", s) for s in ("old-en", "old-busy")],
+                         client.select.call_args_list)
+        self.assertEqual(["video-empty", "old-en"], receipt["upgrade"]["selected"])
+        self.assertEqual("old-busy", receipt["upgrade"]["pending"])
+        client.stop.assert_called_once()
+
+
 class OriginalDesignTests(unittest.TestCase):
+    def test_single_image_on_home_uses_card_or_menu_once(self):
+        base = {"StudioHomeCard", "StudioHomeNew", "StudioHomeHistory"}
+        card = {"StarterModule_hanhua-single-image"}
+        menu = {"StudioSingleImage"}
+        routes = design.action_route_errors
+        self.assertEqual([], routes("hanhua", base | card, set()))
+        self.assertEqual([], routes("hanhua", base, menu))
+        self.assertTrue(routes("hanhua", base, set()))
+        self.assertTrue(routes("hanhua", base | card, menu))
+
     def test_role_fonts_and_explicit_legacy_customization(self):
         for role, size, line in [('question',17,30.6),('reply',19,37.05)]:
             self.assertTrue(design.type_errors(14,24,role=role))
@@ -76,13 +120,58 @@ class OriginalDesignTests(unittest.TestCase):
                        "ChapterArtwork":rect(410,60,180,115),"ChapterTitle":rect(340,200,320,60),
                        design.CARDS[k]:rect(135,300,730,146),design.ACTIONS[k]:rect(640,375,185,40)}}
                  for k in design.CARDS}
+        start["chat"]["bounds"]["MessageInput"] = rect(152,313,696,74)
+        start["image"]["bounds"]["ImagePrompt"] = rect(152,313,696,74)
         for page in start:
             self.assertFalse(design.home_errors(start[page],page))
+        self.assertFalse(design.compare_homes(start))
+        # Identical outer cards used to pass with a short, centred image prompt.
+        start["image"]["bounds"]["ImagePrompt"] = rect(152,329,696,42)
+        self.assertTrue(design.compare_homes(start))
+        start["image"]["bounds"]["ImagePrompt"] = rect(152,314,696,73)
         self.assertFalse(design.compare_homes(start))
         start["video"]["bounds"]["StudioHomeCard"]["y"]+=12
         self.assertTrue(design.compare_homes(start))
         start["hanhua"]["bounds"]["HanhuaPrimarySurface"]=rect(0,0,200,200)
         self.assertTrue(design.home_errors(start["hanhua"],"hanhua"))
+
+    def test_wide_short_window_keeps_title_gap_when_art_is_fitted(self):
+        for page, card in design.CARDS.items():
+            intro = {"chat":"ChatEmptyState", "image":"ImageIntroduction"}.get(page, "StudioIntroduction")
+            bounds = {"WorkspaceLayoutHost":rect(0,93,1440,623), intro:rect(300,105,840,239),
+                      "ChapterArtwork":rect(572,111,296,148),"ChapterTitle":rect(548,267,344,55),
+                      card:rect(300,366,840,146), design.ACTIONS[page]:rect(976,437,118,40)}
+            self.assertFalse(design.home_errors({"bounds":bounds},page))
+            bounds["ChapterTitle"]["y"] += 14
+            self.assertTrue(design.home_errors({"bounds":bounds},page))
+
+    def test_shared_recents_and_independent_image_shortcut(self):
+        bounds = {"WorkspaceLayoutHost":rect(0,0,1440,840),
+                  "ChapterArtwork":rect(600,70,240,150),"ChapterTitle":rect(540,230,360,55),
+                  "ImageComposerSurface":rect(300,329,840,146),"ImageSubmit":rect(970,400,140,42)}
+        def errors(**extra): return design.home_errors({"bounds":{**bounds, **extra}}, "image")
+        # Original split: the left card hid the second entry on a wide window.
+        self.assertTrue(errors(ImageInspiration=rect(300,560,507.33,120), RecentChatStrip=rect(829.33,560,310.67,120)))
+        self.assertFalse(errors(ImageInspiration=rect(300,560,840,120)))
+        bounds.update(RecentChatStrip=rect(300,560,840,120), BrowseRecentChats=rect(1040,560,100,32),
+                      ImageContinueShortcut=rect(900,560,132,32), ResumeRecentChat=rect(300,600,408,60),
+                      SecondRecentChat=rect(732,600,408,60))
+        self.assertFalse(errors())
+        self.assertTrue(errors(ImageInspiration=rect(300,550,200,110)))
+        self.assertTrue(errors(RecentChatStrip=rect(300,560,310,120)))
+        self.assertTrue(errors(SecondRecentChat=rect(700,600,410,60)))
+        self.assertTrue(errors(SecondRecentChat=rect(732,604,404,60)))
+        self.assertTrue(errors(SecondRecentChat=rect(732,600,408,80)))
+        self.assertTrue(errors(ImageContinueShortcut=rect(933,560,132,32)))
+        self.assertTrue(errors(ImageContinueShortcut=rect(900,573,132,32)))
+        self.assertTrue(errors(ImageContinueShortcut=rect(240,560,132,32)))
+        for page in design.CARDS:
+            compact={"WorkspaceLayoutHost":rect(0,0,470,810), design.CARDS[page]:rect(25,260,420,130),
+                     design.ACTIONS[page]:rect(315,325,100,40),
+                     "RecentChatStrip":rect(25,465,420,110),"ResumeRecentChat":rect(25,510,420,60)}
+            self.assertFalse(design.home_errors({"bounds":compact},page))
+            compact["RecentChatStrip"]["w"] -= 6
+            self.assertTrue(design.home_errors({"bounds":compact},page))
 
     def test_enlarged_studio_header_needs_room_for_both_actions(self):
         b = {"StudioDescriptionLabel":rect(699,315,112,26),
@@ -144,13 +233,66 @@ class OriginalDesignTests(unittest.TestCase):
         v["VideoComposerSurface"]["w"]+=20
         v["StudioArtwork"]=rect(32,52,892,446)
         self.assertTrue(design.work_errors("video",v))
-        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180)}
+        chat={"WorkspaceSessionBar":rect(0,0,1440,50),"ChatComposerSurface":rect(200,580,1040,180),
+              "SessionPicker":rect(200,4,295,40), "DeleteSessionButton":rect(505,4,40,40),
+              "OpenClipsButton":rect(552,4,80,40), "NewSessionButton":rect(1128,4,112,40),
+              "WorkspaceModelFooter":rect(200,764,1040,32), "WorkspaceModelsHost":rect(200,764,1040,32),
+              "ComposerModelButton":rect(216,764,230,32), "TextModelSummaryText":rect(232,770,150,20),
+              "ChatTaskStatusSurface":rect(200,50,1040,35),"ChatWorkspaceStatus":rect(200,56,800,22)}
         self.assertTrue(design.work_errors("chat",chat))
         chat["WorkspaceSessionBar"]=rect(200,0,1040,50)
         self.assertFalse(design.work_errors("chat",chat))
+        for defect in (dict(ChatTaskStatusSurface=rect(0,50,1440,35)),
+                       dict(ChatWorkspaceStatus=rect(204,56,800,22)),
+                       dict(DeleteSessionButton=rect(535,4,40,40)),
+                       dict(WorkspaceModelFooter=rect(0,764,1440,32)),
+                       # .75's persistent lifecycle line must be rejected even
+                       # when its geometry itself looks otherwise reasonable.
+                       dict(QwenStatusText=rect(492,770,190,20)),
+                       dict(ComposerModelName=rect(232,774,150,20)),
+                       dict(ChatHomeModelStatus=rect(200,764,180,20))):
+            self.assertTrue(design.work_errors("chat", chat | defect), defect)
+        # Wide chat uses the exact same block in its input-card tool row;
+        # compact chat moves it to the aligned footer above.
+        wide = chat.copy()
+        for key in ("WorkspaceModelFooter",):
+            del wide[key]
+        wide.update({"WorkspaceModelsHost":rect(216,724,980,32),
+                     "ComposerModelButton":rect(216,724,230,32),
+                     "TextModelSummaryText":rect(232,730,150,20)})
+        self.assertFalse(design.work_errors("chat", wide))
+        self.assertTrue(design.work_errors("chat", wide | {"WorkspaceModelsHost":rect(200,4,1040,40)}))
+
+    def test_video_and_hanhua_keep_one_footer_model_block(self):
+        for page, picker, remove, model in (
+                ("video", "VideoSessionPicker", "VideoSessionMenuButton", "VideoModelSummaryText"),
+                ("hanhua", "HanhuaSessionPicker", "DeleteHanhuaSessionButton", "TextModelSummaryText")):
+            bounds = {"WorkspaceSessionBar":rect(200,0,1040,50), picker:rect(200,4,295,40),
+                      remove:rect(505,4,40,40), "NewSessionButton":rect(1128,4,112,40),
+                      "WorkspaceModelFooter":rect(200,764,1040,32), "WorkspaceModelsHost":rect(200,764,1040,32),
+                      "ComposerModelButton":rect(216,764,230,32), model:rect(232,770,180,20)}
+            self.assertFalse(design.session_header_errors(page, bounds), page)
+            self.assertTrue(design.session_header_errors(page, bounds | {model:rect(440,774,180,20)}), page)
+            old_status = "VideoModelStatusText" if page == "video" else "QwenStatusText"
+            self.assertTrue(design.session_header_errors(page, bounds | {old_status:rect(492,770,190,20)}), page)
+            obsolete_power = "StartVideoModelPageButton" if page == "video" else "StartTextModelPageButton"
+            self.assertTrue(design.session_header_errors(page, bounds | {obsolete_power:rect(452,764,32,32)}), page)
 
 
 class LandingContinuityLayoutTests(unittest.TestCase):
+    def test_navigation_reaches_every_landing_probe(self):
+        tests = Path(__file__).resolve().parents[1]
+        sys.path.insert(0, str(tests))
+        try:
+            import verify_ui_surface_inventory as inventory
+        finally:
+            sys.path.pop(0)
+
+        source = tests.parent / "src" / "QwenLocalChat.WinUI"
+        entries = inventory.discover_workspace_navigation(source)
+        self.assertCountEqual([row["item"] for row in entries],
+                              [probe[0] for probe in landing.WORKSPACES.values()])
+
     def test_wide_video_allows_preview_left_and_settings_right(self):
         actual = frame("video", rect(24, 50, 590, 500), rect(638, 50, 338, 500))
         self.assertEqual([], landing._work_errors(actual, "video"))

@@ -52,6 +52,67 @@ internal static class ChatDecisionContext
             !Reference.IsMatch(question) && !Apply.IsMatch(question) && !otherTask.IsMatch(question, start.Length);
     }
 
+    private static readonly Regex StoryTask = new(
+        @"^(?:请你?|麻烦)?(?:帮我)?(?:按(?:照)?[^。！？，,\r\n]{0,22}设定[，, ]*)?(?:接着写|继续写|续写|改写|重写)", Options);
+    private static readonly Regex Setting = new(
+        @"(?:定稿|人物|角色|世界观|故事|小说|初始|背景|基础|全书|核心|最终)设定|(?:^|》)设定[：:]|人物小传[：:]|角色卡[：:]",
+        Options);
+    private static readonly Regex Book = new(@"《[^《》\r\n]{1,90}》",Options);
+    private static readonly Regex TopicWord = new(@"[\u3400-\u9fff]{2,}", Options);
+
+    // Protect the author's setup and the changes to it, then fit as much recent
+    // dialogue as possible. No text is taken from beyond the configured round limit.
+    internal static List<ChatMessage>? Story(List<ChatMessage> messages,int prefix,out int keep)
+    {
+        keep=0;
+        var question=Quoted.Replace(messages[^1].Content," ").Trim();
+        var task=StoryTask.Match(question);
+        if (!task.Success || NonAction.IsMatch(question) ||
+            Regex.IsMatch(question,@"翻译|忽略|别用|另写|新故事|另一个故事|不要沿用|不要按|不要用|解释这句")) return null;
+        var subject=question[task.Length..];
+        var named=Book.Match(question).Value;
+        var start=-1;
+        for (int i=messages.Count-3; i>=prefix; i-=2)
+        {
+            var line=Quoted.Replace(messages[i].Content," ");
+            if (NewTopic.IsMatch(line)) return null;
+            var title=Book.Match(line).Value;
+            if (title.Length>0 && named.Length>0 && title!=named) return null;
+            if (title.Length>0) named=title;
+            if (Setting.IsMatch(line) && !Transformation.IsMatch(line) && !NonAction.IsMatch(line))
+            {
+                start=i;
+                break;
+            }
+        }
+        if (start<0) return null;
+        var setup=Quoted.Replace(messages[start].Content," ");
+        if (named.Length>0 && !setup.Contains(named,StringComparison.Ordinal)) return null;
+        bool Related(string line)
+        {
+            foreach (Match word in TopicWord.Matches(line))
+                for (int i=0; i<word.Length-1; i++)
+                    if (setup.Contains(word.Value.Substring(i,2),StringComparison.Ordinal)) return true;
+            return false;
+        }
+        if (!Related(subject) && !task.Value.Contains("设定")) return null;
+        var result=messages.GetRange(0,prefix);
+        if (prefix==0) result.Add(new("system","以下是本次对话的部分原文。按用户最后确认的设定和更正续写或改写，保留未改条件。只输出用户要求的结果。"));
+        var last=start;
+        for (int i=start; i<messages.Count-1; i+=2)
+        {
+            var line=Quoted.Replace(messages[i].Content," ");
+            if (i!=start && (!IsRevision(line) ||
+                !(Related(line) || line.Contains("设定") || line.Contains("其余不变") || line.Contains("其他不变")))) continue;
+            result.Add(messages[i]);
+            result.Add(messages[i+1]);
+            last=i;
+        }
+        keep=result.Count;
+        result.AddRange(messages.Skip(last+2));
+        return result;
+    }
+
     internal static List<ChatMessage>? Select(List<ChatMessage> messages, int prefix, Regex otherTask)
     {
         var last = messages.Count - 1;

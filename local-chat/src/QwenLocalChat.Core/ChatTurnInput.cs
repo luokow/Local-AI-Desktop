@@ -35,6 +35,31 @@ public sealed record ChatEditRetry(
     public ChatTurnInput Restore() => ChatTurnInput.Restore("", new ChatMessage("user", Message) { Sources = Sources });
 }
 
+// A draft is never a model message or a retry. A text-only edit refers to
+// the original sources by turn id. Only changed sources need their own
+// snapshot, using the existing safe serializer (no paths or image bytes).
+public sealed record ChatQuestionDraft(
+    [property: JsonPropertyName("turnId")] string TurnId,
+    [property: JsonPropertyName("prompt")] string Prompt,
+    [property: JsonPropertyName("sourcesChanged")] bool SourcesChanged,
+    [property: JsonPropertyName("replacement")] ChatEditRetry? Replacement)
+{
+    public static ChatQuestionDraft? Capture(string turnId, ChatTurnInput original, ChatTurnInput edited)
+    {
+        // A retry and the committed turn deserialize their passage lists separately.
+        bool changed = !edited.Files.SequenceEqual(original.Files)
+            || !(edited.Reference?.Parts() ?? []).SequenceEqual(original.Reference?.Parts() ?? []);
+        if (!changed && edited.Prompt.ReplaceLineEndings() == original.Prompt.ReplaceLineEndings()) return null;
+        return new(turnId, edited.Prompt, changed, changed ? ChatEditRetry.Create(turnId, edited) : null);
+    }
+
+    public ChatTurnInput Restore(ChatTurnInput original)
+    {
+        var source = SourcesChanged ? Replacement?.Restore() ?? new ChatTurnInput("", []) : original;
+        return source with { Prompt = Prompt };
+    }
+}
+
 public sealed record ChatTurnInput(string Prompt, IReadOnlyList<ChatAttachment> Files, ChatReference? Reference = null)
 {
     public bool Missing => Files.Any(f => !f.IsReadable);
@@ -59,7 +84,11 @@ public sealed record ChatTurnInput(string Prompt, IReadOnlyList<ChatAttachment> 
     }
 
     public static ChatTurnInput Restore(string visible, ChatMessage message)
+        => Restore(visible, message, out _);
+
+    internal static ChatTurnInput Restore(string visible, ChatMessage message, out bool partialLegacyFiles)
     {
+        partialLegacyFiles = false;
         if (message.Sources is { } saved)
         {
             var files = new List<ChatAttachment>();
@@ -118,8 +147,16 @@ public sealed record ChatTurnInput(string Prompt, IReadOnlyList<ChatAttachment> 
             if (pos < wire.Length) pos += nl.Length;
         }
         var input = new ChatTurnInput(prompt, legacy);
-        return legacy.Count > 0 && input.Visible == visible && input.ModelText == wire
-            ? input : Unavailable(prompt, names);
+        if (legacy.Count > 0 && input.ModelText == wire)
+        {
+            var recorded = input.Visible;
+            if (recorded == visible) return input;
+            // Older context fitting could omit the last files without shortening the display.
+            // The prefix helps identify the turn only. It cannot identify which same-name copy to reuse.
+            partialLegacyFiles = visible.StartsWith(recorded + "、", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(visible[(recorded.Length + 1)..]);
+        }
+        return Unavailable(prompt, names);
     }
 
     private static ChatTurnInput Unavailable(string? prompt, string name)

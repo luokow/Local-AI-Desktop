@@ -110,8 +110,9 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
         choose_folder(client,source)
         client.click("HanhuaComposerStartButton")
         wait_until(lambda:job().get("message")=="QA")
-        receipt["before"] = button()
-        assert not receipt["before"]["enabled"],receipt
+        before = client.req("rects")["bounds"]
+        assert "HanhuaComposerStartButton" in before and "OpenHanhuaOutputButton" not in before, before
+        receipt["before"] = {"outputVisible": False, "startVisible": True}
         if (pack/"progress").exists():
             wait_until(lambda:"有 2 处需要确认" in client.req("value","JobLogText")["value"])
             visible=client.req("value","JobLogText")["value"]
@@ -136,7 +137,7 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
                         time.sleep(.002)
                     receipt["pendingReplacement"]=True
                 else:
-                    wait_until(lambda:button()["enabled"])
+                    wait_until(lambda: "OpenHanhuaOutputButton" in client.req("rects")["bounds"] and button()["enabled"])
                     receipt["lockedButton"]=button()
                     assert receipt["lockedButton"]["label"]=="启动汉化版"
                     wait_until(lambda:"QA ready" in client.req("value","JobLogText")["value"].splitlines())
@@ -203,15 +204,27 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
         client.click("HanhuaModeItem")
         receipt["restored"] = button()
         assert receipt["restored"]["enabled"] and receipt["restored"]["label"]==expected,receipt
-        receipt["heading"]=client.req("value","ChapterTitle")["value"]
-        receipt["description"]=client.req("value","ChapterSubtitle")["value"]
-        if custom:
-            assert (receipt["heading"],receipt["description"])==("自定标题","保留我的说明"),receipt
+        restored_bounds = client.req("rects")["bounds"]
+        if "ChapterTitle" in restored_bounds:
+            receipt["heading"]=client.req("value","ChapterTitle")["value"]
+            receipt["description"]=client.req("value","ChapterSubtitle")["value"]
+            if custom:
+                assert (receipt["heading"],receipt["description"])==("自定标题","保留我的说明"),receipt
+            else:
+                assert receipt["heading"]==("Ready to play" if english else "汉化版已就绪"),receipt
         else:
-            assert receipt["heading"]==("Ready to play" if english else "汉化版已就绪"),receipt
+            # Restored jobs with a log show the result canvas, not the empty landing.
+            assert "HanhuaJobLog" in restored_bounds and "HanhuaJobStatus" in restored_bounds,restored_bounds
+            receipt["restoredStatus"]=client.req("value","HanhuaJobStatus")["value"]
+            assert receipt["restoredStatus"] == job()["message"].splitlines()[0] and job().get("game_ready") is True,receipt
         again=client.req("info","HanhuaComposerStartButton")
         assert again["label"]==("Retranslate" if english else "重新汉化"),again
         client.shot(out/"restored.png")
+        if custom:
+            client.click("NewSessionButton")
+            wait_until(lambda:"ChapterTitle" in client.req("rects")["bounds"])
+            receipt["customLanding"]=[client.req("value",key)["value"] for key in ("ChapterTitle","ChapterSubtitle")]
+            assert receipt["customLanding"]==["自定标题","保留我的说明"],receipt
         assert (pack/"demo-cn/data/System.json").read_text("utf8")=='{"gameTitle":"中文"}'
         receipt["status"]="PASS"
     finally:

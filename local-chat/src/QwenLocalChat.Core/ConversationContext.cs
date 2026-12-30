@@ -9,6 +9,8 @@ public sealed record ChatMessage(string Role, string Content)
     public string? TurnId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatSourceMap? Sources { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ApiScopeId { get; init; }
 }
 
 public sealed record ContextWindowPolicy(
@@ -96,8 +98,9 @@ public static class ConversationContext
         @"你(?:当时|之前|刚才|后来|上次|上面)?的?(?:说|写|答|回|给|建议|列|推荐)|" +
         @"\b(?:translate|rewrite|ignore|forget|your answer|your reply|you said|did you|don't use|do not use|new topic|different question)\b", RecallOptions);
 
-    private static List<ChatMessage>? FocusHistory(List<ChatMessage> messages, int prefix)
+    private static List<ChatMessage>? FocusHistory(List<ChatMessage> messages, int prefix, out int keep)
     {
+        keep=0;
         var question = messages[^1].Content;
         if ((messages.Count - prefix) % 2 != 1)
             return null;
@@ -113,6 +116,7 @@ public static class ConversationContext
         }
         if (ChatDecisionContext.IsNewTopic(question, OtherTask))
             return [.. messages.Take(prefix), .. messages.TakeLast(3)];
+        if (ChatDecisionContext.Story(messages,prefix,out keep) is { } story) return story;
         if (OtherTask.IsMatch(question)) return null;
         if (!RecallQuestion.IsMatch(question) || (!OwnWords.IsMatch(question) && !OwnChange.IsMatch(question)))
             return ChatDecisionContext.Select(messages, prefix, OtherTask);
@@ -202,12 +206,21 @@ public static class ConversationContext
                 // Only try this once, after a full ordinary request has overflowed.
                 // Do not borrow any extra answer capacity or alter a prefill.
                 if (drop == 0 && tail == 1 && pairs > 1 && policy.PreferRecentHistory &&
-                    FocusHistory(messages, prefix) is { } compact)
+                    FocusHistory(messages, prefix, out var keep) is { } compact)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var compactCount = await tokens.CountAsync(compact, cancellationToken);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (compactCount <= budget) return new FittedPrompt(compact, compactCount);
+                    if (keep>0)
+                    {
+                        // The second pass only fits the unprotected suffix. It cannot refocus.
+                        var story=await FitRoundsAsync(compact,keep,tail,tokens,policy with { PreferRecentHistory=false },cancellationToken);
+                        if (story.PromptTokens<=budget) return story;
+                    }
+                    else
+                    {
+                        var compactCount = await tokens.CountAsync(compact, cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (compactCount <= budget) return new FittedPrompt(compact, compactCount);
+                    }
                 }
                 rejected = drop;
             }

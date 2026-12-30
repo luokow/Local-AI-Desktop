@@ -15,6 +15,10 @@ public sealed partial class VideoGenerationPanel
     private int _loraScan;
     private bool _readingLoraFiles;
     private string? _loraReadError;
+    // A temporary fold is not a save. Keep the file and text with the editor
+    // that opened them, even if the active session has changed in the meantime.
+    private readonly Dictionary<(string Session, string Root), (string File, string Alias)> _loraEdits = [];
+    private (string Session, string Root)? _loraOwner;
 
     private string LoraDisplayName(H3LoraItem file) =>
         file.Files.Select(name => _loraNames.GetValueOrDefault(name)).FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? file.AutoName;
@@ -29,7 +33,7 @@ public sealed partial class VideoGenerationPanel
 
     private void SetJobLora(string? file)
     {
-        VideoLoraEditor.Visibility = Visibility.Collapsed;
+        CloseLoraEditor(focus: false);
         _jobLoraFileName = file;
         if (SupportsH3Lora && _loraRoot != CurrentProfile.Service.ComfyUiRoot)
             RefreshLoraFiles();
@@ -49,6 +53,7 @@ public sealed partial class VideoGenerationPanel
         }
         if (edit)
         {
+            _loraOwner = (ActiveSession.Id, root);
             VideoLoraEditor.Visibility = Visibility.Visible;
             VideoLoraFiles.Items.Clear();
             PopulateLoraEditor();
@@ -73,7 +78,9 @@ public sealed partial class VideoGenerationPanel
         _readingLoraFiles = true;
         try
         {
-            var current = H3LoraCatalog.Find(_loraFiles, _jobLoraFileName);
+            var draft = _loraEdits.GetValueOrDefault((ActiveSession.Id, root));
+            var current = (draft.File is null ? null : H3LoraCatalog.Find(_loraFiles, draft.File))
+                ?? H3LoraCatalog.Find(_loraFiles, _jobLoraFileName);
             var duplicates = _loraFiles.GroupBy(LoraDisplayName, StringComparer.OrdinalIgnoreCase)
                 .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var file in _loraFiles)
@@ -115,7 +122,9 @@ public sealed partial class VideoGenerationPanel
             ? L("未找到 H3 LoRA。请检查 models/loras 目录。", "No H3 LoRA found. Check models/loras.")
             : _jobLoraFileName == null ? L("请选择本次使用的文件。", "Choose a file for this job.")
             : L("找不到原文件 ", "File not found: ") + _jobLoraFileName);
-        VideoLoraAlias.Text = file == null ? "" : LoraDisplayName(file);
+        VideoLoraAlias.Text = file == null ? ""
+            : _loraOwner is { } owner && _loraEdits.TryGetValue(owner, out var draft)
+                && StringComparer.OrdinalIgnoreCase.Equals(file.FileName, draft.File) ? draft.Alias : LoraDisplayName(file);
         VideoLoraAlias.PlaceholderText = file?.AutoName ?? "";
         VideoLoraSave.IsEnabled = VideoLoraAuto.IsEnabled = VideoLoraAlias.IsEnabled = file != null && _loraReadError == null;
     }
@@ -152,7 +161,7 @@ public sealed partial class VideoGenerationPanel
             }
             var changed = !file.Files.Contains(_jobLoraFileName ?? H3LoraCatalog.LegacyFileName, StringComparer.OrdinalIgnoreCase);
             if (changed) _jobLoraFileName = file.FileName;
-            CloseLoraEditor();
+            CloseLoraEditor(discard: true);
             UpdateLoraName();
             if (changed) MarkJobParametersEdited();
         }
@@ -163,11 +172,19 @@ public sealed partial class VideoGenerationPanel
         }
     }
 
-    private void VideoLoraCancel_Click(object sender, RoutedEventArgs e) => CloseLoraEditor();
+    private void VideoLoraCancel_Click(object sender, RoutedEventArgs e) => CloseLoraEditor(discard: true);
 
-    private void CloseLoraEditor()
+    private void CloseLoraEditor(bool focus = true, bool discard = false)
     {
+        if (VideoLoraEditor.Visibility != Visibility.Visible) return;
+        if (_loraOwner is { } owner)
+        {
+            if (discard) _loraEdits.Remove(owner);
+            else if (EditingLora is { } file && VideoLoraAlias.IsEnabled)
+                _loraEdits[owner] = (file.FileName, VideoLoraAlias.Text);
+        }
+        _loraOwner = null;
         VideoLoraEditor.Visibility = Visibility.Collapsed;
-        VideoLoraEdit.Focus(FocusState.Programmatic);
+        if (focus) VideoLoraEdit.Focus(FocusState.Programmatic);
     }
 }

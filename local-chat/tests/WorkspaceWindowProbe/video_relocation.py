@@ -1,6 +1,7 @@
 """Exercise explicit recovery when a saved video output was moved on disk."""
 
 import argparse
+import hashlib
 import shutil
 import struct
 import tempfile
@@ -44,6 +45,89 @@ def persisted_path(client, session_id):
     return next(item for item in sessions if item["id"] == session_id).get("lastOutputPath")
 
 
+def prepare_replaced_previous(root, moved):
+    store = root / "local-chat/data/video-sessions.json"
+    sessions = run.get(store)
+    peer = next(item for item in sessions["sessions"] if item["id"] == "video-same-title")
+    previous, current = (root / folder / moved.name for folder in ("earlier", "current"))
+    for path in (previous, current):
+        path.parent.mkdir()
+        shutil.copyfile(moved, path)
+    digest = hashlib.sha256(current.read_bytes()).hexdigest()
+    # Still a playable MP4 with the same name, but no longer the recorded original.
+    with previous.open("ab") as stream:
+        stream.write(struct.pack(">I4s", 8, b"free"))
+    peer.update(draftPrompt="乙的独立稿", lastOutputPath=str(current), selectedVersionId="new",
+                versions=[dict(id="old", outputPath=str(previous), outputSha256=digest),
+                          dict(id="new", outputPath=str(current), outputSha256=digest)])
+    run.put(store, sessions)
+    return current
+
+
+def check_compact_clip(client, current, out):
+    # This transition used to leave enough room for the welcome page below
+    # a real clip and hide both the version selector and the way back to Watch.
+    def visible():
+        return client.req("rects")["bounds"]
+
+    def saved():
+        items = run.get(client.dir / "local-chat/data/video-sessions.json")["sessions"]
+        peer = next(item for item in items if item["id"] == "video-same-title")
+        return (peer["selectedVersionId"] == "new" and peer["draftPrompt"] == "乙的独立稿"
+                and peer["lastOutputPath"] == str(current) and len(peer["versions"]) == 2)
+
+    measurements = {}
+    for name, width, height in (("afterRelocation", 960, 740), ("short", 960, 645),
+                                ("narrow", 515, 645), ("restored", 960, 740)):
+        if name != "afterRelocation":
+            client.resize(width, height)
+        wait_until(client, lambda: "VideoWatchClip" in visible() and "VideoPromptInput" in visible())
+        bounds = visible()
+        assert client.info("VideoWatchClip")["enabled"]
+        assert client.req("value", "VideoPromptInput")["value"] == "乙的独立稿"
+        assert saved()
+        direct = "VideoVersionPicker" in bounds
+        if name in ("afterRelocation", "restored"):
+            assert direct, (name, bounds["VideoPreviewSurface"])
+        if not direct:
+            client.expose_clip_action("VideoVersionPicker")
+        assert client.req("selected", "VideoVersionPicker")["id"] == "new"
+        if not direct:
+            client.req("close-flyout", "ClipMenuButton")
+            wait_until(client, lambda: "VideoVersionPicker" not in client.req("interactive-rects")["bounds"])
+        measurements[name] = dict(preview=bounds["VideoPreviewSurface"]["h"], direct=direct,
+                                  selected="new", kept=True)
+        if name in ("short", "narrow"):
+            client.shot(out / ("clip-" + name + ".png"))
+            client.click("VideoWatchClip")
+            wait_until(client, lambda: "VideoEditDraft" in visible() and "VideoPromptInput" not in visible())
+            client.edit_video_draft()
+            assert client.req("value", "VideoPromptInput")["value"] == "乙的独立稿" and saved()
+    assert abs(measurements["restored"]["preview"] - measurements["afterRelocation"]["preview"]) <= 2
+    return measurements
+
+
+def check_replaced_previous(client, current, out):
+    client.select("VideoSessionPicker", "video-same-title")
+    wait_until(client, lambda: "VideoVersionPicker" in client.req("rects")["bounds"])
+    wait_for_playable_preview(client)
+    client.click_clip_action("CompareVideoVersionsButton")
+    def status():
+        return client.req("value", "VideoJobStatus").get("value") or ""
+    wait_until(client, lambda: "已停止对比" in status())
+    assert "VideoVersionComparePrevious" not in client.req("interactive-rects")["bounds"]
+    client.edit_video_draft()
+    client.set_value("VideoPromptInput", "还是上一个版本好")
+    wait_until(client, lambda: client.req("video-plan")["primary"] == "回到上版")
+    client.click("StartVideoButton")
+    wait_until(client, lambda: "已保留当前版" in status())
+    assert client.req("selected", "VideoVersionPicker")["id"] == "new"
+    assert client.req("value", "VideoPromptInput")["value"] == "乙的独立稿"
+    assert persisted_path(client, "video-same-title") == str(current)
+    wait_for_playable_preview(client)
+    return check_compact_clip(client, current, out)
+
+
 def wait_for_playable_preview(client):
     # The folder action becomes available before the digest check and player setup finish.
     latest = {}
@@ -75,6 +159,8 @@ def verify(exe, out, large_fixture=False):
             prepared = {}
             def configure(root):
                 prepared["original"], prepared["moved"] = prepare(root, large_fixture)
+                if not large_fixture:
+                    prepared["peer"] = prepare_replaced_previous(root, prepared["moved"])
             client.start(configure=configure)
             client.resize(960, 740)
             original, moved = prepared["original"], prepared["moved"]
@@ -108,11 +194,23 @@ def verify(exe, out, large_fixture=False):
                 assert not client.info("VideoPreviewOpenOutputButton")["enabled"]
             assert persisted_path(client, "video-history") == str(original)
 
+            if not large_fixture:
+                # Deny atomic replacement of this test history, then retry without changing sessions.
+                with (client.dir / "local-chat/data/video-sessions.json").open("rb"):
+                    client.click("RelocateVideoOutputButton")
+                    assert drive_native_file_picker(client, moved) == "selected"
+                    wait_until(client, lambda: "已保留原选择" in (client.req("value", "VideoJobStatus").get("value") or ""))
+                    assert persisted_path(client, "video-history") == str(original)
+                    assert "RelocateVideoOutputButton" in client.req("rects")["bounds"]
+
             client.click("RelocateVideoOutputButton")
             assert drive_native_file_picker(client, moved) == "selected"
             wait_until(client, lambda: persisted_path(client, "video-history") == str(moved))
             wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
             relocated_player = wait_for_playable_preview(client)
+            if not large_fixture:
+                compact = check_replaced_previous(client, prepared["peer"], out)
+                assert persisted_path(client, "video-history") == str(moved)
 
             # The native picker is modal, so switching sessions while it is open is
             # intentionally not synthetic-tested. The C# guard separately rejects a
@@ -125,8 +223,12 @@ def verify(exe, out, large_fixture=False):
             wait_until(client, lambda: client.info("VideoPreviewOpenOutputButton")["enabled"])
             reopened_player = wait_for_playable_preview(client)
             assert persisted_path(client, "video-history") == str(moved)
+            if not large_fixture:
+                assert persisted_path(client, "video-same-title") == str(prepared["peer"])
             normal_close(client)
             return {"original": str(original), "relocated": str(moved), "invalidRejected": True, "reopened": True,
+                    "saveRollbackAndReplacedPrevious": "skipped" if large_fixture else "pass",
+                    "compactClip": None if large_fixture else compact,
                     "fixtureBytes": moved.stat().st_size, "afterPicker": relocated_player,
                     "afterReopening": reopened_player}
         finally:

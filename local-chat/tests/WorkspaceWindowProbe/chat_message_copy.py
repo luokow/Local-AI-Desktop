@@ -863,11 +863,16 @@ def check(executable, output):
                 # Check the rail independently once the startup and resize transitions have settled.
                 scope = client.req("workspace-shortcut-owners")
                 owners = {(a["owner"], a["key"], a["modifiers"]) for a in scope["shortcuts"]}
+                workspace_owners = {owner for owner in owners if owner[0] != "ImageDockButton"}
                 for number, module in enumerate(("Chat", "Video", "Hanhua"), 1):
-                    assert (module + "ModeItem", "Number" + str(number), "Control") in owners, scope
+                    assert (module + "ModeItem", "Number" + str(number), "Control") in workspace_owners, scope
                     tip = next(t for t in scope["tips"] if t["id"] == module + "ModeTooltipTarget")
                     assert tip["targetHit"] and f"Ctrl+{number}" in tip["tooltip"], scope
-                assert len(owners) == 3, scope
+                assert len(workspace_owners) == 3, scope
+                assert ("ImageDockButton", "Number4", "Control") in owners, scope
+                image_tip = next(t for t in scope["tips"] if t["id"] == "ImageDockButton")
+                assert image_tip["targetHit"] and "Ctrl+4" in image_tip["tooltip"], scope
+                assert len(owners) == 4, scope
                 assert scope["search"] == [{"owner": "MainPage", "placement": "Hidden"}], scope
                 assert "Ctrl+K" in client.info("SearchDockButton")["tooltip"]
                 report["shortcutRegistrationAndHitTargets"] = scope

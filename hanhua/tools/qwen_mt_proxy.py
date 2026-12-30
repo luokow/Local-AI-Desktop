@@ -25,12 +25,7 @@ JSONLINE_RE = re.compile(r"\{.*\}")
 def load_upstream() -> tuple[str, str, str]:
     cfg = json.loads(CONF.read_text(encoding="utf-8"))
     base = str(cfg["baseUrl"]).rstrip("/")
-    if base.endswith("/chat/completions"):
-        url = base
-    elif base.endswith("/v1"):
-        url = base + "/chat/completions"
-    else:
-        url = base + "/chat/completions"
+    url = base if base.endswith("/chat/completions") else base + "/chat/completions"
     return url, str(cfg["apiKey"]), str(cfg["model"])
 
 

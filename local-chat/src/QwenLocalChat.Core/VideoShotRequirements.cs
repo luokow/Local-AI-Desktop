@@ -16,6 +16,11 @@ public sealed record VideoShotRequirements(string Prompt, string Picture, string
     public bool RequiresSilentOutput => VideoShotNotes.RequestsSilence(Sound)
         && (Music.Length == 0 || Music.Equals("N/A", StringComparison.OrdinalIgnoreCase));
 
+    // The user can resume editing the slots after clearing a template body. Keep
+    // their source identities, but never substitute this text into a submission.
+    public static string BindingText(string input, string? template, string? fullEdit)
+        => string.IsNullOrWhiteSpace(fullEdit) ? template + "\n" + input : fullEdit;
+
     public static void RememberSources(Dictionary<string, string> sources, string authored,
         IReadOnlyList<VideoPromptMention> media, bool confirmChanges = false)
     {
@@ -30,12 +35,27 @@ public sealed record VideoShotRequirements(string Prompt, string Picture, string
     }
 
     public VideoTagConflict? FindConflict(IReadOnlyList<VideoPromptMention> media, IReadOnlyDictionary<string, string> sources)
+        => FindConflict(Prompt, media, sources);
+
+    public static VideoTagConflict? FindOpeningConflict(string? prompt, string path,
+        IReadOnlyDictionary<string, string>? sources = null, string? changes = null)
+    {
+        var media = VideoPromptMentions.ForMedia(new(VideoConditioningMode.FirstFrame, path));
+        // A new direction is written for the chosen opening. Only the original
+        // shot's own tags can carry a binding from the earlier script.
+        var conflict = string.IsNullOrEmpty(prompt) ? null : FindConflict(prompt, media, sources);
+        if (conflict is { Current: null } || string.IsNullOrEmpty(changes)) return conflict;
+        return FindConflict(changes, media, null) ?? conflict;
+    }
+
+    private static VideoTagConflict? FindConflict(string prompt, IReadOnlyList<VideoPromptMention> media,
+        IReadOnlyDictionary<string, string>? sources)
     {
         VideoTagConflict? changed = null;
-        foreach (var tag in Tags(Prompt))
+        foreach (var tag in Tags(prompt))
         {
             var active = media.FirstOrDefault(m => m.Tag == tag);
-            sources.TryGetValue(tag, out var original);
+            var original = sources?.GetValueOrDefault(tag);
             if (active is null) return new(tag, original, null);
             if (!string.IsNullOrWhiteSpace(original) && !string.Equals(original, active.SourcePath, StringComparison.OrdinalIgnoreCase))
                 changed ??= new(tag, original, active.SourcePath);

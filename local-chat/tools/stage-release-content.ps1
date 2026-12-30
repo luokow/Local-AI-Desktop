@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([Parameter(Mandatory)][string]$Destination, [string]$BackendDirectory)
 $ErrorActionPreference = 'Stop'
 $repo = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
@@ -34,7 +34,7 @@ foreach ($name in @('bubble_recall_local','cjk_wrap','crop_mit_local','fill_ocr_
     'hinano_asar_inspect','one_click_electron','one_click_game_text','renpy_text','renpy_compiled','tyrano_text','tyrano_asar',
     'godot_text','godot_catalog','godot_dialogic','godot3_dialogic','godot3_font','godot_binary_scene','godot_pck','wolf_table',
     'unreal_text','unreal_pak','unreal_ftext','unreal_iostore','unreal_iostore_fonts','unreal_iostore_version','unreal_font_glyphs','unreal_release',
-    'one_click_rm','one_click_unity','rm_embed','game_texture_local','game_texture_files','translate_direct','typeset_ocr_local','unity_auto_play','unity_l10n_tables',
+    'one_click_rm','one_click_unity','rm_embed','game_texture_local','game_texture_files','translate_direct','workspace_api','typeset_ocr_local','unity_auto_play','unity_l10n_tables',
     'unity_manage','rm_text_review','rm_text_window','rm_ui_appearance','rm_choice_review','rm_stock_text',
     'translation_memory','memory_window','character_memory','character_window',
     'actor_names','rm_name_consistency','rm_scene_choice','rm_second_pass','player_request','player_address','player_screen','player_window',
@@ -42,7 +42,7 @@ foreach ($name in @('bubble_recall_local','cjk_wrap','crop_mit_local','fill_ocr_
     'rm_version_bridge','rm_version_textures','rm_version_prefill',
     'story_context','story_contrast','story_semantics','story_names','story_review','story_runtime','story_external','story_formats','story_changes','story_window','story_editions','story_edition_window','rm_texture_transfer','rm_version_window',
     'image_text_review','image_text_window','mit_review_local','manga_layout','position_translation',
-    'image_regions','region_render','image_region_window','image_style_window','review_quality','quality_window','texture_quality','manga_detail','manga_assist',
+    'image_regions','region_render','image_region_window','image_style_window','review_quality','quality_window','texture_quality','manga_detail','manga_assist','manga_pass',
     'rm_ui_autoflow','rm_ui_editor','rm_ui_redraw','rm_ui_report','rm_ui_session','rm_ui_style','ui_assets','ui_terms',
     'vision_window','vision_review','vision_service','vision_ocr','vision_unity','vision_sprites',
     'game_ui_review','ui_panel_line','ui_sprite_line','ui_text_layout',
@@ -63,7 +63,7 @@ foreach ($path in @('hanhua/tools/requirements-unity.txt','hanhua/tools/vendor/u
     'hanhua/tools/vendor/fonttools/fonttools-4.68.0-py3-none-any.whl',
     'hanhua/tools/vendor/noto-cjk/NotoSansCJKsc-Regular.otf','hanhua/tools/vendor/noto-cjk/LICENSE',
     'scripts/mcp-server.mjs','scripts/chat-memory-context.mjs','scripts/pending-chat-memory.mjs',
-    'scripts/chat-user-evidence.mjs',
+    'scripts/chat-user-evidence.mjs','scripts/chat-history-recall.mjs','scripts/history-trace-search.mjs',
     'scripts/model-service.mjs','scripts/codex-model-owner.mjs','package.json','package-lock.json')) { Copy-Resource $path }
 
 $options = @{ Destination = (Join-Path $resources 'llama') }

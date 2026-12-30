@@ -93,6 +93,29 @@ public static class ConversationExport
     public static string SuggestFileName(DateTimeOffset now)
         => $"local-ai-chat-{now:yyyyMMdd-HHmmss}.md";
 
+    public static async Task SaveMarkdownAsync(string path, string markdown)
+    {
+        path = Path.GetFullPath(path);
+        // Preserve the picker's replacement choice and the original write-sharing
+        // rules without truncating a previous draft while encoding the new one.
+        var replace = File.Exists(path);
+        var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
+        var owned = false;
+        try
+        {
+            using (replace ? File.Open(path, FileMode.Open, FileAccess.Write, FileShare.Read) : null)
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true))
+            {
+                owned = true;
+                await using var writer = new StreamWriter(output, new UTF8Encoding(false, true));
+                await writer.WriteAsync(markdown).ConfigureAwait(false);
+            }
+            File.Move(temporary, path, overwrite: replace);
+            owned = false;
+        }
+        finally { if (owned) File.Delete(temporary); }
+    }
+
     public static string ToMarkdown(IReadOnlyList<ConversationTurn> turns, DateTimeOffset? exportedAt = null)
     {
         var stamp = exportedAt ?? DateTimeOffset.Now;
@@ -109,7 +132,8 @@ public static class ConversationExport
             if (string.IsNullOrWhiteSpace(turn.Text)) continue;
             builder.AppendLine($"## {turn.Label}");
             builder.AppendLine();
-            builder.AppendLine(turn.Text.Trim());
+            // Leading spaces can be Markdown code indentation or part of a manuscript.
+            builder.AppendLine(turn.Text);
             builder.AppendLine();
         }
 

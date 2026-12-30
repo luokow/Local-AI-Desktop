@@ -10,7 +10,16 @@ public sealed partial class MainPage
     private string _displayedChatIdle = string.Empty;
     private Dictionary<(string Id, int Width), ImageSource> _artworkImages = [];
 
-    private void ApplyArtwork() => RenderArtwork(AppearanceController.Current);
+    private void ApplyArtwork()
+    {
+        var preferences = AppearanceController.Current;
+        RefreshEntryLabels(preferences);
+        if (SendButton.ContentTemplate != null) SetSendLabel();
+        if (ShowingImages && _images != null) UpdateImageAction();
+        VideoPanel?.RefreshActionLabel();
+        HanhuaPanel?.RefreshActionLabel();
+        RenderArtwork(preferences);
+    }
 
     private void RenderArtwork(AppearancePreferences prefs)
     {
@@ -49,7 +58,7 @@ public sealed partial class MainPage
         {
             var copy = UiWorkspaceText.For(prefs, workspace);
             introduction.InterfaceMotion = _reading.InterfaceMotion;
-            introduction.SimpleChatHome = workspace == "chat" && !prefs.PageTextOverrides.ContainsKey(workspace);
+            introduction.SimpleChatHome = (workspace is "chat" or "image") && !prefs.PageTextOverrides.ContainsKey(workspace);
             introduction.Section = copy.Section;
             introduction.Heading = copy.Heading;
             introduction.Description = copy.Description;
@@ -58,7 +67,7 @@ public sealed partial class MainPage
             var art = prefs.ArtworkFor(workspace);
             var header = art.Placement == "header" ? Image(art.ArtworkId, 960) : null;
             introduction.SetArtwork(header, art.ArtworkId);
-            if (workspace != "chat")
+            if (workspace is not ("chat" or "image"))
             {
                 StudioIntro.InterfaceMotion = _reading.InterfaceMotion;
                 StudioIntro.SimpleChatHome = !prefs.PageTextOverrides.ContainsKey(workspace);
@@ -72,7 +81,11 @@ public sealed partial class MainPage
         }
         // Mode selection calls ApplyArtwork again. Decode only the visible
         // workspace's header, especially when each page has a custom image.
-        if (SelectedWorkspace == VideoModeItem) ApplyIntroduction(VideoPanel.Introduction, "video");
+        // ImageStudioOverlay is x:Load=false until the first visit. Selection can be
+        // restored before its named children exist; PrepareImageWorkspace applies again
+        // immediately after FindName.
+        if (SelectedWorkspace == ImageDockButton && ImageStudioOverlay is not null) ApplyIntroduction(ImageIntroduction, "image");
+        else if (SelectedWorkspace == VideoModeItem) ApplyIntroduction(VideoPanel.Introduction, "video");
         else if (SelectedWorkspace == HanhuaModeItem) ApplyIntroduction(HanhuaPanel.Introduction, "hanhua");
         else ApplyIntroduction(ChatIntroduction, "chat");
         ApplyWorkspaceIdleStatus(prefs);
@@ -98,6 +111,7 @@ public sealed partial class MainPage
         }
         _displayedChatIdle = chatIdle;
 
+        if (IsImageHome && _imageShowsIdle) ShowImageIdle();
         VideoPanel?.SetIdleStatusText(UiWorkspaceText.For(prefs, "video").Idle);
         HanhuaPanel?.SetIdleStatusText(UiWorkspaceText.For(prefs, "hanhua").Idle);
     }

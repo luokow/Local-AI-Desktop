@@ -12,7 +12,20 @@ public sealed partial class RuntimeSettingsPanel
     private VideoModelProfileCatalog? _openedVideos;
     private bool _syncingPaths;
     private TextBlock? _activeTextName, _activeVideoName;
-    internal IReadOnlySet<string> VideoProfilesWithPresets { get; set; } = new HashSet<string>();
+    internal VideoGenerationPresetStore? VideoPresetStore { get; set; }
+
+    private string? VideoPresetRemovalBlock(string[] ids)
+    {
+        if (ids.Length == 0) return null;
+        IReadOnlySet<string>? linked = null;
+        VideoPresetStore?.Load(out linked);
+        if (linked is null)
+            return UiLanguage.Pick("无法读取视频参数预设，请检查预设文件后再移除档案。",
+                "Could not read video presets. Check the preset file before removing a profile.");
+        return ids.Any(linked.Contains)
+            ? UiLanguage.Pick("此档案有视频参数预设。请先在视频页处理这些预设。", "Manage this profile’s saved presets in Video first.")
+            : null;
+    }
 
     private void InitializeProfileActions()
     {
@@ -134,9 +147,31 @@ public sealed partial class RuntimeSettingsPanel
         QueueSaveHint();
     }
 
+    private bool _profileCardsFit;
+
+    private void UpdateProfileChoices(bool video)
+    {
+        int count = video ? _videoProfiles?.Profiles.Count ?? 0 : _textProfiles?.Profiles.Count ?? 0;
+        var cards = _profileCardsFit && count > 1;
+        var picker = video ? VideoModelProfileBox : TextModelProfileBox;
+        var host = video ? VideoModelProfileCardsHost : TextModelProfileCardsHost;
+        var group = video ? VideoProfileChoices : TextProfileChoices;
+        picker.Visibility = cards ? Visibility.Collapsed : Visibility.Visible;
+        host.Visibility = cards ? Visibility.Visible : Visibility.Collapsed;
+        group.Header = UiLanguage.Pick($"切换模型 · {count} 个档案", count == 1 ? "Switch model · 1 profile" : $"Switch model · {count} profiles");
+        group.Description = count switch
+        {
+            0 => UiLanguage.Pick("从本机添加模型档案。", "Add a local model profile."),
+            1 => UiLanguage.Pick("当前只有一个档案。添加其他档案后可在此切换。", "Add another profile to switch models here."),
+            _ when cards => UiLanguage.Pick("点选档案，保存后生效。拖动可排序。", "Select a profile and save to apply. Drag to reorder."),
+            _ => UiLanguage.Pick("选择档案，保存后生效。", "Select a profile and save to apply.")
+        };
+    }
+
     private void PopulateVideoProfileCards()
     {
         VideoModelProfileCardsHost.Children.Clear();
+        UpdateProfileChoices(true);
         foreach (var profile in _videoProfiles?.Profiles ?? [])
         {
             var selected = profile.Id == _videoCardId;
@@ -282,9 +317,7 @@ public sealed partial class RuntimeSettingsPanel
         var blocking = ids.Count == 1 ? UiLanguage.Pick("至少需要一个档案，请先新增。", "Add another profile before removing the last one.")
             : !video && (HanhuaFillProfileBox.SelectedItem as TextModelProfile)?.Id == id
                 ? UiLanguage.Pick("汉化填字正在使用此档案，请先在汉化设置中改选。", "Choose another translation profile in Localization first.")
-            : video && VideoProfilesWithPresets.Contains(id)
-                ? UiLanguage.Pick("此档案有视频参数预设。请先在视频页处理这些预设。", "Manage this profile’s saved presets in Video first.")
-            : null;
+            : video ? VideoPresetRemovalBlock([id]) : null;
         if (blocking is not null) { SetModelOperationStatus(video, blocking, false); return; }
         ids.RemoveAt(index);
         var next = ids[Math.Min(index, ids.Count - 1)];
@@ -295,8 +328,10 @@ public sealed partial class RuntimeSettingsPanel
             Text = UiLanguage.Pick($"移除「{name}」？保存后切换到「{nextName}」。模型文件和工作流会保留。",
                 $"Remove “{name}”? Saving switches to “{nextName}”. Model files and workflows are kept.") });
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var cancel = new Button { Content = UiLanguage.Pick("取消", "Cancel") };
-        var remove = new Button { Content = UiLanguage.Pick("移除档案", "Remove profile") };
+        var cancel = new Button { Content = UiLanguage.Pick("取消", "Cancel"),
+            Style = (Style)Application.Current.Resources["ToolbarButtonStyle"] };
+        var remove = new Button { Content = UiLanguage.Pick("移除档案", "Remove profile"),
+            Style = (Style)Application.Current.Resources["ToolbarButtonStyle"] };
         AutomationProperties.SetAutomationId(cancel, "CancelProfileRemoval");
         AutomationProperties.SetAutomationId(remove, "ConfirmProfileRemoval");
         row.Children.Add(cancel);

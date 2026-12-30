@@ -11,6 +11,8 @@ using Windows.Globalization.NumberFormatting;
 
 namespace QwenLocalChat_WinUI;
 
+internal enum ImageSettingsAction { Overview, Current, Blank }
+
 public sealed class SettingsSaveRequestedEventArgs(
     LocalChatSettings settings,
     VideoModelProfile editedVideoProfile,
@@ -66,6 +68,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     public RuntimeSettingsPanel() => InitializeComponent();
 
+    private void VideoRandomSeedToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (VideoFixedSeedRow is null || VideoSeedBox is null) return;
+        var label = UiLanguage.VideoSeedLabel(((ToggleSwitch)sender).IsOn);
+        VideoFixedSeedRow.Header = label;
+        AutomationProperties.SetName(VideoSeedBox, label);
+    }
+
     // x:Load parents precede their children. The hidden form is never populated
     // with model profiles or a settings draft until the user actually opens it.
     private static readonly string[] FormParts =
@@ -76,7 +86,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         nameof(AttachmentTypes), nameof(AttachmentLimits), nameof(GeneralSettingsSection),
         nameof(VideoSettingsSection), nameof(VideoProfileParametersExpander),
         nameof(HanhuaSettingsSection), nameof(ReadingSettingsSection),
-        nameof(AppearanceSettingsSection), nameof(StarterSettingsSection)
+        nameof(AppearanceSettingsSection), nameof(StarterSettingsSection), nameof(ImageSettingsSection)
     ];
     private int _nextPart;
 
@@ -103,11 +113,13 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void InitializeForm()
     {
         LanguagePicker.SelectedIndex = UiLanguage.Selected == UiLanguage.English ? 1 : 0;
+        InitializeSettingsSectionOrder();
         SyncCompactSettingsPagePicker();
         ApplyNavigationPreferenceLanguage();
         ConfigureTemperatureBox();
         ConfigurePenaltyBoxes();
         ConfigureIntegerBoxes();
+        InitializeChatApiFields();
         ConfigurePathChoice(TextModelPathPickButton, TextModelPathEditButton, ModelPathBox, false);
         ModelPathBox.TextChanged += (_, _) =>
         {
@@ -125,9 +137,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         SettingsHeaderStack.SizeChanged += (_, args) => ReturnToWorkspaceText.Visibility =
             args.NewSize.Width > 570 ? Visibility.Visible : Visibility.Collapsed;
         SettingsContentScrollViewer.SizeChanged += (_, args) => AppearanceSettingsSection.SetViewportHeight(args.NewSize.Height);
+        AppearanceSettingsSection.SetFixedPreviewHost(AppearanceFixedPreviewHost);
         AppearanceSettingsSection.SetViewportHeight(SettingsContentScrollViewer.ActualHeight);
-        SettingsContentScrollViewer.ViewChanged += (_, _) =>
-            AppearanceSettingsSection.SetScrollOffset(SettingsContentScrollViewer.VerticalOffset);
         AppearanceSettingsSection.MotionChanged += enabled => InterfaceMotionToggle.IsOn = enabled;
         _contentReady = true;
         SetReadingLayout(_readingLayout);
@@ -143,6 +154,35 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     public event EventHandler<SettingsSaveRequestedEventArgs>? SaveRequested;
+    internal bool ShowingImageSettings => IsHitTestVisible && _displayedSection == SettingsSectionKind.Image;
+    internal event Action<ImageSettingsAction>? ImageParametersRequested;
+    private void EditImageDefaults_Click(object sender, RoutedEventArgs args) => ImageParametersRequested?.Invoke(ImageSettingsAction.Current);
+    private void EditImageBlankDefaults_Click(object sender, RoutedEventArgs args) => ImageParametersRequested?.Invoke(ImageSettingsAction.Blank);
+
+    internal void SetImageSummary(string owner, string current, string defaults, string detail, bool editable, string? notice = null,
+        string? selectedApi = null)
+    {
+        // The local image runner currently exposes one engine. Neither an arbitrary
+        // executable path nor a text/video profile is a compatible image model.
+        // WinUI tests IList.IndexOf with a ComboBoxItem while measuring.
+        // An array returns -1 for that probe. The compiler-generated singleton
+        // collection casts the foreign container to string and throws instead.
+        ImageModelProfileBox.ItemsSource ??= ImageGenerationClient.SupportedModels.ToArray();
+        ImageModelProfileBox.SelectedItem = MainPage.ImageModelName;
+        var count = ImageGenerationClient.SupportedModels.Count;
+        ImageSettingsModel.Header = UiLanguage.Pick($"已接入 {count} 个生图模型", count == 1 ? "1 supported image model" : $"{count} supported image models");
+        AutomationProperties.SetName(ImageModelProfileBox, UiLanguage.Pick("生图模型", "Image model"));
+        ImageSettingsOwner.Text = selectedApi == null ? owner : owner + "  " + selectedApi;
+        ToolTipService.SetToolTip(ImageSettingsOwner, ImageSettingsOwner.Text);
+        ImageDefaultsSummary.Text = current;
+        ImageBlankSummary.Text = defaults;
+        ImageSettingsModel.Description = selectedApi == null ? detail : UiLanguage.Pick("本机模型  ", "Local model  ") + detail;
+        EditImageDefaults.IsEnabled = editable;
+        EditImageBlankDefaults.IsEnabled = defaults.Length > 0;
+        ImageSettingsNotice.Text = notice ?? "";
+        ImageSettingsNotice.Visibility = string.IsNullOrEmpty(notice) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     public event EventHandler? CloseRequested;
     public event EventHandler? TextImportRequested;
     public event EventHandler? VideoImportRequested;
@@ -220,6 +260,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             SettingsSectionKind.Reading => ReadingSettingsSectionItem,
             SettingsSectionKind.Appearance => AppearanceSettingsSectionItem,
             SettingsSectionKind.Starter => StarterSettingsSectionItem,
+            SettingsSectionKind.Image => ImageSettingsSectionItem,
             _ => TextSettingsSectionItem,
         };
         SyncCompactSettingsPagePicker();
@@ -253,6 +294,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void ApplyClosedVisualState(bool raiseClosed)
     {
+        HideChatApi();
         _isClosing = false;
         HideDiscardConfirm();
         IsEnabled = false;
@@ -342,13 +384,20 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             HanhuaFillModelPathBox.Width = HanhuaCloudConfigBox.Width = pathWidth;
 
         var scale = Math.Max(1, _readingLayout.UiFontSize / 14d);
-        bool cards = availableWidth >= 640 * scale;
-        TextModelProfileBox.Visibility = VideoModelProfileBox.Visibility = cards ? Visibility.Collapsed : Visibility.Visible;
-        TextModelProfileCardsHost.Visibility = VideoModelProfileCardsHost.Visibility = cards ? Visibility.Visible : Visibility.Collapsed;
+        _profileCardsFit = availableWidth >= 640 * scale;
+        UpdateProfileChoices(false);
+        UpdateProfileChoices(true);
         VideoModelProfileBox.MaxWidth = TextModelProfileBox.MaxWidth;
         SaveScopeHint.Visibility = availableWidth >= (UiLanguage.IsEnglish ? 840 : 670) * scale
             ? Visibility.Visible : Visibility.Collapsed;
-        var compact = availableWidth < 500 * scale;
+        // Eight full Chinese labels occupy 542 DIP at the default font size.
+        var compact = availableWidth < 560 * scale;
+        foreach (var tab in SettingsSectionSelector.Items)
+        {
+            // In the narrowest strip, keep eight two-character labels and full-height targets.
+            if (compact && !UiLanguage.IsEnglish) tab.Padding = new Thickness(9, 10, 9, 7);
+            else tab.ClearValue(Control.PaddingProperty);
+        }
         TextSettingsSectionItem.Text = UiLanguage.Pick(compact ? "文本" : "文本模型", "Text models");
         VideoSettingsSectionItem.Text = UiLanguage.Pick(compact ? "视频" : "视频模型", "Video models");
         ReadingSettingsSectionItem.Text = UiLanguage.Pick(compact ? "阅读" : "阅读与布局", "Reading & layout");
@@ -358,14 +407,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void SettingsSectionSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (!_contentReady) return;
+        if (!_contentReady || _reorderingSettingsSections) return;
         SyncCompactSettingsPagePicker();
         ApplySectionVisibility(CurrentSection);
     }
 
     private void CompactSettingsPagePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingCompactSettingsPagePicker
+        if (_reorderingSettingsSections || _syncingCompactSettingsPagePicker
             || CompactSettingsPagePicker.SelectedItem is not ComboBoxItem { Tag: string selectorName })
             return;
 
@@ -377,7 +426,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void UpdateCompactSettingsPagePicker(double availableWidth, double scale)
     {
         // Use the same accessible picker when large Chinese labels no longer fit.
-        var usePicker = availableWidth < (UiLanguage.IsEnglish ? 720 : 350) * scale;
+        var usePicker = availableWidth < (UiLanguage.IsEnglish ? 820 : 390) * scale;
         SettingsSectionSelector.Visibility = usePicker ? Visibility.Collapsed : Visibility.Visible;
         CompactSettingsPagePicker.Visibility = usePicker ? Visibility.Visible : Visibility.Collapsed;
         SyncCompactSettingsPagePicker();
@@ -409,11 +458,13 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         nameof(ReadingSettingsSectionItem) => ReadingSettingsSectionItem,
         nameof(AppearanceSettingsSectionItem) => AppearanceSettingsSectionItem,
         nameof(StarterSettingsSectionItem) => StarterSettingsSectionItem,
+        nameof(ImageSettingsSectionItem) => ImageSettingsSectionItem,
         _ => null,
     };
 
     private string CurrentSection
         => SettingsSectionSelector.SelectedItem == GeneralSettingsSectionItem ? SettingsSectionKind.General
+            : SettingsSectionSelector.SelectedItem == ImageSettingsSectionItem ? SettingsSectionKind.Image
             : SettingsSectionSelector.SelectedItem == StarterSettingsSectionItem ? SettingsSectionKind.Starter
             : SettingsSectionSelector.SelectedItem == AppearanceSettingsSectionItem ? SettingsSectionKind.Appearance
             : SettingsSectionSelector.SelectedItem == ReadingSettingsSectionItem ? SettingsSectionKind.Reading
@@ -427,9 +478,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     private void ApplySectionVisibility(string section)
     {
-        if (GeneralSettingsSection is null || TextSettingsSection is null || TextSettingsAdvancedSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null || AppearanceSettingsSection is null || StarterSettingsSection is null)
+        if (GeneralSettingsSection is null || TextSettingsSection is null || TextSettingsAdvancedSection is null || VideoSettingsSection is null || HanhuaSettingsSection is null || ReadingSettingsSection is null || AppearanceSettingsSection is null || StarterSettingsSection is null || ImageSettingsSection is null)
             return;
         var kind = SettingsSectionKind.Normalize(section);
+        if (_displayedSection == SettingsSectionKind.Text && kind != _displayedSection && EditingChatApi)
+            InvalidateApiCheck(clearDirectory: true);
         if (_displayedSection == SettingsSectionKind.Video && kind != _displayedSection)
             _videoScrollOffset = SettingsContentScrollViewer.VerticalOffset;
         _displayedSection = kind;
@@ -440,9 +493,12 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HanhuaSettingsSection.Visibility = kind == SettingsSectionKind.Hanhua ? Visibility.Visible : Visibility.Collapsed;
         ReadingSettingsSection.Visibility = kind == SettingsSectionKind.Reading ? Visibility.Visible : Visibility.Collapsed;
         AppearanceSettingsSection.Visibility = kind == SettingsSectionKind.Appearance ? Visibility.Visible : Visibility.Collapsed;
+        AppearanceSettingsSection.SetPresentationActive(kind == SettingsSectionKind.Appearance);
         StarterSettingsSection.Visibility = kind == SettingsSectionKind.Starter ? Visibility.Visible : Visibility.Collapsed;
         if (kind == SettingsSectionKind.Appearance) AppearanceSettingsSection.Refresh();
         if (kind == SettingsSectionKind.Starter) StarterSettingsSection.Refresh();
+        ImageSettingsSection.Visibility = kind == SettingsSectionKind.Image ? Visibility.Visible : Visibility.Collapsed;
+        if (kind == SettingsSectionKind.Image) ImageParametersRequested?.Invoke(ImageSettingsAction.Overview);
         var saveVisibility = kind is SettingsSectionKind.General or SettingsSectionKind.Text or SettingsSectionKind.Video or SettingsSectionKind.Hanhua
             ? Visibility.Visible : Visibility.Collapsed;
         if (FooterActionsBar is not null) FooterActionsBar.Visibility = saveVisibility;
@@ -627,7 +683,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ApplyReadingLayout(_readingLayout with { Workspaces = _readingLayout.Workspaces with {
             ChatVisible = ShowChatWorkspace.IsChecked == true,
             VideoVisible = ShowVideoWorkspace.IsChecked == true,
-            HanhuaVisible = ShowHanhuaWorkspace.IsChecked == true
+            HanhuaVisible = ShowHanhuaWorkspace.IsChecked == true,
+            ImageVisible = ShowImageWorkspace.IsChecked == true
         } }, raiseChanged: true);
     }
 
@@ -636,7 +693,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         if (_populatingReadingLayout) return;
         ApplyReadingLayout(_readingLayout with { Workspaces = _readingLayout.Workspaces with {
             ChatCtrlEnter = ChatCtrlEnterSetting.IsOn,
-            VideoCtrlEnter = VideoCtrlEnterSetting.IsOn
+            VideoCtrlEnter = VideoCtrlEnterSetting.IsOn,
+            ImageCtrlEnter = ImageCtrlEnterSetting.IsOn
         } }, raiseChanged: true);
     }
 
@@ -649,12 +707,13 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     private void ResetReadingLayoutButton_Click(object sender, RoutedEventArgs e)
-        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
+        => ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces, SettingsSectionOrder = _readingLayout.SettingsSectionOrder }, raiseChanged: true);
 
     private void ApplyReadingLayout(ReadingLayoutPreferences preferences, bool raiseChanged)
     {
         var normalized = ReadingLayoutPreferences.WithDefaults(preferences);
         _readingLayout = normalized;
+        ApplySettingsSectionOrder(normalized.SettingsSectionOrder);
         _populatingReadingLayout = true;
         try
         {
@@ -666,9 +725,11 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             ShowChatWorkspace.IsChecked = workspaces.ChatVisible;
             ShowVideoWorkspace.IsChecked = workspaces.VideoVisible;
             ShowHanhuaWorkspace.IsChecked = workspaces.HanhuaVisible;
+            ShowImageWorkspace.IsChecked = workspaces.ImageVisible;
             WorkspaceRecentCount.Value = workspaces.RecentCount;
             ChatCtrlEnterSetting.IsOn = workspaces.ChatCtrlEnter;
             VideoCtrlEnterSetting.IsOn = workspaces.VideoCtrlEnter;
+            ImageCtrlEnterSetting.IsOn = workspaces.ImageCtrlEnter;
             CloseSettingsButton.IsEnabled = workspaces.Resolve(null) is not null;
             CompactDensityToggle.IsOn = normalized.CompactDensity;
             WrapCodeToggle.IsOn = normalized.WrapCode;
@@ -692,7 +753,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             UpdateSettingsWidth(SettingsHeaderStack.ActualWidth);
             ReadingLayoutStatusText.Text = normalized.ManualInputRatio is null
                 ? UiLanguage.Pick("卡片高度自动调整", "Composer height adjusts automatically")
-                : UiLanguage.Pick($"三页共用手动高度 {normalized.ManualInputRatio.Value:P0}",
+                : UiLanguage.Pick($"各页共用手动高度 {normalized.ManualInputRatio.Value:P0}",
                     $"Shared manual composer height {normalized.ManualInputRatio.Value:P0}");
             UpdateReadingLayoutPreview(normalized);
         }
@@ -738,7 +799,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     }
 
     private static string NormalizeLayoutWorkspace(string? key)
-        => key?.Trim().ToLowerInvariant() is "video" or "hanhua" or "settings" ? key.Trim().ToLowerInvariant() : "chat";
+        => key?.Trim().ToLowerInvariant() is "video" or "hanhua" or "image" or "settings" ? key.Trim().ToLowerInvariant() : "chat";
 
     private static void SelectTagged(ComboBox box, string tag)
     {
@@ -763,7 +824,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     {
         NavigationDockCard.Header = UiLanguage.Pick("导航固定位置", "Navigation position");
         NavigationDockCard.Description = UiLanguage.Pick(
-            "三个工作区共用。窄窗口会自动收起侧栏文字。",
+            "各工作区共用。窄窗口会自动收起侧栏文字。",
             "Shared by all workspaces. Left and right show recent work in wide windows and collapse to an icon rail when narrow.");
         void Preview(RadioButton choice, string title, HorizontalAlignment x, VerticalAlignment y)
         {
@@ -871,6 +932,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HanhuaPackRootBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaPackRoot);
         HanhuaPythonExeBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaPythonExe);
         HanhuaMitRootBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaMitRoot);
+        SelectTaggedItem(HanhuaDefaultKindBox, settings.HanhuaDefaultKind);
         SelectTaggedItem(HanhuaDefaultEngineBox, HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(settings.HanhuaEngine)));
         PopulateHanhuaFillProfile(settings.HanhuaFillProfileId);
         if (HanhuaCloudConfigBox is not null)
@@ -1089,6 +1151,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         SetTextServiceState(_textServiceState);
         _updateSelectedFileLabel = null;
         TextModelProfileCardsHost.Children.Clear();
+        UpdateProfileChoices(false);
         foreach (var profile in _textProfiles?.Profiles ?? [])
         {
             var isSelected = string.Equals(profile.Id, SelectedTextProfile?.Id, StringComparison.Ordinal);
@@ -1672,6 +1735,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             HanhuaMitRoot = LocalChatSettings.CoalesceHanhuaPath(HanhuaMitRootBox.Text),
             HanhuaFillProfileId = (HanhuaFillProfileBox.SelectedItem as TextModelProfile)?.Id ?? "",
             HanhuaCloudConfig = LocalChatSettings.CoalesceHanhuaPath(HanhuaCloudConfigBox.Text),
+            HanhuaDefaultKind = ReadTaggedItem(HanhuaDefaultKindBox, "game"),
             HanhuaEngine = HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(ReadTaggedItem(HanhuaDefaultEngineBox, "local"))),
             SelectedTextProfileId = SelectedTextProfile?.Id,
             SelectedVideoProfileId = SelectedVideoProfile?.Id,
@@ -1809,6 +1873,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             {
                 SettingsSectionKind.Reading => UiLanguage.Pick("本页自动保存", "This page saves automatically"),
                 SettingsSectionKind.Appearance => UiLanguage.Pick("主题即时应用", "Themes apply immediately"),
+                SettingsSectionKind.Image => UiLanguage.Pick("在参数窗口中应用", "Apply in the parameters dialog"),
                 SettingsSectionKind.Starter => UiLanguage.Pick("在模块内保存", "Save in the module"),
                 _ when pending => UiLanguage.Pick("有未保存的更改", "Unsaved changes"),
                 SettingsSectionKind.General => UiLanguage.Pick("启动项与排序需保存", "Save startup and sorting changes"),
@@ -1823,6 +1888,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     internal bool IsDirty()
     {
+        if (ChatApiDirty) return true;
         if (!BuildDraft().IsSameAs(_openedDraft) || BuildEditedVideoProfile() != _openedVideoProfile
             || BuildEditedHanhuaFillProfile()?.Service.ModelPath != _openedHanhuaFillProfile?.Service.ModelPath)
             return true;
@@ -1979,12 +2045,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                 HanhuaMitRoot = "",
                 HanhuaFillProfileId = "",
                 HanhuaCloudConfig = "",
+                HanhuaDefaultKind = LocalChatSettings.SafeDefaults.HanhuaDefaultKind,
+                HanhuaEngine = LocalChatSettings.SafeDefaults.HanhuaEngine,
             });
             return;
         }
         if (CurrentSection == SettingsSectionKind.Reading)
         {
-            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces }, raiseChanged: true);
+            ApplyReadingLayout(ReadingLayoutPreferences.SafeDefaults with { Workspaces = _readingLayout.Workspaces, SettingsSectionOrder = _readingLayout.SettingsSectionOrder }, raiseChanged: true);
             return;
         }
         if (CurrentSection == SettingsSectionKind.General)
@@ -2017,6 +2085,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             HanhuaFillProfileId = preservedVideo.HanhuaFillProfileId,
             HanhuaCloudConfig = preservedVideo.HanhuaCloudConfig,
             HanhuaEngine = preservedVideo.HanhuaEngine,
+            HanhuaDefaultKind = preservedVideo.HanhuaDefaultKind,
             SessionSortMode = preservedVideo.SessionSortMode,
             EnforceTextVideoModelExclusivity = preservedVideo.EnforceTextVideoModelExclusivity,
             StartupModel = preservedVideo.StartupModel,
@@ -2143,12 +2212,23 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
         HideDiscardConfirm();
+        if (ChatApiDirty)
+        {
+            FocusChatApi();
+            ChatApiStatus.Text = UiLanguage.Pick("请先点「保存并用于此对话」或「取消」，再保存其他设置。",
+                "Choose Save and use in this chat or Cancel before saving other settings.");
+            return;
+        }
         CaptureTextProfile();
         CaptureVideoProfile();
         if (!ValidateProfileDrafts()) return;
         var candidate = BuildDraft();
         var editedVideoProfile = _videoProfiles!.Resolve(candidate.SelectedVideoProfileId);
         var errors = candidate.Validate().ToList();
+        // Another window may have added presets while the removal was still a settings draft.
+        if (_openedVideos is not null && VideoPresetRemovalBlock(_openedVideos.Profiles.Select(p => p.Id)
+                .Except(_videoProfiles.Profiles.Select(p => p.Id), StringComparer.Ordinal).ToArray()) is { } blocked)
+            errors.Add(blocked);
         int priorErrors = errors.Count;
         if (string.IsNullOrWhiteSpace(editedVideoProfile.DisplayName)) errors.Add(UiLanguage.Pick("视频档案显示名称不能为空", "Video profile display name is required"));
         errors.AddRange(editedVideoProfile.Capabilities.ValidateDefinition());
@@ -2212,6 +2292,17 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             AutomationProperties.SetName(SaveScopeHint, SaveScopeHint.Text);
         }
         else QueueSaveHint();
+    }
+
+    private string? _readingSaveError;
+
+    internal void SetReadingSaveError(string? message)
+    {
+        if (!_contentReady) return;
+        if (message is not null) ShowSaveFailure(message);
+        else if (_readingSaveError is not null && ValidationInfo.Message == _readingSaveError)
+            ValidationInfo.IsOpen = false;
+        _readingSaveError = message;
     }
 
     public void ShowSaveFailure(string message)

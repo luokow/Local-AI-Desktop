@@ -1,10 +1,12 @@
 """Run with the configured ComfyUI Python. Exercise the embedded worker on real local streams."""
 import argparse
 import hashlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 import av
@@ -37,10 +39,65 @@ def timeline(path):
                 for v in f.decode(video=0)]
 
 
+def repeat_copy(target):
+    """Keep the 48 original frames and put the first Windows sample at zero."""
+    source = HERE / "fixtures/media/neutral-preview.mp4"
+    # Windows starts this clip two frames late when its initial offset lives in
+    # the MP4 edit list. Represent the same times using signed composition offsets.
+    options = {"movflags": "+negative_cts_offsets", "use_editlist": "0", "video_track_timescale": "12288"}
+    data = io.BytesIO()
+    with av.open(source) as src, av.open(data, "w", format="mp4", options=options) as dst:
+        assert len(src.streams) == 1
+        stream = dst.add_stream_from_template(src.streams.video[0])
+        for packet in src.demux(video=0):
+            if packet.size:
+                packet.stream = stream
+                dst.mux(packet)
+    with target.open("xb") as file:
+        file.write(data.getvalue())
+    original = timeline(source)
+    assert len(original) == 48 and timeline(target) == original
+    assert original[0][0] == "0"
+    with av.open(source) as src:
+        pixels = next(src.decode(video=0)).to_image().tobytes()
+    return dict(source=digest(source), copy=digest(target), firstRgb=hashlib.sha256(pixels).hexdigest(),
+                times=[float(Fraction(pts)) for pts, _ in original])
+
+
+def frame_clock_reference(target):
+    """Decode independent RGB expectations from the unmodified, silent original."""
+    fixture = repeat_copy(target)
+    with av.open(HERE / "fixtures/media/neutral-preview.mp4") as source:
+        assert not source.streams.audio and source.streams.video[0].average_rate == 24
+        rgb = {str(i): hashlib.sha256(frame.to_image().convert("RGB").tobytes()).hexdigest()
+               for i, frame in enumerate(source.decode(video=0))}
+    assert fixture["times"][30] == 1.25 and fixture["firstRgb"] == rgb["0"]
+    assert len(rgb) == len(fixture["times"]) and len({rgb[str(i)] for i in (0, 2, 30)}) == 3
+    assert fixture["source"] != fixture["copy"]
+    return dict(fixture, referenceRgb=rgb)
+
+
+def cut_edges(boat, directory):
+    # Hand-counted against the real 24 fps paper boat: keep presentation times in [start,end).
+    with av.open(boat) as media:
+        frames = [f.to_ndarray(format="rgb24") for f in media.decode(video=0)]
+    for i, (start, end, edge, index) in enumerate([
+            (3, 4, "last", 95), (3, 4, "first", 72), (3.01, 4.01, "first", 73),
+            (3.01, 4.01, "last", 96), (0, 5.166666666666667, "last", 123)]):
+        target = directory / f"edge-{i}.png"
+        meta = call(boat, target, dict(startSeconds=start, endSeconds=end, previewEdge=edge))
+        assert meta.get("frameIndex") == index and abs(meta["frameSeconds"] - index / 24) < 1e-6, meta
+        with Image.open(target) as image:
+            assert np.array_equal(frames[index], np.array(image))
+    call(boat, directory / "empty.png", dict(startSeconds=3.01, endSeconds=3.02, previewEdge="last"), reject=True)
+    print("PASS exact first and last retained frames, fractional cuts, empty interval", flush=True)
+
+
 def test(boat, directory):
     original = digest(boat)
     expected = timeline(boat)
     assert len(expected) == 124 and expected[60][0] == "5/2"
+    cut_edges(boat, directory)
     muted = directory / "静音 copy.mp4"
     info = call(boat, muted, dict(mute=True))
     with av.open(muted) as output:
@@ -110,7 +167,15 @@ def test(boat, directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--boat", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--boat", type=Path)
+    mode.add_argument("--repeat-copy", type=Path)
+    mode.add_argument("--frame-clock", type=Path)
     opt = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="clip-media-") as root:
-        test(opt.boat, Path(root))
+    if opt.frame_clock:
+        print(json.dumps(frame_clock_reference(opt.frame_clock)))
+    elif opt.repeat_copy:
+        print(json.dumps(repeat_copy(opt.repeat_copy)))
+    else:
+        with tempfile.TemporaryDirectory(prefix="clip-media-") as root:
+            test(opt.boat, Path(root))

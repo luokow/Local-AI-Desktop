@@ -37,6 +37,7 @@ def check(exe, result, comfy, old, first, last):
             client.click("VideoModeItem")
             client.select("VideoSessionPicker", "video-history")
             wait_until(client, lambda: "VideoPreview" in client.req("rects")["bounds"])
+            client.edit_video_draft()
             client.click("ReuseVideoVersionButton")
             deadline = time.monotonic() + 10
             while not selected(client).get("draftSourceId") and time.monotonic() < deadline:
@@ -53,7 +54,7 @@ def check(exe, result, comfy, old, first, last):
             assert digest(copied) == digest(old)
             assert data["versions"][0]["request"]["origin"]["recovered"]
             client.shot(result / "recovered.png")
-            client.click("RestoreVideoDraftButton")
+            client.click_clip_action("RestoreVideoDraftButton")
             assert client.req("value", "VideoPromptInput")["value"] == "后来的文字"
             one.write_bytes(two.read_bytes())
             client.click("ReuseVideoVersionButton")

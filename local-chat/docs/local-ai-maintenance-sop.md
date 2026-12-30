@@ -4,14 +4,13 @@
 
 [确定范围](#确定范围) · [核对现状](#核对现状) · [按改动选择验收](#按改动选择验收) · [构建和验证候选版](#构建和验证候选版) · [安装与回退](#安装与回退) · [公开发布](#公开发布) · [更新记录模板](#更新记录模板)
 
-**常用走法**
+日常更新先对照已装版和累计改动。沿用隔离快照时，用上次发行源码、当前开发目录和日常配置实际指向的工具逐项对照，写清已包含、待合入、被取代和仍在试验的差异。补齐打包清单后，在只含测试文件的目录分别从候选包和实际工具路径导入，走到按需加载的依赖，防止开发目录掩盖漏包。单项用 [`-Group`](#候选验收与续测)，多个风险合并成一份 [`-Scoped` 计划](#组内按风险选测)，用[定版汇总](#定版选测交付)核对。只装已交付的包，从[日常安装](#日常安装)开始。
 
-- 本机日常更新默认[按改动和关联风险选测](#按改动选择验收)。单项直接验，定版候选用 [`-Scoped`](#候选验收与续测) 合并相关检查。同包且条件相符的本机安装可[复查安装差异](#日常安装)。连续验收和公开发布单列。
-- 修一个问题，先填原例、新例和正常对照，按表选相关测试，交付时注明测的是哪个版本。
-- 准备下一版，先读上次的更新记录和本机安装状态。若上一份候选尚未装到本机，先查它与当前源码的差异，避免以旧安装为起点遗漏已经交付的修改。
-- 只安装之前交付的包，从[日常安装](#日常安装)开始。沿用那次的清单和校验值，不必再编译客户端。
+每轮验收结束即做[验收截图收尾](windows-installer.md#验收截图收尾)，包括单项、专项、补测、独立走查和未安装的候选。保留必要记录和关键原图，清理已确认多余的过程图。等待复核、续测或仍用于定版的证据先留，到依赖解除时由当轮维护者复查。
 
 ## 确定范围
+
+增改主导航入口时，先按[新增工作区](workspace-ui-sop.md#新增工作区)从真实入口列出共用行为与专用例外，定版前在候选窗口核对。独立后端和独立回执也要核对共用行为。
 
 新增功能和优化已有功能，都先按[可视化操作与编辑](workspace-ui-sop.md#可视化操作与编辑)核对日常入口。在更新记录中交代哪一步可以直接在对象上完成、怎样避免改错对象，或保留集中设置的理由。验收按这次实际改变的操作选择。
 
@@ -25,10 +24,10 @@
 |---|---|---|
 | 更新说明、流程或验收文档 | 对照现行代码、参数和实际入口 | 链接可达，示例可解析，安全的只读步骤已实跑。无需发布应用 |
 | 更改本机配置、模型或工作流 | 记录原档案、配置路径、进程归属与可恢复副本 | 用所选档案做一次真实任务，重开后选择保留。只换配置时无需重打包 |
-| 修缺陷、加功能、改界面 | 复现旧问题，确认共享逻辑、独立选择与保存格式 | 代码与对应测试通过，写清验证用的是源码、暂存版还是安装版 |
-| 交安装包 | 在上述基础上冻结输入，选定版本 | 交付可核对的安装包、清单、候选实测和未验项。当前安装状态单列 |
-| 替换日常安装 | 确认用户允许升级和关闭客户端，准备上版及数据恢复办法 | 安装前验原问题，安装后静态核对版本、文件、快捷方式、工作区指针和数据 |
-| 公开发布 | 使用已确认的提交和对应的 Windows installer 工作流 | 归档一致且获准发布后，再核对公开下载物和更新说明 |
+| 修缺陷、加功能、改界面 | 复现旧问题，确认共享逻辑、独立选择与保存格式。按[影响](#按改动选择验收)选[单项](#候选验收与续测)或[多项](#组内按风险选测) | 在目标版本验完相关操作和对照即可。注明源码、候选或隔离安装版。单项无需为汇总重跑 |
+| 交安装包 | [冻结输入并构建](#2-生成普通安装包) | 交付可核对的包、清单、[候选回执](#候选验收与续测)及未验项。当前安装状态单列 |
+| [替换日常安装](#日常安装) | 确认用户允许升级和关闭客户端，准备上版及数据恢复办法 | 安装前验原问题，安装后静态核对版本、文件、快捷方式、工作区指针和数据 |
+| [公开发布](#公开发布) | 使用已确认的提交和对应的 Windows installer 工作流 | 归档一致且获准发布后，再核对公开下载物和更新说明 |
 
 接单时用一句话写下“从哪个入口，拿哪份输入，做什么，最后应当看到什么”。把以下三项填进[更新记录](#更新记录模板)。
 
@@ -70,7 +69,7 @@ Select-String -Path .\tools\build-release-installer.ps1 -Pattern '\[string\]\$Ve
 |---|---|
 | 安装目录 | 程序、`Resources`、`Assets`、依赖许可和 `release-manifest.json`。保存上一个可用安装包、校验值与清单 |
 | `%LOCALAPPDATA%\Local AI` | 默认用户根。先查 `workspace.txt`。若指向旧项目的 `local-chat`，会话和设置在该目录，运行配置在其上级的 `runtime`。搬迁后先重连，避免把空目录当成原数据已丢失 |
-| 有效 `local-chat\data` 和 `runtime` | 会话、任务、草稿、偏好、上传素材、模型档案和工作流。兼容检查覆盖旧值、缺字段、用户自选、保存重开。安装目录中的运行模板与用户生效配置分开核对 |
+| 有效 `local-chat\data` 和 `runtime` | 会话、任务、草稿、偏好、上传素材、模型档案和工作流。兼容检查覆盖旧值、缺字段、用户自选、保存重开。安装目录中的运行模板与用户生效配置分开核对。将 `data` 下的 `chat-api.bin`、`image-api.bin`、`video-api.bin`、`hanhua-api.bin` 作为原账户保护的私有数据保留，不随发行包或诊断上传。另核对自选汉化 JSON 的位置，勿写出密钥。旧版重存可能丢失连接标识、来源或视频任务编号，降级时保留更新后的完整数据并恢复配套快照 |
 | 模型、记忆库、游戏、译本、成片与另存文件 | 按档案或任务记录找实际位置，核对原件和产物。不要随安装目录或临时构建一起清理。日志、截图和回执对外提供前去除私密信息 |
 | 测试实例 | `QWEN_LOCAL_CHAT_ROOT` 指向隔离的 `local-chat`，优先于安装路径发现。`LOCAL_AI_USER_ROOT` 用于模拟安装版用户根。仅在测试子进程设置，按用例分别验证首次使用和已有配置 |
 
@@ -90,9 +89,11 @@ Select-String -Path .\tools\build-release-installer.ps1 -Pattern '\[string\]\$Ve
 
 ## 按改动选择验收
 
-输入或按钮无响应、切页后点空、公共动效和交互层变更，从[三个工作区连续切换](workspace-ui-sop.md#三个工作区连续切换)核对可见位置、第一命中和实际输入。弹窗移动或遮挡问题按[弹窗移动与位置恢复](workspace-ui-sop.md#弹窗移动与位置恢复)验首开、取消、窗口变化和重启。工作区里的 `local-chat/data/popup-positions.json` 是可选的用户位置记录，备份、恢复和安装静态核对时和其它数据一起保留，不能用候选的测试位置替换。
+本轮维护者对照日常已装版和本次交付包，包含尚未安装的累积改动。沿调用方、数据读写、共享组件和资源加载追踪，再从实际入口反查同类操作、异常恢复和独立选择。按[组内选测表](#组内按风险选测)取并集，在更新记录写清关联项、排除依据和缺口。现有整套结果或后续专项暴露差异时，由当轮维护者回查初选和原回执，分清漏选、判据漏检和环境失效。稳定关联补选测，漏检补原判据，写回本轮记录。无需为比对另跑全套。
 
-以日常已装版和本次实际交付包的差异确定范围，包括尚未安装的累积改动。由本轮维护者从变更处沿调用方、共享组件、数据读写和资源加载查一遍，再从用户实际入口反查同类操作、异常恢复和独立选择。对照下表合并检查，写明选测理由、关联项、排除依据和缺口。脚本核对范围和证据，无法仅凭文件名判断哪些产品行为受影响。涉及共享首页、主题、会话反馈或布局时，纳入[三个工作区连续切换](workspace-ui-sop.md#三个工作区连续切换)，将同窗跨页关系和提示出现、退出、保留作为放行条件。
+- 工作区切换与弹层改动，先按[首页命令](workspace-ui-sop.md#首页命令与生图设置)和[关联项检查](workspace-ui-sop.md#关联项检查)核对直接入口、首帧、中间状态、结果和重开。`window-layout.landing` 的四向命中记录必须含有稿直达新建和成片加载过程。只测菜单、终态或关闭按钮不能替代。生图参数的应用范围由 `workspace_actions.py` 和 `image-generation-history` 验证，续画按 `image_continuous.py` 实际操作，另查有无其他工作区时的 Esc。运行时按钮、原生选中态和遮罩同时核对清单、真实颜色和取消后原稿。新共用工厂须把调用者接入日常清单检查，重复调用独立计数。
+- [动态菜单](workspace-ui-sop.md#更多菜单与底栏)改动须同时查入口清单与首开结果。测试中见到 `ShowAt` 异常时保留首次记录，不能用重试成功抵消。核对当前页、同名记录编号、仅有一份菜单、取消后原稿和确认后的实际存储。首页、独立工作台和窄窗入口分开验。
+- 改检查本身，先用旧漏项与正常对照验证。窗口切换沿 `tests/test_installed_release_suite.py`，代码和 XAML 按钮与工厂沿 `tests/test_ui_surface_inventory.py`。新检查若用到专用脚本，同时核对维护快照和候选输入依赖。受影响的交付证据由本轮维护者复核，原始记录保持不变。
 
 - **纯 UI 美化**。颜色、圆角、间距、图标等只改外观时，候选只看受影响页面、主题、窗口状态和直接相关操作。共用样式要覆盖实际使用它的页面。只改设置卡片间距时看排版、裁切和按钮可达，不跑聊天生成、视频、汉化或固定十题。改了遮罩还要试点击和焦点。
 - **局部功能**。验原例、条件不同的新例和相邻正常对照。涉及偏好或草稿就补保存和重开。混合改动合并影响范围，例如换默认题图并改了上传图优先级，还需核对已有自选图和无图回退。
@@ -100,55 +101,88 @@ Select-String -Path .\tools\build-release-installer.ps1 -Pattern '\[string\]\$Ve
 - **候选全覆盖**。核心架构改变、影响遍及全局、确需所有组或明确要求完整覆盖时，执行全部 26 组，另补组外专项。允许独立分组的任务可按证据续测。
 - **连续验收**。影响不明、结果依赖组间顺序、共享进程或并发、用户要求连续通过时，在定版候选上用 `-Continuous` 从头跑完。安装或迁移可能改变运行条件时，在更新日常版前用隔离副本验证这些条件。不可逆迁移先在隔离副本验证恢复，不能恢复则停止升级。公开发布保留 [Windows installer 工作流](#公开发布)的完整要求，不能用本机复查替代。
 
-本机日常更新把实窗、功能、动效和必要的连续验收放在[候选阶段](#候选验收与续测)。兼容或迁移改动还要在安装前用升级前数据的隔离副本核对旧值读取、保存、重开、未改内容和备份恢复，并验证旧版可读性。[安装后](#日常安装)仅静态核对安装结果和数据，不启动客户端、模型或复测任务。
+**交互、编辑和反馈。** 从用户操作到实际结果核对五点。按风险选取，具体复现步骤随对应的测试维护。
 
-**例如视频草稿新增可选聊天来源，同时快捷库调整旧默认值。** 用 [VideoChatTransferRegressionTests](../tests/QwenLocalChat.Tests/VideoChatTransferRegressionTests.cs) 检查无来源旧稿、新稿和清除。用 `product_transfer` 验整条、选段、当前稿、回到原会话和手动时长。用快捷库读写回归和 `product_starters` 验同名自定义项、仅改过名称的旧项、重开和原文件保留。再独立核对历史、搜索、导出、任务恢复、其他草稿写入方和首页。若搜索归属受影响，加 `product_search`。若改变成片版本来源或回退，另选 `video_versions` 和旧版本专项。聊天来源与成片版本来源用途不同。仅这两项兼容变化不会自动触发 26 组，跑完 26 组也不能代替上述专项。
+1. 从开始、等待到结束和返回，核对用户看见的内容、可用操作和最大偏移。尺寸分档或显隐变动查[临界点两侧和反向恢复](workspace-ui-sop.md#输入卡内部)。动效、遮挡、输入层要查切回后的第一命中和真实输入，弹窗还要验移动、取消和重开。
+2. 从不同对象出发，交换编辑、确认、切换和回执的次序，覆盖同名异号、不同字段、同字段冲突与目标已删除。回执前后分别查提示、草稿与实际任务归属。
+3. 按实际编号、屏幕坐标、落盘内容和最终动作核对归属及排序。历史改稿与新问题分开核对草稿、附件和引用。
+4. 验取消、放弃、手动改回、边界、写入失败及恢复重试。提示应随本次操作消退，独立警告、草稿和其他数据保留。
+5. 用旧错件或隔离反例验证判据能拦错，修复版、变体和邻例能通过。保留同版的动作、对象和结果，缺证或失败先复验该处。
 
-涉及界面时先按[关联项检查](workspace-ui-sop.md#关联项检查)确定共同属性和独立用途。新增界面同样适用。安装包构建先跑界面基线和入口清单，拦截未核对的变化。清单只证明找到了入口，仍须从变更处打开实窗。用实窗重新发现对照组，和改动记录交叉核对。共享界面或跨状态的改动先验该专项，已有同一构建的窗口组回执可复用。漏掉一组、没有采到相关状态或回执只证明单页正常时，补齐对应关系后再判断。回归例保存在测试中，SOP 只维护这一个入口。
+**界面。** 先做[关联项检查](workspace-ui-sop.md#关联项检查)，核对[界面基线](winui-ui-baseline.md)、[数值](winui-ui-baseline.json)和[改动记录](ui-change-ledger.json)。构建会查入口清单，仍须从实窗反查同类控件和独立状态。共用首页、导航、主题、卡片、会话反馈和布局按[工作区切换](workspace-ui-sop.md#工作区连续切换)验实际受影响的关系。按[原稿放行条件](winui-ui-baseline.md#v3-原稿对照与放行)保留过程和独立复核。位置偏好 `local-chat/data/popup-positions.json` 随用户数据保护，详见[弹窗](workspace-ui-sop.md#弹窗移动与位置恢复)。
 
-先沿界面或请求找到实际保存和读取逻辑，再反查同用一份数据的页面、导出、重启恢复和安装资源。改动跨域时合并相关行。下表的 Python 文件均在 [WorkspaceWindowProbe](../tests/WorkspaceWindowProbe/) 下，启动和汉化工具另有链接。用例参数以对应文件的 `--help` 为准。
+**时点。** 所有实窗、功能和连续验收在[候选阶段](#候选验收与续测)完成。兼容或迁移先验升级前数据副本的读写、重开、旧版可读性、未改内容及恢复。[安装后](#日常安装)仅静态核对。下表按实际影响合并，含组外专项。窗口脚本在 [WorkspaceWindowProbe](../tests/WorkspaceWindowProbe/) 下。
 
 | 改动 | 维护入口与重点用例 | 验收到用户能做的事 |
 |---|---|---|
-| 启动、窗口、路径、快捷方式 | `AppPaths`、`WorkspaceStartup`、`StartupMark`、`MainWindow`、[启动探针](../tests/StartupWindowProbe/)、`workspace_reconnect.py`、`close_prompt.py` | 按[首屏验收](workspace-ui-sop.md#启动标识与完整首屏)测普通和带历史的启动。分别记录新进程、主题标识、完整主页、首次输入与会话恢复时间。快速重开不重复显示标识，工作区移走后能重连，重启能读回两份草稿 |
+| 启动、窗口、路径、快捷方式 | `AppPaths`、`WorkspaceStartup`、`StartupMark`、`MainWindow`、[启动探针](../tests/StartupWindowProbe/)、`workspace_reconnect.py`、`close_prompt.py` | 按[首屏验收](workspace-ui-sop.md#启动标识与完整首屏)测普通和带历史的启动。分别记录新进程、主题标识、完整主页、首次输入与会话恢复时间。快速重开不重复显示标识。同一数据目录重复启动唤回原窗，保留草稿、视频页、退出确认和回复归属。重连后仍用原窗。独立目录交换启动顺序，分别读回草稿 |
 | 刚启动就点设置、首次操作卡顿 | `MainPage`、`RuntimeSettingsPanel`、[设置响应探针](../tests/SettingsStartupProbe/)、`settings_layout.py`、`customization.py` | 按[设置首次打开验收](workspace-ui-sop.md#刚启动时打开设置)对照立即点、空闲后点、同进程重开。另测连续输入时界面线程等待、选区和焦点，核对没有改写偏好或拖慢首屏 |
-| 聊天、附件、长回复、导出 | `MainPage`、`ConversationSessionStore`、`ChatAttachments`、`ChatOutputReview.cs`。`task_recovery.py`、`edit_regeneration.py`、`chat_stream_reading.py`、`export_roundtrip.py`、`chat_message_copy.py`。选段引用、旧记录差异和改稿约定见[用法与自动处理回归入口](chat-edit-and-reuse.md#回归入口) | 发带附件的问题，试部分文件失效、失败恢复、编辑重生成、停止和重开。读到中段时不被拖走。导出后从磁盘读回，核对重复提问和最新回复的边界 |
+| [聊天、附件、长回复、导出](workspace-ui-sop.md#对话交付与连续指针操作) | `MainPage`、`ConversationSessionStore`、`ChatAttachments`、`ChatOutputReview.cs`。`task_recovery.py`、`edit_regeneration.py`、`chat_stream_reading.py`、`export_roundtrip.py`、`chat_message_copy.py`。未发稿、素材回取和同名搜索另按[组外专项](#保稿和成片的组外专项)选测。选段引用、旧记录差异和改稿约定见[用法与自动处理回归入口](chat-edit-and-reuse.md#回归入口) | 发带附件的问题，试部分文件失效、失败恢复、编辑重生成、停止和重开。读到中段时不被拖走。导出后从磁盘读回，核对重复提问和最新回复的边界 |
 | 设置、语言、历史、导航、快捷模块 | `WorkspaceHistoryPolicy`、`WorkspaceLayoutMetrics`。`customization.py`、`conversation_history_management.py`、`settings_layout.py`、`chat_turn_navigation.py` | 用同名不同内容的记录按 Id 恢复，宽窄窗切换、置顶、排序、隐藏后重开。语言往返不改提示词和自定义文案。拖动手感另用独立测试环境验证 |
-| 主题、图标、标题栏 | `AppearanceCatalog`、`AppearanceTheme`、`UiStyleNames`。`icons.py`、`theme_sweep.py`、`theme_caption.py`、`text_selection_theme.py`、`toggle_theme.py`、`close_prompt.py`。侧栏变动加验[新建、工作区和历史同帧对齐](workspace-ui-sop.md#侧栏对齐) | 按[主题画风与换款 SOP](workspace-ui-sop.md#内置主题的画风与换款-sop)核对预览、三页、头像、旧搭配和独立图标。切换前后及中途比较同帧原生按钮与邻区，另验启动、失焦和遮罩。只报告实际采到的帧 |
+| [本地生图](workspace-ui-sop.md#本地生图) | `MainPage.Images`、`ImageSessionStore`、`ImageGenerationReply`、`ImageGenerationClient`，组外专项 `image_generation.py`、`image_studio.py`、`image_continuous.py`，实图接入用 `image_continuous_real.py` | 私有窗口先验中文、取消后进程释放、原图与任务归属、错误回执、切页和重开。新建、删除、展开编辑退出和任务跳回从生图内操作，导航或任务中心变化加验相应选测。接入真实脚本或权重时另验受控出图与原图打开 |
+| 主题、图标、标题栏 | `AppearanceCatalog`、`AppearanceTheme`、`UiStyleNames`。`icons.py`、`theme_sweep.py`、`theme_caption.py`、`text_selection_theme.py`、`toggle_theme.py`、`close_prompt.py`。侧栏变动加验[新建、工作区和历史同帧对齐](workspace-ui-sop.md#侧栏对齐) | 按[主题画风与换款 SOP](workspace-ui-sop.md#内置主题的画风与换款-sop)核对预览、四个首页的主按钮与导航、汉化日志换行按钮、头像、旧搭配和独立图标。切换前后及中途比较同帧原生按钮与邻区，另验启动、失焦和遮罩。只报告实际采到的帧 |
 | 模型导入、启动、复用与释放 | `ModelProfileConfiguration`、`QwenServiceManager`、`ModelRestartTransaction`。`first_question.py`、`operations.py`、`model_start_feedback.py` | 取消导入仍有草稿，重试能发出首问。核对档案、进程、端口、共享与独立模型、启动失败和关闭范围。真实推理改动另用本地 GGUF 验证回复 |
 | 长期记忆、日志、MCP | `MemosStdioClient`、`MemoryWriteQueue`、[生命周期检查](../../scripts/lifecycle-acceptance.mjs) | 在隔离配置分别验证开关、召回失败仍可聊、成功后写入、关闭时待写项和日志边界。模型本来停着时，健康查询应维持原状。真实读写使用测试库 |
-| 视频档案、排队、生成、预览 | `VideoGenerationPanel`、`ComfyUiServiceManager`、`VideoJobQueue`、`MiniMaxH3VideoClient`。`video_first_setup.py`、`video_relocation.py`、`video_versions.py`、`video_real_e2e.py`、`video_versions_real.py` | 首配取消保留提示词，切页不丢任务，取消不误伤其他任务。改生成链路时核实真实工作流、首帧、进度、播放和成片解码。[成片版本与草稿](workspace-ui-sop.md)分别验收。移动成片后先选损坏文件，再从原会话找回正常片。[视频排障](video-generation-checkpoint-and-oom-20260812.md) |
-| 视频分镜、重连、回看与后期 | [操作和证据](workspace-ui-sop.md#视频分镜恢复和后期)。`video_runtime_reconnect.py`、`video_recovery_edges.py`、`video_story_probe.py`、`video_story_real.py`、`video_review_ui.py`、`video_studio.py`、`video_texture_review.py`、`video_voice_change.py` | 同名任务恢复期间再退出，原编号、排队顺序、草稿和最终文件归属不变。整片核对每镜真实画面、字幕、配音和时长。单镜重拍保留其他镜头。复用旧缓存时验证持续闪动的定位，只换音色时核对同稿、字幕和声音层。 |
+| 视频档案、排队、生成、预览 | `VideoGenerationPanel`、`ComfyUiServiceManager`、`VideoJobQueue`、`MiniMaxH3VideoClient`。`video_first_setup.py`、`video_relocation.py`、`video_versions.py`、`video_real_e2e.py`、`video_versions_real.py` | 首配取消保留提示词，切页不丢任务，取消不误伤其他任务。改生成链路时核实真实工作流、首帧、进度、播放和成片解码。[成片版本与草稿](workspace-ui-sop.md#视频输入生成与成片交付)分别验收。移动成片后先选损坏文件，再从原会话找回正常片。换同名记录后，先查未缩放的编辑页，再查短窗与窄窗的版本切换、看片返回和未发草稿。选测保留两次实际换版和还原前后的预览高度。[视频排障](video-generation-checkpoint-and-oom-20260812.md) |
+| 视频分镜、重连、回看与后期 | [操作和证据](workspace-ui-sop.md#视频分镜恢复和后期)。`video_runtime_reconnect.py`、`video_recovery_edges.py`、`video_story_probe.py`、`video_story_real.py`、`video_review_ui.py`、`video_studio.py`、`video_texture_review.py`、`video_voice_change.py` | 只改提交后等待编号的取消反馈时，选 `video_recovery_edges.py --cases cancel-post`。同名任务恢复期间再退出，原编号、排队顺序、草稿和最终文件归属不变。整片核对每镜真实画面、字幕、配音和时长。单镜重拍保留其他镜头。复用旧缓存时验证持续闪动的定位，只换音色时核对同稿、字幕和声音层。 |
 | 可选中文语音 | 独立包旁的 `video-tools/mandarin`。使用视频环境的 Python 执行 [语音包验证](../tests/WorkspaceWindowProbe/video_mandarin.py)，传 `--engine` 语音目录和未使用的 `--out` 目录。 | 离线校验清单、模型和运行文件，逐句合成。缺少语音包时新任务可使用系统语音，已指定的自然音色失败时明确提示。测试损坏、空稿、英文和超长输入，检查退回系统语音与原稿可用。项目随附的分句 H3 录音独立保留，按原文选取，使用前核验每句 WAV 摘要。用 `video_recording_guard.py` 和随片十二版样例复验重开、有效录音另存及错误录音的句序和恢复提示。 |
 | 视频工作流、模板与自动画质 | `VideoGenerationPanel.Workflows`、`VideoGenerationPanel.Graph`、`VideoWorkflowImport`、`VideoQuality`。[窗口和纸船复测](workspace-ui-sop.md#视频工作流与自动画质) | `video_workflows.py` 先看旧连线再打开不同草稿，比较实际节点及读回值，验证缺项不改草稿。`video_workflow_real.py --roundtrip` 检查真实成片，`video_water_compare.py` 对照水面异常和船身触边 |
-| 游戏、文本与图片汉化 | `HanhuaPanel`、`HanhuaProcessHost`、`HanhuaJobStore`、[汉化工具](../../hanhua/tools/)。`hanhua_queue.py`、`hanhua_submission.py`、`glossary_customization.py`、`image_single_file_export.py`、`image_real_e2e.py`、`hanhua_vision_probe.py` | 对照已提交的目录、引擎和词表，试改草稿、更新、出队、取消、续翻与重开。游戏核对说话人和分支边界，同一句进到对应事件看译文。漫画从原图抽字，逐框查重复句和前后对白，原件与邻图不变。按[格式与样例记录](game-release-validation-20261212.md)区分识别、写回、可启动和实际显示。改复核时从[图片和正文复核入口](../../hanhua/README.md#本地翻译后的复核)重放缺坐标、旧译切换取消、跨页勾选及撤回。用 [test_image_regions](../../hanhua/tools/test_image_regions.py) 和 [test_review_quality](../../hanhua/tools/test_review_quality.py) 再查同名成品、框内选中态、控制码换序、本机词表和缓存。专名要在“是”这类不带术语的选项里另验，检查紧邻的提问、实际分支、填入动作的译名、列表和成品。中性回答和未选事件应保留。测试目录只放测试模块，分别核对打包与日常工具的实际导入位置，检查中文词典与源码一致 |
+| [游戏、文本与图片汉化](workspace-ui-sop.md#游戏与图片汉化交付) | `HanhuaPanel`、`HanhuaProcessHost`、`HanhuaJobStore`、[汉化工具](../../hanhua/tools/)。`hanhua_queue.py`、`hanhua_submission.py`、`glossary_customization.py`、`image_single_file_export.py`、`image_real_e2e.py`、`hanhua_vision_probe.py` | 对照已提交的目录、引擎和词表，试改草稿、更新、出队、取消、续翻与重开。游戏核对说话人和分支边界，同一句进到对应事件看译文。漫画从原图抽字，逐框查重复句和前后对白，原件与邻图不变。按[格式与样例记录](game-release-validation-20261212.md)区分识别、写回、可启动和实际显示。改复核时从[图片和正文复核入口](../../hanhua/README.md#本地翻译后的复核)重放缺坐标、旧译切换取消、跨页勾选及撤回。用 [test_image_regions](../../hanhua/tools/test_image_regions.py) 和 [test_review_quality](../../hanhua/tools/test_review_quality.py) 再查同名成品、框内选中态、控制码换序、本机词表和缓存。专名要在“是”这类不带术语的选项里另验，检查紧邻的提问、实际分支、填入动作的译名、列表和成品。中性回答和未选事件应保留。测试目录只放测试模块，分别核对打包与日常工具的实际导入位置，检查中文词典与源码一致 |
 | 安装器、后端、依赖、打包资源 | [安装定义](../installer/LocalAI.iss)、[资源清单](../tools/stage-release-content.ps1)、[许可整理](../tools/stage-third-party-notices.ps1)、[安装工作流](../../.github/workflows/windows-installer.yml) | 核对固定依赖和校验值、许可、首次安装、原位升级、目录搬迁和重复安装。专项安装或卸载演练放在可丢弃的系统或 CI，不在日常用户环境演练 |
 
-**按影响补验。** 改共享 UI 时同步核对[界面基线](winui-ui-baseline.md)、[数值约定](winui-ui-baseline.json)和[变更记录](ui-change-ledger.json)。先看改变是否符合目标，再更新基线。涉及启动、按钮反馈或滚动过程时，从触发前观察到稳定后。涉及模型、视频、汉化或记忆结果时，模拟服务通过只说明流程可走通。若缺少真实输入、运行条件或外发授权，写明未验证的部分。真实数据、云端请求和模型启停只在本轮授权范围内使用。
+改动模型、视频、汉化或记忆结果时，模拟服务只证明流程。真实数据、外发和模型启停以当次授权为准，缺少条件时列出未验部分。模型启停逻辑还需核实健康检查后进程退出、正常复用及重试。
 
-**选定原稿的界面改动。** 除上面的受影响专项外，在安装前用定版候选按[界面基线的 v3 原稿对照](winui-ui-baseline.md#v3-原稿对照与放行)完成首页连续切换和原稿交互检查。选测用 `window-layout.landing` 和 `prototype_acceptance`，也可用原入口 `run.py --landing-only` 与 `prototype_acceptance.py`。同包同条件有一份合格证据即可。`design_parity.py` 的原错例、正确样本和正常邻例与页面实窗证据共同构成门禁：旧版结构检查、参数持久化、构建成功、候选截图或只看动效终帧均不能代替。记录原稿版本、后续明确变更、尺寸、DPI、主题、入口、状态、候选身份和未放行偏差。只有对照回执通过、独立复核完成且无未放行偏差，才可进入日常安装；任何一项不满足则保持候选，不将新基线写成已验。
+### 四个工作区的连接和续做
+
+在隔离的自包含候选上，用 [WorkspaceWindowProbe](../tests/WorkspaceWindowProbe/run.py) 的已编译探针，每项单独传 `--exe <隔离候选>` 和 `--out <新目录>`。使用该目录下同版脚本。以下检查使用合成数据，无需真实服务和密钥。
+
+- `workspace_continue.py` 核对同名原稿、独立续做、重新打开与新建。生图原画与选择另用 `image_polish.py` 核对。
+- `workspace_api_menu.py --language all` 核对三个模块的中英文、窄窗、零条最近记录、首次打开、同名服务、同服务多模型、取消和确认删除、切回本机。查看实窗的标题、输入框、按钮、提示和长名称。对话用下节的原检查。
+- `workspace_api_flow.py --case all` 核对取消时无生成、图片二次编辑的实际文件、视频中断重开查原编号、已有成片沿用与换回草稿、接拍首帧和缺编号时禁止重交。核对云端档位在预览与请求中一致，未收到编号时前后提示一致，切回本机后原画幅和步数恢复。汉化检查原件及副本字节，安装包另查使用内置脚本时自选目录仍保留。生成请求与获取目录、查询、下载分开计数。只检查回环收件无法证明外部账户权限、实际费用或生成质量。
+- 上项包含 `--case video-frames`。修改图片转换或种子时可以单独运行。核对收件端解出的 RGB JPEG、藏有红色的全透明区是否为白色、半透明蓝色、旋转方向、原件摘要与元数据。固定 31415 和切回随机后提交的 -1 分开核实，查看两份确认框和参数页，另用 `settings_layout.py` 核对全局设置。
+- 用 `python -B -m unittest test_workspace_api` 在 `hanhua/tools` 核对旧 JSON、密钥回显、失败重试和一局游戏内的重复文本。入口回归直接运行仓库里的测试文件，核对实际导入的工具路径。批处理检查还需要 `hanhua` 下配套的原始 BAT，不能从安装目录推断缺失。
+- 做 .112 → .113 的对话迁移时，给 `chat_api_catalog.py` 传 `--candidate-version 1.0.14.113 --baseline-exe <隔离的 .112>`。核对两侧核心和界面程序集，旧版一次、新版三次均正常退出。另用 `chat_api_quick.py --candidate-version 1.0.14.113` 核对快捷切换与写入失败。早期专用版本组合仍按下节执行。
+- 在 .113 检查服务目录、延迟返回和窄窗时，给 `chat_api_discovery.py`、`chat_api_discovery_race.py`、`chat_api_layout.py` 分别传 `--candidate-version 1.0.14.113`。布局先跑普通模式，再单验 `--discovery-only`。开窗前独占两个模拟服务端口，核对与本机模型端口不重合。任何意外连接都阻止通过。先看 `ports` 与 `unexpected`，区分健康检查、模型目录和聊天提交。只收到连接、没有方法记录时，不能推断已提交，也不能放行。不要在回执中写入地址中的参数、密钥或正文。
+
+### 对话 API 的服务和模型
+
+[配置与兼容范围](chat-api.md)按服务和模型区分。修改此路径时，先在 `tests/WorkspaceWindowProbe` 用 `python -B -m unittest test_chat_api_catalog` 核错投、重复请求、鉴权、历史和收件计数，再用核心项目的 `api-` 用例核实际协议、流式终止及旧结构。用 `api-history-local-revisions-stay-private` 核手改、部分撤销、完整撤销与排队快照。改动历史边界时，另用隔离窗口切回本机改旧答，保存重开后选回原连接，核监听端只收到新提问，后续正常问答仍可连续。窗口组未覆盖的部分按改动另验。以下脚本只接收隔离候选和全新的证据目录，使用同一账户、本机回环与合成密钥。给每项传 `--exe` 和 `--out`。不要传日用安装路径或真实密钥。
+
+- `chat_api.py` 单验本机、单连接、换址留空、重开和清除。它的旧版无入口对照限定 .105。
+- 1.0.14.107 到 1.0.14.108 的成套升级用 `chat_api_catalog.py`，另传 `--baseline-exe` 指向已核 .107 的隔离副本。从旧版生成加密连接，检查同名模型、切换、排队、撤队、删除后拒发及实收。
+- 1.0.14.108 到 1.0.14.109 时，给 `chat_api_catalog.py`、`chat_api_quick.py` 和 `chat_api_layout.py` 加 `--candidate-version 1.0.14.109`，其中 catalog 的 `--baseline-exe` 指向 .108 的隔离副本。保留前一对版本的默认参数。
+- 在 .110 的隔离候选用 `chat_api_page_race.py --exe <候选> --out <新目录>` 让服务 A 的第二页分别遇到地址变化、密钥变化与切换到 B。核 7 次回环 GET、零次 POST、无自动重查和无混入旧目录，记录取消后是断连还是送达。
+- 从 .109 升到 .110，给 catalog、quick、layout、discovery 和 discovery_race 分别传 `--candidate-version 1.0.14.110`，catalog 配套 .109 的隔离副本。用 `chat_api_continuity.py` 另传 `--baseline-exe <隔离的 .109>` 核临时地址、密钥、参数、未完成的目录、放弃后添加模型和重开。以同一路径的两页请求数为准。旧例仅用 `--reference-109 --exe <隔离的 .109> --out <新目录>` 记录，不能作为新版通过依据。
+- 从 .110 升到 .111，给 catalog、quick、layout、discovery、discovery_race、page_race 和 continuity 分别传 `--candidate-version 1.0.14.111`。catalog 和 continuity 的 `--baseline-exe` 指向已核 .110 的隔离副本。`chat_api_continuity.py --reference-110 --case catalog` 仅记录旧例。候选跑完整 continuity，核同一服务切换已存模型时保留列表和筛选，撤销旧选择和试发确认，换服务后清空。按分组核实收，共 12 次 GET、零次 POST。布局两组分别核重复 ID、修改 ID 的双语提示及还原，不截取未保存表单。补跑 `python -B -m unittest test_chat_api_continuity`。
+- 连接检查或目录变更时，在探针目录补跑 `python -B -m unittest test_chat_api_discovery test_chat_api_discovery_race test_chat_api_layout`，核目录与试发收件判据、迟到和取消反例。再用 `chat_api_discovery.py` 检查分页、选择、取消、手填、确认、保存、重开与正常聊天。用 `chat_api_discovery_race.py` 分别挂起同一旧服务的三次收件，核停止、换钥匙、切到同名服务后的结果，确认撤销后零试发。服务端成功写回和客户端中止分开记录。另为 .109 至 .111 的 `chat_api_layout.py` 加 `--discovery-only` 单验双语窄窗、计费文字和取消，另跑原布局。按回执核已保存配置及请求归属，模拟服务通过不代表真实账号可访问。
+- 视频历史菜单异常另用 `menu_keyboard.py` 用 `--open invoke --focus natural` 复核原位展开，再用 `--open invoke --focus set` 和 `--open space --focus set` 作同焦点对照。复查 144 DPI 例时三组均加 `--require-dpi 144`，核每步主窗 DPI 和 XAML 缩放，核第四次关闭、第五次展开与写盘。逐步对比按钮、输入窗口、弹层数量、待选 ID、保存值和异常栈。额外观察会改变时间间隔，原入口仍用 `window-layout.landing`。
+- `chat_api_quick.py` 覆盖快捷切换和会话文件暂时不能替换，`chat_api_layout.py` 覆盖窄窗、大字、语言、主题和未保存的独立设置。核临时目录回收、实际接收次数、窗口退出和回执。版本变化时按实际升级起点、候选及新增风险重新核对版本断言，保留原版对照和证据。
+
+### 提问重号与改稿恢复
+
+同一会话中两条不同的用户提问共用编号，且有按该编号保存的提问修改或重试稿时，先把原文件逐字节保存在同目录的 `sessions.json.ambiguous-*`，再隔离归属不清的稿件。按用户数据保护这份原件，里面可能含有全文与附件。备份无法确认时须保护原件。不同会话同号、同一次问答共号、未编号的旧记录维持原有处理。
+
+先跑 `history-ids-chat`。从 .109 到 .110 再用私有根的 `chat_ambiguous_draft.py --exe <候选> --out <新目录>` 核对首次提示、原始备份、正常会话保存及重开。旧版另传 `--reference-109` 只作对照。另用 `recall_drafts.py` 核正常改稿。不能把构造出来的重号样本当成用户现有历史已损坏的证据。
 
 ### PDF 表格和新材料被误认成旧对话
 
-型号粘连、漏字或数值串列时，先从附件入口核对服务收到的表头、每行列界和单位。用按列绘字的 PDF 检查阅读顺序，交换两列数值后判据应能报错。另看带三段页眉的双栏正文是否仍按原文阅读。核心回归为 `chat-attachments-pdf-preserves-column-boundaries`。若改动影响真实附件问答，用 Nufern 双型号规格书原件核对。分别从窗口、保存回复和复制文本读回每行，核对完整型号、包层与纤芯直径（含公差和单位）、双折射。两款包层相同，`PLMA-GDF-20/130` 的纤芯公差为 ±2.0 µm，双折射标称 2 × 10⁻⁴，`LMA-GDF-20/130-M` 则为 ±1.5 µm 和 N/A。首字母、后缀或字段归属有误均不能通过。允许 Markdown、行序和换行不同。
+PDF 表格用 `chat-attachments-pdf-preserves-column-boundaries` 验表头、列界、单位及带页眉的双栏阅读顺序，交换数值须报错。实答用 Nufern 双型号原件（PLMA-GDF-20/130 的纤芯公差 ±2.0 µm、双折射 2 × 10⁻⁴，LMA-GDF-20/130-M 为 ±1.5 µm、N/A），从窗口、保存与复制逐行核对完整型号、包层、纤芯直径与公差、双折射。允许排版不同，字段归属必须正确。
 
-粘贴完整材料后出现找旧对话的提示时，核对同一条输入在有无相似旧稿时实际发送了什么。保留用户要求的原顺序，另试点名旧对话后附多句格式要求、找不到来源时的草稿，以及带引文的普通排序。核心回归为 `chat-everyday-control`。区分应用是否送达、是否带错材料和模型生成的内容是否准确。见[原例、独立样本与实窗记录](../../../../artifacts/local-ai-pdf-reference-20261218/更新记录.md#实测与取舍)。
+新材料误引用历史时用 `chat-everyday-control` 对照有无相似旧稿、点名来源、缺来源与引文排序。分别核对实际请求、材料顺序、草稿与答复。见[原例与实窗记录](../../../../artifacts/local-ai-pdf-reference-20261218/更新记录.md#实测与取舍)。
 
 ### 角色记忆与贴图质检
 
-从[角色记忆](../../hanhua/README.md#统一角色译名)分别改游戏同一人跨事件的称呼和漫画跨页气泡。加一条双人同句、一个无署名气泡、同一短名的不同人及另一作品。验删除档案、重开、撤回、重译与写回后的实机画面和成图。用 [test_character_memory](../../hanhua/tools/test_character_memory.py) 重放重名、混合文字边界、词表和手改保护。
+[角色记忆](../../hanhua/README.md#统一角色译名)用 [test_character_memory](../../hanhua/tools/test_character_memory.py) 验跨事件、跨页、同句多人、无署名、重名、跨作品和手改保护。删除、重开、撤回、重译后核对实机与成图。
 
-在同一组有无文字的游戏贴图和漫画原图上分别验找框与认字。给成品预置缺字、残留假名、框外污点和正常的同形词，对比普通检查与开启本机回读的结果。首选、备选、质检优先与阻止采用分别统计。验「原字待核」「质检优先」、报告跳转、停止、重查及撤回。另跑 [test_texture_quality](../../hanhua/tools/test_texture_quality.py) 和 [test_rm_ui_session](../../hanhua/tools/test_rm_ui_session.py)，核对日常目录、打包目录都包含角色窗口、角色记忆和质检模块。
-
-比较漫画翻译模型时，按原页和框号对齐两次结果，分别统计预选复测框和其余可评框的改善与退步，列明无法评价的框。只有预选框的结果就只判断这部分。区分 AI 盲评、人工改稿和最终嵌字效果。
+用 [test_texture_quality](../../hanhua/tools/test_texture_quality.py) 和 [test_rm_ui_session](../../hanhua/tools/test_rm_ui_session.py) 对照普通与本机回读。分开验找框、认字，覆盖无字图、缺字、残留假名、框外污点、同形词。分别统计首选、备选、质检优先及阻止采用，复核待核提示、报告跳转、停止、重查、撤回和两处打包模块。比较模型按页和框号区分预选框、其余框、不可评框，分别报改善与退步。盲评、改稿、嵌字分开判断。
 
 ### 游戏汉化的多行对白
 
-本机 Sakura 用换行区分不同译文。测试时在两句单行对白之间放一条带控制码的多行对白，比较耗时，核对每句译文仍属于原来的人和位置。原文中有跨行的条件和结果时，要在游戏里读完整句，例如“降低异常状态概率”和“完全免疫”不能互换。检查重试时是否保留整句、换行、缩进和变量。另用缺行、空回复、断网和结构化模型作对照。模型已回复但行数有误时，不应按网络故障等待重试。
+Sakura 用换行分隔译文。在两条单行对白间插入带控制码的多行对白，查整句条件与效果、说话人、位置、耗时和重试后缩进、变量、换行。缺行、空回复、断网和结构化模型分别作对照，格式错误不走断网等待。
 
 ### RPG Maker 的名称和效果
 
-按位置回读可以发现写错字段或旧值残留，译意还要单独核对。用空译表跑一次，再用带有玩家自定名称的旧表复跑。把同系列不同等级放在一起读，区分单体和全体、HP 和 MP 上限、魔法力、概率降低与完全免疫。用名称相同、效果不同或角色重名的例子，核实程序只在游戏数据库类别、名称和对应说明都吻合时填入标准译名。未确认的英文残留、同系列译名不一致和明确的等级错位应能从正文复核找到，另查词表、保留原文、全局和单处改译都能维持。实机观察主菜单、对话、选项与帮助窗口，记录超宽、超行、含控制码而未量的项目。已有复核决定、未经确认的贴图和原版文件分别比较。
+空译表和玩家自定义旧表分别复跑。按类别、名称、说明和位置核对同名异义、同系列等级、单体与全体、HP 与 MP、概率降低与免疫。查英文残留、手改保护、词表与全局或单处改译。在实机菜单、对话、选项和帮助中记录超宽、超行及控制码未量项，另比对既有复核决定、未确认贴图和原版文件。
 
 ## 构建和验证候选版
 
@@ -158,12 +192,15 @@ Select-String -Path .\tools\build-release-installer.ps1 -Pattern '\[string\]\$Ve
 
 涉及聊天回复生成、正文显示、复制或保存逻辑时，先跑[交付回归](../tests/WorkspaceWindowProbe/test_delivery_evidence.py)。它复用旧记录，检查真实错例能否被拦、修正结果与相邻正常例能否通过。只证明判据对这些样本有效。用本轮窗口、保存和复制得到的固定十题原文，另跑 `& $python -B .\tests\WorkspaceWindowProbe\delivery_evidence.py --replies .\replies.json`，把文件名换成本轮回执路径。[输入格式与范围](../tests/WorkspaceWindowProbe/fixtures/delivery/README.md)列出所需字段。其余项目仍按上表测本轮产品。
 
+全新检出或隔离源码快照先在其仓库根按 CI 运行 `scripts/bootstrap-local-ai.ps1`，不加模型下载开关。若维护快照不包含该脚本，取同一提交的文件并核对摘要。工作区发现会查找同级 `llama` 目录与运行配置。核心测试按下方 `dotnet run` 执行，有些测试会按当前程序路径启动自身。用 `dotnet DLL` 直接运行会把这些辅助请求交给 dotnet 主程序，导致进程用例失败。区分先决条件和产品缺陷，再查原失败用例。
+
 以下环境变量仅影响当前会话。普通源码更新按 [Windows CI](../../.github/workflows/windows-ci.yml) 检查核心、界面约定与编译。`QwenLocalChat.Tests` 是可执行测试项目，核对输出确有预期的 `PASS` 行和退出码。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_ROOT = 'D:\codex\scratch\local-ai-dotnet10'
-$env:Path = "$env:DOTNET_ROOT;$env:Path"
+$otherPaths = @($env:Path -split ';' | Where-Object { $_.TrimEnd('\') -ne $env:DOTNET_ROOT })
+$env:Path = (@($env:DOTNET_ROOT) + $otherPaths) -join ';'
 $python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
 $iscc = 'D:\codex\scratch\local-ai-installer-tools\Inno Setup 6\ISCC.exe'
 dotnet --version
@@ -172,9 +209,14 @@ if ($LASTEXITCODE) { throw 'SDK check failed' }
 if ($LASTEXITCODE) { throw 'Python probe dependencies unavailable' }
 ```
 
+上面的交付回归只在涉及回复交付时执行。以下各项按交付范围选取。候选入口已检查语言资源，安装包构建已运行界面基线，同版同条件有合格记录时不再单跑。只做源码验证、尚未经过这些入口时按需单验。CI 保持原流程。
+
 ```powershell
+# 仅涉及聊天回复交付时
 & $python -B .\tests\WorkspaceWindowProbe\test_delivery_evidence.py
 if ($LASTEXITCODE) { throw 'Delivery evidence regression failed' }
+
+# 按实际影响选取，已有同条件合格记录的独立命令可略过
 & $python -B .\tests\WorkspaceWindowProbe\test_interface_resources.py
 if ($LASTEXITCODE) { throw 'WinUI language resource coverage failed' }
 dotnet run --project .\tests\QwenLocalChat.Tests\QwenLocalChat.Tests.csproj -c Release
@@ -184,46 +226,27 @@ if ($LASTEXITCODE) { throw 'UI baseline failed' }
 dotnet build .\src\QwenLocalChat.WinUI\QwenLocalChat.WinUI.csproj -c Debug -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false
 if ($LASTEXITCODE) { throw 'WinUI build failed' }
 ```
+**聊天按症状选。** 普通提问和追问先看[普通聊天](product-direction.md#普通聊天怎么验)，从 [chat_general](../tests/WorkspaceWindowProbe/chat_general.py)、[chat_everyday](../tests/WorkspaceWindowProbe/chat_everyday.py)、[chat_automatic](../tests/WorkspaceWindowProbe/chat_automatic.py) 里选对应的 `chat_automatic.用例名`。同名用例只验一次。比对实际请求、次数、首字和完成时间、保存内容及另一份草稿。模拟服务与模型实答分列。
 
-验证聊天时，先从[普通对话](../tests/WorkspaceWindowProbe/chat_general.py)检查首问、接着追问、长对话、窗口变小和另一段无关历史。分开记录点击到模型请求、首字和完成，核对真正发出的消息、生成次数及保留的原记录。模拟服务只证明客户端行为，模型实答另验。再检查[自动化场景](../tests/WorkspaceWindowProbe/chat_automatic.py)和手动入口。点名的来源和内容明确时，从发送到模型请求之间应当没有弹窗。多个来源中仅一处重名时，只问那一处，其他条件继续保留。改已有提问时，检查模型收到的材料、输入框中另一份草稿和重开后的落盘记录。
+| 现象 | 判定与入口 |
+|---|---|
+| 误认来源、多问或误改 | 明确来源直发，仅对重名处提问。编辑核对引用、另稿、重开和撤销。联动复选框选 `local_links`，用 `capture-element` 查实际勾选像素，另验设置页。弹窗可用 `capture-dialog` 补查当前 XAML，空白、旧帧不能作证 |
+| 长聊遗忘、更正失效 | `chat-general-recall`、`general_recall` 验单轮长答占满预算，区分开头、更正和最近整轮。用 `general_apply_correction`、`general_carry_choice`、`general_switch`、`general_decision_format` 验实际执行、反复改口、取消、换题、引语与旧条件。核心用 `chat-general-apply-correction`、`chat-general-carry-chain`、`chat-general-carry-reversal`、`chat-general-carry-boundaries` 和 `chat-general-natural-switch`。核对原角色、系统前缀、附件、引用、轮数与超限边界，临时说明不落盘 |
+| 多答、多等或推理档位 | [原题](../../../../artifacts/local-ai-close-20261216/实施与验收.md)及[长材料复测](../../../../artifacts/local-ai-latency-upgrade-20261218/更新记录.md)验窗口、复制和保存原文能直接使用。合规只发一次，核对单位、多值、引述和改问。用 [思考策略](../tests/QwenLocalChat.Tests/ChatThinkingPolicyTests.cs)、`general_effort` 和 [输出约束](../tests/QwenLocalChat.Tests/ChatOutputContractTests.cs) 比对档位、实际推理、计数与答案，越界最多补写一次，失败保留首稿 |
+| 长聊慢或首次内存高 | `chat-general-count-text`、`chat-general-fit-large`、`general_long` 比较长历史、长答、追问、切回的计数次数、保留轮次、服务新增词元、等待和资源峰值。核对同模板实际计数及旧服务回退。首次匹配单独新进程运行核心 `chat-general-fit-patterns`，对照长重复前缀和有效更正，区分初始化和持续分配。仅用隔离档案对照历史缓存 |
+| 历史空白、导出异常 | 请求期间只观察界面与服务事件，完成后读隔离记录，按[保存干扰对照](../../../../artifacts/local-ai-latency-upgrade-20261218/observer_check.py)留替换异常、正文与滚动位置。取消再另存时等建议名出现，完整路径连续两次读回后提交，查提示、正文、实际路径和窗口关闭。用 [export_conversation](../tests/WorkspaceWindowProbe/export_roundtrip.py) 验导出文件唯一选中与私有窗口关闭 |
 
-反馈“聊久了忘记我说过什么”或“改过又用回旧值”时，先跑核心测试 `chat-general-recall` 和普通窗口的 `general_recall`。让中间一轮回答独自占满输入预算，比较发给模型的早期原话、后续更正、最后整轮和保存记录。另用同一档案在长对话开头放入独有信息，问开头、中间改口和最近一次回答。这三处分别计分。模拟计数要能区分长短消息，否则无法检验省略长回答的效果。
-
-再从同一会话直接要求按更正办，不能只问“我说过什么”。用 `chat-general-apply-correction`、`chat-general-carry-chain`、`chat-general-carry-reversal`、`chat-general-carry-boundaries` 和窗口的 `general_apply_correction`、`general_carry_choice` 验两次改口、保持旧条件、只追问数量和明确取消。再跑 `general_decision_format`，分别把指令、地点名称、输出分隔符放进引号。区分转述别人的要求和用户实际改口。
-
-普通文字超出预算时才尝试保留更正前后的整轮。如果用户没有设置系统指令，且请求没有其他系统前缀，可以随本次请求说明如何使用更正。用户原话仍用原角色，检查保存记录里没有加入说明。问助手原答、附件、引用、超出历史轮数或选择后仍超限时核对原有边界。`chat-general-natural-switch` 和 `general_switch` 对照独立新题、仍有回指的新题和回到原话题。
-
-遇到“只答数字”时，分别检查算对和能否原样使用。重放长聊中改过条件的追问、取消更正和换题，逐字比对窗口、复制和保存的文本，再直接传给严格整数输入，不先去句号或空白。另验负数、小数尾零、引述该要求的普通问题和要求完整句子的对照。更改首轮指令还要核对旧更正是否仍传入、有没有增加重试。见[原题和复测](../../../../artifacts/local-ai-close-20261216/实施与验收.md)。
-
-有时最终答对却多等一轮。除实答外，再固定首稿重放“21件。”“−5”“007 本”，核对计数单位与提问相符时只调用一次，单位不同、多值仍修订，普通问法保留单位。长材料连续追问同时看实际发送的前文、服务新算词元和点击至窗口出现答复的时间。切换会话、改问完整解释或预算不足时确认原文保留。见[长材料验收记录](../../../../artifacts/local-ai-latency-upgrade-20261218/更新记录.md)。
-
-实窗偶发完成后历史为空时，先排除测试本身对保存的干扰。请求期间只观察窗口与服务事件，等这一轮完成再打开隔离的 sessions.json 回读。即使允许共享删除，频繁打开文件也可能妨碍替换。用[临时文件对照](../../../../artifacts/local-ai-latency-upgrade-20261218/observer_check.py)核对。若仍缺失，保留该轮的文件替换异常、历史条数、正文和滚动位置，再查保存链路。
-
-验证“取消导出后另存最新回复”时，等保存框出现建议文件名，写入完整目标路径，跨两次轮询读回无误再提交。在清理前同时核对提示、实际路径、文件正文与对话框关闭。异常时保留这四项，避免只从等候时间推断原因。
-
-后台导出时若听到系统提示音，先看私有桌面上资源管理器是否报“位置不可用”。“导出对话”写完文件还会定位它。复用 [export_conversation](../tests/WorkspaceWindowProbe/export_roundtrip.py) 核实本轮窗口、目标目录和唯一选中的文件，等窗口关闭后再清理。打开日志目录和视频输出目录也要检查新窗口及其关闭情况。取消导出、另存最新回复和稿件导出不要求定位文件。用 [test_explorer_probe.py](../tests/WorkspaceWindowProbe/test_explorer_probe.py) 离线复核错选和保留现场，再用安装版跑实际入口。排查声音时同步核对系统声音通道，私有桌面不会隔离系统音。
-
-反馈长聊变慢时，同一档案分别测普通长历史、长回答、连续追问和切换后返回。用 `chat-general-count-text`、`chat-general-fit-large`、`general_long` 检查输入计数次数与最终保留轮次。本机文字请求可用 `/v1/chat/completions/input_tokens`，沿用同一聊天模板。旧服务不支持时回到模板和分词两步计数。先估算从哪一轮试起，最终发送必须按实际计数核准。核对额外历史缓存时，只在隔离档案里对照同一模型和同一组题，区分进程峰值提交量、物理内存、显存和客户端分配。同步用户档案和启动配置前先确认变更范围并备份读回。
-
-长聊第一次处理时明显卡顿、内存升高，或更改追问的识别规则时，从新进程单独运行 `dotnet run --project .\tests\QwenLocalChat.Tests\QwenLocalChat.Tests.csproj -c Release -- chat-general-fit-patterns`。整套测试可能已初始化匹配器。另验长串重复前缀却没有结尾的样本，以及“以新通知为准”等有用的匹配。对照变更前后真正保留的问答，分别测首次分配、重复处理和窗口进程峰值，避免把一次初始化当成持续泄漏。
-
-遇到推理题答错或写作不守字数时，用同一档案先按原话提问。对照[自动思考测试](../tests/QwenLocalChat.Tests/ChatThinkingPolicyTests.cs)和普通对话中的 `general_effort`，检查日期推算、计数和比例题，以及翻译、写作和明确要求直接回答的对照。分开记录模型卡开关、请求实际档位、模型实际推理量和答案。对[字数及句数检查](../tests/QwenLocalChat.Tests/ChatOutputContractTests.cs)重放原答、刚好合规和越界的样本，区分整篇、每段、引用原文和仅计汉字。核对合规时只发一次，格式不符时最多补写一次，补写失败仍能读到首稿。
-
-在“修改回答”里，将会议时间改到下午，核对提前提醒和手工调整两个选项。默认联动的方框要能看见勾，手工核对框应为空。取消联动后检查空框、保存结果和撤销。设置页复选框也要一起验收。`chat_automatic.py` 的 `local_links` 用 `capture-element` 核对实际指示符像素。私有桌面的原生截图可能只含边框或上一帧，验收弹窗时可用 `capture-dialog` 直接读取当前 XAML 弹窗，核对标题、内容与按钮。空白、重复或与当前动作无关的截图不能证明外观通过。
-
-Debug 编译只检验构建。用原生窗口验收时，优先使用本轮发布目录。若临时使用 Release 自包含构建，先核对输出中的 `resources.pri`、`Assets\AppIcon.ico`、`Assets\AppIconMark.png` 和运行依赖均来自同一版。应用起不来先看启动日志，缺资产时先补同版产物，再走原入口。不要把缺少打包步骤的目录当作安装候选。
+Debug 编译只检验构建。用原生窗口验收时，优先使用本轮发布目录。若临时使用 Release 自包含构建，先核对输出中的 `resources.pri`、`Assets\AppIcon.ico`、`Assets\AppIconMark.png` 和运行依赖均来自同一版。每次重编 XAML 都要同步本次生成的 PRI 和 XBF。若保留了 `QwenLocalChat.WinUI.pri`，探针会在启动前逐字节核对它与 `resources.pri`。初始化时先报 Connect 类型转换失败、再报控件为空，先核对这两份资源和程序集。缺资产时补同版产物，再走原入口。不要把缺少打包步骤的目录当作安装候选。
 
 使用独立源码副本跑完整核心测试时，在副本根保留 `llama` 目录标记（可为空）和原始工作流 `runtime/workflows/minimax-h3-api.json`。仅在空白隔离目录里，把 `runtime` 下的 `model-service`、`model-profiles`、`video-model-profiles` 三份 `.example.json` 各复制为对应的 `.json`。不要复制或覆盖日常配置。按上面的 `dotnet run --project` 启动，部分用例会以当前可执行文件重新启动测试助手，直接用 `dotnet` 加 DLL 路径会改变子进程入口。
 
 涉及 MemOS 的 Node 实现时，在仓库根运行 `npm test`。需要验证工具生命周期时，先读[脚本](../../scripts/lifecycle-acceptance.mjs)和 [package.json](../../package.json)。`npm run accept:lifecycle:read-only` 需要模型起初已停止。`recall` 和 `remember` 会触发真实调用，后者使用隔离库。不能为通过用例擅自中断日常服务。
 
-遇到“刚聊完，另开会话就想不起来”时，用定版候选的私有测试根、日常设置和真实本地模型。首轮正常带入随机事实，不要求记住。上一条回答保存进会话后立即点新建并追问，不等后台记忆写完。记录两个会话 ID、间隔、发出问题时上一条是否已入库、实际显示的首答和最后入库结果。另换题材并加未知对象对照。若新问题发出前已写完，只能验证正常召回。用[同连接读写测试](../../scripts/pending-chat-memory.test.mjs)检查等到记录可检索就放行，写入失败和超时也能继续。
+跨会话问题先区分当前会话上下文与 MemOS。用[同连接读写](../../scripts/pending-chat-memory.test.mjs)验写入失败、超时和可检索时机。候选私有根按日常设置与真实模型复测立即新建追问，记录两个 Id、间隔、首答前后是否已入库。换题材和未知对象作对照，已提前入库的只能证明正常召回。
 
-改动客户端身份、工作区指针或记忆路径时，运行[跨客户端读写检查](../../scripts/memory-isolation.mjs) `npm run accept:memory:isolation`。在安装前另从定版候选的 `AppPaths`、`SettingsStore` 和 `MemosStdioClient` 读回生效设置及 `memos_health` 的数据库路径，对照 Codex 实际连接的返回值。检查主库文件不是同一文件的两个路径。跨库查询可能找到同主题的本方记录，应核对返回的标记及模型实际收到的内容，不能只比命中条数。
+更正用 [lifecycle:correction](../../docs/deploy-local-ai.md#8-可选功能)、[原话选择](../../scripts/chat-user-evidence.test.mjs)和[聊天记忆](../../scripts/chat-memory-context.test.mjs) 验连续更正、临时例外、撤销、相关度与时间相反、后台写入时改口及重开。分别查召回、实际 context、完整首答和主答是否可直接用，区分客户端引用和模型生成。
 
-遇到“改口后仍按旧约定回答”时，先分清同一会话的上下文和跨会话的 MemOS。后者用 [`npm run accept:lifecycle:correction`](../../docs/deploy-local-ai.md#8-可选功能) 在隔离库重开验证。先核对更正有没有命中，再核对客户端收到的 `context`，最后看模型实答。把同一分钟内连续两次更正、临时例外和原约定放在一起，故意让相关度顺序不同于实际先后。分别问最初、平时、例外和恢复后的安排，再换对象核对。回归见[聊天记忆用例](../../scripts/chat-memory-context.test.mjs)。
-
-另测上一轮还在后台整理时立即更正，随即换会话换说法提问。检查[用户原话选择](../../scripts/chat-user-evidence.test.mjs)、入库时间和整条可见首答。只要主答错误，即使备注里出现正确值也判失败。只要求一个值的题另查是否多答，未知项目不得套用其他项目的约定。重开服务后同时核对模型能否响应。记录实际加载的脚本和客户端版本，区分模型生成和客户端直接引用。
+客户端身份、工作区或记忆路径变更用 [`npm run accept:memory:isolation`](../../scripts/memory-isolation.mjs)。从候选的 AppPaths、SettingsStore、MemosStdioClient 读生效配置，对照 Codex 的 memos_health、数据库文件实际身份、跨库标记和模型收到的内容。
 
 ### 2. 生成普通安装包
 
@@ -312,12 +335,12 @@ $checks = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\tests\verify
             '-ReleaseDirectory', $stage, '-OutputDirectory', $run, '-Python', $python, '-SkipShellRegistration')
 ```
 
-**定版前。** 先测原例、新例和正常对照。纯 UI 美化可在一次走查中核对改动点、另一种相关状态和应保留的相邻表现。优先沿用同构建已有的有效证据。只排查环境可用 `-PreflightOnly`，从 preflight.json 查 `Groups`（26 组）、`Sections`（可选子项）与 `Specialists`（另选专项）。每次运行都自动预检，无需固定多跑一次。未纳入的专项仍按下文和工作区 SOP 执行。
+**定版前。** 先测原例、新例和正常对照。纯 UI 美化可在一次走查中核对改动点、另一种相关状态和应保留的相邻表现。优先沿用同构建已有的有效证据。只排查环境可用 `-PreflightOnly`，从 preflight.json 查 `Operations`（操作）、`Groups`（26 组）、`Sections`（子项）与 `Specialists`（专项）。每次运行都自动预检，无需固定多跑一次。未纳入的专项仍按下文和工作区 SOP 执行。
 
-**本机专项。** 例如设置页布局只需测该组时，使用下列命令。其他例子有 `theme_caption`（标题栏）、`theme-icons`（主题图标）和 `window-layout`（窗口布局）。一次指定一个名称。组内选测用 `-Group 组名.子项`，例如 `-Group customization.visual_homes`。保留整组名就会跑完整组。还可直接用[工作区专项](workspace-ui-sop.md#正式安装包)或对目标程序做局部实窗核对。已有同一候选的有效结果就复用。
+**本机专项。** 用 `-Group 组名.子项`，整组只传组名。也可按[工作区专项](workspace-ui-sop.md#正式安装包)单验。例为只核对设置布局与窗口变化。
 
 ```powershell
-powershell.exe @checks -Group settings-layout
+powershell.exe @checks -Group settings-layout.layout
 if ($LASTEXITCODE) { throw 'Settings layout check failed' }
 ```
 
@@ -325,22 +348,49 @@ if ($LASTEXITCODE) { throw 'Settings layout check failed' }
 
 ##### 组内按风险选测
 
-先看改了哪条操作，再沿共用状态、其他入口和出错后恢复查漏。选中一个子项就从头完成这条操作，不能只摘最后一步。下表左列是组名，右列是可接在点号后的子项。跨组取并集，保留相关专项。涉及多数子项、难以划清组内影响或要求同一窗口连续动作时直接选整组。跨组影响不明或有顺序要求时按[连续验收](#按改动选择验收)执行。
+日常先选改动的操作。`-Scoped` 可在 `Scope.Groups` 写操作名、整组或子项，按[调度表](../tests/installed_release_suite.py)展开、合并重叠，保留整组及独立专项。按用户操作从头验到结果和恢复。局部改动和定点复测才查下表的 `组名.子项`，`-Group` 仍指定一项。组内影响难分或需要同窗连做时验整组。跨组影响不明或顺序敏感按[连续验收](#按改动选择验收)执行。
+
+- 快捷项保存选 `shortcut-save`，含首页、设置、旧库、空库、重排、失败重试和默认项。三种库都待验时合跑一次，各自核对。只重试空库用 `customization.starters_empty`。
+- 共用回程选 `shared-return`，含四页四向切换，以及对话、视频、汉化的任务进出、中断与动效开关对照。生图提交、取消与恢复另验生图专项。单页或模型反馈按实际影响选。
+- 视频历史读取受阻、退出或旧稿恢复选 `video-history`。跨工作区保存失败、重试和返回选 `draft-transfer`。两者均含同窗从临时读失败到转稿受阻、手动重试及重开的检查，合选只跑一次。保留 `product_transfer` 对普通成功路径的验收。用 `Baseline` 比对时，视频历史序列化、采集与退出保存，作品与目标联动保存，以及聊天、译稿、生图首帧、分镜转入视频的相关方法会补选对应操作。涉及首帧转入时另跑生图专项 `image_studio.py --section flow`，核对首帧路径、新稿编号和重开结果。旧聊天附件的归属恢复另补 `offline_preservation.legacy-history`。具体成员见调度表的 `SOURCE_OWNERS`，其他入口仍按实际影响选。
+- 从同号的不同构建更新时，用日常已装文件清单定位起点，不能仅凭版本号沿用结果。下次从 1.0.14.105 更新，候选须含视频历史和转稿保护。合验 `video-history`、`draft-transfer` 和 `product_transfer`，核对占用解除后直接关窗仍保留原三稿、拒写不留错误链接、重试并重开后原三稿和新增稿都在。安装后逐项核对已验候选和实际安装文件。
+- 排查少稿或选错成片时，先看[同号版本的草稿交接](2026-12-27-workspace-transfers.md#同号版本的草稿交接)。重号后另写一稿并恢复原库用下表两项保稿检查。正常同名异号、对话编号、空号、空格冲突、片内版本异常仍分别核对。每次只改一条编号，查打开、编辑旁稿、保存及重开后的正文、附件、原件路径和所选版本。同帧重复接拍和先重拍再接拍另按[工作区说明](workspace-ui-sop.md)核对换稿及来源，保稿组不能单独证明这些操作。
+- 历史提问改稿选 `history-edit`，含再生成、文件版本、早先提问、引用变化和重开。窗口归属选 `window-ownership`，含重连整组、关闭确认和还原。
 
 | 组名 | 按实际影响选择子项 |
 | --- | --- |
-| `customization` | 导航、历史和设置归属用 `navigation`，阅读重置用 `reading_scope`，聊天设置、视频预设和任务词表分别用 `chat_customization`、`media_customization`、`glossary_customization`。三页文案、题图、开关配色和语言重开分别用 `workspace_copy`、`artwork_picker`、`toggle_theme`、`interface_language`。直接编辑按快捷项、写作、翻译、首页、阅读、分镜选 `visual_shortcuts`、`visual_writing`、`visual_translation`、`visual_homes`、`visual_reading`、`visual_video`。例如改共用题图选择还要查工作区覆盖、隐藏再恢复和重新打开 |
-| `window-layout` | `responsive` 验首启居中、快捷行和五档三页首页。`restore` 保留移动、正常退出、重开、22 号字、最大化重开、还原和窄窗操作整条链。`landing` 验四向导航、三档窗口、新建、切走返回、第一命中和反馈状态。`related` 对照当前 `docs/ui-change-ledger.json`，从实窗另找同类控件、弹层、独立状态。几何、命中、实际动作分别判读，详见[界面选测](workspace-ui-sop.md#组内选测与基础交互) |
-| `hanhua_submission` | 草稿与已入队内容隔离用 `draft`，重新提交用 `update`，类型切换用 `kind`，恢复与撤销用 `restore`、`cancel`，反向切换引擎用 `reverse`。改队列共用提交或落盘时保留全组和对应 `hanhua_queue` |
-| `chat_continuity` | 旧会话、停止重开与不同问题用 `legacy`、`cancel`、`different`，文件版本、早先提问编辑、排队关闭用 `files`、`earlier`、`queue` |
-| `chat_reference` | 引用入口用 `direct`、`edit_quote`、`title`、`rich`、`expanded`，关联变化、缺失、停止和重试用 `change`、`missing`、`stop`、`retry`。改共用传递逻辑要查实际请求和旧草稿保留 |
-| `chat_sources` | 按来源组合、冲突、更正与原文保留选择 `mixed`、`combined`、`conflict`、`correction`、`retained`。改合并逻辑同时选正常组合和冲突例 |
+| `customization` | 导航、历史和设置归属用 `navigation`，阅读重置用 `reading_scope`，聊天设置、视频预设和任务词表分别用 `chat_customization`、`media_customization`、`glossary_customization`。快捷编辑与冲突用 `editing`，旧库、空库合并和重排用 `starters_old`、`starters_empty`、`starters_reordered`，失败重试用 `shortcut_feedback`。工作区文案、题图、开关配色和语言重开分别用 `workspace_copy`、`artwork_picker`、`toggle_theme`、`interface_language`。直接编辑按快捷项、写作、翻译、首页、阅读、分镜选 `visual_shortcuts`、`visual_writing`、`visual_translation`、`visual_homes`、`visual_reading`、`visual_video`。例如改共用题图选择还要查工作区覆盖、隐藏再恢复和重新打开 |
+| `window-layout` | `responsive` 验首启居中、快捷行和五档四页首页。`restore` 保留移动、正常退出、重开、22 号字、最大化重开、还原和窄窗操作整条链。`landing` 验四向导航、三档窗口、新建、切走返回、第一命中和反馈状态。`modules` 验模块改名、排序、侧栏、快捷键、重开和重置。`related` 对照当前 `docs/ui-change-ledger.json`，从实窗另找同类控件、弹层、独立状态。几何、命中、实际动作分别判读，详见[界面选测](workspace-ui-sop.md#组内选测与基础交互) |
+| `hanhua_submission` | 草稿与已入队内容隔离用 `draft`，重新提交用 `update`，类型切换用 `kind`，恢复、撤销排队、运行中取消交接分别用 `restore`、`cancel`、`running_cancel`，反向切换引擎用 `reverse`。改队列共用提交或落盘时保留全组和对应 `hanhua_queue` |
+| `chat_continuity` | 旧会话、停止重开与不同问题用 `legacy`、`cancel`、`different`，文件版本、早先提问编辑、排队关闭用 `files`、`earlier`、`queue`。同名会话在首段后切换、停止和续写用 `stream_stop`，记忆写入的迟到反馈用 `memory` |
+| `chat_reference` | 引用入口用 `direct`、`edit_quote`、`title`、`rich`、`expanded`，关联变化、缺失、停止和重试用 `change`、`missing`、`stop`、`retry`。清空素材、只撤引用和改另一次同文提问分别用 `retry_clear`、`retry_remove_quote`、`retry_another`。改共用传递逻辑要查实际请求和旧草稿保留 |
+| `chat_sources` | 按来源组合、冲突、更正与原文保留选择 `mixed`、`combined`、`conflict`、`correction`、`retained`。组合来源失败后重试用 `combined_retry`。改合并逻辑同时选正常组合和冲突例 |
+| `settings-layout` | `layout` 保留八个分区、首屏、缩放、宽窄、还原、大字和数值框的完整窗口过程。预览滚动和分组用 `appearance`，选择取消、移除和附件反馈用 `feedback`，排序与重开用 `order`，原生选路径及保存重开用 `paths` |
+| `workspace_reconnect` | 搬迁和原路径恢复用 `move`，重复启动、唤回和同库草稿用 `tasks`，不同库的窗口、启动顺序和草稿隔离用 `ownership` |
+| `chat_progress`、`chat_revision`、`chat_manuscript`、`chat_automatic` | 使用原脚本 `--case` 的名称，如 `chat_progress.long_resume`、`chat_revision.selection`、`chat_manuscript.linked_edit`、`chat_automatic.general_recall`。选段跨格式和链接、撤销及再选用分别核对 `chat_revision.selection_context` 和 `chat_revision.selection_links`。已有图带回手稿、原文对照和附件重开用 `chat_manuscript.versions`。自动处理已含日常和普通聊天。共用上下文或全局编辑行为变更按调用方扩大 |
+| `offline_preservation` | 视频会话重号选 `history-identity`，汉化重号后只填术语选 `history-glossary`。历史读取受阻只浏览选 `history-read`，恢复后选段转稿受阻再试选 `history-transfer`。已打开且手动设时长的选段转视频用 `selection`，译稿转视频用 `transfer`，译稿转聊天的目标、作品分别拒写用 `chat-target`、`chat-studio`。退出被拒和取消后重开用 `draft-exit`，旧稿编辑归属、两档素材上限、继承和自选参数用 `legacy-history`。手选引用、预设冲突、换回独立稿和档案关联分别选 `quotes`、`presets`、`reuse`、`profiles`。仅使用私有合成资料，实际旧版文件兼容仍按所涉格式另验 |
+| `product_transfer` | 选段、同一回答内两处同文、整条、手动时长、当前稿分别选 `selection`、`repeated-selection`、`reply`、`manual-duration`、`current-draft`。从素材回到具体问题用 `source-row`。来源归属影响搜索再加 `product_search`，成片版本恢复另验 `video_versions`，快捷库整体或旧默认值另验 `product_starters` |
+| `prototype_acceptance` | `home` 验首页命中、输入、取消、导入，`history` 验旧对话和摘录，`settings` 验外观开关，`large` 验英文大字与紧凑工作台。混合历史快切、首问等待、切会话、完成及中断回程用 `chat`，手动启动、复用和失败恢复用 `model`。视频工作台、进入与新建返回的开关对照用 `video`，选目录、预览、术语和返回用 `hanhua` |
 
-例如，首页编辑弹窗的位置保存涉及 `customization.visual_homes`，另查同一弹窗机制的独立位置与遮挡。若还改了切页动效、输入层或公共卡片，合并 `window-layout.landing`、`prototype_acceptance`，有同类按钮或弹层再纳入 `window-layout.related`。检查首开、切回、旧会话、动效开关、文字与退格、选择目录后取消。位置命中和按控件名调用各自只能证明一部分。改工作台时进入创作或成功选目录后再查工作态，保留原稿对照。
+<a id="保稿和成片的组外专项"></a>
 
-`settings-layout` 的普通窗口、缩放、重开、跨页和大字，`theme-icons` 的同窗主题搭配与图标仍按各自整组验。只查保存回复可用 `task_recovery.py --save-reply-only`，其他聊天专项可按脚本 `--help` 使用已有 `--case`。组外记录只认实际用例。退出可靠性仍按[工作区 SOP](workspace-ui-sop.md)保留规定的重复次数。
+**保稿和成片的组外专项。** 在 [WorkspaceWindowProbe](../tests/WorkspaceWindowProbe/) 中按改动单跑，窗口脚本传 `--exe <候选程序> --out <新目录>`。在私有数据副本操作，每次另存结果。这些入口不增加整套发布组数。
 
-**定版后选测。** 需要合并多项、支持续测或安装后复用时，先从更新记录填写 `$originalResult`、`$variantResult`、`$controlResult`（实测结果和证据位置）。同一证据可覆盖多项。执行者负责判读结果，候选换版或仍在改动时不要写 READY。先准备共同记录。
+| 影响 | 专项与核对 |
+| --- | --- |
+| 模板下手改视频正文 | `video_blank_full_prompt.py` 核清空、仅留空白、切会话、重开、改四格、移除模板和未手改对照，不提交生成。旧例加 `--reference-109` 仅作对照。核心测试 `video-draft-roundtrip`、`video-reuse-same-take` 核组装及还原空稿。 |
+| 聊天编辑、附件、返回未发稿 | `draft_return.py` 不加筛选验完整往返。单验编辑或仅增删附件可加 `--case edits` 或 `--case attachments`。锁住记录、切稿再解锁，核正文、附件、选区、自动补存和重开。 |
+| 首页最近记录与生图续画 | 四页共用布局用 `window-layout.landing`。生图另验 `image_studio.py --section recent` 和 `--section recent-order`，核宽窄窗、置顶和手排、同名恢复、转入稿、全部历史与独立续画。涉及首页灵感再验 `image_continuous.py --scene inspiration`。见[工作区连续切换](workspace-ui-sop.md#工作区连续切换)。 |
+| 素材来源和搜索 | `recall_sources.py` 验历史预览、缺失文件、首尾帧和选图结果归属。仅帧操作可加 `--frames-only`。`search_sources.py` 用 `--language zh-CN` 和 `--language en-US` 分别验刚输入即搜索、同文不同位置和过期命中。 |
+| 汉化旧队列和快捷项 | `offline_preservation.py --case history-job-read` 单验旧库无队列、任务库被占用和恢复时的归属。它不在该脚本的默认检查内。快捷项另跑 `starter_editing.py`，核临时默认项、解锁后的同号旧项和未受影响的相邻操作。 |
+| 圈选和画组 | `image_studio.py` 分别加 `--section local-mask`、`--section retained-canvas`、`--section board_export`。核失败留窗、重试、撤回、压缩包内的原图和重开后的两组独立草稿。纯像素用 `../test_image_polish_mask.py`。转入视频另验 `flow` 和 `removed`。 |
+| 成片时钟、字幕和混音 | `video_worker_timing.py` 不加参数查帧率与字幕时限。`video_worker_mix.py` 用内存样本查音量。真实无声编码用本地视频运行时的 Python 分别跑 `video_worker_timing.py --caption-overlay <同版测试程序> <新目录>` 和 `video_worker_timing.py --movie-cuts <同版测试程序> <新目录>`。前者核分数帧率每帧序号与 SRT，后者核拼接后转帧的画面、字幕与时间戳。 |
+
+**共同风险。** 导航排列或命中范围变化合并 `modules`、`landing` 及受影响的实际操作。模型启动反馈用 `prototype_acceptance.model`，影响首问才加 `.chat`。共用异步反馈查 `memory` 与 `shortcut_feedback`。单验保存回复可用 `task_recovery.py --save-reply-only`。完整原稿按[两项完整检查](winui-ui-baseline.md#v3-原稿对照与放行)执行，同包同条件同范围只验一次。
+
+整组按原顺序保留[关联检查](../tests/installed_release_suite.py)，设置整组同窗验外观与反馈，重连整组含两种窗口归属。核对 `FollowUpSha256`，失效重验所属组。沿用旧计划前按原回执核对已拆出的范围及失败项，不能用同名子项缩减覆盖。主题搭配与图标保留 `theme-icons` 同窗完整操作。
+
+**定版记录。** 需要合并多项、支持续测或安装后复用时，先从更新记录填写 `$originalResult`、`$variantResult`、`$controlResult`（实测结果和证据位置）。同一证据可覆盖多项。执行者负责判读结果，候选换版或仍在改动时不要写 READY。先准备共同记录。
 
 ```powershell
 $ready = Join-Path $run 'candidate.json'
@@ -354,9 +404,15 @@ $candidate = [ordered]@{
 }
 ```
 
-**本机按风险选测和完整候选只选一条。** 日常选测用下例。将 `$selectedChecks` 设为实际名称数组，例如 `@('customization.visual_homes','window-layout.landing','window-layout.related','prototype_acceptance')`。也可混合整组和子项。独立专项有 `product_transfer`、`product_starters`、`product_search`、`prototype_acceptance`。它们不计入 26 组。只需送稿和快捷库时可用 `@('product_transfer','product_starters')`。用 `$riskReason` 写明实际改动、为何选这些检查，用 `$relatedChecks` 记录关联项、排除依据、另验专项和证据位置。不要照搬示例。入口拒绝空范围、重名、未知项、同组整组和子项并列或缺少依据的记录。传 `-FirstChatModel` 时必须选入 `first_question`。
+**定版选测。** 与完整候选二选一。`$selectedChecks` 如 `@('shortcut-save','settings-layout.order')`。写明改动、关联和排除依据。空值、重名、未知项、手写父子并列均拒绝。`-FirstChatModel` 须选 `first_question`。独立专项不计入 26 组。
+
+沿用[上版维护快照](#核对维护快照)的路径和摘要。把原选名称直接交给调度器，勿预先按 `PROBES` 过滤操作名。源码对照只自动关联共用回程、快捷保存、历史编辑、窗口归属、记忆队列、视频历史和跨区转稿的指定文件或成员。旧计划无上版源码时只从已选项补关联。检查 `Linked by`（如有）、`Selected checks` 和其他实际调用方。
 
 ```powershell
+$candidate.Baseline = [ordered]@{
+    Archive = (Resolve-Path -LiteralPath $archive -ErrorAction Stop).Path
+    Sha256 = $recordedHash
+}
 $candidate.Scope = [ordered]@{
     Groups = @($selectedChecks)
     Reason = $riskReason
@@ -367,7 +423,15 @@ powershell.exe @checks -Scoped
 if ($LASTEXITCODE) { throw 'Scoped candidate checks failed' }
 ```
 
-选测只执行记录中的项目，按原组序和专项顺序运行。核对本次 `scoped.json` 的 `SCOPED_PASS`、`Scope`、`GroupReceipts` 和分项原件。未整组运行的标准组列入 `Unverified`，选过子项的组在 `UnverifiedSections` 另列尚未覆盖的子项，可选专项另列 `UnverifiedSpecialists`。`customization` 和 `window-layout` 的子项回执必须是 `SECTION_PASS`，名称与 `checks` 一致。已有 `--case` 的四组保留原始 `PASS`，核对 `case` 或 `cases` 的具体名称。即使分别选齐了所有子项，也不能拼成整组或连续通过。只选两个独立专项时，26 组全部标为未验。其他专项和人工核实项仍在更新记录单列。选测不产生整套通过回执。
+##### 定版选测交付
+
+从本轮 `candidate-progress.json` 的 `Completed.Run` 和 `File` 定位 `scoped.json`。核对退出码、`SCOPED_PASS`、候选路径、清单和 `Completed` 中汇总及 READY 的摘要。安装前把已核实的路径和摘要留在更新记录。使用本机升级工具时，`CandidateReceipt` 直接传这份原件，`ExpectedCandidateReceiptSha256` 传已留存的摘要。不要用临时重算值替换它，也不要复制旧任务的 `ready.py`、`verifyXX.py`、`staticXX.py` 或另写逐版选测表。
+
+- **原计划**看 `Scope.Groups`、`Reason` 和 `Related`。兼容本机升级工具的顶层 `Groups` 保留原填写顺序，`FullSuite=false`。它们不用于统计执行数。
+- **应验范围**看 `Selection.Planned`，与进度里的 `Planned` 一致。`Linked` 列出从源码或旧计划推断的额外关联。按 `Selection.Counts` 分列整组、子项和完整专项。例如只填 `shared-return`，实际为四个子项。子项选齐也不算整组。
+- **证据**按展开项核对 `Executed` 和 `Reused`，以及 `GroupReceipts` 和 `ReceiptSha256`。重试顺序可变，合跑可共用一份回执，均按实际名称和内容逐项核实。原生 `--section` 子项须有 `SECTION_PASS` 和对应观察，其余核对 `PASS`、具体用例及构建。缺口看 `Unverified`、`UnverifiedSections`、`UnverifiedSpecialists`。另核对本轮组外操作、安装包、源码、回退包与数据，选测汇总不替代这些证据。
+
+##### 完整候选与失败续测
 
 **确需完整候选时**，用上面的共同记录，不加 Scope，执行以下命令。要求连续通过时在命令后加 `-Continuous`。选测记录与模式不符会停止，不会自动改跑另一种范围。
 
@@ -381,19 +445,23 @@ if ($LASTEXITCODE) { throw 'Staged release checks failed' }
 
 **发现漏项。** 在原 candidate.json 的 Scope 中保留已有组名，追加新项并更新依据，再用 `-Scoped`。也可将某组子项全部替换成该整组名，此时该组从头跑，其他有效项可复用。只改 Scope 不会让其他有效组失效，安装复用前必须按新范围汇总。同轮禁止删去失败项或缩小计划。影响扩至全组且仍允许分组时，可在原范围内补齐 26 组，仍按选测口径报告。若需要正式整套或连续结论，另建完整候选记录，保留原有专项和失败材料。
 
-**判定哪些组失效。** 同一候选只改检查脚本时，按选中项目导入的本地模块计算摘要，包括多层引用、循环引用和共用函数。某个辅助模块被两组引用就重验两组。改全局调度、公共启动探针、候选路径、程序、Scope 以外的定版内容、公共配置、素材、模型或受检运行环境时，旧组整体失效。运行中输入变化会中止本次。新增动态加载、外部服务、数据或未被脚本记录的依赖时，维护者另查所有使用者，补入判据。范围不明按连续验收处理。自定义组从 `customization.py` 的 `SECTIONS` 读取同名模块，内置导航除外。改一个独立子项只重验它及实际引用者。窗口关联检查还核对改动记录摘要。共用脚本里的用例共用文件摘要，改该文件会影响所有选中的使用者。
+**判定哪些组失效。** 同一候选只改检查脚本时，按选中项目导入的本地模块计算摘要，包括多层引用、循环引用和共用函数。某个辅助模块被两组引用就重验两组。改全局调度、公共启动探针、候选路径、程序、Scope 以外的定版内容、公共配置、素材、模型或受检运行环境时，旧组整体失效。运行中输入变化会中止本次。新增动态加载、外部服务、数据或未被脚本记录的依赖时，维护者另查所有使用者，补入判据。范围不明按连续验收处理。自定义主脚本从 `customization.py` 的 `SECTIONS` 读取同名模块，内置导航除外。改一个独立子项只重验它及实际引用者。窗口关联检查还核对改动记录摘要。共用脚本里的用例共用文件摘要，改该文件会影响所有选中的使用者。
 
 **连续要求不因续测而取消。** 按[范围](#按改动选择验收)需要连续验收时执行 `powershell.exe @checks -Continuous`，从第 1 组开始。保留必要的专项重复，例如分组都通过后连续操作才暴露复制按钮过早消失。决定换版时立即将本轮 candidate.json 的 Status 改为 RETIRED，或将它改名留档。旧任务会在当前组退出后停止。同一桌面会话同时只运行一套，遇到占用先确认旧任务是否仍需完成。
 
 **读结果。** 同时检查退出码、本次打印的文件、目标路径、程序与分项摘要。`focused.json` 只证明指定组，`grouped.json` 的 GROUPS_PASS 仅证明分组覆盖，Executed 和 Reused 分列本次实跑与复用。只有 26 组按顺序从头跑完才写整套 `receipt.json`（PASS、Continuous 为真）。`-ShellOnly` 的同名文件标有 ShellOnly，只证明入口注册。Staged 为真时仍是候选结果。专项和整套结果分别记录。安装后只做[静态核对](#日常安装)。
 
-私有桌面的 `close-prompt` 或 `theme_caption` 出现 `PrintWindow remained empty or uniform` 时，保留失败回执，先核对 Windows 的 `GUID_CONSOLE_DISPLAY_STATE` 和最近的待机事件。若确认为闲置熄屏，在显示恢复且状态为 1 后用同一程序和探针单验原组。不要用空帧判断标题栏样式，也不要用 XAML 截图替代原生窗口检查。显示正常时仍取不到有效画面，再排查窗口、合成和探针。
+原生窗口采样空白、帧数不足或控件已变而画面静止时，保留失败回执和同刻控件状态，先查会话显示状态（`GUID_SESSION_DISPLAY_STATUS`）、控制台状态（`GUID_CONSOLE_DISPLAY_STATE`）与待机事件。关闭确认、标题栏、视频及对话转场都适用。确认熄屏时不唤醒、不重复采样，待显示自然恢复为 1 后用同一候选和探针单验失败处，再按原范围汇总或连续验收。显示正常或证据不足时继续排查应用、合成与探针。空帧、静帧或 XAML 截图不能证明原生画面通过。成片黑帧单独查文件。
 
-资源管理器已选中导出文件，但 `chat_continuity` 报 `Unconfirmed Explorer navigation/close` 时，核对各级目录的系统显示名。Windows 可能把 Users 显示为“用户”。整套验收可在测试进程中将 TMP、TEMP 和 TMPDIR 指向本轮独立且各级显示名与目录名一致的绝对路径，保留完整路径、唯一文件选中和私有窗口关闭检查。原本要求整套时，换路径后从头连续验收。仅验导出时重跑受影响的专项。见[现场复核](../../../../artifacts/local-ai-latency-upgrade-20261218/checks/private-export.json)。
+文件位置首次打开漏选、选错或多开窗口时，按[首次定位文件](workspace-ui-sop.md#首次定位文件)验实际入口，保留相邻文件与只打开目录的对照。仅核对命令参数、路径或复用已打开的窗口不能判通过。
 
-改验收入口自身时，先运行 `& $python -B .\tests\test_installed_release_suite.py -v`。调整分组探针时，在 `tests/WorkspaceWindowProbe` 下另跑 `python -B -m unittest test_customization_sections test_window_layout_sections test_landing_continuity_layout test_related_controls`。它通过真实 PowerShell 入口，用轻量脚本代替编译和窗口操作，检查实际启动顺序、旧回执失效与模式边界。再按改动范围实测相应入口。日常产品验收无需附加这套脚本测试。
+资源管理器已选中导出文件，但 `export_roundtrip` 报 `Unconfirmed Explorer navigation/close` 时，核对各级目录的系统显示名。Windows 可能把 Users 显示为“用户”。整套验收可在测试进程中将 TMP、TEMP 和 TMPDIR 指向本轮独立且各级显示名与目录名一致的绝对路径，保留完整路径、唯一文件选中和私有窗口关闭检查。原本要求整套时，换路径后从头连续验收。仅验导出时重跑受影响的专项。见[现场复核](../../../../artifacts/local-ai-latency-upgrade-20261218/checks/private-export.json)。
 
-若用 Python 从 PowerShell 7 间接启动 Windows PowerShell 5.1，先按实际调用链读一遍发布清单，确认 Microsoft.PowerShell.Utility 来自子进程自己的 $PSHOME，并用 Get-FileHash 复算程序摘要、用 Get-Command Get-StartApps 核实入口。若继承的 PSModulePath 使 5.1 误载其他版本的模块，只在启动该子进程的环境副本中移除此变量，再用同一调用链复测。汇总失败要单列，保留原分项回执。日常安装后的静态核对见[日常安装](#日常安装)。
+改入口自身时运行 `& $python -B .\tests\test_installed_release_suite.py -v`，通过真实 PowerShell 入口和隔离脚本验选测、失效、续测与发布边界。改分组探针时在 `tests/WorkspaceWindowProbe` 运行 `python -B -m unittest test_customization_sections test_window_layout_sections test_landing_continuity_layout test_related_controls test_navigation_motion`，按影响实测相应入口。日常产品验收无需追加脚本回归。
+
+从 Python 间接启动 Windows PowerShell 5.1 做打包或验收时，先按实际调用链读一遍发布清单，确认 Microsoft.PowerShell.Utility 来自子进程自己的 $PSHOME，并用 Get-FileHash 复算程序摘要、用 Get-Command Get-StartApps 核实入口。若继承的 PSModulePath 让 5.1 误载模块或找不到 Get-FileHash，只在该子进程的环境副本中移除此变量。Windows 上复制到普通字典后键名可能全大写，按 `k.upper() != "PSMODULEPATH"` 过滤，再按原调用链复测。汇总失败要单列，保留原分项回执。日常安装后的静态核对见[日常安装](#日常安装)。
+
+打包入口会在发布前核对资源脚本的默认解码和 UTF-8 原文。若出现 `Script decoding mismatch`，先检查所报文件。含中文路径的脚本以带 BOM 的 UTF-8 保存，复测时比对源文件与实际打入 `Resources` 的词典和翻译脚本摘要。仅验证词典在源码中存在，仍可能在复制时找不到它。
 
 专项示例取本轮候选程序。单独跑 Python 用例前先编译探针。每次换新输出目录。真实视频、图片、记忆和物理输入用例另看[工作区 SOP](workspace-ui-sop.md#正式安装包)，参数和影响范围不同。
 
@@ -443,12 +511,27 @@ if ($LASTEXITCODE) { throw 'Installed files or candidate evidence differ' }
 ```
 
    - 核对注册路径、版本、快捷方式、清单中每个文件的相对路径、长度与 SHA-256，以及定版记录、测试输入、运行条件、汇总和原始分项。只允许候选目录切换到登记的安装位置。选测 `SCOPED_PASS` 必须与 Scope 每项及其来源相符。整套 `PASS` 或分组 `GROUPS_PASS` 须覆盖 26 组。独立 `FOCUSED_PASS` 不能充当定版汇总。
-   - 核对退出码为 0，`local-update.json` 为 `LOCAL_REVIEW_REQUIRED`，`PrivateProbes=NOT_RUN`，`Executed`、`InstalledReceipts` 和 `ReceiptSha256` 均为空。`Candidate` 指明候选汇总、摘要和选测依据，`Reused` 只引用候选已验项。核对 `Unverified` 和 `UnverifiedSpecialists` 与候选未验范围一致。按 `OutsideSuiteRequired` 核对下面的静态项目。
-   - 候选撤回、计划或摘要变化、缺项、环境不符时，保留差异并查明原因。两个阶段沿用相同的 PowerShell 启动方式，尤其留意嵌套调用造成的 PSModulePath 差异。需要补验就回到候选，不自动在安装目录开跑。
+   - 核对退出码为 0，`local-update.json` 为 `LOCAL_REVIEW_REQUIRED`，`PrivateProbes=NOT_RUN`，`Executed`、`InstalledReceipts` 和 `ReceiptSha256` 均为空。`Candidate` 指明候选汇总、摘要和选测依据，`Reused` 只引用候选已验项。核对 `Unverified`、`UnverifiedSpecialists` 和 `UnverifiedSections` 与候选未验范围一致。按 `OutsideSuiteRequired` 核对下面的静态项目。
+   - 撤回、缺项或摘要不符时先查原件。选测要核对 `Candidate.Selection` 与原汇总一致。两阶段沿用同一 Python、PowerShell 启动方式及进程环境，尤其核对 `PATH`、`PYTHONPATH`、`PSModulePath`、临时目录和显示条件。`PATH` 中仅多出一份相同的 SDK 目录也会影响复用。上层脚本已加过 SDK 时，重复运行[环境准备命令](#1-本地基础检查)应保持路径顺序不变。能还原原环境时只重做失败的静态核对，不忽略差异或改全局变量。确需补验时回到候选。
 
-5. **记录安装结果。** 比对快捷方式目标和工作目录、原工作区指针、需保留的数据和设置，核对安装前后的额外文件及来源（包括 `AdditionalFiles` 中的卸载文件、独立视频工具和缓存）。按实际结果分别写明候选验收范围和已安装版本。到此结束，不从开始菜单启动，不再做首启、功能、界面、动效、模型或原稿复测。
+5. **记录安装结果。** 比对快捷方式目标和工作目录、原工作区指针、需保留的数据和设置，核对安装前后的额外文件及来源（包括 `AdditionalFiles` 中的卸载文件、独立视频工具和缓存）。按实际结果分别写明候选验收范围和已安装版本。安装检查到此结束，不从开始菜单启动，不再做首启、功能、界面、动效、模型或原稿复测。通过后执行[更新后保留与清理](#更新后保留与清理)。
 
-只有用户另行明确要求安装版实测时才单独执行相应检查，例如在有候选汇总时用 `-LocalUpdate -Recheck` 显式指定组或专项。公开发布、CI 与开发包部署遵循各自独立流程。
+用户另行明确要求安装版实测时才用 `-LocalUpdate -Recheck` 指定项目。原候选范围不变，安装报告的未验项按候选复用和本次实跑合并计算。CI、公开发布、开发版部署各沿原流程。
+
+### 更新后保留与清理
+
+每次本机更新由当轮维护者收尾。先查安装登记、上一次成功记录及恢复点，核对安装包、源码、程序清单和数据备份的路径与摘要。保留当前版和**前两版**已验证、可恢复的稳定回退包；跳过失败候选，不按文件日期或版本号猜。安装失败、恢复未验、仍有任务在用时保持原样，在更新记录里说明原因。仅构建或候选验收不能触发旧版轮换。
+
+- 日常入口是 `D:\codex\artifacts\release-retention-20261224\release-rotation.json`。每轮先由维护者依据安装、回退和数据恢复记录续写其中的当前版本、两版回退、安装包、源码、清单的绝对路径、长度和 SHA-256；再在现行 `local-chat` 运行 `& $python -B tools/release_retention.py --audit D:\codex\artifacts --policy D:\codex\artifacts\release-retention-20261224\release-rotation.json`。报告只分类，不删除、不联网、不发布：三套缺任一原件、清单版本不符或同版安装包摘要不同，均保留并先查[整理与回退](D:/codex/artifacts/release-retention-20261224/整理与回退.md)。
+- `ordinary_cleanup_candidate` 仅表示已替代、已验稳定且无独立用途、未在用、未待验的日常小修可另行逐项复核；仍须保留交付件、来源、摘要和恢复凭证。重大改动未公开一律保留。重大版即使策略有正式 GitHub 标签、同版包名、大小、摘要和下载核验回执，也只会列为人工复核候选，不能由报告触发删除。
+
+- 每次更新后把退出回退范围的版本也列入策略。确认已由稳定版替代、没有独立用途的小修，保留版本、摘要、变更依据、程序清单、测试记录、必要源码差异与复测方法，及时退役旧安装包、展开副本和整套程序备份，不再逐版归档大包。清理后把决定和证据转入当轮记录，移出日常策略。另查快捷方式、复测脚本、差量基线、用户约定和数据备份。独立交付、唯一原件、手改、待验或在用内容继续保留。
+- 重大改动经授权审查并发布后，按[公开发布](#公开发布)核对同一提交和完整下载。重建包与当年私有包摘要不同的，须另核来源和授权，保存两个摘要及替代依据。无同版包、构建或下载验证失败均保留原包。仅有独立恢复用途的存量按[旧版本归档与找回](windows-installer.md#旧版本归档与找回)无损去重。
+- 展开程序只在构建、验收或直接运行期间保留。旧版复测需要程序内容时按[隔离构建清理步骤](windows-installer.md#隔离构建后的临时目录清理)按内容归档，保存原路径上的清单和归档位置。不同版本的相同文件只存一次。保留能直接打开的交付目录、正在使用的对照基线及另有约定的目录。归档库参与恢复，不能当缓存清理。
+- 盘点本轮工作目录、项目 `local-chat/artifacts/release`、仓库 `artifacts/releases` 和本机历次任务。先按实际目录查，再对照上轮未处理项。检查重复安装包、解压源码、编译缓存、测试运行副本、候选图和旧录屏。只清能核实对应原件或已验证重建办法且无人使用的内容。原件、模型、用户数据和回退备份独立保留。不能只拿本轮已删除清单当作盘点结果。
+- 先复查[验收截图收尾](windows-installer.md#验收截图收尾)中暂留的过程图。另按[验收图与运行库](windows-installer.md#验收图与运行库)运行 `tools/asset_retention.py`。重复图优先引用定稿原件。需要固定路径的历史副本只在封存后共享内容。新构建和复测均写新目录，不原位覆盖已封存文件。逐个核对旧引擎与回退脚本的路径，当前运行库、日常回退库和可写副本独立存放。
+- 当轮维护者核查本机项目与历次隔离工作目录中的 `bin`、`obj`、`AppPackages` 和测试运行副本。对照源码、工具链、已交付程序、注册路径及复测入口。验收结束后清掉可重建且没有独立用途的中间文件，勿删整棵工作树。待验、暂停或只读的内容保留。下一次更新先复查保留原因是否仍成立。
+- 另查每个计划删除的路径，重读对应交付件、数据恢复点和归档。记录清理前后卷余量、实际移除量、仍留的展开目录和原因。核验失败立即停手，由本轮维护者保全剩余文件，按原清单在新目录恢复、核对并反馈。未解决项留路径、影响和复查条件，下次更新先复核。
 
 ### 出错时怎么处理
 
@@ -493,12 +576,15 @@ if ($LASTEXITCODE) { throw 'Installed files or candidate evidence differ' }
 | 保存、重开或失败恢复 | | | |
 
 - 安装包路径、SHA-256、发布清单、安装及验收回执
-- 以已装版为基准的实际改动、各调用方与关联操作、排除依据、选测或整套范围。列明候选实跑项、复用来源、组外专项、未验和失效项、环境和额外文件差异
-- 已安装版本、清单、快捷方式和原数据静态核对结果，公开运行与链接（适用时）
+- 对照已装版的改动、调用方、关联与排除依据。选测按 Selection.Counts 写“共几项，含几整组、几子项、几专项”，分列本次实跑与同版复用。另列组外专项和未验项，附原回执。发生漏项、误判或环境异常时才补记原因、补验与仍未解决的影响
+- 已装版本，程序文件、快捷方式、工作区指针和保留数据的静态比对摘要，列出额外文件与异常差异，链接原始清单。公开运行与链接仅在发布时填写
 - 设计原稿版本与后续决定、定版候选的首页连续切换、原稿交互和独立复核回执，以及所有已放行或未放行的偏差
+- [验收截图收尾](windows-installer.md#验收截图收尾)的关键原图入口、复测条件、清理清单与实占变化。暂留项写明原因和复查条件
 - 回退包、数据备份、可恢复范围和恢复验证
-- 清理结果、遗留影响、下一步和复验入口
+- [保留与清理](#更新后保留与清理)的清理前后盘点报告、归档与复核结果。分别记录重复素材、运行库、编译和测试副本的实际处理量，列出当前版和上版的恢复入口、遗留原因与下次复查条件
 ```
+
+**防止重复。** 维护者只在判断依据、执行入口或范围改变时更新总表。专项原则在所属页维护，错例、阈值和正常对照留在对应测试与更新记录。新增检查前先查现有用例、自动关联和整组调用，能复用就补原判据。新增独立风险时同时验漏项拒绝、相邻项单选、整组保留和维护快照，不把偶发排查变成日常必跑。
 
 **收尾。** 按实际影响更新产品说明、专项 SOP、测试和工作流引用。保留原件、成品、必要恢复材料和可信回执。释放测试进程，核对归属、绝对路径、占用和重解析点。清理本轮多余副本时，[分开执行检查、删除和复核](windows-installer.md#隔离构建后的临时目录清理)。最后从保留路径重读成品与证据。协作时，在记录里注明本轮未提交、未安装或未发布的部分。
 

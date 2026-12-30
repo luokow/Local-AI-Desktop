@@ -5,7 +5,12 @@ namespace QwenLocalChat.Core;
 public sealed record ChatDraftPart(
     [property:JsonPropertyName("id")] string Id,
     [property:JsonPropertyName("text")] string Text,
-    [property:JsonPropertyName("source")] ChatReference Source);
+    [property:JsonPropertyName("source")] ChatReference Source)
+{
+    // Only a selection in the rendered message supplies block-local offsets.
+    [JsonPropertyName("range"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioRange? Range { get; init; }
+}
 
 public sealed record ChatDraftUndo(
     [property:JsonPropertyName("kind")] string Kind,
@@ -15,7 +20,7 @@ public sealed record ChatDraftUndo(
     [property:JsonPropertyName("change")] ChatTextChange? Change=null,
     [property:JsonPropertyName("removed")] ChatDraftPart? Removed=null);
 
-/// <summary>Independent copies. Never send the manuscript, serialize it as chat
+/// <summary>Independent copies. Only an explicit request sends the text. Never serialize it as chat
 /// history or include the source metadata in the exported Markdown.</summary>
 public sealed record ChatManuscript(
     [property:JsonPropertyName("parts")] IReadOnlyList<ChatDraftPart> Parts,
@@ -24,6 +29,16 @@ public sealed record ChatManuscript(
     public static ChatManuscript Empty { get; }=new([],[]);
     [JsonIgnore] public string Text=>string.Join("\r\n\r\n",Parts.Select(p=>p.Text));
     [JsonIgnore] public bool HasWork=>Parts.Count>0 || UndoLog.Count>0;
+
+    // Repeated paragraphs are part of the writing, even when they came from
+    // the very same selection. Ordinary chat references deduplicate instead.
+    public ChatReference? AsPassage()
+    {
+        if (Parts.Count == 0) return null;
+        var ordered = Parts.Select(p => p.Source with { Excerpt = p.Text, Purpose = "raw" }).ToArray();
+        return ordered.Length == 1 ? ordered[0] : ordered[0] with { Additional = ordered[1..] };
+    }
+
     private static bool Valid(ChatDraftPart? p)
         => p is {Id.Length:>0,Text:not null,Source:{Count:1}} && p.Source.ValidSnapshot();
 
@@ -44,21 +59,24 @@ public sealed record ChatManuscript(
     private ChatManuscript Record(List<ChatDraftPart> parts,ChatDraftUndo undo)
         => new(parts,[..UndoLog.TakeLast(79),undo]);
 
-    public ChatManuscript Append(ChatReference picked)
+    public ChatManuscript Append(ChatReference picked, StudioRange? range = null)
     {
         if (picked.Count!=1 || !picked.ValidSnapshot()) throw new InvalidOperationException("请先选择一段原文。");
-        var part=new ChatDraftPart(Guid.NewGuid().ToString("N"),picked.Excerpt,picked with { Purpose="raw",MatchedQuery=null });
+        var part=new ChatDraftPart(Guid.NewGuid().ToString("N"),picked.Excerpt,picked with { Purpose="raw",MatchedQuery=null })
+            { Range=range };
         return Record([..Parts,part],new("append",part.Id,Parts.Count,ChatRevision.Hash(part.Text)));
     }
 
     public ChatManuscript Move(int index,int direction)
+        => direction is -1 or 1 ? MoveTo(index,index+direction) : this;
+
+    public ChatManuscript MoveTo(int index,int target)
     {
-        if (direction is not (-1 or 1) || index<0 || index>=Parts.Count
-            || index+direction<0 || index+direction>=Parts.Count) return this;
+        if (index==target || index<0 || index>=Parts.Count || target<0 || target>=Parts.Count) return this;
         var parts=Parts.ToList();
         var moved=parts[index];
         parts.RemoveAt(index);
-        parts.Insert(index+direction,moved);
+        parts.Insert(target,moved);
         return Record(parts,new("move",moved.Id,index));
     }
 
@@ -69,6 +87,15 @@ public sealed record ChatManuscript(
         if (requested.Length != Parts.Count || requested.Distinct(StringComparer.Ordinal).Count() != Parts.Count
             || requested.Except(Parts.Select(part => part.Id), StringComparer.Ordinal).Any())
             throw new InvalidOperationException("稿件排序不完整。请重新打开后再试。");
+        // A single drop rotates one contiguous range. Preserve the moved part's
+        // original position in one undo entry in either direction.
+        var first=0;
+        while (first<Parts.Count && requested[first]==Parts[first].Id) first++;
+        if (first==Parts.Count) return this;
+        var last=Parts.Count-1;
+        while (requested[last]==Parts[last].Id) last--;
+        var moved=requested[first]==Parts[last].Id ? MoveTo(last,first) : MoveTo(first,last);
+        if (moved.Parts.Select(p=>p.Id).SequenceEqual(requested)) return moved;
         var result = this;
         for (var target = 0; target < requested.Length; target++)
         {

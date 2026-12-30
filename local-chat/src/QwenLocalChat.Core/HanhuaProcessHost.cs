@@ -98,6 +98,7 @@ public sealed class HanhuaProcessHost
         }
         // A blank project glossary must override any inherited process setting.
         start.Environment.Remove(HanhuaCommand.GlossaryEnv);
+        start.Environment.Remove(HanhuaCommand.ApiScopeEnv);
         foreach (var argument in launch.Arguments)
             start.ArgumentList.Add(argument);
         foreach (var pair in launch.Environment)

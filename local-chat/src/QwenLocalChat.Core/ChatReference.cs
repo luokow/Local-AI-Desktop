@@ -64,8 +64,15 @@ public sealed record ChatReference(
             Purpose:"decision" } prior && prior.SessionId==q.SessionId && !string.IsNullOrWhiteSpace(prior.Excerpt)));
 
     public static ChatReference From(ConversationSession session, int row, string excerpt, string purpose)
+        => From(session, row, session.Transcript[row], excerpt, purpose);
+
+    // Search results outlive the transcript they displayed when another chat
+    // finishes regenerating. Bind the excerpt and digest to the same version.
+    public static ChatReference From(ChatReferenceHit hit, string purpose)
+        => From(hit.Session, hit.Row, hit.Turn, ChatReferenceSearch.Suggest(hit.Turn.Text, purpose), purpose);
+
+    private static ChatReference From(ConversationSession session, int row, ConversationTurn turn, string excerpt, string purpose)
     {
-        var turn = session.Transcript[row];
         if (string.IsNullOrWhiteSpace(excerpt)) throw new ArgumentException("引用不能为空。", nameof(excerpt));
         return new(session.Id, session.Title, row, turn.TurnId, turn.Label, excerpt, Hash(turn.Text), purpose);
     }
@@ -74,9 +81,39 @@ public sealed record ChatReference(
     {
         var source = sessions.FirstOrDefault(s => s.Id == SessionId);
         if (source is null) return null;
-        var turn = TurnId is null ? source.Transcript.ElementAtOrDefault(Row)
-            : source.Transcript.FirstOrDefault(t => t.TurnId == TurnId && t.Label == Speaker);
+        ConversationTurn? turn = null;
+        if (TurnId is null) turn = source.Transcript.ElementAtOrDefault(Row);
+        else
+        {
+            // A question and its answer share an ID. Two rows by the same
+            // speaker do not identify an original, even if their text agrees.
+            foreach (var row in source.Transcript)
+            {
+                if (row.TurnId != TurnId || row.Label != Speaker) continue;
+                if (turn is not null) return null;
+                turn = row;
+            }
+        }
         return turn is not null && turn.Label == Speaker && Hash(turn.Text) == Digest ? turn : null;
+    }
+
+    public static IReadOnlyDictionary<string, ChatReference> SentByTurn(ConversationSession session)
+    {
+        var result = new Dictionary<string, ChatReference>(StringComparer.Ordinal);
+        if (!session.History.Any(m => m.Sources?.Reference is not null)) return result;
+        // Count unquoted questions too. A saved copy belongs to a bubble only
+        // when both the displayed and sent question are unique in this chat.
+        var sent = session.History.Where(m => m.Role == "user" && !string.IsNullOrWhiteSpace(m.TurnId))
+            .ToLookup(m => m.TurnId!);
+        var shown = session.Transcript.Where(t => TranscriptPresentationPolicy.CanEdit(t.Label)
+            && !string.IsNullOrWhiteSpace(t.TurnId)).GroupBy(t => t.TurnId!);
+        foreach (var group in shown)
+        {
+            var messages = sent[group.Key];
+            if (group.Count() == 1 && messages.Count() == 1 && messages.First().Sources?.Reference is { } quote)
+                result.Add(group.Key, quote);
+        }
+        return result;
     }
 
     private static string Hash(string text)

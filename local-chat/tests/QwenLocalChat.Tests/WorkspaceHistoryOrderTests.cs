@@ -53,6 +53,27 @@ internal static class WorkspaceHistoryOrderTests
         Check(reset.History("chat", ["fresh", "second", "third"], id => id).SequenceEqual(["fresh", "second", "third"])
             && reset.History("video", ["a", "b"], id => id).SequenceEqual(["b", "a"])
             && reset.Pins.SequenceEqual(["chat/pinned-second", "chat/pinned-first"]), "reset only the current recent group");
+        // The recent count changes membership, not the saved positions of older rows.
+        var narrow = new WorkspacePreferences
+        {
+            RecentCount = 2, HistoryOrder = ["chat/a", "video/b", "chat/c", "chat/b", "video/a", "chat/d"],
+            Pins = ["chat/pinned"]
+        };
+        var moved = narrow.MoveHistoryItem("chat", false, "b", "a", ["a", "b"]);
+        var reopened = System.Text.Json.JsonSerializer.Deserialize<WorkspacePreferences>(
+            System.Text.Json.JsonSerializer.Serialize(moved))!.Normalize() with { RecentCount = 4 };
+        Check(reopened.History("chat", ["a", "b", "c", "d", "pinned"], id => id)
+            .SequenceEqual(["pinned", "b", "c", "a", "d"]),
+            "reordering two visible rows must not lose the saved slots outside the reduced quota");
+        Check(reopened.History("video", ["a", "b"], id => id).SequenceEqual(["b", "a"]),
+            "same IDs in another workspace keep their own order");
+        var withNew = moved.MoveHistoryItem("chat", false, "new", "b", ["new", "b"]);
+        Check((withNew with { RecentCount = 5 }).History("chat", ["new", "b", "a", "c", "d"], id => id)
+            .SequenceEqual(["b", "new", "c", "a", "d"]),
+            "an unranked new row starts before old ranks and can move without dropping hidden positions");
+        Check(reopened.ResetHistoryOrder("chat").History("chat", ["a", "b", "c", "d"], id => id)
+            .SequenceEqual(["a", "b", "c", "d"]), "an explicit reset must still clear every chat rank");
+
         var normalized = new WorkspacePreferences { HistoryOrder = ["chat/first", "", "chat/first", "chat/second"] }.Normalize();
         Check(normalized.HistoryOrder.SequenceEqual(["chat/first", "chat/second"]),
             "normalization must preserve first valid rank and remove empty or duplicate ranks");

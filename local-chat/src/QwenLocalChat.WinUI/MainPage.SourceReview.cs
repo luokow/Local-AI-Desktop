@@ -257,11 +257,24 @@ public sealed partial class MainPage
             }
             return ContentDialogResult.None;
         }
-        saved=ChatReferenceSearch.ForRequest(saved,text);
+        saved=ChatReferenceSearch.ForRequest(saved,text,intents);
         var selected=saved?.Parts().ToList() ?? [];
         // Decide the clear sources first. Keep the results local until the
         // uncertain ones have been resolved; Cancel leaves the composer intact.
-        var pending=ChatReferenceSearch.Missing(intents,saved)
+        var requested=ChatReferenceSearch.Missing(intents,saved);
+        if (requested.Length>0 && editing is { SentReference: { } sent } && original is not null
+            && (editing.ReviewedSavedQuote
+                || owner.QuestionDraft is { SourcesChanged: true } draft && draft.TurnId==editing.TurnId
+                || owner.RetryEdit is { } retry && retry.TurnId==editing.TurnId))
+        {
+            // Compare the actual selections before inferring any new use.
+            // A stopped edit has a retry instead of a draft. Its remaining
+            // sources still need review, but the removed ones stay removed.
+            var removed=ChatReferenceSearch.Missing(intents,original)
+                .Except(ChatReferenceSearch.Missing(intents,sent));
+            requested=requested.Except(removed).ToArray();
+        }
+        var pending=requested
             .Select(intent=>(Intent:intent,Source:ChatReferenceSearch.Automatic(owner,_sessions.Sessions,intent))).ToArray();
         var missing = pending.Where(p => p.Source is null &&
             ChatReferenceSearch.Choices(owner, _sessions.Sessions, p.Intent).Count == 0)

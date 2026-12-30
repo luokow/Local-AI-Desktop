@@ -95,13 +95,7 @@ public sealed class VideoWorkflowLibrary(string dataDirectory)
     private IReadOnlyList<VideoWorkflowTemplate> Save(List<VideoWorkflowTemplate> list)
     {
         Directory.CreateDirectory(dataDirectory);
-        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(list, Json));
-            File.Move(temporary, _path, true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        AtomicTextFile.Write(_path, JsonSerializer.Serialize(list, Json));
         return list;
     }
 }

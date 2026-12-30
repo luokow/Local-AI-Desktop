@@ -18,10 +18,7 @@ public partial class App : Application
 {
     private static int _redirectedActivationPending;
     private static bool _presented;
-    private static readonly List<MainWindow> OpenWindows = [];
-    internal static IReadOnlyList<MainWindow> WorkspaceWindows => OpenWindows;
     internal static bool Exiting { get; set; }
-    internal static void Detach(MainWindow window) => OpenWindows.Remove(window);
     internal static bool IsPresented => _presented;
     internal static WorkspaceStartup? Startup { get; private set; }
 
@@ -52,39 +49,19 @@ public partial class App : Application
     public static nint WindowHandle =>
         WinRT.Interop.WindowNative.GetWindowHandle(Window);
 
-    public static void OpenAnotherWindow()
+    // Repeated launches only raise the owner of the resolved data directory.
+    // Activation can arrive before the dispatcher or the first layout is ready.
+    internal static void RecallWorkspace()
     {
-        Interlocked.Increment(ref _redirectedActivationPending);
-        DispatcherQueue?.TryEnqueue(PresentPendingWindows);
+        if (Interlocked.Exchange(ref _redirectedActivationPending, 1) == 0)
+            DispatcherQueue?.TryEnqueue(RecallIfReady);
     }
 
-    private static async void PresentPendingWindows()
+    private static void RecallIfReady()
     {
-        if (!_presented || Exiting || Window is not MainWindow primary || primary.Page is not { } owner) return;
-        var count = Interlocked.Exchange(ref _redirectedActivationPending, 0);
-        if (count == 0) return;
-        if (!await owner.ReadyForAnotherWindowAsync())
-        {
-            if (!Exiting) primary.BringToFront();
-            return;
-        }
-        for (var i = 0; i < count && !Exiting; i++)
-        {
-            var next = new MainWindow();
-            try
-            {
-                next.PrepareForActivation(owner);
-                OpenWindows.Add(next);
-                await next.ShowWorkspaceAsync();
-            }
-            catch (Exception error)
-            {
-                OpenWindows.Remove(next);
-                next.AbortNewWindow();
-                primary.BringToFront();
-                owner.WindowFailed(error);
-            }
-        }
+        if (!_presented || Exiting || Window is not MainWindow window) return;
+        if (Interlocked.Exchange(ref _redirectedActivationPending, 0) != 0)
+            window.BringToFront();
     }
 
     /// <summary>
@@ -105,7 +82,6 @@ public partial class App : Application
     {
         var window = new MainWindow();
         Window = window;
-        OpenWindows.Add(window);
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
         window.PrepareForActivation();
         // Allow the first page layout to run before showing the native window.
@@ -117,7 +93,7 @@ public partial class App : Application
             try { await window.ShowWorkspaceAsync(); }
             finally { StartupMark.Dismiss(); }
             _presented = true;
-            PresentPendingWindows();
+            RecallIfReady();
         }
     }
 

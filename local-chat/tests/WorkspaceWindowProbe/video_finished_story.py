@@ -50,13 +50,13 @@ def verify(args):
                user=str(user),direct=not args.user,initial=original['selectedVersionId'])
     def note(label):
         info=play(c)
-        summary=state(c,'VideoResultDetailText')
+        summary=c.clip_metadata()[1]
         assert '30 ' in summary,summary
         proof[label]=dict(detail=summary,play=info,selection=current()['selectedVersionId'])
     try:
         c.start()
         c.resize(1180,842)
-        wait_until(c,lambda:'VideoPromptInput' in c.req('rects')['bounds'],seconds=20)
+        c.edit_video_draft(seconds=20)
         note('open')
         draft=state(c,'VideoPromptInput')
         assert draft==original['draftPrompt'] and '小猫' in draft
@@ -92,7 +92,7 @@ def verify(args):
                 assert [x['clipId'] for x in v['edit']['film']['scenes']]==[vs[i]['id'] for i in (7,4,2)]
             assert len(v['edit']['film']['scenes'])==3 and v['edit']['hasAudio']
             c.shot(args.out/'opened.png')
-            c.click('ReviewVideoButton')
+            c.click_clip_action('ReviewVideoButton')
             wait_until(c,lambda:c.req('video-review')['open'],seconds=90 if args.revised else 40)
             review=proof['review']=c.req('video-review')
             review['detail']=state(c,'VideoReviewSummary')

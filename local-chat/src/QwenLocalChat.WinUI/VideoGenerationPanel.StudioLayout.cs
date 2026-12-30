@@ -38,7 +38,10 @@ public sealed partial class VideoGenerationPanel
     /// welcome-state concern and must not force the editor open.
     /// </summary>
     internal bool HasStudioWork => _sessions.Sessions.Count > 0 && (
-        _studioEntrySessions.Contains(ActiveSession.Id)
+        // A history conflict needs the editor's recovery notice even before the
+        // first keystroke. An empty library or a temporary read lock does not.
+        _sessionStore?.HasIdentityConflict == true
+        || _studioEntrySessions.Contains(ActiveSession.Id)
         || !string.IsNullOrWhiteSpace(ComposerText)
         || HasAppliedTemplate
         || !string.IsNullOrWhiteSpace(_firstFramePath)
@@ -46,7 +49,8 @@ public sealed partial class VideoGenerationPanel
         || _referenceImagePaths.Any(path => !string.IsNullOrWhiteSpace(path))
         || _referenceVideoPaths.Any(path => !string.IsNullOrWhiteSpace(path))
         || _referenceAudioPaths.Any(path => !string.IsNullOrWhiteSpace(path))
-        || IsActiveSessionGenerating || IsActiveSessionQueued || !string.IsNullOrWhiteSpace(_previewOutputPath)
+        || IsActiveSessionGenerating || IsActiveSessionQueued || !string.IsNullOrWhiteSpace(ActiveSession.LastOutputPath)
+        || !string.IsNullOrWhiteSpace(_previewOutputPath)
         || _sessions.Sessions.Count > 0 && (ActiveSession.Versions.Count > 0 || ActiveSession.PendingFilm is not null
             || !string.IsNullOrWhiteSpace(ActiveSession.LastError)
             || !string.IsNullOrWhiteSpace(ActiveSession.LastStatus)));
@@ -62,6 +66,17 @@ public sealed partial class VideoGenerationPanel
     }
 
     /// <summary>Enters the real editor without queuing or submitting a generation.</summary>
+    internal bool TrySelectTextMode()
+    {
+        if (!VideoConditioningModeBox.Items.OfType<ComboBoxItem>().Any(item => item.Tag is VideoMode.Text))
+        {
+            ShowWorkspaceNotice(UiLanguage.Pick("当前视频模型不支持文生视频。", "This model does not support text to video."));
+            return false;
+        }
+        SelectStudioMode(VideoMode.Text);
+        return true;
+    }
+
     internal void BeginStudioDraft(string? prompt)
     {
         var session = ActiveSession;
@@ -94,6 +109,28 @@ public sealed partial class VideoGenerationPanel
 
         SelectStudioMode(VideoMode.FirstFrame);
         _firstFramePath = path;
+        _studioEntrySessions.Add(ActiveSession.Id);
+        UpdateMediaPathLabels();
+        DispatcherQueue.TryEnqueue(() => VideoPromptInput.Focus(FocusState.Programmatic));
+        return true;
+    }
+
+    /// <summary>Collects real first and last frame inputs without starting a generation.</summary>
+    internal async Task<bool> BeginStudioFirstLastFramesAsync()
+    {
+        if (_profileProvider is null || !VideoConditioningModeBox.Items.OfType<ComboBoxItem>()
+                .Any(item => item.Tag is VideoMode.FirstLastFrame))
+        {
+            ShowWorkspaceNotice(UiLanguage.Pick("当前视频模型不支持首尾帧图片。", "The current video model does not support first and last frames."));
+            return false;
+        }
+        var sessionId = ActiveSession.Id;
+        var first = await PickImagePathAsync();
+        if (string.IsNullOrWhiteSpace(first) || !IsLoaded || ActiveSession.Id != sessionId) return false;
+        var last = await PickImagePathAsync();
+        if (string.IsNullOrWhiteSpace(last) || !IsLoaded || ActiveSession.Id != sessionId) return false;
+        SelectStudioMode(VideoMode.FirstLastFrame);
+        _firstFramePath = first; _lastFramePath = last;
         _studioEntrySessions.Add(ActiveSession.Id);
         UpdateMediaPathLabels();
         DispatcherQueue.TryEnqueue(() => VideoPromptInput.Focus(FocusState.Programmatic));
@@ -164,9 +201,6 @@ public sealed partial class VideoGenerationPanel
         StudioDescriptionLabel.Text = UiLanguage.Pick("画面描述", "Description");
         ToolTipService.SetToolTip(StudioExpandPrompt, UiLanguage.Pick("展开视频提示词", "Expand prompt"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioExpandPrompt, UiLanguage.Pick("展开视频提示词", "Expand prompt"));
-        var insertTemplate = UiLanguage.Pick("＋  插入模板", "+ Insert template");
-        AutomationProperties.SetName(StudioTemplate, insertTemplate);
-        ToolTipService.SetToolTip(StudioTemplate, insertTemplate);
         StudioAspectLabel.Text = L("画幅", "Aspect");
         StudioDurationLabel.Text = UiLanguage.Pick("时长", "Duration");
 
@@ -179,15 +213,29 @@ public sealed partial class VideoGenerationPanel
         ArrangeVideoComposerActions();
         ApplyVideoInputRatio();
 
-        // In the editor layout the preview and controls share the available
-        // work area. In the compact layout restore the former landing tail,
-        // including its persisted input-height behavior.
-        VideoLandingTailRow.Height = split || WatchingClip || EditingParameters
-            ? new GridLength(0)
-            : new GridLength(0.65, GridUnitType.Star);
+        // Re-entering an editor does not resize the window. Apply the same
+        // landing-only spacing as a resize, including the saved input height.
+        UpdateLandingTail();
         UpdatePreviewMetric();
         ArrangeVideoJobParameters();
         UpdateVideoResultLayout();
+    }
+
+    private void UpdateTemplateCommands()
+    {
+        // A template can be applied via the header while the row is hidden.
+        // Set both captions before measuring or moving commands between hosts.
+        bool picking = VideoTemplatePicker?.Visibility == Visibility.Visible;
+        var label = picking ? L("收起模板", "Hide templates")
+            : HasAppliedTemplate ? L("更换模板", "Change template") : L("插入模板", "Insert template");
+        var name = picking ? label : HasAppliedTemplate
+            ? L("更换提示词模板", "Change prompt template") : L("插入提示词模板", "Insert prompt template");
+        InsertVideoPromptTemplateButton.Content = label;
+        AutomationProperties.SetName(InsertVideoPromptTemplateButton, name);
+        StudioTemplate.Content = picking ? label : HasAppliedTemplate
+            ? L("更换模板", "Change") : L("插入模板", _readingLayout.UiFontSize >= 18 ? "Template" : "Insert template");
+        AutomationProperties.SetName(StudioTemplate, name);
+        ToolTipService.SetToolTip(StudioTemplate, name);
     }
 
     private void ApplyStudioSpacing()
@@ -197,16 +245,16 @@ public sealed partial class VideoGenerationPanel
         var split = IsVideoStudioSplitLayout;
         var stacked = StackedStudio;
         var space = split ? Math.Clamp((VideoLayoutRoot.ActualHeight - 744) / 96, 0, 1) : 0;
-        // Enlarge the labels without letting the right-hand command paint over
-        // the prompt heading. Keep the full accessible name and tooltip.
-        StudioTemplate.Content = VideoTemplatePicker?.Visibility == Visibility.Visible ? L("收起模板", "Hide templates")
-            : HasAppliedTemplate ? L("更换模板", "Change") : L("插入模板", _readingLayout.UiFontSize >= 18 ? "Template" : "Insert template");
+        UpdateTemplateCommands();
         var compact = stacked && WorkspaceLayoutMetrics.CompactStudioCaptions(VideoLayoutRoot.ActualHeight);
         StudioAspectLabel.Visibility = StudioDurationLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         VideoStudioHeader.Spacing = stacked ? 3 : 9 + 5 * space;
         VideoComposerGrid.RowSpacing = stacked ? 4 : split ? 9 + 7 * space : 0;
         VideoStudioQuickSettings.RowSpacing = stacked ? 2 : 6 + 4 * space;
     }
+
+    private bool CompactTemplateLanding => HasAppliedTemplate && !StudioControls
+        && WorkspaceLayoutMetrics.StackComposerActions(VideoComposerSurface.ActualWidth);
 
     private void UpdateStudioPreviewPresentation()
     {
@@ -216,17 +264,29 @@ public sealed partial class VideoGenerationPanel
         ApplyStudioSpacing();
         StudioHint.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
         VideoStudioCompositionHost.Margin = stacked ? new Thickness(8,4,8,4) : new Thickness(28,42,28,18);
-        var small = stacked || VideoLayoutRoot.ActualHeight < 460;
+        var compactTemplate = CompactTemplateLanding;
+        var small = stacked || compactTemplate || VideoLayoutRoot.ActualHeight < 460;
+        // A multi-line placeholder must not displace the heading or the editor.
+        var shortIdentity = compactTemplate && UiLanguage.IsEnglish;
+        var hint = shortIdentity ? "Face, outfit" : _identityPlaceholder;
+        if (ExtraIdentityBox.PlaceholderText != hint)
+        {
+            ExtraIdentityBox.PlaceholderText = hint;
+            ToolTipService.SetToolTip(ExtraIdentityBox, shortIdentity ? _identityPlaceholder : null);
+        }
         // The right column starts inside a 1 DIP border and a 16 DIP inset.
         // Match that baseline on an open canvas, independent of font size.
         var top = IsVideoStudioSplitLayout ? 17 : small ? 5 : 10;
         VideoPreviewRegion.Padding = HasClip ? new Thickness(0, IsVideoStudioSplitLayout ? top : 0, 0, 0)
+            : compactTemplate ? new Thickness(8,0,8,0)
             : small ? new Thickness(8,top,8,3) : new Thickness(10,top,10,7);
         VideoPreviewCaption.Padding = small ? new Thickness(0,0,0,4) : new Thickness(0,0,0,10);
         // Both headings share the 32 DIP tools row, including when the left row has no clip buttons.
         VideoPreviewCaption.MinHeight = IsVideoStudioSplitLayout ? 32 + VideoPreviewCaption.Padding.Bottom : 0;
         VideoPreviewTimelineSurface.Margin = new Thickness(0,stacked ? 2 : 8,0,0);
-        VideoComposerSurface.Padding = stacked ? new Thickness(12,8,12,10) : new Thickness(20,16,20,16);
+        VideoComposerSurface.Padding = VideoLayoutRoot.ActualHeight is > 0 and < 260
+            ? new Thickness(12,4,12,4)
+            : stacked || compactTemplate ? new Thickness(12,8,12,10) : new Thickness(20,16,20,16);
         if (stacked) VideoLandingTailRow.Height = new GridLength(0);
         // Use the actual workspace artwork and placement. A custom text or
         // disabled header must survive a theme switch and a resize.
@@ -332,6 +392,26 @@ public sealed partial class VideoGenerationPanel
         }
     }
 
+    // A finished clip describes the previous take. Never use its dimensions
+    // to suppress the settings for the next draft.
+    private void UpdateParameterLabels()
+    {
+        var width = VideoActionRow.ActualWidth;
+        var big = _readingLayout.UiFontSize >= 18;
+        var showDetails = IsVideoStudioSplitLayout && width >= (UiLanguage.IsEnglish ? 286 : 270) + (big ? 42 : 0);
+        bool onPreview = !HasClip && VideoPreviewCaption.Visibility == Visibility.Visible
+            && VideoPreviewMetricText.Text == VideoPresetText.Text;
+        VideoPresetText.Visibility = showDetails && !onPreview ? Visibility.Visible : Visibility.Collapsed;
+        // The canvas also shows non-preset durations, e.g. an eight-second draft.
+        bool onSelector = onPreview && VideoPreviewDurationText.Visibility == Visibility.Visible
+            || StudioCompactChoices.Visibility == Visibility.Visible
+            || VideoStudioQuickSettings.Visibility == Visibility.Visible && StudioDurationGroup.Children
+                .OfType<Button>().Any(b => b.Tag is string tag && int.TryParse(tag, out var n) && n == VideoJobDurationBox.Value);
+        VideoDurationSummaryText.Visibility = showDetails && !onSelector && width >= 298 + (big ? 50 : 0)
+            ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(VideoJobParametersToggle, $"{VideoParameterLabel.Text}  {VideoPresetText.Text}  {VideoDurationSummaryText.Text}");
+    }
+
     private void UpdateStudioModeButtons()
     {
         if (VideoStudioTextModeButton is null || VideoStudioImageModeButton is null) return;
@@ -360,16 +440,35 @@ public sealed partial class VideoGenerationPanel
         if (_profileProvider is null || VideoJobWidthBox is null || VideoJobDurationBox is null) return;
         var caps = CurrentProfile.Capabilities;
         var aspect = VideoJobWidthBox.Value / Math.Max(1, VideoJobHeightBox.Value);
-        foreach (var button in StudioAspectGroup.Children.OfType<Button>())
+        VideoDraftAspectLabel.Text = L("下一版画幅", "Next draft aspect");
+        VideoDraftDurationLabel.Text = L("下一版时长", "Next draft duration");
+        foreach (var button in VideoDraftAspectGroup.Children.OfType<Button>())
+        {
+            var name = (button.Tag as string) switch
+            {
+                "square" => L("方形画幅 1 比 1", "Square aspect 1 by 1"),
+                "portrait" => L("竖屏画幅 9 比 16", "Portrait aspect 9 by 16"),
+                _ => L("横屏画幅 16 比 9", "Landscape aspect 16 by 9")
+            };
+            AutomationProperties.SetName(button, name);
+            ToolTipService.SetToolTip(button, name);
+        }
+        foreach (var button in StudioAspectGroup.Children.OfType<Button>().Concat(VideoDraftAspectGroup.Children.OfType<Button>()))
         {
             var ratio = (button.Tag as string) switch { "square" => 1d, "portrait" => 9d/16, _ => 16d/9 };
             MarkChoice(button, Math.Abs(aspect - ratio) < .045);
         }
-        foreach (var button in StudioDurationGroup.Children.OfType<Button>())
+        foreach (var button in StudioDurationGroup.Children.OfType<Button>().Concat(VideoDraftDurationGroup.Children.OfType<Button>()))
         {
             var seconds = int.Parse((string)button.Tag);
             button.IsEnabled = seconds >= caps.MinimumDurationSeconds && seconds <= caps.MaximumDurationSeconds;
             button.Content = UiLanguage.IsEnglish ? $"{seconds} s" : $"{seconds} 秒";
+            if (VideoDraftDurationGroup.Children.Contains(button))
+            {
+                var name = L($"视频时长 {seconds} 秒", $"Video duration {seconds} seconds");
+                AutomationProperties.SetName(button, name);
+                ToolTipService.SetToolTip(button, name);
+            }
             MarkChoice(button, Math.Abs(VideoJobDurationBox.Value - seconds) < .1);
         }
     }

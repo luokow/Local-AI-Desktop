@@ -3,6 +3,7 @@ namespace QwenLocalChat.Core;
 public sealed record VideoPromptMention(string Tag, string Kind, int Index, string FileName = "")
 {
     public string SourcePath { get; init; } = "";
+    public string LocationHint { get; init; } = "";
     public bool IsSoundtrack { get; init; }
     public string Label => Kind switch
     {
@@ -14,7 +15,7 @@ public sealed record VideoPromptMention(string Tag, string Kind, int Index, stri
 
     public string Display => string.IsNullOrWhiteSpace(FileName)
         ? $"{Label}  {Tag}"
-        : $"{Label}  {FileName}  {Tag}";
+        : $"{Label}  {FileName}  {Tag}{LocationHint}";
 }
 
 /// <summary>
@@ -39,17 +40,12 @@ public static class VideoPromptMentions
         // H3 enumerates each video's own soundtrack before all standalone audio.
         // Never guess an external tag while the decoder is still inspecting a reference.
         if (videos.Count > 0 && (!audioKnown || videoSoundtracks is null)) return result;
-        int audioIndex = 0;
-        foreach (var path in videos)
-            if (videoSoundtracks?.Contains(path) == true)
-                result.Add(Audio(path, ++audioIndex, true));
-        foreach (var path in media.ResolvedReferenceAudios())
-            result.Add(Audio(path, ++audioIndex, false));
+        // Keep the video's directory hint even if only one of two namesakes has sound.
+        var tracks = result.Where(item => item.Kind == "Video" && videoSoundtracks?.Contains(item.SourcePath) == true).ToArray();
+        for (var i = 0; i < tracks.Length; i++)
+            result.Add(tracks[i] with { Kind = "Audio", Index = i + 1, Tag = $"<Audio {i + 1}>", IsSoundtrack = true });
+        result.AddRange(Build("Audio", media.ResolvedReferenceAudios(), tracks.Length));
         return result;
-
-        static VideoPromptMention Audio(string path, int index, bool embedded)
-            => new($"<Audio {index}>", "Audio", index, Path.GetFileName(path))
-                { SourcePath = path, IsSoundtrack = embedded };
     }
 
     public static IReadOnlyList<VideoPromptMention> Candidates(
@@ -65,13 +61,10 @@ public static class VideoPromptMentions
         IReadOnlyList<string>? videoPaths,
         IReadOnlyList<string>? audioPaths)
     {
-        if (mode is VideoConditioningMode.Text) return [];
-        if (!VideoMediaCapabilities.IsReferenceFamily(mode)
-            && !VideoMediaCapabilities.IsKeyframeFamily(mode))
-            return [];
         if (VideoMediaCapabilities.IsKeyframeFamily(mode))
             return Build("Picture", imagePaths).Where(item =>
                 item.Index <= (mode == VideoConditioningMode.FirstLastFrame ? 2 : 1)).ToArray();
+        if (!VideoMediaCapabilities.IsReferenceFamily(mode)) return [];
         var items = new List<VideoPromptMention>();
         items.AddRange(Build("Picture", imagePaths));
         items.AddRange(Build("Video", videoPaths));
@@ -95,7 +88,6 @@ public static class VideoPromptMentions
                 if (i > 0 && (char.IsAsciiLetterOrDigit(text[i - 1])
                     || text[i - 1] is '_' or '.' or '-' or '+' or '@')) return false;
                 query = text[(i + 1)..caret];
-                if (query.Length > 0 && query.Any(char.IsWhiteSpace)) return false;
                 atIndex = i;
                 return true;
             }
@@ -122,7 +114,7 @@ public static class VideoPromptMentions
         if (caret < atIndex || caret > text.Length) throw new ArgumentOutOfRangeException(nameof(caret));
 
         var prefix = text[..atIndex];
-        var suffix = caret < text.Length ? text[caret..] : "";
+        var suffix = text[caret..];
         var insertion = tag ?? "";
         if (suffix.Length == 0 || !char.IsWhiteSpace(suffix[0]))
             insertion += " ";
@@ -137,22 +129,28 @@ public static class VideoPromptMentions
         if (item.Kind.Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
         if (item.Label.Contains(needle, StringComparison.OrdinalIgnoreCase)) return true;
         if (item.Index.ToString().Contains(needle, StringComparison.Ordinal)) return true;
-        if (!string.IsNullOrWhiteSpace(item.FileName)
-            && item.FileName.Contains(needle, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var stem = Path.GetFileNameWithoutExtension(item.FileName);
-        return !string.IsNullOrWhiteSpace(stem)
-               && stem.Contains(needle, StringComparison.OrdinalIgnoreCase);
+        return !string.IsNullOrWhiteSpace(item.FileName)
+            && item.FileName.Contains(needle, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static IEnumerable<VideoPromptMention> Build(string kind, IReadOnlyList<string>? paths)
+    private static IEnumerable<VideoPromptMention> Build(string kind, IReadOnlyList<string>? paths, int offset = 0)
     {
-        if (paths is null) yield break;
+        if (paths is not { Count: > 0 }) yield break;
+        var repeated = paths.Count == 1 ? null : paths.GroupBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
+            .Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < paths.Count; i++)
         {
-            if (string.IsNullOrWhiteSpace(paths[i])) continue;
-            yield return new VideoPromptMention($"<{kind} {i + 1}>", kind, i + 1, Path.GetFileName(paths[i]))
-                { SourcePath = paths[i] };
+            var path = paths[i];
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            var name = Path.GetFileName(path);
+            var index = offset + i + 1;
+            yield return new VideoPromptMention($"<{kind} {index}>", kind, index, name)
+            {
+                SourcePath = path,
+                LocationHint = repeated?.Contains(name) == true && Path.GetDirectoryName(path) is { Length: > 0 } folder
+                    ? $"  ({folder})" : "",
+            };
         }
     }
 

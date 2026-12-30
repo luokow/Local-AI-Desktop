@@ -69,6 +69,7 @@ def check(executable, output):
     output.mkdir(parents=True, exist_ok=True)
     delivery = run.picker_root(output) / "中文 交付目录" / ("第 " + run.uuid.uuid4().hex[:8] + " 次交付")
     delivery.mkdir(parents=True)
+    (delivery / "相邻 对话.md").write_text("neighbour", encoding="utf-8")
     conversation_destination = delivery / "完整 对话.md"
     reply_destination = delivery / "最新 回复.md"
     report = {"status": "FAIL", "executable": str(executable)}
@@ -104,6 +105,7 @@ def check(executable, output):
                 client.start()
                 wait_for_workspace(client)
                 report["conversationPicker"], report["reveal"] = export_conversation(client, conversation_destination)
+                assert report["reveal"]["selectable"] >= 2, report["reveal"]
                 conversation = conversation_destination.read_text(encoding="utf-8")
                 assert conversation_destination.suffix == ".md"
                 assert conversation.startswith("# Local AI 对话导出"), conversation

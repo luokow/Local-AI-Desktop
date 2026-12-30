@@ -5,15 +5,27 @@ using System.Text.Json;
 namespace QwenLocalChat.Core;
 
 public sealed record VideoClipInfo(int Width, int Height, double DurationSeconds, bool HasAudio,
-    int FrameIndex = -1, double FrameSeconds = 0);
+    int FrameIndex = -1, double FrameSeconds = 0)
+{
+    public VideoRenderTiming? Rendered { get; init; }
+}
 
 /// <summary>Run only the embedded local processor with the configured H3 runtime, without starting a server.</summary>
 public sealed class VideoClipProcessor(string comfyUiRoot)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    // TimeSpan.FromSeconds truncates fractional ticks. The decoder accepts a
+    // half-tick tolerance, so use the closest tick when seeking to a frame.
+    public static TimeSpan FrameTime(double seconds) =>
+        TimeSpan.FromTicks(checked((long)Math.Round(seconds * TimeSpan.TicksPerSecond)));
+
     public Task<VideoClipInfo> FrameAsync(VideoClipVersion clip, string target, TimeSpan position, CancellationToken token)
         => RunAsync(clip, target, new { positionSeconds = position.TotalSeconds }, token);
+
+    public Task<VideoClipInfo> CutFrameAsync(VideoClipVersion clip, string target, double startSeconds,
+        double endSeconds, bool last, CancellationToken token)
+        => RunAsync(clip, target, new { startSeconds, endSeconds, previewEdge = last ? "last" : "first" }, token);
 
     public Task<VideoClipInfo> ExportAsync(VideoClipVersion clip, string target, VideoClipChanges changes, CancellationToken token)
         => RunAsync(clip, target, changes, token);

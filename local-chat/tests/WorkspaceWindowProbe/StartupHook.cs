@@ -20,6 +20,58 @@ using Windows.Graphics.Imaging;
 
 public static class StartupHook
 {
+    // Observe the private window before navigation. Inspect only arranged controls.
+    // LayoutUpdated catches short intermediate states even between render callbacks.
+    private sealed class VideoEntryTrace(FrameworkElement root, string sessionId)
+    {
+        private FrameworkElement? _panel;
+        private readonly List<object> _samples = [];
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+
+        public void Start()
+        {
+            root.LayoutUpdated += OnLayout;
+            CompositionTarget.Rendering += OnRendering;
+        }
+
+        public object Stop()
+        {
+            root.LayoutUpdated -= OnLayout;
+            CompositionTarget.Rendering -= OnRendering;
+            Sample("final");
+            return new { samples = _samples };
+        }
+
+        private void OnLayout(object? sender, object args) => Sample("layout");
+        private void OnRendering(object? sender, object args) => Sample("render");
+
+        private void Sample(string phase)
+        {
+            if (_samples.Count >= 250 && phase != "final") return;
+            _panel ??= Enumerate(root).FirstOrDefault(e => e.GetType().Name == "VideoGenerationPanel");
+            if (_panel is null || !Shown(_panel)) return;
+            var session = _panel.GetType().GetProperty("ActiveSession")?.GetValue(_panel);
+            if (session?.GetType().GetProperty("Id")?.GetValue(session) as string != sessionId) return;
+            bool Has(string name) => _panel.FindName(name) is FrameworkElement element && Shown(element);
+            _samples.Add(new { ms = _clock.ElapsedMilliseconds, phase,
+                editor = Has("VideoComposerSurface"), landing = Has("VideoIntroduction"),
+                draft = Has("StudioDraftStrip"), clip = Has("VideoPreviewFrame"),
+                play = Has("VideoPlayPauseButton"), loading = Has("VideoOpeningHint") });
+        }
+
+        private static bool Shown(FrameworkElement element)
+        {
+            if (!element.IsLoaded || element.ActualWidth <= 0 || element.ActualHeight <= 0) return false;
+            for (DependencyObject? node = element; node != null; node = VisualTreeHelper.GetParent(node))
+                if (node is UIElement view && (view.Visibility != Visibility.Visible || view.Opacity == 0)) return false;
+            return true;
+        }
+    }
+
+    private static VideoEntryTrace? _videoEntryTrace;
+
+    private static TaskCompletionSource<bool>? HeldWrite;
+    private static (TaskCompletionSource<string?> Choice, Task Apply)? PendingFramePick;
     private static int SelectedWindowIndex;
     private static string? CapturedCopyText;
     private static int CapturedCopyCount;
@@ -87,6 +139,7 @@ public static class StartupHook
             var reply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (!dispatcher.TryEnqueue(async () => {
                 IReadOnlyList<FrameworkElement> visible = [];
+                object? historyFailure = null;
                 try {
                     if (!observing)
                     {
@@ -140,7 +193,163 @@ public static class StartupHook
                     }
                     var root = (FrameworkElement)window!.Content;
                     visible = Enumerate(root).ToList();
-                    if (action == "trace-pointer") {
+                    if (action == "new-command")
+                    {
+                        var page = visible.First(e => e.GetType().Name == "MainPage");
+                        var button = page.FindName("NewSessionButton") as Button
+                            ?? throw new InvalidOperationException("Missing shared New command");
+                        var chain = new List<object>();
+                        for (DependencyObject? node = button; node != null; node = VisualTreeHelper.GetParent(node))
+                            if (node is FrameworkElement element)
+                                chain.Add(new { element.Name, type = node.GetType().Name, width = element.ActualWidth,
+                                    height = element.ActualHeight, visible = element.Visibility == Visibility.Visible, element.IsLoaded,
+                                    element.IsHitTestVisible, row = Grid.GetRow(element), column = Grid.GetColumn(element) });
+                        reply.SetResult(new { chain, name = AutomationProperties.GetName(button),
+                            present = visible.Contains(button), button.IsEnabled,
+                            hasDraft = page.GetType().GetMethod("HasLandingDraft", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(page, null) });
+                        return;
+                    }
+                    if (action == "studio-surface")
+                    {
+                        // Use a real child as OriginalSource. This exercises the dispatch
+                        // boundary without claiming a mouse event on an inactive desktop.
+                        var panel = visible.Single(e => e.GetType().Name == "VideoGenerationPanel");
+                        var source = panel.FindName(target!) as FrameworkElement;
+                        if (source == null || !visible.Contains(source) || !source.IsLoaded)
+                            throw new InvalidOperationException("Hidden video surface: " + target);
+                        var dismiss = panel.GetType().GetMethod("DismissStudioLayer", BindingFlags.NonPublic | BindingFlags.Instance);
+                        dismiss?.Invoke(panel, [source]);
+                        bool On(string name) => panel.FindName(name) is UIElement { Visibility: Visibility.Visible };
+                        reply.SetResult(new { adapter = dismiss != null, source = source.Name, parameters = On("VideoJobParametersDetails"),
+                            lora = On("VideoLoraEditor"), mentions = On("VideoMentionList"), templates = On("VideoTemplatePicker") });
+                        return;
+                    }
+                    if (action == "dialog-surface")
+                    {
+                        var dialogs = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                            .Where(p => p.IsOpen && p.Child != null).SelectMany(p => Enumerate(p.Child))
+                            .Concat(visible).OfType<ContentDialog>().Distinct().ToArray();
+                        if (target == "count") { reply.SetResult(new { count = dialogs.Length }); return; }
+                        var dialog = dialogs.Single();
+                        var card = Enumerate(dialog).First(e => e.Name == "BackgroundElement" && e is Border);
+                        var start = card.TransformToVisual(null).TransformPoint(new Point(0, 0));
+                        var layout = (Grid)VisualTreeHelper.GetParent(card);
+                        var origin = layout.TransformToVisual(null).TransformPoint(new Point(0, 0));
+                        var center = new Point(start.X + card.ActualWidth / 2, start.Y + card.ActualHeight / 2);
+                        var point = target == "card" ? center
+                            : start.X - origin.X > 8 ? new Point((start.X + origin.X) / 2, center.Y)
+                            : new Point(center.X, (start.Y + card.ActualHeight + origin.Y + layout.ActualHeight) / 2);
+                        var ancestors = new List<string>();
+                        for (DependencyObject? node = layout; node != null; node = VisualTreeHelper.GetParent(node))
+                            ancestors.Add(node.GetType().Name + "." + (node as FrameworkElement)?.Name + ":" + VisualTreeHelper.GetChildrenCount(node));
+                        var hits = VisualTreeHelper.FindElementsInHostCoordinates(point, dialog)
+                            .OfType<FrameworkElement>().ToArray();
+                        var source = hits.FirstOrDefault();
+                        var owner = Assembly.GetEntryAssembly()?.GetType("QwenLocalChat_WinUI.DialogAppearance");
+                        var dismiss = owner?.GetMethod("DismissPreview", BindingFlags.Static | BindingFlags.NonPublic);
+                        var inside = source != null && IsDescendantOf(source, card);
+                        var marked = owner?.GetField("PreviewProperty", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) is DependencyProperty property
+                            && dialog.GetValue(property) is true;
+                        var surface = owner?.GetMethod("PreviewSurface", BindingFlags.Static | BindingFlags.NonPublic)?.Invoke(null, [dialog]);
+                        var matchedRoot = ReferenceEquals(surface, layout);
+                        var loaded = dialog.IsLoaded;
+                        var brush = layout.Background?.GetType().Name;
+                        var outsideCard = point.X < start.X || point.X > start.X + card.ActualWidth
+                            || point.Y < start.Y || point.Y > start.Y + card.ActualHeight;
+                        var inHost = point.X >= origin.X && point.X < origin.X + layout.ActualWidth
+                            && point.Y >= origin.Y && point.Y < origin.Y + layout.ActualHeight;
+                        var dismissed = dismiss?.Invoke(null, [dialog, source]) is true;
+                        reply.SetResult(new { adapter = dismiss != null, inside, dismissed, x = point.X, y = point.Y,
+                            outsideCard, inHost, brush, marked, matchedRoot, loaded, ancestors, left = start.X, top = start.Y, ox = origin.X, oy = origin.Y,
+                            hit = source?.Name, route = hits.Take(10).Select(e => e.GetType().Name + "." + e.Name).ToArray(),
+                            parts = Enumerate(dialog).Where(e => e.Name is "LayoutRoot" or "SmokeLayerBackground" or "BackgroundElement")
+                                .Select(e => new { e.Name, e.ActualWidth, e.ActualHeight, e.IsHitTestVisible }).ToArray() });
+                        return;
+                    }
+                    if (action == "video-entry-trace")
+                    {
+                        if (target == "start")
+                        {
+                            _videoEntryTrace?.Stop();
+                            _videoEntryTrace = new(root, value ?? throw new ArgumentException("Expected video session ID"));
+                            _videoEntryTrace.Start();
+                            reply.SetResult(true);
+                        }
+                        else
+                        {
+                            reply.SetResult(_videoEntryTrace?.Stop() ?? throw new InvalidOperationException("Trace not started"));
+                            _videoEntryTrace = null;
+                        }
+                        return;
+                    }
+                    if (action is "seedRecall" or "seedChatTurn")
+                    {
+                        // Seed a submitted line without sending a message or starting a generator.
+                        var boxId = action == "seedChatTurn" ? "MessageInput" : target;
+                        var (surface, field) = boxId switch
+                        {
+                            "MessageInput" => ("MainPage", "_inputHistory"),
+                            "VideoPromptInput" => ("VideoGenerationPanel", "_promptHistory"),
+                            _ => throw new ArgumentException("Unknown history input")
+                        };
+                        _ = FindInteractive(visible, root, boxId);
+                        var owner = visible.Single(e => e.GetType().Name == surface);
+                        var history = owner.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)
+                            ?.GetValue(owner) ?? throw new InvalidOperationException("Missing input history");
+                        object[] args = action == "seedChatTurn" ? [value!, target] : [value!];
+                        var record = history.GetType().GetMethod("Record", args.Select(_ => typeof(string)).ToArray())
+                            ?? throw new MissingMethodException("Record");
+                        record.Invoke(history, args);
+                        reply.SetResult(true);
+                        return;
+                    }
+                    if (action == "image-original-path")
+                    {
+                        // Exercise the live export guard without asking Windows to overwrite a file.
+                        var page = visible.First(e => e.GetType().Name == "MainPage");
+                        var store = page.GetType().GetField("_imageStore", BindingFlags.NonPublic | BindingFlags.Instance)
+                            ?.GetValue(page) ?? throw new InvalidOperationException("Image store is not ready");
+                        var guard = store.GetType().GetMethod("IsOriginalPath", [typeof(string)])
+                            ?? throw new MissingMethodException("IsOriginalPath");
+                        reply.SetResult(new { isOriginal = (bool)guard.Invoke(store, [target])! });
+                        return;
+                    }
+                    if (action == "queue-sample") {
+                        // Exercise the application's queue and UI subscribers without contacting a service.
+                        const BindingFlags member = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+                        var page = EnumerateAll(root).First(element => element.GetType().Name == "MainPage");
+                        var shared = page.GetType().GetField("_shared", member)!.GetValue(page)!;
+                        var queue = shared.GetType().GetField("MemoryQueue", member)!.GetValue(shared)!;
+                        var sessions = page.GetType().GetField("_sessions", member)!.GetValue(page)!;
+                        var active = sessions.GetType().GetProperty("Active", member)!.GetValue(sessions)!;
+                        var id = (string)active.GetType().GetProperty("Id", member)!.GetValue(active)!;
+                        void Enqueue(Func<CancellationToken, Task> write)
+                        {
+                            var method = queue.GetType().GetMethod("Enqueue", new[] { typeof(string), write.GetType() });
+                            if (method != null) method.Invoke(queue, new object[] { id, write });
+                            else queue.GetType().GetMethod("Enqueue")!.Invoke(queue, new object[] { write });
+                        }
+                        var sf = shared.GetType().GetField("Settings", member)!;
+                        var settings = sf.GetValue(shared)!;
+                        var copy = typeof(object).GetMethod("MemberwiseClone", member)!.Invoke(settings, null)!;
+                        copy.GetType().GetProperty("UseMemos")!.SetValue(copy, true);
+                        sf.SetValue(shared, copy);
+                        try {
+                            if (target == "hold") {
+                                var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                                HeldWrite = pending;
+                                Enqueue(_ => pending.Task);
+                            } else {
+                                if (target == "release") HeldWrite!.SetException(new IOException("fixture-A"));
+                                else if (target == "ok") Enqueue(_ => Task.CompletedTask);
+                                else throw new InvalidOperationException(target);
+                                await (Task)queue.GetType().GetMethod("DrainAsync")!.Invoke(queue, null)!;
+                                await Task.Delay(240);
+                            }
+                        } finally { sf.SetValue(shared, settings); }
+                        reply.SetResult(new { id, pending = queue.GetType().GetProperty("PendingCount")!.GetValue(queue) });
+                    }
+                    else if (action == "trace-pointer") {
                         if (string.Equals(target, "stop", StringComparison.OrdinalIgnoreCase))
                             StopPointerTrace();
                         else
@@ -275,10 +484,11 @@ public static class StartupHook
                         });
                     }
                     else if (action == "workspace-shortcut-owners") {
-                        var targets = new[] { "ChatModeTooltipTarget", "VideoModeTooltipTarget", "HanhuaModeTooltipTarget" };
+                        // Every selectable workspace retains its own accelerator after sorting.
+                        var targets = new[] { "ChatModeTooltipTarget", "VideoModeTooltipTarget", "HanhuaModeTooltipTarget", "ImageDockButton" };
                         var shortcuts = visible
                             .SelectMany(e => e.KeyboardAccelerators
-                                .Where(k => k.Key is Windows.System.VirtualKey.Number1 or Windows.System.VirtualKey.Number2 or Windows.System.VirtualKey.Number3)
+                                .Where(k => k.Key is Windows.System.VirtualKey.Number1 or Windows.System.VirtualKey.Number2 or Windows.System.VirtualKey.Number3 or Windows.System.VirtualKey.Number4)
                                 .Select(k => new { owner = Id(e), key = k.Key.ToString(), modifiers = k.Modifiers.ToString() }))
                             .ToArray();
                         var tips = targets.Select(id => {
@@ -296,7 +506,10 @@ public static class StartupHook
                             .Where(k => k.Key == Windows.System.VirtualKey.K && k.Modifiers == Windows.System.VirtualKeyModifiers.Control)
                             .Select(k => new { owner = e.GetType().Name, placement = e.KeyboardAcceleratorPlacementMode.ToString() }))
                             .ToArray();
-                        reply.SetResult(new { shortcuts, tips, search });
+                        var imageShortcuts = shortcuts.Where(k => k.key == Windows.System.VirtualKey.Number4.ToString()
+                            && k.modifiers == Windows.System.VirtualKeyModifiers.Control.ToString())
+                            .Select(k => k.owner).ToArray();
+                        reply.SetResult(new { shortcuts, tips, search, imageShortcuts });
                     }
                     else if (action == "sample-dialog") {
                         // Intentionally no Style or application factory. Exercise a future WinUI entry.
@@ -345,9 +558,28 @@ public static class StartupHook
                         ActivateInteractive(item, root, Id(item));
                         reply.SetResult(new { id = Id(item), x = point.X, y = point.Y });
                     }
+                    else if (action == "edit-question") {
+                        // With two questions the generic click follows the viewport, not
+                        // the saved conversation order. Invoke only the requested row.
+                        const string edit = "EditUserMessageButton";
+                        if (string.IsNullOrWhiteSpace(target)) throw new ArgumentException("Missing question ID.");
+                        var item = InteractiveElements(visible, root).OfType<Button>().Single(button =>
+                            Id(button) == edit && button.Tag is { } entry &&
+                            entry.GetType().GetProperty("TurnId", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                                ?.GetValue(entry) as string == target);
+                        ActivateInteractive(item, root, edit);
+                        reply.SetResult(true);
+                    }
                     else if (action == "click") {
                         var item = FindInteractive(visible, root, target!);
-                        ActivateInteractive(item, root, target!);
+                        try { ActivateInteractive(item, root, target!); }
+                        catch (Exception) when (target is "BrowseRecentChats" or "ImageHomeMore" or "StudioHomeMore" or
+                            "CompactHistoryButton" or "ImageActions" or "ImagePickMore" or "ImageMoreIdeas")
+                        {
+                            // Still in the failing UI dispatch. Do not wait, close a popup or retry the click.
+                            historyFailure = HistoryFailure(item, root);
+                            throw;
+                        }
                         reply.SetResult(true);
                     }
                     else if (action is "panel-state" or "panel-drag") {
@@ -506,6 +738,9 @@ public static class StartupHook
                             throw new InvalidOperationException("No realized selectable RichTextBlock was found.");
                         reply.SetResult(new { text });
                     }
+                    else if (action == "select-rich-context") {
+                        reply.SetResult(SelectRichContext(Enumerate(root).OfType<RichTextBlock>(),target,value));
+                    }
                     else if (action == "select-rich-range") {
                         if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Expected a nonblank excerpt");
                         var rich = Enumerate(root).OfType<RichTextBlock>()
@@ -519,7 +754,40 @@ public static class StartupHook
                         var index = run.Text.IndexOf(value, StringComparison.Ordinal);
                         rich.Select(run.ContentStart.GetPositionAtOffset(index, LogicalDirection.Forward),
                             run.ContentStart.GetPositionAtOffset(index + value.Length, LogicalDirection.Backward));
-                        reply.SetResult(new { selected = rich.SelectedText });
+                        var startRect = rich.SelectionStart.GetCharacterRect(LogicalDirection.Forward);
+                        var endRect = rich.SelectionEnd.GetCharacterRect(LogicalDirection.Backward);
+                        var toRoot = rich.TransformToVisual(root);
+                        reply.SetResult(new { selected = rich.SelectedText,
+                            top = toRoot.TransformPoint(new Point(startRect.X, startRect.Y)).Y,
+                            bottom = toRoot.TransformPoint(new Point(endRect.X, endRect.Bottom)).Y });
+                    }
+                    else if (action == "text-selection") {
+                        var box = FindInteractive(visible, root, target!) as Microsoft.UI.Xaml.Controls.TextBox
+                            ?? throw new InvalidOperationException($"{target} is not a TextBox.");
+                        reply.SetResult(new { start = box.SelectionStart, length = box.SelectionLength,
+                            selected = box.SelectedText, focused = box.FocusState.ToString() });
+                    }
+                    else if (action == "text-scroll-state") {
+                        var box = FindInteractive(visible, root, target!) as Microsoft.UI.Xaml.Controls.TextBox
+                            ?? throw new InvalidOperationException($"{target} is not a TextBox.");
+                        var viewport = Enumerate(box).OfType<ScrollViewer>().FirstOrDefault()
+                            ?? throw new InvalidOperationException($"{target} has no ScrollViewer.");
+                        var selected = box.GetRectFromCharacterIndex(box.SelectionStart, false);
+                        // Character rects are in document space. A modal form can
+                        // additionally clip the bottom of the TextBox itself.
+                        var start = box.GetRectFromCharacterIndex(0, false);
+                        var viewportTop = viewport.VerticalOffset;
+                        var visibleHeight = viewport.ViewportHeight;
+                        for (var node = VisualTreeHelper.GetParent(box); node != null; node = VisualTreeHelper.GetParent(node))
+                            if (node is ScrollViewer outer)
+                            {
+                                var top = viewport.TransformToVisual(outer).TransformPoint(new Point()).Y;
+                                visibleHeight = Math.Min(visibleHeight, outer.ViewportHeight - top);
+                            }
+                        reply.SetResult(new { offset = viewport.VerticalOffset, viewport = viewport.ViewportHeight,
+                            extent = viewport.ExtentHeight, selected = box.SelectedText,
+                            selectionTop = selected.Y - start.Y, selectionBottom = selected.Bottom - start.Y,
+                            viewportTop, viewportBottom = viewportTop + visibleHeight });
                     }
                     else if (action == "select-range") {
                         var box = FindInteractive(visible, root, target!) as Microsoft.UI.Xaml.Controls.TextBox
@@ -634,7 +902,7 @@ public static class StartupHook
                     }
                     else if (action == "close-flyout") {
                         var owner = FindInteractive(visible, root, target!) as Button;
-                        var flyout = owner?.Flyout ?? throw new InvalidOperationException($"No flyout for {target}.");
+                        var flyout = owner?.Flyout ?? owner?.ContextFlyout ?? throw new InvalidOperationException($"No flyout for {target}.");
                         flyout.Hide();
                         reply.SetResult(true);
                     }
@@ -646,6 +914,87 @@ public static class StartupHook
                         // 'info' and 'click' already search the actual popup tree. Callers
                         // wait for the menu item rather than relying on IsOpen during layout.
                         reply.SetResult(new { route = "native-context-flyout-show-at" });
+                    }
+                    else if (action == "inspect-rows") {
+                        var rows = visible.OfType<Expander>().Select(x => {
+                            var header = Enumerate(x).OfType<ToggleButton>().FirstOrDefault();
+                            var ancestor = VisualTreeHelper.GetParent(x);
+                            while (ancestor != null && ancestor is not Border) ancestor = VisualTreeHelper.GetParent(ancestor);
+                            var group = ancestor as Border;
+                            double? pos(FrameworkElement? item) => item?.TransformToVisual(root).TransformPoint(default).X;
+                            return new { id=Id(x), header=header?.Name, expanded=x.IsExpanded, headerX=pos(header), headerWidth=header?.ActualWidth, headerLine=header?.BorderThickness.Left, headerRadius=header?.CornerRadius.TopLeft, headerColor=(header?.BorderBrush as SolidColorBrush)?.Color.ToString(), groupX=pos(group), groupWidth=group?.ActualWidth, groupLine=group?.BorderThickness.Left, groupColor=(group?.BorderBrush as SolidColorBrush)?.Color.ToString()};
+                        }).ToArray();
+                        reply.SetResult(rows);
+                    }
+                    else if (action == "sample-scroll") {
+                        var sc = visible.OfType<ScrollViewer>().First(x=>x.Name=="SettingsContentScrollViewer");
+                        var hero = visible.First(x=>Id(x)=="CurrentAppearancePreview");
+                        var options = visible.First(x=>x.Name=="AppearanceOptionsPanel");
+                        var feedback = visible.FirstOrDefault(x=>x.Name=="AppearanceFeedbackHost");
+                        var offset = hero.RenderTransform as TranslateTransform;
+                        var samples = new List<object>();
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        double y(FrameworkElement e) => Math.Round(e.TransformToVisual(root).TransformPoint(default).Y,3);
+                        void Snap(string stage, double? next=null) {
+                            if(samples.Count<600) samples.Add(new {ms=Math.Round(clock.Elapsed.TotalMilliseconds,2),stage,next,scroll=sc.VerticalOffset,compensation=offset?.Y, leftY=y(hero),rightY=y(options),relativeY=hero.TransformToVisual(options).TransformPoint(default).Y});
+                        }
+                        void Changing(object? s, ScrollViewerViewChangingEventArgs ev)=>Snap("changing",ev.NextView.VerticalOffset);
+                        void Changed(object? s, ScrollViewerViewChangedEventArgs ev)=>Snap(ev.IsIntermediate?"changed":"end");
+                        void Rendering(object? s, object ev)=>Snap("render");
+                        sc.ViewChanging += Changing;
+                        sc.ViewChanged += Changed;
+                        CompositionTarget.Rendering += Rendering;
+                        try {
+                            Snap("before");
+                            var requested = target=="up" ? 0 : target=="short" ? Math.Min(60,sc.ScrollableHeight) : sc.ScrollableHeight;
+                            sc.ChangeView(null, requested, null, value=="instant");
+                            Snap("issued");
+                            await Task.Delay(850);
+                            Snap("after");
+                            reply.SetResult(new { viewport=sc.ViewportHeight, height=hero.ActualHeight, feedback=feedback?.ActualHeight, max=sc.ScrollableHeight,requested, samples });
+                        } finally {
+                            sc.ViewChanging -= Changing;
+                            sc.ViewChanged -= Changed;
+                            CompositionTarget.Rendering -= Rendering;
+                        }
+                    }
+                    else if (action == "settings-section-press") {
+                        FrameworkElement? Named(string id) => EnumerateAll(root).FirstOrDefault(e => Id(e) == id);
+                        var panel = EnumerateAll(root).FirstOrDefault(e => e.GetType().Name == "RuntimeSettingsPanel")
+                            ?? throw new InvalidOperationException("Settings panel is unavailable.");
+                        var selector = Named("SettingsSectionSelector") as Microsoft.UI.Xaml.Controls.SelectorBar
+                            ?? throw new InvalidOperationException("Settings selector is unavailable.");
+                        var item = selector.Items.OfType<Microsoft.UI.Xaml.Controls.SelectorBarItem>()
+                            .FirstOrDefault(entry => Id(entry) == target);
+                        var point = item is null ? new Windows.Foundation.Point(-40, -40) : item.TransformToVisual(selector)
+                            .TransformPoint(new Windows.Foundation.Point(item.ActualWidth / 2, item.ActualHeight / 2));
+                        void Call(string name, params object[] args) {
+                            var method = panel.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
+                                ?? throw new MissingMethodException(panel.GetType().FullName, name);
+                            method.Invoke(panel, args);
+                        }
+                        switch (value) {
+                            case "begin":
+                                if (item is null) throw new InvalidOperationException("No settings section item.");
+                                Call("BeginSettingsSectionPress", item, point); break;
+                            case "move": Call("MoveSettingsSectionPress", point); break;
+                            case "slip": Call("MoveSettingsSectionPress", new Windows.Foundation.Point(point.X + 10, point.Y)); break;
+                            case "release": Call("FinishSettingsSectionPress", point); break;
+                            case "cancel": Call("CancelSettingsSectionPointer"); break;
+                            case "read": break;
+                            default: throw new InvalidOperationException("Unknown settings section gesture phase.");
+                        }
+                        var compact = Named("CompactSettingsPagePicker") as Microsoft.UI.Xaml.Controls.ComboBox;
+                        var cue = EnumerateAll(selector.XamlRoot.Content).OfType<Border>().FirstOrDefault(b => b.Name == "SettingsSectionDropCue");
+                        var reading = panel.GetType().GetField("_readingLayout", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(panel);
+                        reply.SetResult(new {
+                            selected = (selector.SelectedItem as FrameworkElement)?.Name,
+                            order = selector.Items.OfType<Microsoft.UI.Xaml.Controls.SelectorBarItem>().Select(entry => Id(entry)).ToArray(),
+                            compactOrder = compact?.Items.OfType<Microsoft.UI.Xaml.Controls.ComboBoxItem>().Select(entry => entry.Tag).ToArray(),
+                            cue = cue?.Visibility == Visibility.Visible,
+                            persisted = reading?.GetType().GetProperty("SettingsSectionOrder")?.GetValue(reading),
+                            mode = "test-hook-production-timed-gesture"
+                        });
                     }
                     else if (action == "scroll-into-view") {
                         var item = visible.First(e => Id(e) == target);
@@ -720,7 +1069,8 @@ public static class StartupHook
                             rail = new {
                                 chat = Metrics(Require("ChatRailLabel")),
                                 video = Metrics(Require("VideoRailLabel")),
-                                hanhua = Metrics(Require("HanhuaRailLabel"))
+                                hanhua = Metrics(Require("HanhuaRailLabel")),
+                                image = Metrics(Require("ImageDockLabel"))
                             },
                             action = action is null ? null : Metrics(action),
                             selector = selection is null ? null : Metrics(selection)
@@ -743,7 +1093,12 @@ public static class StartupHook
                         foreach (var (name, candidate) in candidates) {
                             var e = candidate.element;
                             var p = e.TransformToVisual(root).TransformPoint(new Point(0,0));
-                            bounds[name] = new { x = p.X, y = p.Y, w = e.ActualWidth, h = e.ActualHeight };
+                            // A centered, fixed-width TextBlock reports the text's
+                            // measured width via ActualWidth, but p is the origin
+                            // of its arranged box. Use matching layout coordinates.
+                            var width = name == "ChapterTitle" && e is TextBlock { TextAlignment: TextAlignment.Center }
+                                && double.IsFinite(e.Width) ? e.RenderSize.Width : e.ActualWidth;
+                            bounds[name] = new { x = p.X, y = p.Y, w = width, h = e.ActualHeight };
                         }
                         // `window` is the real application window already used by this
                         // request.  Do not make an otherwise ordinary geometry request
@@ -1030,13 +1385,14 @@ public static class StartupHook
                                 LastShift = e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift);
                             }), true);
                         }
+                        var blocks = EnumerateAll(inner).OfType<RichTextBlock>().ToArray();
                         reply.SetResult(new {
                             top = outer.VerticalOffset, left = inner.HorizontalOffset, maxLeft = inner.ScrollableWidth,
                             maxTop = outer.ScrollableHeight, x = position.X, y = position.Y, w = inner.ActualWidth,
                             h = inner.ActualHeight, oy = origin.Y, oh = outer.ActualHeight, innerWheels = InnerWheels,
                             shift = LastShift, help = AutomationProperties.GetHelpText(inner),
                             bodyTip = ToolTipService.GetToolTip(inner)?.ToString(),
-                            selectable = Enumerate(inner).OfType<RichTextBlock>().All(b => b.IsTextSelectionEnabled),
+                            selectable = blocks.Length > 0 && blocks.All(b => b.IsTextSelectionEnabled),
                             bars = bars.Select(b => {
                                 var pt = b.TransformToVisual(root).TransformPoint(new Point());
                                 return new { x = pt.X, y = pt.Y, w = b.ActualWidth, h = b.ActualHeight,
@@ -1112,6 +1468,46 @@ public static class StartupHook
                                 source = richText is null ? "TextBlock" : "RichTextRun" });
                         }
                     }
+                    else if (action == "model-power") {
+                        // Inspect the actual model picker and its native tooltip on the private desktop.
+                        if (target != "ComposerModelButton")
+                            throw new ArgumentException("model-power requires the visible model picker.");
+                        if (value is not ("read" or "open" or "close"))
+                            throw new ArgumentException("model-power requires value 'read', 'open', or 'close'.");
+                        var button = FindInteractive(visible, root, target) as Button
+                            ?? throw new InvalidOperationException($"{target} is not a Button.");
+                        var attached = ToolTipService.GetToolTip(button);
+                        var tooltip = attached as ToolTip;
+                        if (value != "read" && tooltip is null)
+                            throw new InvalidOperationException($"{target} has no native ToolTip object to {value}.");
+                        if (value == "open") {
+                            tooltip!.IsOpen = true;
+                            await Task.Delay(65);
+                        } else if (value == "close") {
+                            tooltip!.IsOpen = false;
+                            await Task.Delay(35);
+                        }
+                        var popup = tooltip is null ? null : VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                            .FirstOrDefault(candidate => candidate.Child is not null
+                                && EnumerateAll(candidate.Child).Contains(tooltip));
+                        reply.SetResult(new {
+                            open = tooltip?.IsOpen ?? false,
+                            text = TooltipText(attached),
+                            hostHint = button.Parent is Grid host ? TooltipText(ToolTipService.GetToolTip(host)) : null,
+                            itemStatus = AutomationProperties.GetItemStatus(button),
+                            enabled = button.IsEnabled,
+                            glyphs = Enumerate(button).OfType<FontIcon>().Select(icon => icon.Glyph).ToArray(),
+                            progress = Enumerate(button).OfType<ProgressRing>().Any(ring => ring.IsActive),
+                            // The profile name is visible, the lifecycle caption belongs to the tooltip.
+                            visibleText = Enumerate(button).OfType<TextBlock>()
+                                .Where(block => block.ActualWidth > 0 && block.ActualHeight > 0)
+                                .Select(block => block.Text).Where(text => !string.IsNullOrWhiteSpace(text))
+                                .Distinct().ToArray(),
+                            accessibleName = AutomationProperties.GetName(button),
+                            help = AutomationProperties.GetHelpText(button),
+                            popupText = popup is { IsOpen: true } ? PopupText(popup) : Array.Empty<string>()
+                        });
+                    }
                     else if (action == "info") {
                         var item = FindInteractive(visible, root, target!);
                         var accessibleName = AutomationProperties.GetName(item);
@@ -1142,6 +1538,10 @@ public static class StartupHook
                                 textArgument = button.GetType().GetProperty("CopyText", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                                     ?.GetValue(button) as string ?? button.Tag as string
                             },
+                            ListViewItem mode => new {
+                                control = "ListViewItem", enabled = mode.IsEnabled, accessibleName,
+                                tooltip = Tooltip(mode)
+                            },
                             ListView list => new {
                                 control = "ListView", enabled = list.IsEnabled, accessibleName,
                                 canDrag = list.CanDragItems, canReorder = list.CanReorderItems,
@@ -1156,7 +1556,7 @@ public static class StartupHook
                             Microsoft.UI.Xaml.Controls.TextBlock textBlock => new {
                                 control = "TextBlock",
                                 visible = textBlock.ActualWidth > 0 && textBlock.ActualHeight > 0,
-                                text = textBlock.Text, accessibleName
+                                text = textBlock.Text, accessibleName, tooltip = Tooltip(textBlock)
                             },
                             Microsoft.UI.Xaml.Controls.Control control => new {
                                 control = control.GetType().Name, enabled = control.IsEnabled, accessibleName
@@ -1216,6 +1616,56 @@ public static class StartupHook
                         box.Focus(FocusState.Keyboard);
                         box.Select(box.Text.Length, 0);
                         reply.SetResult(new { box.Text, box.SelectionStart });
+                    }
+                    else if (action == "video-pick-reference-images") {
+                        // Supply only the picker result. Exercise the actual append, rebuild and save.
+                        var panel = visible.Single(e => e.GetType().Name == "VideoGenerationPanel");
+                        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                        var paths = (List<string>)panel.GetType().GetField("_referenceImagePaths", flags)!.GetValue(panel)!;
+                        var picked = JsonSerializer.Deserialize<string[]>(value!)!;
+                        Func<Task<IReadOnlyList<string>>> pick = () => Task.FromResult<IReadOnlyList<string>>(picked);
+                        await (Task)panel.GetType().GetMethod("AppendPickedReferences", flags)!
+                            .Invoke(panel, [paths, int.Parse(target), pick])!;
+                        reply.SetResult(paths.ToArray());
+                    }
+                    else if (action == "video-pick-frame") {
+                        // Substitute only the native chooser. A missing path holds it across
+                        // normal UI requests, an explicit null cancels, a string completes now.
+                        if (PendingFramePick != null) throw new InvalidOperationException("Frame picker still pending.");
+                        var panel = visible.Single(e => e.GetType().Name == "VideoGenerationPanel");
+                        var button = (Button)FindInteractive(visible, root, target);
+                        if (!button.IsEnabled) throw new InvalidOperationException(target);
+                        var first = target switch {
+                            "PickFirstFrameButton" => true, "PickLastFrameButton" => false,
+                            _ => throw new ArgumentException(target)
+                        };
+                        var options = JsonSerializer.Deserialize<Dictionary<string, string?>>(value!)!;
+                        var choice = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        if (options.TryGetValue("path", out var path)) choice.SetResult(path);
+                        Func<Task<string?>> pick = () => choice.Task;
+                        if (options.TryGetValue("text", out var text))
+                            ((TextBox)FindInteractive(visible, root, "VideoPromptInput")).Text = text!;
+                        var apply = (Task)panel.GetType().GetMethod("PickFrameAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .Invoke(panel, [first, pick])!;
+                        if (choice.Task.IsCompleted) await apply;
+                        else PendingFramePick = (choice, apply);
+                        reply.SetResult(true);
+                    }
+                    else if (action == "video-return-frame") {
+                        var pending = PendingFramePick ?? throw new InvalidOperationException("No pending frame picker.");
+                        PendingFramePick = null;
+                        if (target == "error") pending.Choice.SetException(new IOException("frame-picker-failure"));
+                        else pending.Choice.SetResult(value);
+                        await pending.Apply;
+                        reply.SetResult(true);
+                    }
+                    else if (action == "video-type-and-clear") {
+                        // One dispatch, with no round trip for the preview timer to run between actions.
+                        var box = (TextBox)FindInteractive(visible, root, "VideoPromptInput");
+                        var button = FindInteractive(visible, root, target);
+                        box.Text = value!;
+                        ActivateInteractive(button, root, target);
+                        reply.SetResult(true);
                     }
                     else if (action == "video-suggestions") {
                         var list = visible.OfType<Microsoft.UI.Xaml.Controls.ListView>().FirstOrDefault(e => Id(e) == target);
@@ -1279,6 +1729,41 @@ public static class StartupHook
                             """);
                         reply.SetResult(System.Text.Json.JsonSerializer.Deserialize<JsonElement>(result));
                     }
+                    else if (action == "hold-video-submission") {
+                        var panel = visible.First(e => e.GetType().Name == "VideoGenerationPanel");
+                        var fields = BindingFlags.Instance | BindingFlags.NonPublic;
+                        // Stop before service preparation. Only the isolated test process uses this hook.
+                        var prepare = panel.GetType().GetField("_prepareForVideoAsync",fields)!;
+                        var running = panel.GetType().GetField("_runningRequest",fields)!;
+                        var file = Path.Combine(dir,"video-request-observed.json");
+                        if (running.GetValue(panel) != null) throw new InvalidOperationException("A video job is already running");
+                        if (File.Exists(file)) throw new InvalidOperationException("Already captured");
+                        Func<CancellationToken,Task> hold = token => {
+                            var request = running.GetValue(panel) ?? throw new InvalidOperationException("Missing job");
+                            var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) {
+                                MaxDepth = 128, IgnoreReadOnlyProperties = true
+                            };
+                            File.WriteAllText(file+".new",JsonSerializer.Serialize(request,request.GetType(),options));
+                            File.Move(file+".new",file);
+                            return Task.Delay(Timeout.Infinite,token);
+                        };
+                        prepare.SetValue(panel,hold);
+                        reply.SetResult(new { armed = ReferenceEquals(hold, prepare.GetValue(panel)),idle=running.GetValue(panel)==null });
+                    }
+                    else if (action == "video-draft-actions") {
+                        var panel = visible.First(e => e.GetType().Name == "VideoGenerationPanel");
+                        var fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                        var result = new Dictionary<string,object>();
+                        foreach (var id in new[]{"ResumeVideoButton","VideoEditDraft","EditDraftLabel","NextDraftTitle","NextDraftText","StartVideoButton","VideoJobStatus","VideoShotSummary","ExpandedEditorActionButton"}) {
+                            if (panel.GetType().GetField(id, fields)?.GetValue(panel) is not FrameworkElement x) continue;
+                            var t = x as TextBlock; var b = x as Button;
+                            result[id] = new { label=t?.Text ?? (b?.Content as string),name=AutomationProperties.GetName(x),
+                                tip=ToolTipService.GetToolTip(x) as string,width=x.ActualWidth,height=x.ActualHeight,
+                                enabled=b?.IsEnabled,shown=visible.Contains(x),trimmed=t?.IsTextTrimmed,
+                                childTrimmed=Enumerate(x).OfType<TextBlock>().Any(z=>z.IsTextTrimmed) };
+                        }
+                        reply.SetResult(result);
+                    }
                     else if (action == "video-plan") {
                         var panel = visible.First(e => e.GetType().Name == "VideoGenerationPanel");
                         object? CallVideo(string method) => panel.GetType()
@@ -1295,6 +1780,20 @@ public static class StartupHook
                             expandedAction = visible.OfType<Microsoft.UI.Xaml.Controls.Button>().FirstOrDefault(e => Id(e) == "ExpandedEditorActionButton")?.Content?.ToString(),
                             actual = TextOf("ExpandedShotActual"), warning = TextOf("ExpandedShotWarning"),
                         });
+                    }
+                    else if (action == "fixture-chat-api-key") {
+            // Only an isolated API probe can select either fixed input. Never inspect the password.
+            if (target is not ("ChatApiKey" or "WorkspaceApiKey") || Environment.GetEnvironmentVariable("QWEN_LOCAL_CHAT_ROOT") != Path.Combine(dir, "local-chat"))
+                            throw new InvalidOperationException("Expected the private chat API fixture.");
+                        var box = InteractiveElements(visible, root).OfType<PasswordBox>().Single(e =>
+                AutomationProperties.GetAutomationId(e) == target && e.IsLoaded && e.IsEnabled
+                            && e.ActualWidth > 0 && e.ActualHeight > 0);
+                        box.Password = value switch {
+                            "A" => "fixture-only-chat-alpha-6107",
+                            "B" => "fixture-only-chat-bravo-9207",
+                            _ => throw new ArgumentException("Unknown chat API fixture.")
+                        };
+                        reply.SetResult(true);
                     }
                     else if (action == "set") {
                         var item = FindInteractive(visible, root, target!);
@@ -1335,20 +1834,25 @@ public static class StartupHook
                         // for the real item container after it opens, then select through
                         // its UI Automation SelectionItem provider. Assigning SelectedItem
                         // directly would skip the product's normal popup path.
+                        var selectedIndex = Array.FindIndex(picker.Items.Cast<object>().ToArray(), item =>
+                            string.Equals(SelectionKey(item), value, StringComparison.Ordinal));
+                        if (selectedIndex < 0) throw new InvalidOperationException($"No item {value} in {target}");
                         Microsoft.UI.Xaml.Controls.ComboBoxItem? selected = null;
                         for (var attempt = 0; attempt < 50 && selected is null; attempt++)
                         {
+                            // ItemsSource may expose strings. Match the container of this exact picker,
+                            // not a similarly labelled item in an unrelated popup.
+                            var container = picker.Items[selectedIndex] as Microsoft.UI.Xaml.Controls.ComboBoxItem
+                                ?? picker.ContainerFromIndex(selectedIndex) as Microsoft.UI.Xaml.Controls.ComboBoxItem;
                             selected = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
                                 .Where(popup => popup.Child is not null)
                                 .SelectMany(popup => Enumerate(popup.Child!))
                                 .OfType<Microsoft.UI.Xaml.Controls.ComboBoxItem>()
-                                .FirstOrDefault(item => picker.Items.Contains(item)
-                                    && string.Equals(SelectionKey(item), value, StringComparison.Ordinal));
+                                .FirstOrDefault(item => item == container);
                             if (selected is null) await Task.Delay(20);
                         }
                         if (selected is null)
                             throw new InvalidOperationException($"Popup item {value} did not open for {target}");
-                        var selectedIndex = picker.Items.IndexOf(selected);
                         var popupPeers = peer.GetChildren();
                         var itemPeer = popupPeers is not null && selectedIndex >= 0 && selectedIndex < popupPeers.Count
                             ? popupPeers[selectedIndex]
@@ -1370,7 +1874,7 @@ public static class StartupHook
                             throw new InvalidOperationException($"Popup for {target} remained open after selection");
                         reply.SetResult(new {
                             popupOpened = true,
-                            selected = SelectionKey(selected),
+                            selected = picker.SelectedItem is { } actual ? SelectionKey(actual) : null,
                             route = "uia-popup-selection-item",
                             closedBySelection,
                             forcedTestCollapse = !closedBySelection
@@ -1423,9 +1927,16 @@ public static class StartupHook
                         var control = visible.OfType<Control>().Single(c => Id(c) == target);
                         if (!string.IsNullOrEmpty(value) && !VisualStateManager.GoToState(control, value, true))
                             throw new InvalidOperationException($"No {value} on {target}");
-                        var parts = EnumerateAll(control).Where(e => e.Name is "InteractionTint" or "Grip" or "ContentPresenter")
+                        var parts = EnumerateAll(control).Where(e => e.Name is "InteractionTint" or "Grip" or "ContentPresenter"
+                                or "Face" or "Sheen" or "Wash" or "Inset")
                             .GroupBy(e => e.Name).ToDictionary(g => g.Key, g => Math.Round(g.First().Opacity, 3));
-                        reply.SetResult(new { parts, focus = control.FocusState.ToString(), systemFocus = control.UseSystemFocusVisuals });
+                        static string? Rgb(Brush? brush) => brush is SolidColorBrush b
+                            ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null;
+                        var face = EnumerateAll(control).FirstOrDefault(e => e.Name == "Face");
+                        var presenter = EnumerateAll(control).OfType<ContentPresenter>().FirstOrDefault(e => e.Name == "ContentPresenter");
+                        var painted = face is null ? presenter?.Background : EnumerateAll(face).OfType<Border>().FirstOrDefault()?.Background;
+                        reply.SetResult(new { parts, fill = Rgb(painted), ink = Rgb(presenter?.Foreground ?? control.Foreground), enabled = control.IsEnabled,
+                            focus = control.FocusState.ToString(), systemFocus = control.UseSystemFocusVisuals });
                     }
                     else if (action == "visual-peers") {
                         // Discover members from the live tree, including dynamically added or unnamed rows.
@@ -1512,7 +2023,11 @@ public static class StartupHook
                                 };
                             }).ToArray();
                         reply.SetResult(new {
-                            modes = new[] { Mode("ChatModeItem"), Mode("VideoModeItem"), Mode("HanhuaModeItem") },
+                            modes = visible.OfType<Microsoft.UI.Xaml.Controls.ListView>()
+                                .First(element => Id(element) == "ModeSelector")
+                                .Items.OfType<Microsoft.UI.Xaml.Controls.ListViewItem>()
+                                .Where(element => element.Visibility == Visibility.Visible)
+                                .Select(element => Mode(Id(element))).ToArray(),
                             history
                         });
                     }
@@ -1551,12 +2066,12 @@ public static class StartupHook
                     else if (action == "selected") {
                         // The welcome page has no persistent session bar. Observe its
                         // real selection without treating that hidden control as clickable.
-                        var candidates = target is "SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker" or "HanhuaKind" or "HanhuaEngine" ? EnumerateAll(root) : InteractiveElements(visible, root);
+                        var candidates = target is "SessionPicker" or "ImageHistory" or "VideoSessionPicker" or "HanhuaSessionPicker" or "HanhuaKind" or "HanhuaEngine" ? EnumerateAll(root) : InteractiveElements(visible, root);
                         var item = candidates.OfType<Microsoft.UI.Xaml.Controls.Primitives.Selector>()
                             .FirstOrDefault(e => Id(e) == target);
                         // The initially collapsed welcome toolbar may have no visual
                         // children until the first conversation has been opened.
-                        if (item is null && target is ("SessionPicker" or "VideoSessionPicker" or "HanhuaSessionPicker"))
+                        if (item is null && target is ("SessionPicker" or "ImageHistory" or "VideoSessionPicker" or "HanhuaSessionPicker"))
                             item = EnumerateAll(root).First(e => e.GetType().Name == "MainPage")
                                 .FindName(target) as Microsoft.UI.Xaml.Controls.Primitives.Selector;
                         if (item is null) throw new InvalidOperationException($"Selection unavailable for {target}");
@@ -1678,7 +2193,7 @@ public static class StartupHook
                 catch (Exception e)
                 {
                     reply.SetResult(new {
-                        error = e.ToString(), target,
+                        error = e.ToString(), target, historyFailure,
                         observed = visible.Select(element => new { id = Id(element), type = element.GetType().Name })
                             .Where(item => item.id.Length > 0).Take(120).ToArray(),
                         initializationExceptions = StartupDiagnostics.ReadTail()
@@ -1689,6 +2204,37 @@ public static class StartupHook
             File.WriteAllText(Path.Combine(dir,"reply.tmp"),JsonSerializer.Serialize(result));
             File.Move(Path.Combine(dir,"reply.tmp"),Path.Combine(dir,"reply.json"),true);
         }
+    }
+
+    // Select the first occurrence in a known rendered paragraph, even across a style
+    // boundary. A single-Run search could silently pick a later plain-text duplicate.
+    private static object SelectRichContext(IEnumerable<RichTextBlock> blocks, string paragraph, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Expected a nonblank excerpt");
+        var match = blocks.Where(b => b.IsTextSelectionEnabled && b.ActualHeight > 0 && b.ActualWidth > 0)
+            .SelectMany(b => b.Blocks.OfType<Paragraph>()
+                .Where(p => p.Inlines.All(i => i is Run))
+                .Select(p => (Block: b, Runs: p.Inlines.Cast<Run>().ToArray())))
+            .Single(row => string.Concat(row.Runs.Select(r => r.Text)) == paragraph);
+        var at = paragraph.IndexOf(text, StringComparison.Ordinal);
+        if (at < 0) throw new ArgumentException("Excerpt missing from rendered paragraph");
+        TextPointer Boundary(int offset, bool end)
+        {
+            foreach (var run in match.Runs)
+            {
+                if (offset < run.Text.Length || end && offset == run.Text.Length)
+                    return run.ContentStart.GetPositionAtOffset(offset,
+                        end ? LogicalDirection.Backward : LogicalDirection.Forward);
+                offset -= run.Text.Length;
+            }
+            throw new ArgumentOutOfRangeException(nameof(offset));
+        }
+        var start = Boundary(at, false);
+        var finish = Boundary(at + text.Length, true);
+        match.Block.Select(start, finish);
+        return new { selected = match.Block.SelectedText, prefix = paragraph[..at],
+            requestedStart = start.Offset, actualStart = match.Block.SelectionStart.Offset,
+            requestedEnd = finish.Offset, actualEnd = match.Block.SelectionEnd.Offset };
     }
 
     private static IReadOnlyList<(string Id, Window Window)> OpenReviewWindows()
@@ -2109,20 +2655,41 @@ public static class StartupHook
     {
         var child = popup.Child!;
         var tooltip = child as ToolTip ?? EnumerateAll(child).OfType<ToolTip>().FirstOrDefault();
-        var text = EnumerateAll(child).OfType<TextBlock>()
+        var text = PopupText(popup);
+        var result = new Dictionary<string, object?>
+        {
+            ["isOpen"] = popup.IsOpen,
+            ["childType"] = child.GetType().Name,
+            ["tooltipIsOpen"] = tooltip?.IsOpen,
+            ["tooltipContent"] = tooltip?.Content as string,
+            ["text"] = text
+        };
+        if (child is MenuFlyoutPresenter presenter)
+        {
+            // Unlike geometry and tooltip text, preserve every row, including
+            // repeated IDs, separators and items without automation IDs.
+            result["menuItemIds"] = presenter.Items.Cast<object>().Select(item => item is DependencyObject element
+                ? AutomationProperties.GetAutomationId(element) ?? string.Empty : string.Empty).ToArray();
+        }
+        return result;
+    }
+
+    private static string? TooltipText(object? attached) => attached switch
+    {
+        null => null,
+        string text => text,
+        ToolTip { Content: string text } => text,
+        ToolTip { Content: { } content } => content.ToString(),
+        _ => attached.ToString()
+    };
+
+    private static string[] PopupText(Popup popup)
+        => popup.Child is null ? Array.Empty<string>() : EnumerateAll(popup.Child).OfType<TextBlock>()
             .Where(block => block.ActualWidth > 0 && block.ActualHeight > 0)
             .Select(block => block.Text)
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Distinct()
             .ToArray();
-        return new {
-            isOpen = popup.IsOpen,
-            childType = child.GetType().Name,
-            tooltipIsOpen = tooltip?.IsOpen,
-            tooltipContent = tooltip?.Content as string,
-            text
-        };
-    }
 
     private static FrameworkElement? FindNamed(DependencyObject root, string name)
         => EnumerateAll(root).FirstOrDefault(element => string.Equals(Id(element), name, StringComparison.Ordinal));
@@ -2167,6 +2734,32 @@ public static class StartupHook
         => visible.Concat(VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
             .Where(popup => popup.Child is not null)
             .SelectMany(popup => Enumerate(popup.Child!)));
+
+    private static object HistoryFailure(FrameworkElement item, FrameworkElement root)
+    {
+        // The out-of-process screenshot is later and can miss a transient flyout or a recycled anchor.
+        // Keep each observation independent. A detached element must not hide the original exception.
+        var evidence = new Dictionary<string, object?>();
+        void Read(string name, Func<object?> get)
+        {
+            try { evidence[name] = get(); }
+            catch (Exception ex) { evidence[name + "HResult"] = ex.HResult; }
+        }
+        Read("loaded", () => item.IsLoaded);
+        Read("sameRoot", () => root.XamlRoot is not null && root.XamlRoot == item.XamlRoot);
+        Read("visible", () => item.Visibility == Visibility.Visible && item.ActualWidth > 0 && item.ActualHeight > 0);
+        Read("enabled", () => item is Control control && control.IsEnabled);
+        Read("focused", () => ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), item));
+        Read("open", () => VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+            .Where(p => p.IsOpen).Select(p => p.Child?.GetType().Name).ToArray());
+        Read("hit", () =>
+        {
+            var center = item.TransformToVisual(root).TransformPoint(new Point(item.ActualWidth / 2, item.ActualHeight / 2));
+            var first = VisualTreeHelper.FindElementsInHostCoordinates(center, root).FirstOrDefault();
+            return first is null ? null : (object)(first == item || IsDescendantOf(first, item));
+        });
+        return evidence;
+    }
 
     private static FrameworkElement FindInteractive(
         IReadOnlyList<FrameworkElement> visible, FrameworkElement root, string target)
@@ -2237,7 +2830,7 @@ internal static class StartupDiagnostics
         var compact = JsonSerializer.Serialize(new {
             type = error.GetType().FullName,
             message = error.Message,
-            stack = error.StackTrace
+            stack = error is InvalidCastException ? Environment.StackTrace : error.StackTrace
         });
         lock (Gate)
         {

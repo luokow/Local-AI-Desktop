@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Media.Animation;
 using QwenLocalChat.Core;
 using Windows.UI;
@@ -23,8 +24,13 @@ public sealed partial class AppearanceSettingsView : UserControl
     private string? _draftPaletteId;
     private string? _pendingFeedback;
     private string? _editingStyleId;
+    private bool _showingStyleDraftPreview;
     private readonly Dictionary<string, WorkspaceArtworkDraft> _workspaceArtworkDrafts = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, WorkspacePageText> _pageTextDrafts = new(StringComparer.Ordinal);
+    // A home editor can save newer values while the settings page is closed.
+    // Null tracks an untouched field, while an explicit empty string hides text.
+    private sealed record PageDraft(string? Section = null, string? Heading = null, string? Description = null,
+        string? Idle = null, string? Action = null, string? Entry = null);
+    private readonly Dictionary<string, PageDraft> _pageTextDrafts = new(StringComparer.Ordinal);
     private string _workspaceArtworkWorkspace = "chat";
     private string _pageTextWorkspace = "chat";
     // A ComboBox or RadioButtons selection is still being dispatched when its
@@ -54,10 +60,17 @@ public sealed partial class AppearanceSettingsView : UserControl
         });
         WorkspaceArtworkBackgroundExpander.Expanding += (_, _) => PreviewWorkspace(_workspaceArtworkWorkspace);
         HomePageTextExpander.Expanding += (_, _) => PreviewWorkspace(_pageTextWorkspace);
-        AppearanceHero.SizeChanged += (_, _) => PositionPreview();
-        AppearanceFeedbackHost.SizeChanged += (_, _) => PositionPreview();
+        AppearanceHero.SizeChanged += (_, _) => UpdateFixedPreviewMode();
+        AppearanceFeedbackHost.SizeChanged += (_, _) => UpdateFixedPreviewMode();
         foreach (var field in new[] { StyleNameBox, StyleRailColorBox, StyleCanvasColorBox, StyleAccentColorBox })
-            field.TextChanged += (_, _) => StyleEditorHint.Text = string.Empty;
+            field.TextChanged += (_, _) =>
+            {
+                StyleEditorHint.Text = string.Empty;
+                UpdateStyleDraftPreview();
+            };
+        StyleArtworkPicker.SelectionChanged += (_, _) => UpdateStyleDraftPreview();
+        StyleIconPicker.SelectionChanged += (_, _) => UpdateStyleDraftPreview();
+        StylePlacementBox.SelectionChanged += (_, _) => UpdateStyleDraftPreview();
         StyleEditorHint.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             StyleEditorHint.Visibility = string.IsNullOrEmpty(StyleEditorHint.Text) ? Visibility.Collapsed : Visibility.Visible);
         ConnectStyleColor(StyleRailSwatch, StyleRailColorBox);
@@ -83,6 +96,7 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     private void AppearanceSettingsView_Unloaded(object sender, RoutedEventArgs e)
     {
+        ClearStyleDraftPreview();
         AppearanceController.Changed -= Controller_Changed;
         AppearanceController.ImageReadFailed -= ShowImageWarning;
     }
@@ -193,6 +207,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             SelectPlacement(preferences.Placement);
             PopulateImportedArtwork(preferences);
             PopulateImportedIcons(preferences);
+            if (_showingStyleDraftPreview) UpdateStyleDraftPreview();
         }
         catch (Exception error)
         {
@@ -380,10 +395,11 @@ public sealed partial class AppearanceSettingsView : UserControl
     }
 
     private double _previewViewportHeight;
-    private double _scrollOffset;
     private bool _splitPreview;
     private bool _expandedPreview;
     private string _previewWorkspace = "chat";
+    private Panel? _fixedPreviewHost;
+    private bool _presentationActive;
 
     private void ShowActivePreset()
     {
@@ -400,17 +416,65 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     public void SetScrollOffset(double offset)
     {
-        _scrollOffset = offset;
-        PositionPreview();
+        // Retained for older hosts.  A fixed wide preview is now physically
+        // outside the scrolling content, so no scroll-offset compensation is
+        // needed and no intermediate frame can expose a delayed translation.
+        PreviewScrollOffset.Y = 0;
     }
 
-    private void PositionPreview()
+    public void SetFixedPreviewHost(Panel host)
     {
-        // One scroll owner keeps keyboard navigation and the scrollbar coherent.
-        // A tall preview must scroll normally so that its bottom stays reachable.
-        var notice = AppearanceFeedbackHost.Visibility == Visibility.Visible ? AppearanceFeedbackHost.ActualHeight + AppearanceRoot.Spacing : 0;
-        var fits = _splitPreview && AppearanceHero.ActualHeight + notice + 24 <= _previewViewportHeight;
-        PreviewScrollOffset.Y = fits ? Math.Max(0, _scrollOffset - notice) : 0;
+        if (ReferenceEquals(_fixedPreviewHost, host)) return;
+        RestoreInlinePreview();
+        _fixedPreviewHost = host;
+        UpdateFixedPreviewMode();
+    }
+
+    public void SetPresentationActive(bool active)
+    {
+        _presentationActive = active;
+        UpdateFixedPreviewMode();
+    }
+
+    private void UpdateFixedPreviewMode()
+    {
+        var notice = AppearanceFeedbackHost.Visibility == Visibility.Visible
+            ? AppearanceFeedbackHost.ActualHeight + 8 : 0;
+        var canFix = _presentationActive && _fixedPreviewHost is not null && _splitPreview
+            && AppearanceHero.ActualHeight > 0 && _previewViewportHeight > 0
+            && AppearanceHero.ActualHeight + notice + 24 <= _previewViewportHeight;
+        if (canFix) MovePreviewToFixedHost(notice);
+        else RestoreInlinePreview();
+    }
+
+    private void MovePreviewToFixedHost(double notice)
+    {
+        if (_fixedPreviewHost is null) return;
+        if (!_fixedPreviewHost.Children.Contains(AppearanceHero))
+        {
+            if (!AppearanceWorkspace.Children.Remove(AppearanceHero)) return;
+            Grid.SetColumn(AppearanceHero, 0);
+            Grid.SetRow(AppearanceHero, 0);
+            _fixedPreviewHost.Children.Add(AppearanceHero);
+        }
+        _fixedPreviewHost.Width = AppearancePreviewColumn.Width.Value;
+        _fixedPreviewHost.Margin = new Thickness(20, 12 + notice, 0, 0);
+        _fixedPreviewHost.Visibility = Visibility.Visible;
+        PreviewScrollOffset.Y = 0;
+    }
+
+    private void RestoreInlinePreview()
+    {
+        // Parent can be null before the template enters the visual tree, even
+        // though XAML already placed the preview in AppearanceWorkspace.
+        if (_fixedPreviewHost is not null && _fixedPreviewHost.Children.Remove(AppearanceHero))
+        {
+            Grid.SetColumn(AppearanceHero, 0);
+            Grid.SetRow(AppearanceHero, 0);
+            AppearanceWorkspace.Children.Add(AppearanceHero);
+        }
+        if (_fixedPreviewHost is not null) _fixedPreviewHost.Visibility = Visibility.Collapsed;
+        PreviewScrollOffset.Y = 0;
     }
 
     private void TogglePreview_Click(object sender, RoutedEventArgs e)
@@ -519,7 +583,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             spacious ? 88 : 16);
         AppearancePreviewReply.Spacing = compact ? 4 : 8;
         ThemePickerHint.Visibility = Visibility.Collapsed;
-        PositionPreview();
+        UpdateFixedPreviewMode();
     }
 
     private static void ArrangeAssetRow(FrameworkElement label, FrameworkElement fields, bool inline, double width)
@@ -638,6 +702,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         PopulateStyleEditorChoices(current, draft.ArtworkId, draft.Placement, draft.IconId);
         StyleEditorHint.Text = string.Empty;
         ShowStyleEditor();
+        UpdateStyleDraftPreview();
     }
 
     private void ManagedStyleEdit_Click(object sender, RoutedEventArgs e)
@@ -654,6 +719,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         PopulateStyleEditorChoices(AppearanceController.Current, style.ArtworkId, style.Placement, style.IconId);
         StyleEditorHint.Text = string.Empty;
         ShowStyleEditor();
+        UpdateStyleDraftPreview();
     }
 
     private async void ManagedStyleRemoveOrRestore_Click(object sender, RoutedEventArgs e)
@@ -711,6 +777,7 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     private void CancelStyleEditorButton_Click(object sender, RoutedEventArgs e)
     {
+        ClearStyleDraftPreview();
         _editingStyleId = null;
         StyleEditor.Visibility = Visibility.Collapsed;
         StyleEditorHint.Text = string.Empty;
@@ -736,6 +803,7 @@ public sealed partial class AppearanceSettingsView : UserControl
             var colors = new AppearanceColors(StyleRailColorBox.Text ?? string.Empty, StyleCanvasColorBox.Text ?? string.Empty, StyleAccentColorBox.Text ?? string.Empty).Normalize();
             var id = _editingStyleId;
             AppearanceController.UpsertCombination(id, name, colors, artworkId, placement, iconId);
+            ClearStyleDraftPreview();
             Refresh(id is null
                 ? UiLanguage.Pick($"已新建并应用「{name}」。", $"Created and applied “{name}”.")
                 : UiLanguage.Pick($"已保存并应用「{name}」。", $"Saved and applied “{name}”."));
@@ -765,6 +833,78 @@ public sealed partial class AppearanceSettingsView : UserControl
             StyleIconPicker.Items.Add(new ComboBoxItem { Content = UiLanguage.Pick($"本地 · {icon.Name}", $"Local · {icon.Name}"), Tag = icon.Id });
         StyleIconPicker.SelectedItem = StyleIconPicker.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, iconId));
         StylePlacementBox.SelectedItem = StylePlacementBox.Items.OfType<RadioButton>().FirstOrDefault(item => Equals(item.Tag, placement));
+    }
+
+    private bool TryGetStyleEditorDraft(out AppearanceColors colors, out string artworkId, out string placement, out string iconId)
+    {
+        colors = new AppearanceColors(StyleRailColorBox.Text?.Trim() ?? "", StyleCanvasColorBox.Text?.Trim() ?? "",
+            StyleAccentColorBox.Text?.Trim() ?? "");
+        artworkId = placement = iconId = "";
+        if (StyleEditor.Visibility != Visibility.Visible
+            || !colors.IsValid
+            || StyleArtworkPicker.SelectedItem is not ComboBoxItem { Tag: string selectedArtwork }
+            || StyleIconPicker.SelectedItem is not ComboBoxItem { Tag: string selectedIcon }
+            || StylePlacementBox.SelectedItem is not RadioButton { Tag: string selectedPlacement }) return false;
+        colors = colors.Normalize();
+        artworkId = selectedArtwork;
+        placement = selectedPlacement;
+        iconId = selectedIcon;
+        return true;
+    }
+
+    private void SetPreviewBrushes(AppearanceColors? draft)
+    {
+        var colors = draft is null ? null : AppearanceTheme.Preview(draft);
+        SolidColorBrush Resolve(string key) => colors is null
+            ? (SolidColorBrush)Application.Current.Resources[key] : new SolidColorBrush(colors[key]);
+        AppearanceHero.Background = Resolve("WorkspacePanelBrush");
+        AppearanceHero.BorderBrush = Resolve("WorkspaceRuleBrush");
+        AppearanceHeroPreview.Background = Resolve("WindowBackgroundBrush");
+        AppearancePreviewComposer.Background = Resolve("ComposerSurfaceBrush");
+        AppearancePreviewComposer.BorderBrush = Resolve("ComposerEdgeBrush");
+        AppearancePreviewSend.Background = Resolve("PrimaryActionFillBrush");
+        PreviewSendText.Foreground = Resolve("PrimaryActionTextBrush");
+        PreviewHeading.Foreground = Resolve("ChapterInkBrush");
+        PreviewQuestion.Background = Resolve("UserMessageBrush");
+        PreviewCaption.Foreground = PreviewQuestionText.Foreground = PreviewReplyText.Foreground = Resolve("TextPrimaryBrush");
+        CurrentAppearanceText.Foreground = PreviewInputText.Foreground = PreviewAuthor.Foreground =
+            PreviewChat.Foreground = PreviewAttach.Foreground = Resolve("TextSecondaryBrush");
+        CurrentStyleDescription.Foreground = Resolve("TextMutedBrush");
+        PreviewSwatches.BorderBrush = Resolve("ReadingEdgeBrush");
+        CurrentRailSwatch.BorderBrush = CurrentCanvasSwatch.BorderBrush = CurrentAccentSwatch.BorderBrush = Resolve("BorderBrush");
+    }
+
+    private void UpdateStyleDraftPreview()
+    {
+        if (!TryGetStyleEditorDraft(out var colors, out var artworkId, out var placement, out var iconId)) return;
+        _showingStyleDraftPreview = true;
+        SetPreviewBrushes(colors);
+        CurrentRailSwatch.Background = Brush(colors.Rail);
+        CurrentCanvasSwatch.Background = Brush(colors.Canvas);
+        CurrentAccentSwatch.Background = Brush(colors.Accent);
+        CurrentAppearanceText.Text = UiLanguage.Pick("预览中，尚未保存", "Previewing, not saved");
+        CurrentStyleDescription.Text = StyleNameBox.Text.Trim();
+        var prefs = AppearanceController.Current with { ArtworkId = artworkId, Placement = placement };
+        ShowPreviewArtwork(prefs);
+        if (iconId == "auto") iconId = AppearanceCatalog.DefaultIcon(_editingStyleId, colors);
+        PreviewAssistantIcon.Source = AppearanceController.IconBitmap(iconId, 128);
+    }
+
+    private void ClearStyleDraftPreview()
+    {
+        if (!_showingStyleDraftPreview) return;
+        _showingStyleDraftPreview = false;
+        SetPreviewBrushes(null);
+        var prefs = AppearanceController.Current;
+        CurrentAppearanceText.Text = UiStyleNames.Palette(prefs);
+        CurrentStyleDescription.Text = prefs.ManageableAppearances.FirstOrDefault(
+            option => option.Id == prefs.PaletteId) is { } chosen ? UiStyleNames.Description(chosen) : "";
+        CurrentRailSwatch.Background = Brush(prefs.Colors.Rail);
+        CurrentCanvasSwatch.Background = Brush(prefs.Colors.Canvas);
+        CurrentAccentSwatch.Background = Brush(prefs.Colors.Accent);
+        UpdatePreviewCopy(prefs);
+        UpdateArtworkPresentation(prefs);
+        UpdateIconPresentation(prefs);
     }
 
     private void SetStyleEditorColors(AppearanceColors colors)
@@ -887,6 +1027,7 @@ public sealed partial class AppearanceSettingsView : UserControl
     {
         "video" => UiLanguage.Pick("视频", "Video"),
         "hanhua" => UiLanguage.Pick("汉化", "Translation"),
+        "image" => UiLanguage.Pick("生图", "Image"),
         _ => UiLanguage.Pick("对话", "Chat")
     };
 
@@ -899,7 +1040,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         WorkspaceArtworkBackgroundSummary.Text = $"{WorkspaceName(_workspaceArtworkWorkspace)} · {source}";
         var state = _pageTextDrafts.ContainsKey(_pageTextWorkspace)
             ? UiLanguage.Pick("待保存", "Draft")
-            : preferences.PageTextOverrides.ContainsKey(_pageTextWorkspace)
+            : preferences.PageTextOverrides.ContainsKey(_pageTextWorkspace) || preferences.ButtonTextOverrides.ContainsKey(_pageTextWorkspace)
                 ? UiLanguage.Pick("已自定义", "Custom") : UiLanguage.Pick("默认文字", "Default");
         HomePageTextSummary.Text = $"{WorkspaceName(_pageTextWorkspace)} · {state}";
         if (_workspaceArtworkDrafts.ContainsKey(_workspaceArtworkWorkspace))
@@ -907,24 +1048,19 @@ public sealed partial class AppearanceSettingsView : UserControl
         else
             WorkspaceArtworkStatusText.Text = preferences.WorkspaceArtworkOverrides.ContainsKey(_workspaceArtworkWorkspace)
                 ? UiLanguage.Pick("已单独设置。", "Using an override.") : UiLanguage.Pick("此工作区跟随全局设置。", "Following the global selection.");
-        var draft = _pageTextDrafts.GetValueOrDefault(_previewWorkspace);
-        var text = draft ?? UiWorkspaceText.For(preferences, _previewWorkspace);
+        var (text, buttons) = ResolvePageText(preferences, _previewWorkspace);
         var title = _previewWorkspace switch
         {
             "video" => UiLanguage.Pick("视频预览", "Video preview"),
             "hanhua" => UiLanguage.Pick("汉化预览", "Translation preview"),
+            "image" => UiLanguage.Pick("生图预览", "Image preview"),
             _ => UiLanguage.Pick("对话预览", "Chat preview")
         };
-        PreviewCaption.Text = draft is not null || _workspaceArtworkDrafts.ContainsKey(_previewWorkspace)
+        PreviewCaption.Text = _pageTextDrafts.ContainsKey(_previewWorkspace) || _workspaceArtworkDrafts.ContainsKey(_previewWorkspace)
             ? title + UiLanguage.Pick(" · 草稿", " · Draft") : title;
         PreviewHeading.Text = text.Heading;
         PreviewInputText.Text = _previewWorkspace == "chat" ? UiLanguage.Pick("写下你的问题…", "Ask a question…") : text.Description;
-        PreviewSendText.Text = _previewWorkspace switch
-        {
-            "video" => UiLanguage.Pick("生成", "Create"),
-            "hanhua" => UiLanguage.Pick("选择目录", "Choose folder"),
-            _ => UiLanguage.Pick("发送  ↑", "Send  ↑")
-        };
+        PreviewSendText.Text = UiWorkspaceText.HomeLabel(_previewWorkspace, buttons) + (_previewWorkspace == "chat" ? "  ↑" : "");
     }
 
     private void PreviewWorkspace(string workspace, bool artworkChanged = false)
@@ -934,10 +1070,11 @@ public sealed partial class AppearanceSettingsView : UserControl
         _previewWorkspace = workspace;
         var preferences = AppearanceController.Current;
         UpdatePreviewCopy(preferences);
-        if (changed || artworkChanged) UpdateArtworkPresentation(preferences);
+        if (_showingStyleDraftPreview) UpdateStyleDraftPreview();
+        else if (changed || artworkChanged) UpdateArtworkPresentation(preferences);
     }
 
-    private void UpdateArtworkPresentation(AppearancePreferences preferences)
+    private (WorkspaceArtwork Art, BitmapImage? Bitmap) ShowPreviewArtwork(AppearancePreferences preferences)
     {
         var art = preferences.ArtworkFor(_previewWorkspace);
         if (preferences.ShowArtwork && _workspaceArtworkDrafts.TryGetValue(_previewWorkspace, out var draft))
@@ -948,6 +1085,12 @@ public sealed partial class AppearanceSettingsView : UserControl
         HeroArtwork.Visibility = HeroArtwork.Background is null ? Visibility.Collapsed : Visibility.Visible;
         PreviewBackdrop.Background = art.Placement == "background" ? image : null;
         PreviewBackdrop.Opacity = art.Opacity;
+        return (art, bitmap);
+    }
+
+    private void UpdateArtworkPresentation(AppearancePreferences preferences)
+    {
+        var (art, bitmap) = ShowPreviewArtwork(preferences);
         var global = preferences.ArtworkId;
         var currentImage = global == "none" || (global == art.ArtworkId && art.Placement == "header" && bitmap is not null)
             ? null : AppearanceController.ArtworkBitmap(global, 480);
@@ -1063,17 +1206,40 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     private string PageTextWorkspaceId => (PageTextWorkspace.SelectedItem as ComboBoxItem)?.Tag as string ?? "chat";
 
+    private (WorkspacePageText Text, WorkspaceButtonText Buttons) ResolvePageText(
+        AppearancePreferences preferences, string workspace)
+    {
+        var draft = _pageTextDrafts.GetValueOrDefault(workspace);
+        var text = UiWorkspaceText.For(preferences, workspace);
+        var buttons = preferences.ButtonTextFor(workspace);
+        return (new WorkspacePageText(draft?.Section ?? text.Section, draft?.Heading ?? text.Heading,
+                    draft?.Description ?? text.Description, draft?.Idle ?? text.Idle),
+                new WorkspaceButtonText(draft?.Action ?? buttons.Action, draft?.Entry ?? buttons.Entry));
+    }
+
     private void PopulatePageText(AppearancePreferences preferences)
     {
         _pageTextWorkspace = PageTextWorkspaceId;
-        var text = CurrentPageTextDraft() ?? UiWorkspaceText.For(preferences, PageTextWorkspaceId);
+        var (text, buttons) = ResolvePageText(preferences, _pageTextWorkspace);
+        PageTextEntry.Visibility = _pageTextWorkspace is "video" or "hanhua" ? Visibility.Visible : Visibility.Collapsed;
+        PageTextEntry.Header = UiLanguage.Pick("首页按钮文字", "Home button label");
+        PageTextEntry.PlaceholderText = UiWorkspaceText.DefaultEntry(_pageTextWorkspace);
+        PageTextEntry.Text = buttons.Entry;
+        PageTextAction.Header = _pageTextWorkspace switch
+        {
+            "chat" => UiLanguage.Pick("发送按钮文字", "Send button label"),
+            "hanhua" => UiLanguage.Pick("汉化按钮文字", "Translate button label"),
+            _ => UiLanguage.Pick("生成按钮文字", "Generate button label")
+        };
+        PageTextAction.PlaceholderText = UiWorkspaceText.DefaultAction(_pageTextWorkspace);
+        PageTextAction.Text = buttons.Action;
         PageTextSection.Text = text.Section;
         PageTextHeading.Text = text.Heading;
         PageTextDescription.Text = text.Description;
         PageTextIdle.Text = text.Idle;
     }
 
-    private WorkspacePageText? CurrentPageTextDraft()
+    private PageDraft? CurrentPageTextDraft()
     {
         var workspace = PageTextWorkspaceId;
         return _pageTextDrafts.TryGetValue(workspace, out var text)
@@ -1085,8 +1251,14 @@ public sealed partial class AppearanceSettingsView : UserControl
         if (_refreshing) return;
         // Keep exactly what the person typed while they move between workspaces.
         // Normalization belongs to the explicit save path, not a draft restore.
-        var draft = new WorkspacePageText(PageTextSection.Text, PageTextHeading.Text, PageTextDescription.Text, PageTextIdle.Text);
-        if (draft == UiWorkspaceText.For(AppearanceController.Current, _pageTextWorkspace))
+        static string? Edited(string value, string saved) => value == saved ? null : value;
+        var preferences = AppearanceController.Current;
+        var text = UiWorkspaceText.For(preferences, _pageTextWorkspace);
+        var buttons = preferences.ButtonTextFor(_pageTextWorkspace);
+        var draft = new PageDraft(Edited(PageTextSection.Text, text.Section), Edited(PageTextHeading.Text, text.Heading),
+            Edited(PageTextDescription.Text, text.Description), Edited(PageTextIdle.Text, text.Idle),
+            Edited(PageTextAction.Text, buttons.Action), Edited(PageTextEntry.Text, buttons.Entry));
+        if (draft == new PageDraft())
         {
             _pageTextDrafts.Remove(_pageTextWorkspace);
             return;
@@ -1131,7 +1303,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         var current = AppearanceController.Current;
         WorkspacePageText? value = !current.PageTextOverrides.ContainsKey(workspace)
             && text.Normalize() == UiWorkspaceText.For(current, workspace).Normalize() ? null : text;
-        if (!TryApply(() => AppearanceController.SetPageText(workspace, value),
+        if (!TryApply(() => AppearanceController.SetPageText(workspace, value, new(PageTextAction.Text, PageTextEntry.Text)),
             UiLanguage.Pick("首页文字已保存。", "Home-page text saved."))
             && draft is not null)
             _pageTextDrafts[workspace] = draft;
@@ -1142,7 +1314,7 @@ public sealed partial class AppearanceSettingsView : UserControl
         var workspace = PageTextWorkspaceId;
         var draft = CurrentPageTextDraft();
         _pageTextDrafts.Remove(workspace);
-        if (!TryApply(() => AppearanceController.SetPageText(workspace, null),
+        if (!TryApply(() => AppearanceController.SetPageText(workspace, null, new()),
                 UiLanguage.Pick("此工作区已恢复默认文字。", "Default text restored for this workspace."))
             && draft is not null)
             _pageTextDrafts[workspace] = draft;
@@ -1447,9 +1619,6 @@ public sealed partial class AppearanceSettingsView : UserControl
 
     private AppearanceColors DraftColors()
         => new(Hex(RailColorPicker.Color), Hex(CanvasColorPicker.Color), Hex(AccentColorPicker.Color));
-
-    private bool HasUnappliedColorEdits()
-        => !Equals((_draftColors ?? DraftColors()).Normalize(), AppearanceController.Current.Colors.Normalize());
 
     private void UpdateDraftColorPresentation()
     {

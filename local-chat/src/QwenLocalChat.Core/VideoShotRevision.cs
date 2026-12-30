@@ -13,11 +13,11 @@ public static class VideoShotRevision
     {
         var instruction = request.Trim();
         if (instruction.Length == 0) return prompt;
-        var shot = VideoPromptComposer.Inspect(prompt);
-        var picture = shot.Picture;
+        var range = VideoPromptComposer.PictureRange(prompt);
+        var block = prompt[range];
+        var picture = block.Trim();
         if (picture.Length == 0) return prompt;
-        var offset = prompt.IndexOf(picture, StringComparison.Ordinal);
-        if (offset < 0) return prompt;
+        var offset = range.Start.Value + block.Length - block.TrimStart().Length;
         var replacement = Substitution.Match(instruction);
         var oldValue = replacement.Groups["before"].Value.Trim();
         var newValue = replacement.Groups["after"].Value.Trim();

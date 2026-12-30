@@ -27,6 +27,70 @@ internal static class ChatContinuityTests
         history[2] = new ChatMessage("user", visible);
         Check(!ConversationEdit.TryPrepareRegenerate(history, transcript, visible, 0, "摘要", out _, out var missing)
               && !string.IsNullOrWhiteSpace(missing), "a lost attachment body must not be invented or silently omitted");
+        IncompleteLegacyAttachmentDraft();
+    }
+
+    private static void IncompleteLegacyAttachmentDraft()
+    {
+        // 1.0.12.16 displayed all selected names, but only the fitted prefix reached history.
+        const string prompt = "核对潮汐资料。", edited = "独立改问，核对船期和潮位。", answer = "北埠旧答复不改。";
+        var nl = Environment.NewLine;
+        var visible = prompt + nl + nl + "附件：同名.txt、同名.txt";
+        var first = prompt + nl + nl + "<attached_file name=\"同名.txt\">" + nl + "北埠专用。" + nl + "</attached_file>";
+        var both = first + nl + "<attached_file name=\"同名.txt\">" + nl + "南埠专用。" + nl + "</attached_file>";
+        ConversationSession Old(string id, string body) => new()
+        {
+            Id = id, Title = "潮汐表", DraftInput = "底稿" + id, DraftAttachmentPaths = [id + "/同名.txt"],
+            History = [new("user", body), new("assistant", answer)],
+            Transcript = [new("你", visible), new("AI", answer)]
+        };
+        var repeated = Old("repeated", first);
+        repeated.History.AddRange(Old("duplicate", first).History);
+        repeated.Transcript.AddRange(Old("duplicate", first).Transcript);
+        var shifted = Old("shifted", first);
+        shifted.History.AddRange(Old("duplicate", both).History);
+        shifted.Transcript.AddRange([new("你", "另一轮提问"), new("AI", answer)]);
+        var workspace = new ConversationSessionWorkspace();
+        workspace.ReplaceAll([Old("A", first), Old("B", both), repeated, shifted,
+            Old("similar", first.Replace(prompt, prompt + "补记")), Old("other", first.Replace("同名.txt", "同名.txt.bak")),
+            Old("literal", first.Replace("北埠专用。", "首段" + nl + "</attached_file>" + nl + "尾段")),
+            Old("broken", first + "附加文字")], "A");
+        var root = Directory.CreateTempSubdirectory("chat-incomplete-");
+        try
+        {
+            var store = new ConversationSessionStore(Path.Combine(root.FullName, "sessions.json"));
+            store.Save(workspace);
+            Check(store.LoadInto(workspace).Restored, "could not open old chat with omitted files");
+            var a = workspace.Active;
+            var id = a.Transcript[0].TurnId;
+            Check(!string.IsNullOrEmpty(id) && a.Transcript[1].TurnId == id && a.History.All(m => m.TurnId == id),
+                "an edit of the unique partial attachment turn has no persistent owner");
+            var input = ConversationEdit.GetInput(a, id, visible, 0)!;
+            Check(input is { Missing: true, Prompt: prompt } && input.Files.All(f => f.TextContent is null),
+                "an omitted same-name attachment silently borrowed another copy");
+            a.QuestionDraft = ChatQuestionDraft.Capture(id!, input, input with { Prompt = edited });
+            store.Save(workspace);
+            Check(store.LoadInto(workspace).Restored, "could not reopen a partial attachment draft");
+            a = workspace.Active;
+            var restored = a.QuestionDraft?.Restore(ConversationEdit.GetInput(a, id, visible, 0)!);
+            Check(a.QuestionDraft?.TurnId == id && restored is { Prompt: edited, Missing: true }
+                && a.History[0].Content == first && a.History[1].Content == answer && a.Transcript[0].Text == visible
+                && a.DraftInput == "底稿A" && a.DraftAttachmentPaths.SequenceEqual(["A/同名.txt"]),
+                "the unsent edit, missing-file warning, original turn or independent draft changed");
+            Check(!ConversationEdit.TryPrepareRegenerate(a.History, a.Transcript, visible, 0, edited, out _, out _, id, restored),
+                "a partial set was accepted without removing or replacing missing files");
+            Check(ConversationEdit.TryPrepareRegenerate(a.History, a.Transcript, visible, 0, edited, out var removed, out _, id,
+                    new ChatTurnInput(edited, [])) && removed!.ModelUserText == edited && removed.VisibleUserText == edited,
+                "explicitly removing missing files failed or reattached stale content");
+            var b = workspace.Find("B")!;
+            var complete = ConversationEdit.GetInput(b, b.Transcript[0].TurnId, visible, 0);
+            Check(complete is { Missing: false } && complete.Files.Select(f => f.TextContent).SequenceEqual(["北埠专用。", "南埠专用。"])
+                && b.QuestionDraft is null && b.DraftInput == "底稿B" && b.DraftAttachmentPaths.SequenceEqual(["B/同名.txt"]),
+                "same-name complete files or the separate footer were changed");
+            foreach (var key in new[] { "repeated", "shifted", "similar", "other", "literal", "broken" })
+                Check(workspace.Find(key)!.History.All(m => m.TurnId is null), "guessed a legacy owner for " + key);
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     public static void SnapshotRoundtrip()
@@ -131,6 +195,43 @@ internal static class ChatContinuityTests
         var body = plain.Build(out var referenceOnly);
         Check(ChatTurnInput.Restore(plain.Visible, new ChatMessage("user",body){Sources=referenceOnly}).Reference == quote,
             "reference without an attachment did not survive");
+        RetryAfterRemovingSources(input, message);
+    }
+
+    private static void RetryAfterRemovingSources(ChatTurnInput input, ChatMessage message)
+    {
+        var chat = new ConversationSession
+        {
+            Id = "A", DraftInput = "下一问", DraftAttachmentPaths = ["底稿.txt"],
+            History = [message with { TurnId = "first" }, new("assistant", "答") { TurnId = "first" },
+                new("user", "后问") { TurnId = "later" }, new("assistant", "后答") { TurnId = "later" }],
+            Transcript = [new("你", input.Visible) { TurnId = "first" }, new("AI", "答") { TurnId = "first" },
+                new("你", "后问") { TurnId = "later" }, new("AI", "后答") { TurnId = "later" }]
+        };
+        var first = ConversationEdit.CaptureRollback(chat, "first", input with { Prompt = "改为通知" });
+        ConversationEdit.RestoreRollback(chat, first);
+        var retry = chat.RetryEdit;
+        Check(retry?.Restore() is { Prompt: "改为通知", Files: [{ TextContent: "16:30" }], Reference.Excerpt: "保留例外。" },
+            "a stopped edit lost its attachment or quote");
+        ConversationEdit.RestoreRollback(chat, ConversationEdit.CaptureRollback(chat));
+        Check(chat.RetryEdit == retry, "a rollback without an edit owner discarded the saved retry");
+        var plain = new ChatTurnInput("只写两句。", []);
+        ConversationEdit.RestoreRollback(chat, ConversationEdit.CaptureRollback(chat, "later", plain));
+        Check(chat.RetryEdit == retry, "a different turn discarded the saved retry");
+        ConversationEdit.RestoreRollback(chat, ConversationEdit.CaptureRollback(chat, "first", plain));
+        Check(chat.RetryEdit is null, "a second stop revived the removed attachment and quote");
+        Check(chat.History[0].Content == message.Content && chat.Transcript[^1].Text == "后答"
+            && chat.DraftInput == "下一问" && chat.DraftAttachmentPaths.SequenceEqual(["底稿.txt"]),
+            "rollback changed the original branch or unrelated composer");
+
+        var quote = input.Reference!;
+        var second = quote with { SessionId = "other", Excerpt = "另一条摘录" };
+        var both = input with { Reference = ChatReference.Combine([quote, second]) };
+        var reopened = input with { Reference = ChatReference.Combine([quote, second]) };
+        Check(ChatQuestionDraft.Capture("first", both, reopened) is null,
+            "identical passages restored from separate snapshots blocked an untouched edit");
+        Check(ChatQuestionDraft.Capture("first", both, input with { Reference = ChatReference.Combine([second, quote]) })
+            is { SourcesChanged: true }, "switching the order of two passages was discarded");
     }
 
     public static void ReferenceSearch()

@@ -38,13 +38,15 @@ public sealed partial class MainPage : Page
             : session.Title;
 
     private static string DisplayHanhuaTitle(HanhuaSession session)
-        => session.IsUnsubmittedDraft && session.JobId is null
+        => session.Title == HanhuaSession.DraftTitle && string.IsNullOrWhiteSpace(session.SourcePath)
+            && string.IsNullOrWhiteSpace(session.JobId) && WorkspaceHistoryPolicy.HasHanhuaGlossary(session)
+            ? UiLanguage.Pick("术语表草稿", "Glossary draft")
+            : session.IsUnsubmittedDraft && session.JobId is null
             ? UiLanguage.Pick("草稿　", "Draft  ") + session.Title
             : session.Title == HanhuaSession.DraftTitle && !WorkspaceHistoryPolicy.HasHanhuaWork(session)
             ? UiLanguage.Pick("新任务", "New translation task")
             : session.Title;
     private static SolidColorBrush PrimaryText => (SolidColorBrush)Application.Current.Resources["TextPrimaryBrush"];
-    private static SolidColorBrush SecondaryText => (SolidColorBrush)Application.Current.Resources["TextSecondaryBrush"];
     private static SolidColorBrush MutedText => (SolidColorBrush)Application.Current.Resources["TextMutedBrush"];
     private static SolidColorBrush WarningText => (SolidColorBrush)Application.Current.Resources["WarningBrush"];
     private static SolidColorBrush ErrorText => (SolidColorBrush)Application.Current.Resources["DangerBrush"];
@@ -54,6 +56,7 @@ public sealed partial class MainPage : Page
     private ChatAttachmentLoadResult? _attachmentPreview;
     private string? _attachmentPreviewKey;
     private readonly InputHistoryNavigator _inputHistory = new();
+    private InputHistoryNavigator? _chatBrowse;
     private readonly ConversationSessionWorkspace _sessions;
     private bool _suppressSessionPicker;
     private bool _suppressVideoSessionPicker;
@@ -92,7 +95,7 @@ public sealed partial class MainPage : Page
     private bool _focusChatDraftAfterSettingsClose;
     private FrameworkElement? _expandedEditorReturnFocus;
 
-    private enum ExpandedEditorMode { Chat, Video, ReadOnly }
+    private enum ExpandedEditorMode { Chat, VideoHome, Video, Image, ReadOnly }
 
     public ObservableCollection<TranscriptEntry> TranscriptItems { get; } = [];
 
@@ -103,7 +106,7 @@ public sealed partial class MainPage : Page
         if (_workspaceRecovery is not null || !ModeSelector.IsEnabled) { args.Handled = true; return; }
         if (ActivityDrawer.IsOpen || SettingsPanel.IsHitTestVisible || ExpandedEditorOverlay.IsHitTestVisible || ClosePromptOverlay.IsHitTestVisible)
             return;
-
+        if (ShowingImages && (_imageParameterDialog || ImageHistory.IsDropDownOpen)) return;
         var target = sender.Key switch
         {
             VirtualKey.Number1 => ChatModeItem,
@@ -135,14 +138,21 @@ public sealed partial class MainPage : Page
     {
         // A draft and its attachments use the same editor before and after the first turn.
         bool studioHome = IsStudioHome;
-        bool landing = studioHome || TranscriptItems.Count == 0 && SelectedWorkspace == ChatModeItem;
+        bool imageHome = IsImageHome;
+        if (HistoryOpenError is { Visibility: Visibility.Visible }
+            && (StudioHomeSessionId is not string currentId || (HistoryOpenError.Tag as string) != currentId))
+            HistoryOpenError.Visibility = Visibility.Collapsed;
+        bool landing = imageHome || studioHome || TranscriptItems.Count == 0 && SelectedWorkspace == ChatModeItem;
         bool chat = SelectedWorkspace == ChatModeItem;
         WorkspaceSessionBar.Visibility = landing ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceModelsHost.Visibility = chat ? Visibility.Collapsed : Visibility.Visible;
-        ChatFooterHost.Visibility = chat && !landing ? Visibility.Visible : Visibility.Collapsed;
-        WorkspaceFooterRow.Height = new GridLength(landing ? 0 : chat ? 28 : WorkspaceLayoutMetrics.CommandAreaHeight);
-        ChatFooterKeys.Visibility = WorkspaceLayoutHost.ActualWidth > 520 ? Visibility.Visible : Visibility.Collapsed;
-        OpenClipsText.Visibility = WorkspaceLayoutHost.ActualWidth > 460 ? Visibility.Visible : Visibility.Collapsed;
+        PlaceNewCommand();
+        StudioActionLabel.Text = UiLanguage.Pick("作品","Works");
+        StudioActionLabel.Visibility = WorkspaceLayoutHost.ActualWidth > 545 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(StudioAction, UiLanguage.Pick("作品与往返","Works and transfers"));
+        ToolTipService.SetToolTip(StudioAction, UiLanguage.Pick("用这份内容继续创作，查看来稿和选用记录","Continue with this selection or review returned versions"));
+        bool showKeys = chat && !landing && WorkspaceLayoutHost.ActualWidth > 520;
+        ChatFooterHost.Visibility = showKeys ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceFooterRow.Height = new GridLength(landing || ShowingImages ? 0 : chat ? (showKeys ? 28 : 0) : WorkspaceLayoutMetrics.CommandAreaHeight);
         bool spacious = WorkspaceLayoutHost.ActualHeight >= 545 && !_reading.CompactDensity;
         ChatComposerHost.MinHeight = spacious && !SharedComposerHeight.HasValue ? (landing ? 146 : 134) : 0;
         double readingWidth = _reading.ChatReadingWidth switch
@@ -154,7 +164,10 @@ public sealed partial class MainPage : Page
         double columnWidth = landing
             ? WorkspaceLayoutMetrics.LandingColumnWidth(WorkspaceLayoutHost.ActualWidth)
             : readingWidth;
+        DraftNewSlot.MaxWidth = columnWidth;
         WorkspaceSessionBar.MaxWidth = chat ? columnWidth : double.PositiveInfinity;
+        ChatTaskStatusSurface.MaxWidth = columnWidth;
+        ArrangeSessionHeader(Math.Min(WorkspaceLayoutHost.ActualWidth, WorkspaceSessionBar.MaxWidth));
         // On roomy windows let the navigation and scroll rail sit outside
         // the reading column. Reclaim that space inside narrower windows.
         const double navigationWidth = 52;
@@ -165,59 +178,112 @@ public sealed partial class MainPage : Page
         TranscriptList.Padding = new Thickness(0, 6, navigationWidth + (landing ? 0 : 12), 0);
         ChatIntroduction.MaxWidth = columnWidth;
         ChatComposerHost.MaxWidth = ChatFooterHost.MaxWidth = columnWidth;
+        ArrangeModelTools(chat, studioHome || imageHome, columnWidth);
+        if (ShowingImages)
+        {
+            ImageStudioOverlay.MaxWidth = WorkspaceSessionBar.MaxWidth = imageHome
+                ? WorkspaceLayoutMetrics.LandingColumnWidth(WorkspaceLayoutHost.ActualWidth)
+                : Math.Min(1320, WorkspaceLayoutHost.ActualWidth);
+            ArrangeImageComposer();
+        }
         LandingTools.MaxWidth = columnWidth;
         ChatInputResizeHost.MaxWidth = columnWidth;
         ChatInputResizeHost.Opacity = landing && !SharedComposerHeight.HasValue ? .27 : 1;
         ChatInputResizeHost.ShowReset(!landing || SharedComposerHeight.HasValue);
         ChatInputResizeHost.Visibility = SelectedWorkspace == ChatModeItem
             ? Visibility.Visible : Visibility.Collapsed;
-        // Reserve room only for visible content. A taller draft first gives up
-        // recent previews, then shortcuts, before reducing the usable editor.
+        // A taller draft first gives up recents, then shortcuts. All three
+        // homes must use the same anchor even with different history counts.
         ArrangeWelcome(studioHome, SelectedWorkspace == VideoModeItem, columnWidth, spacious);
-        var card = studioHome ? StudioHomeCard : ChatComposerHost;
-        double room = WorkspaceLayoutHost.ActualHeight - Math.Max(card.ActualHeight, SharedComposerHeight ?? SharedComposerMinimumHeight);
-        bool reserveStarters = landing && StarterController.Items.Count > 0 && room >= 227
+        var card = imageHome ? ImageComposer : studioHome ? StudioHomeCard : ChatComposerHost;
+        // During a downward drag the chat card can still report the previous
+        // (taller) frame. Use this drag's height for both halves of the layout.
+        double cardHeight = SharedComposerHeight ?? Math.Max(card.ActualHeight,
+            Math.Max(card.MinHeight, SharedComposerMinimumHeight));
+        double room = WorkspaceLayoutHost.ActualHeight - cardHeight;
+        var typeScale = 3 * Math.Max(0, _reading.UiFontSize - 14);
+        // An expanded side rail and a pinned history panel already show recent items.
+        bool hasRecent = CompactRail && !PinnedDock && ResumeRecentChat.Tag is not null;
+        // Between the one-record and both-row thresholds, a real recent record
+        // is more useful than shortcut cards. This applies to every landing page.
+        bool reserveStarters = landing && _shortcuts.Count > 0
+            && room >= 227 && (!hasRecent || room < 302 + typeScale || room >= 350 + typeScale)
             && WorkspaceLayoutHost.ActualWidth >= 170;
-        bool showStarters = chat && reserveStarters && string.IsNullOrEmpty(InputBox.Text);
+        bool showStarters = reserveStarters && (imageHome ? ImagePrompt.Text.Length == 0 : chat ? string.IsNullOrEmpty(InputBox.Text) : studioHome);
         // Keep the first recent conversation reachable with larger interface text.
         // Reserve the shortcut row while typing so the editor stays under the pointer.
-        bool showRecent = landing && !PinnedDock && ResumeRecentChat.Tag is not null
-            && room >= (reserveStarters ? 350 : 302) + 3 * Math.Max(0, _reading.UiFontSize - 14);
+        bool showRecent = landing && hasRecent
+            && room >= (reserveStarters ? 350 : 302) + typeScale;
         bool showBoth = showRecent && SecondRecentChat.Tag is not null && columnWidth >= 515;
         bool compact = room < 330 || columnWidth < 435;
         double gap = Math.Clamp((room - 383) * .32, 10, 51);
         LandingTools.Spacing = gap;
-        StarterPrompts.Margin = new Thickness(0, spacious && room >= 420 ? 9 : 6, 0, 0);
+        double starterInset = spacious ? Math.Clamp(6 + (room - 410) * .15, 6, 9) : 6;
+        StarterPrompts.Margin = new Thickness(0, starterInset, 0, 0);
         StarterPrompts.Visibility = showStarters ? Visibility.Visible : Visibility.Collapsed;
+        RefreshShortcutFeedback(showStarters);
         if (showStarters) ArrangeStarters(columnWidth, compact);
         RecentChatStrip.Margin = new Thickness(0, !showStarters && reserveStarters ? StarterCardHeight + StarterPrompts.Margin.Top + gap : 0, 0, 0);
         RecentChatStrip.Visibility = showRecent ? Visibility.Visible : Visibility.Collapsed;
         SecondRecentChat.Visibility = showBoth ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumnSpan(ResumeRecentChat, showBoth ? 1 : 2);
-        double tail = (reserveStarters ? StarterCardHeight + StarterPrompts.Margin.Top : 0)
-            + (showRecent ? (reserveStarters ? gap : 18) + 118 + 3 * Math.Max(0, _reading.UiFontSize - 14) : 0);
-        // Allocate part of the space left AFTER the actual editor. Keep the
-        // same anchor when a page has fewer shortcuts or no recent work.
-        if (landing)
-            tail = Math.Max(tail, Math.Clamp((room - 300) * .78, 0, 330));
+        var showMore = StudioHomeMoreHasActions() ? Visibility.Visible : Visibility.Collapsed;
+        StudioHomeMore.Visibility = showMore;
+        if (ShowingImages) ImageHomeMore.Visibility = showMore;
+        // Budget by available space, not by the contents of this particular
+        // page. Typing, empty recents and a different shortcut count stay put.
+        // The rows switch visibility discretely, but their space must not jump
+        // back above the grip. At the recents-only limit keep its 18 DIP inset.
+        // Share further changes between the tail and the introduction (3:1).
+        double fullTail = StarterCardHeight + starterInset + gap + 118 + typeScale;
+        double compactTail = 18 + 118 + typeScale + (room - (302 + typeScale)) * .75;
+        double tail = Math.Min(fullTail, compactTail);
+        if (HomeShortcutStatus.Visibility == Visibility.Visible) tail += 26 + typeScale;
+        tail = Math.Max(tail, Math.Clamp((room - 300) * .78, 0, 330));
+        if (HistoryOpenError.Visibility == Visibility.Visible) tail += 26 + typeScale;
         ChatLandingTailRow.Height = new GridLength(landing ? Math.Min(tail, Math.Max(0, room - 96)) : 0);
+        // History always owns the full row. Continue creates an editable
+        // draft from an independent source, even when that source is pinned.
+        bool ideas = imageHome && CanStartImageIdea && AppearanceController.Current.ArtworkFor("image") is
+            { Placement: "header", ArtworkId: not "none" };
+        bool quick = showRecent && ideas && HomeIdeaSource != null;
+        ImageContinueShortcut.Visibility = quick ? Visibility.Visible : Visibility.Collapsed;
+        ImageContinueSourceTitle.Visibility = columnWidth >= (UiLanguage.IsEnglish ? 505 : 445) + typeScale * 4
+            ? Visibility.Visible : Visibility.Collapsed;
+        UpdateContinuationShortcut(showRecent && !imageHome, columnWidth, typeScale);
+        bool feature = !showRecent && ideas && columnWidth >= 345 && room >= (showStarters ? 370 : 320) + typeScale;
+        ImageInspiration.Visibility = feature ? Visibility.Visible : Visibility.Collapsed;
+        if (feature) LandingTools.Spacing = 10;
+        double available = columnWidth;
+        ImageIdeaFrame.Width = available >= 448 ? 144 : available >= 367 ? 116 : 94;
+        ImageIdeaFrame.Height = available >= 448 ? 108 : 92;
+        double actionSpace = available - ImageIdeaFrame.Width - 14;
+        bool full = actionSpace >= (UiLanguage.IsEnglish ? 372 : 300) + typeScale * 4;
+        ImageViewIdea.Visibility = full || actionSpace >= (UiLanguage.IsEnglish ? 250 : 187) + typeScale * 3 ? Visibility.Visible : Visibility.Collapsed;
+        ImageWorldIdea.Visibility = ImageSceneIdea.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+        ImageMoreIdeas.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
         if (CurrentWorkspaceKey is { } key) AnimateScene(key + (landing ? "-home" : ""));
     }
 
     private void ModeSelector_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (_reorderingModes) return;
+        var image = ImageDockButton is not null && SelectedWorkspace == ImageDockButton;
+        var previous = args.RemovedItems.OfType<ListViewItem>().FirstOrDefault();
+        if (image && !PrepareImageWorkspace(previous) || !image && ShowingImages && !LeaveImageWorkspace())
+        {
+            _reorderingModes = true;
+            try { ModeSelector.SelectedItem = previous; }
+            finally { _reorderingModes = false; }
+            QueueDockSelection();
+            return;
+        }
         DismissBriefNotice();
+        DismissWorkspaceMenus();
         // View navigation deliberately does not cancel a running chat, video, or hanhua job.
         var chat = SelectedWorkspace == ChatModeItem;
         var video = SelectedWorkspace == VideoModeItem;
         var hanhua = SelectedWorkspace == HanhuaModeItem;
-        if (!IsStudio && (video || hanhua))
-        {
-            ModeSelector.SelectedItem = ChatModeItem;
-            BringStudioForward(video ? _studio.VideoModeItem : _studio.HanhuaModeItem);
-            return;
-        }
         if (video) EnsureVideoPanel();
         if (hanhua) EnsureHanhuaPanel();
         foreach (ListViewItem item in ModeSelector.Items)
@@ -232,16 +298,13 @@ public sealed partial class MainPage : Page
         ChatComposerHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ChatInputResizeHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         ChatFooterHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
+        ImageSessionToolsHost.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         ChatToolsHost.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
         VideoSessionToolsHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSessionToolsHost.Visibility = hanhua ? Visibility.Visible : Visibility.Collapsed;
-        // The rail is the single New command. Keep the top bar for recovery/picking and deletion.
-        NewVideoSessionButton.Visibility = Visibility.Collapsed;
-        NewHanhuaSessionButton.Visibility = Visibility.Collapsed;
-        TextModelToolsHost.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
-        VideoToolsHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
-        QwenStatusBorder.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
-        VideoStatusBorder.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+        // The dock and current draft share one New command.
+        TextModelSummaryText.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
+        VideoModelSummaryText.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         UpdateChatNoticeVisibility();
         if (hanhua)
         {
@@ -250,18 +313,18 @@ public sealed partial class MainPage : Page
         else if (chat)
         {
             ShowWorkspaceModel();
-            ToolTipService.SetToolTip(StartTextModelPageButton, null);
             UpdateTextModelStatus(_shared.ChatModelState);
         }
         UpdateRailWorkspaceAction();
-        if (video) RefreshVideoSessionPicker();
+        if (image) BindImageTask();
+        else if (video) RefreshVideoSessionPicker();
         else if (hanhua) RefreshHanhuaSessionPicker();
         else RefreshSessionPicker();
+        RefreshStarters();
         UpdateChatLandingLayout();
         if (IsLoaded) ApplyArtwork();
         if (chat) UpdateChatComposerLayout();
-
-
+        if (image && IsLoaded) FocusImageComposer();
     }
 
     private void UpdateWorkspaceTitle()
@@ -269,7 +332,6 @@ public sealed partial class MainPage : Page
 
     private sealed class SessionGeneration
     {
-        public required MainPage Editor { get; init; }
         public required string SessionId { get; init; }
         public required string TurnId { get; init; }
         public required ChatQueuedTurn Submission { get; init; }
@@ -318,20 +380,12 @@ public sealed partial class MainPage : Page
     private IEnumerable<SessionGeneration> OtherRunningGenerations(string sessionId)
         => _shared.Generations.Values.Where(g => g.SessionId != sessionId);
 
-    public MainPage() : this(null) { }
-
-    internal MainPage(MainPage? owner)
+    public MainPage()
     {
-        _studio = owner ?? this;
-        _shared = owner?._shared ?? new WorkspaceRuntime();
-        _sessions = owner?._sessions.CreateWindowView() ?? new ConversationSessionWorkspace();
+        _sessions = new ConversationSessionWorkspace();
         _sessions.EnsureBootstrap();
         InitializeComponent();
         InitializeActivityDrawer();
-        ChatNewWindowItem.Text = UiLanguage.Pick("新建对话窗口", "New chat window");
-        var openWindow = new KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift };
-        openWindow.Invoked += (_, args) => { args.Handled = true; App.OpenAnotherWindow(); };
-        KeyboardAccelerators.Add(openWindow);
         var videoMenu = UiLanguage.Pick("视频会话操作", "Video session actions");
         AutomationProperties.SetName(VideoSessionMenuButton, videoMenu);
         ToolTipService.SetToolTip(VideoSessionMenuButton, videoMenu);
@@ -367,10 +421,12 @@ public sealed partial class MainPage : Page
             UpdateChatLandingLayout();
             UpdateChatComposerToolOverflow();
         };
+        InputBox.TextChanging += (box, _) => EndChatPreviewOnEdit(box);
         InputBox.TextChanged += (_, _) =>
         {
             if (_missingRequest is { Editing: null }) SetNotice("", MutedText);
             if (_restoreSessions is { IsCompleted: false }) _startupInputEdited = true;
+            ScheduleChatDraftSave();
             UpdateChatComposerLayout();
             UpdateAttachmentBudgetPreview();
         };
@@ -387,8 +443,10 @@ public sealed partial class MainPage : Page
         {
             if (args.NewSize.Width != args.PreviousSize.Width) UpdateChatComposerLayout();
         };
-        _shared.MemoryQueue.StateChanged += MemoryQueue_StateChanged;
+        _shared.MemoryQueue.Completed += MemoryQueue_Completed;
         SettingsPanel.SaveRequested += SettingsPanel_SaveRequested;
+        SettingsPanel.ImageParametersRequested += ShowImageSettings;
+        SettingsPanel.WorkspaceApiRequested += OpenWorkspaceApi;
         SettingsPanel.CloseRequested += SettingsPanel_CloseRequested;
         SettingsPanel.TextImportRequested += async (_, _) => await ImportTextModelAsync();
         SettingsPanel.VideoImportRequested += async (_, _) => await ImportVideoModelAsync();
@@ -404,23 +462,20 @@ public sealed partial class MainPage : Page
             if (_focusChatDraftAfterSettingsClose)
             {
                 _focusChatDraftAfterSettingsClose = false;
-                var requester = _firstModelRequester is { _disposed: false } page ? page : this;
-                if (requester != this) requester.HostWindow?.BringToFront();
-                requester.InputBox.Focus(FocusState.Programmatic);
+                InputBox.Focus(FocusState.Programmatic);
             }
             else SettingsButton.Focus(FocusState.Programmatic);
-            _firstModelRequester = null;
         };
     }
 
     private void EnsureVideoPanel()
     {
         if (VideoPanel is not null) return;
-        if (!IsStudio) { _studio.EnsureVideoPanel(); return; }
         _ = FindName(nameof(HostedVideo));
         ArgumentNullException.ThrowIfNull(VideoPanel);
         VideoPanel.Introduction.ConnectHomeEditor(() => OpenHomeEditor(VideoPanel.Introduction, "video"));
         VideoPanel.ChatSourceRequested += VideoPanel_ChatSourceRequested;
+        VideoPanel.StudioRequested += () => RunStudio(() => OpenStudioAsync());
         VideoPanel.ModelStatusChanged += UpdateVideoModelStatus;
         VideoPanel.VideoSetupRequested += (_, _) => OpenVideoModelImport();
         VideoPanel.ExpandedTextRequested += ShowVideoExpandedText;
@@ -454,7 +509,6 @@ public sealed partial class MainPage : Page
     private void EnsureHanhuaPanel()
     {
         if (HanhuaPanel is not null) return;
-        if (!IsStudio) { _studio.EnsureHanhuaPanel(); return; }
         _ = FindName(nameof(HostedTranslation));
         ArgumentNullException.ThrowIfNull(HanhuaPanel);
         HanhuaPanel.Introduction.ConnectHomeEditor(() => OpenHomeEditor(HanhuaPanel.Introduction, "hanhua"));
@@ -491,7 +545,6 @@ public sealed partial class MainPage : Page
     {
         if (_initialized) return;
         _initialized = true;
-        if (!IsStudio) { InitializeChatWindow(); return; }
         try
         {
             _initializationStage = UiLanguage.Pick("解析本地路径", "Resolving local paths");
@@ -511,7 +564,8 @@ public sealed partial class MainPage : Page
             _initializationStage = UiLanguage.Pick("加载会话", "Loading sessions");
             _sessions.SortMode = _shared.Settings.ResolveSessionSortMode();
             var startupNoticeVersion = _noticeVersion;
-            _restoreSessions = RestoreSessionsAsync(new ConversationSessionStore(_shared.Paths.SessionsFile));
+            var chatStore = new ConversationSessionStore(_shared.Paths.SessionsFile);
+            _restoreSessions = RestoreSessionsAsync(chatStore);
             _initializationStage = UiLanguage.Pick("准备模型服务", "Preparing model service");
             UpdateTextModelStatus(ModelLifecycleState.NotStarted);
             UpdateVideoModelStatus(new(ModelLifecycleState.NotStarted));
@@ -523,7 +577,8 @@ public sealed partial class MainPage : Page
             // Do not construct an inactive translation workspace just to record
             // the interrupted state. Its Configure will find the parked job.
             if (HanhuaPanel is null)
-                new HanhuaJobStore(HanhuaJobStore.DefaultPath(_shared.Paths.LocalChatRoot)).MarkInterruptedIfRunning();
+                new HanhuaJobStore(HanhuaJobStore.DefaultPath(_shared.Paths.LocalChatRoot))
+                    .MarkInterruptedIfRunning(error => Trace.WriteLine(error));
             await _restoreSessions;
             if (_disposed) return;
             PrepareSettingsWhenIdle();
@@ -537,7 +592,7 @@ public sealed partial class MainPage : Page
                 await ApplyStartupModelSelectionAsync(startupNoticeVersion);
             }
             if (_shared.SessionStore is null)
-                SetNotice(UiLanguage.Pick("历史会话读取和备份均失败，本次编辑无法自动保存。", "History could not be read or backed up. Changes cannot be saved automatically."), ErrorText);
+                SetNotice(chatStore.HasIdentityConflict ? ChatIdentityWarning : ChatReadWarning, ErrorText);
             UpdateContinueButtonState();
         }
         catch (MissingWorkspaceException missing)
@@ -552,6 +607,13 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private static string ChatReadWarning => UiLanguage.Pick("暂时无法读取会话历史。新稿还未保存，退出时会重试。",
+        "Chat history is unavailable. New drafts are unsaved. Saving will be retried when you exit.");
+
+    private static string ChatIdentityWarning => UiLanguage.Pick(
+        "对话编号异常，原记录已保留。新稿尚未保存，请修复 sessions.json 后重试退出。",
+        "Invalid chat IDs. History is unchanged. New drafts are unsaved. Repair sessions.json and try exiting again.");
+
     private async Task RestoreSessionsAsync(ConversationSessionStore store)
     {
         // The UI owns its own live conversation even before disk I/O completes.
@@ -565,7 +627,7 @@ public sealed partial class MainPage : Page
             await ready.Task;
         var result = await load;
         if (result.Restored) _sessions.LoadRules([.. _sessions.ChatRules, .. snapshot.ChatRules]);
-        if (result.Warning is not null) SetNotice(result.Warning, WarningText);
+        if (result.Warning is not null) SetNotice(store.HasIdentityConflict ? ChatIdentityWarning : result.Warning, WarningText);
 
         var keepLive = _startupInputEdited || _sessions.Active.Id != initialId || _sessions.Sessions.Count > 1
             || InputBox.Text.Length != 0 || _attachmentPaths.Count != 0
@@ -594,9 +656,13 @@ public sealed partial class MainPage : Page
         if (!result.Restored || keepLive) PersistSessions();
         if (keepLive && _composerRuleState != RulePreviewKey()) RebuildChatAttachmentChips();
         RefreshSessionPicker();
+        if (result.PreservedEditsPath is not null && !ReferenceEquals(NoticeText.Foreground, ErrorText))
+            SetNotice(UiLanguage.Pick("提问重号，无法确认归属的改稿未载入。原稿和附件已保留在 data 下的 sessions.json.ambiguous-* 文件中。",
+                "Duplicate question IDs. Unassigned edits and attachments are preserved in data/sessions.json.ambiguous-*."), WarningText);
     }
 
     private TaskCompletionSource<AppCloseDecision>? _closeDecisionTcs;
+    private Control? _focusBeforeClose;
 
     /// <summary>
     /// Ask whether to stop the local model when leaving. Shows for both owned and reused services
@@ -605,13 +671,31 @@ public sealed partial class MainPage : Page
     public Task<AppCloseDecision> RequestCloseDecisionAsync()
     {
         if (_disposed) return Task.FromResult(AppCloseDecision.ExitKeepModel);
+        if (!ClosePromptOverlay.IsHitTestVisible)
+            _focusBeforeClose = FocusManager.GetFocusedElement(XamlRoot) as Control;
         _closeDecisionTcs?.TrySetResult(AppCloseDecision.Cancel);
         _closeDecisionTcs = new TaskCompletionSource<AppCloseDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ClosePromptMessage.Text = _runningImage == null ? UiLanguage.Pick("确定要退出 Local AI 吗？", "Exit Local AI?")
+            : UiLanguage.Pick("退出会取消正在生成的图片，保留提示词和已保存的原图。", "Exiting cancels image generation. Prompts and saved originals will be kept.");
         ClosePromptOverlay.Visibility = Visibility.Visible;
         ClosePromptOverlay.IsHitTestVisible = true;
         RefreshNativeCaptionOverlay();
         CloseStopModelButton.Focus(FocusState.Programmatic);
         return _closeDecisionTcs.Task;
+    }
+
+    private void ClosePrompt_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (e.Handled || !ReferenceEquals(e.OriginalSource, ClosePromptOverlay)) return;
+        e.Handled = true;
+        CompleteClosePrompt(AppCloseDecision.Cancel);
+    }
+
+    private void ClosePrompt_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Handled || e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        CompleteClosePrompt(AppCloseDecision.Cancel);
     }
 
     private void CloseStopModelButton_Click(object sender, RoutedEventArgs e)
@@ -630,6 +714,10 @@ public sealed partial class MainPage : Page
         RefreshNativeCaptionOverlay();
         var tcs = _closeDecisionTcs;
         _closeDecisionTcs = null;
+        var previous = _focusBeforeClose;
+        _focusBeforeClose = null;
+        if (!_disposed && decision == AppCloseDecision.Cancel && previous is { IsLoaded: true, IsEnabled: true })
+            previous.Focus(FocusState.Programmatic);
         tcs?.TrySetResult(decision);
     }
 
@@ -645,14 +733,21 @@ public sealed partial class MainPage : Page
     {
         if (_disposed) return;
         _disposed = true;
+        DismissWorkspaceMenus();
+        _chatDraftTimer?.Stop();
+        _imageStop?.Cancel();
+        // A composition batch can complete after XAML teardown. Revoke its
+        // callback before the first await, once closing is final.
+        _finishScene = null;
         _recentImage.Clear();
         _adviceCancellation?.Cancel();
         _shared.DrainChatQueue = false;
         try { if (_restoreSessions is not null) await _restoreSessions; }
         catch (Exception error) { Trace.WriteLine(error); }
         CompleteClosePrompt(AppCloseDecision.Cancel);
-        _shared.MemoryQueue.StateChanged -= MemoryQueue_StateChanged;
+        _shared.MemoryQueue.Completed -= MemoryQueue_Completed;
         SettingsPanel.SaveRequested -= SettingsPanel_SaveRequested;
+        SettingsPanel.ImageParametersRequested -= ShowImageSettings;
         SettingsPanel.CloseRequested -= SettingsPanel_CloseRequested;
         SettingsPanel.OpenLogsRequested -= SettingsPanel_OpenLogsRequested;
         SettingsPanel.MemoryAndLogSettingsChanged -= SettingsPanel_MemoryAndLogSettingsChanged;
@@ -680,7 +775,7 @@ public sealed partial class MainPage : Page
                 {
                     if (gen.Settled) continue;
                     gen.Settled = true;
-                    gen.Editor.CommitGenerationCancelled(gen, gen.Submission.SubmittedInput, gen.Submission.RestoreInputOnCancel);
+                    CommitGenerationCancelled(gen, gen.Submission.SubmittedInput, gen.Submission.RestoreInputOnCancel);
                 }
                 PersistSessions();
             }
@@ -694,6 +789,7 @@ public sealed partial class MainPage : Page
         }
         _shared.Generations.Clear();
         _shared.MemoryQueue.CancelPending();
+        if (_imageRun != null) await _imageRun;
         try { await _shared.MemoryQueue.DrainAsync(); } catch { }
         await DisposeMemosAsync();
         if (HanhuaPanel is not null) await HanhuaPanel.ShutdownAsync();
@@ -725,10 +821,10 @@ public sealed partial class MainPage : Page
         _shared.MemosGate.Dispose();
     }
 
-    private void MemoryQueue_StateChanged(object? sender, EventArgs e)
+    private void MemoryQueue_Completed(object? sender, MemoryWriteOutcome outcome)
     {
         if (_disposed) return;
-        DispatcherQueue.TryEnqueue(UpdateMemosStatus);
+        DispatcherQueue.TryEnqueue(() => RecordMemoryWriteOutcome(outcome));
     }
 
     private void ApplySettings(StartupSettings loaded)
@@ -760,13 +856,14 @@ public sealed partial class MainPage : Page
         _shared.ChatClient = new QwenChatClient(options.ChatCompletionsUri);
         _shared.ActiveModelSettings = settings;
         var videoProfile = _shared.VideoProfiles.Resolve(settings.SelectedVideoProfileId);
-        ShowWorkspaceModel();
         SetModelSummary(VideoModelSummaryText, videoProfile.DisplayName, videoProfile.Service.BindHost, videoProfile.Service.Port);
+        ShowWorkspaceModel();
+        RefreshModelSignal();
     }
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        OpenSettings(SettingsSectionKind.ForWorkspace(
+        OpenSettings(ShowingImages ? SettingsSectionKind.Image : SettingsSectionKind.ForWorkspace(
             SelectedWorkspace == VideoModeItem,
             SelectedWorkspace == HanhuaModeItem));
     }
@@ -824,18 +921,19 @@ public sealed partial class MainPage : Page
 
     private void HanhuaPanel_GpuNeedChanged(object? sender, HanhuaGpuNeedChangedEventArgs e)
     {
-        if (IsCloudGameHanhua())
-        {
-            RefreshHanhuaModelChrome();
-            return;
-        }
-        if (!string.IsNullOrWhiteSpace(e.StatusText))
-            SetStatus(QwenStatusText, "• " + e.StatusText, WarningText);
-        RefreshHanhuaModelChrome();
+        // A background translation must not overwrite the active chat's model state.
+        if (SelectedWorkspace == HanhuaModeItem) RefreshHanhuaModelChrome();
     }
+
+    private Task ReleaseVideoForTextAsync(CancellationToken cancellationToken = default)
+        => _shared.Settings.EnforceTextVideoModelExclusivity && VideoPanel is not null
+            ? VideoPanel.ReleaseModelAsync(cancellationToken)
+            : Task.CompletedTask;
 
     private async Task PrepareForHanhuaGpuAsync(HanhuaGpuNeed need, CancellationToken cancellationToken)
     {
+        if (_shared.ApplyingSettings && need != HanhuaGpuNeed.None)
+            throw new InvalidOperationException(UiLanguage.Pick("正在应用模型设置，请稍后重试。", "Applying model settings. Please try again shortly."));
         if (need == HanhuaGpuNeed.None)
         {
             await StopHanhuaFillModelAsync(cancellationToken);
@@ -844,8 +942,7 @@ public sealed partial class MainPage : Page
         if (need == HanhuaGpuNeed.Qwen)
         {
             await StopHanhuaFillModelAsync(cancellationToken);
-            if (_shared.Settings.EnforceTextVideoModelExclusivity && VideoPanel is not null)
-                await VideoPanel.ReleaseModelAsync(cancellationToken);
+            await ReleaseVideoForTextAsync(cancellationToken);
             if (_shared.ModelManager is null) throw new InvalidOperationException(UiLanguage.Pick("文本模型尚未初始化。", "Text model is not initialized."));
             await _shared.ModelManager.EnsureAvailableAsync(cancellationToken);
             if (!await _shared.ModelManager.IsHealthyAsync(cancellationToken))
@@ -857,8 +954,7 @@ public sealed partial class MainPage : Page
         }
         if (need == HanhuaGpuNeed.GalTransl)
         {
-            if (_shared.Settings.EnforceTextVideoModelExclusivity && VideoPanel is not null)
-                await VideoPanel.ReleaseModelAsync(cancellationToken);
+            await ReleaseVideoForTextAsync(cancellationToken);
             await EnsureHanhuaFillModelAsync(cancellationToken);
             return;
         }
@@ -931,7 +1027,6 @@ public sealed partial class MainPage : Page
         if (!await _shared.HanhuaFillManager.IsHealthyAsync(cancellationToken))
                 throw new InvalidOperationException(UiLanguage.Pick("汉化填字模型没能自动启动。", "The translation fill model could not start automatically."));
         UpdateTextModelStatus(_shared.HanhuaFillManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused, role: "填字");
-            HanhuaPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"The fill model listens only on {fillProfile.Service.BindHost}:{fillProfile.Service.Port}." : $"填字模型只监听 {fillProfile.Service.BindHost}:{fillProfile.Service.Port}。");
     }
 
     private async Task ReleaseCancelledHanhuaFillModelAsync()
@@ -973,27 +1068,21 @@ public sealed partial class MainPage : Page
         _shared.HanhuaFillManager = null;
     }
 
-    private void OpenSettings(string section, string? textModelSetupMessage = null)
+    private void OpenSettings(string section, string? textModelSetupMessage = null, bool showChatApi = false)
     {
         if (_shared.ApplyingSettings || _shared.ModelProfiles is null || _shared.VideoProfiles is null || _shared.Paths is null) return;
-        if (!IsStudio)
-        {
-            BringStudioForward();
-            if (!_studio.SettingsPanel.IsHitTestVisible && !_studio.ExpandedEditorOverlay.IsHitTestVisible)
-                _studio.OpenSettings(section, textModelSetupMessage);
-            return;
-        }
         var kind = SettingsSectionKind.Normalize(section);
         SettingsPanel.SetReadingLayout(_reading);
-        SettingsPanel.SelectLayoutWorkspace(SelectedWorkspace == VideoModeItem ? "video" :
-            SelectedWorkspace == HanhuaModeItem ? "hanhua" : "chat");
+        SettingsPanel.SelectLayoutWorkspace(CurrentWorkspaceKey ?? "chat");
         SettingsPanel.LiveReasoning = (_shared.ModelProfiles.Profiles.FirstOrDefault(profile => profile.Id == _shared.ActiveModelSettings.SelectedTextProfileId)?.Id ?? "",
             _shared.ModelManager?.AutoReasoningSupport);
-        SettingsPanel.VideoProfilesWithPresets = new VideoGenerationPresetStore(Path.Combine(_shared.Paths.LocalChatRoot, "data"))
-            .Load().Select(p => p.ProfileId).ToHashSet(StringComparer.Ordinal);
+        SettingsPanel.VideoPresetStore = new VideoGenerationPresetStore(Path.Combine(_shared.Paths.LocalChatRoot, "data"));
         SettingsPanel.Open(_shared.Settings, _shared.ModelProfiles, _shared.VideoProfiles, _shared.Paths.ProjectRoot, kind);
         SettingsPanel.SetTextServiceState(_shared.ChatModelState);
-        if (kind == SettingsSectionKind.Text && IsTextModelFileMissing())
+        SettingsPanel.BindChatApi(_sessions.Active.Id, () => _sessions.Active.ApiScopeId, ReadChatApi, ChangeChatApi,
+            new ChatApiStore(_shared.Paths.LocalChatRoot));
+        if (showChatApi) SettingsPanel.ShowChatApi();
+        else if (kind == SettingsSectionKind.Text && IsTextModelFileMissing())
         {
             SettingsPanel.ShowTextModelImport(textModelSetupMessage ?? UiLanguage.Pick(
                 "还没有可用的文本模型。选择下载好的 GGUF 文件即可开始。",
@@ -1015,7 +1104,6 @@ public sealed partial class MainPage : Page
                 SettingsPanel.ShowSaveFailure(failure);
                 return;
             }
-            PublishSettings();
             SettingsPanel.ConfirmSaved(e.Settings, e.EditedVideoProfile, e.EditedHanhuaFillProfile);
             panelClosed = DismissSettingsPanel();
         }
@@ -1040,9 +1128,12 @@ public sealed partial class MainPage : Page
     private async Task<string?> ApplyRuntimeSettingsAsync(
         LocalChatSettings candidate,
         ModelProfileCatalog candidateProfiles,
-        VideoModelProfileCatalog candidateVideoProfiles)
+        VideoModelProfileCatalog candidateVideoProfiles,
+        bool quickSwitch = false)
     {
         if (_settingsStore is null) return UiLanguage.Pick("设置存储尚未初始化。", "Settings storage is not initialized.");
+        if (_settingsStore.ReadPending)
+            return UiLanguage.Pick("未能读取原设置，请重新打开应用后再保存。", "Could not read your settings. Reopen the app before saving.");
         if ((candidate.RequiresModelRestartComparedWith(_shared.Settings) || HanhuaPanel?.IsBusy == true)
             && (_shared.Generations.Count > 0 || _shared.ChatQueue.Items.Any() || HanhuaPanel?.IsBusy == true))
             return UiLanguage.Pick("仍有对话或汉化任务正在运行或排队，已保留本次修改。请在任务结束后保存。",
@@ -1069,6 +1160,26 @@ public sealed partial class MainPage : Page
             var candidateModelConfig = candidate.ApplyToModelService(selectedText.Service);
             if (selectedText.Service != candidateModelConfig)
                 throw new InvalidOperationException(UiLanguage.Pick("所选档案和模型参数不一致。", "The selected profile and model settings do not match."));
+            // A queued translation reads the fill profile when it starts. Do not
+            // change the binding underneath it. Renaming a profile is harmless.
+            var oldFill = _shared.ModelProfiles.FindHanhuaFillProfile(previous.HanhuaFillProfileId)
+                ?? _shared.ModelProfiles.Resolve(previous.SelectedTextProfileId);
+            var nextFill = candidateProfiles.FindHanhuaFillProfile(candidate.HanhuaFillProfileId) ?? selectedText;
+            var fillChanged = oldFill.Id != nextFill.Id || oldFill.Service != nextFill.Service;
+            if (fillChanged && HanhuaPanel?.HasQueuedWork == true)
+                return UiLanguage.Pick("汉化任务正在排队，请在任务结束后切换填字模型。", "Wait until queued translations finish before changing their model.");
+            var savedVideo = _shared.VideoProfiles.Resolve(previous.SelectedVideoProfileId);
+            var switchingVideo = (savedVideo with { DisplayName = selectedVideo.DisplayName }) != selectedVideo;
+            if (switchingVideo && VideoPanel?.HasPendingWork == true)
+                return UiLanguage.Pick("视频任务正在恢复或排队，请在任务结束后切换档案。", "Wait until pending video tasks finish before changing profiles.");
+            if (!quickSwitch && fillChanged && _shared.HanhuaFillManager != null)
+            {
+                // A dedicated warm service must not be reused under the new name.
+                if (!_shared.HanhuaFillManager.OwnsModel && await _shared.HanhuaFillManager.IsHealthyAsync())
+                    return UiLanguage.Pick("填字服务由其他程序启动，请先在原程序中停止后再切换。", "Stop the external fill service in its app before switching.");
+                var failure = await ReleaseOwnedModelForQuickSwitchAsync(QuickModelKind.HanhuaFill);
+                if (failure != null) return failure;
+            }
             _modelProfileStore.Save(candidateProfiles);
             SaveTextModelConfig(candidateModelConfig);
             _videoProfileStore!.Save(candidateVideoProfiles);
@@ -1085,15 +1196,24 @@ public sealed partial class MainPage : Page
             _shared.ModelConfig = candidateModelConfig;
             _shared.ModelProfiles = candidateProfiles;
             _shared.VideoProfiles = candidateVideoProfiles;
-            var videoProfileChanged = !string.Equals(previous.SelectedVideoProfileId, candidate.SelectedVideoProfileId, StringComparison.Ordinal);
-            var previousVideoProfile = previousVideoProfiles!.Resolve(previous.SelectedVideoProfileId);
-            var videoProfileEdited = (previousVideoProfile with { DisplayName = selectedVideo.DisplayName }) != selectedVideo;
-            if (VideoPanel is not null && (videoProfileChanged || videoProfileEdited))
-                await VideoPanel.ResetProfileAsync(stopModel: VideoPanel.HasInitializedRuntime);
+            if (VideoPanel is not null && switchingVideo)
+            {
+                // Media limits can change without changing the model or its parameter ranges.
+                // Refresh the slots, but keep both explicit and inherited draft settings.
+                var mediaOnly = (savedVideo with
+                {
+                    DisplayName = selectedVideo.DisplayName,
+                    Media = selectedVideo.Media,
+                    Workflow = savedVideo.EffectiveWorkflow
+                }) == (selectedVideo with { Workflow = selectedVideo.EffectiveWorkflow });
+                await VideoPanel.ResetProfileAsync(stopModel: !quickSwitch && VideoPanel.HasInitializedRuntime,
+                    preserveDraftParameters: mediaOnly);
+            }
             else if (previous.VideoGeneration != candidate.VideoGeneration)
                 VideoPanel?.RefreshPresetSummary();
-            ShowWorkspaceModel();
             SetModelSummary(VideoModelSummaryText, selectedVideo.DisplayName, selectedVideo.Service.BindHost, selectedVideo.Service.Port);
+            ShowWorkspaceModel();
+            RefreshModelSignal();
             ApplySessionSortMode(candidate.ResolveSessionSortMode());
             // Long-form toggles affect the continue / next-segment button immediately.
             if (!candidate.SegmentedLongForm)
@@ -1108,13 +1228,14 @@ public sealed partial class MainPage : Page
                 var notice = candidate.DescribeSaveResult(previous, modelOwnedByWindow: false);
                 if (previous.ResolveSessionSortMode() != candidate.ResolveSessionSortMode())
                     notice = UiLanguage.IsEnglish ? $"{notice} Session list: {SessionSortModes.DisplayName(candidate.ResolveSessionSortMode())}." : $"{notice} 会话列表：{SessionSortModes.DisplayName(candidate.ResolveSessionSortMode())}。";
-                SetNotice(notice, MutedText);
+                ShowBriefNotice(notice);
                 return null;
             }
 
             if (_shared.ModelManager is { OwnsModel: true })
             {
                 SetNotice(UiLanguage.Pick("正在按新启动参数重启本窗口拥有的模型…", "Restarting the model owned by this window with the new launch settings…"), WarningText);
+                long restarting = _noticeVersion;
                 await ModelRestartTransaction.RunAsync(
                     stopPrevious: async () =>
                     {
@@ -1164,7 +1285,23 @@ public sealed partial class MainPage : Page
                         CreateModelClients(previous);
                         await InitializeModelAsync(throwOnFailure: true);
                     });
-                SetNotice(candidate.DescribeSaveResult(previous, modelOwnedByWindow: true), MutedText);
+                if (!_disposed && restarting == _noticeVersion)
+                    ShowConfirmation(candidate.DescribeSaveResult(previous, modelOwnedByWindow: true));
+            }
+            else if (previous.SelectedTextProfileId != candidate.SelectedTextProfileId &&
+                     _shared.ChatModelState is not (ModelLifecycleState.Starting or ModelLifecycleState.Ready or ModelLifecycleState.Reused))
+            {
+                // A stopped manager still holds the previous executable, weights and port.
+                // Rebind both clients now without bringing up a service.
+                var oldManager = _shared.ModelManager;
+                var oldClient = _shared.ChatClient;
+                CreateModelClients(candidate);
+                _shared.LastModelSessionId = null;
+                _shared.ChatCloseFailed = false;
+                UpdateTextModelStatus(ModelLifecycleState.NotStarted);
+                oldClient?.Dispose();
+                if (oldManager is not null) await oldManager.DisposeAsync();
+                ShowBriefNotice(UiLanguage.Pick("模型已切换。", "Model switched."));
             }
             else
             {
@@ -1225,14 +1362,12 @@ public sealed partial class MainPage : Page
             UpdateTextModelStatus(ModelLifecycleState.Starting);
             var availability = await _shared.ModelManager.EnsureAvailableAsync();
             UpdateTextModelStatus(availability.Reused ? ModelLifecycleState.Reused : ModelLifecycleState.Ready);
-            var action = availability.Reused ? UiLanguage.Pick("已连接本地模型", "Connected to local model") : UiLanguage.Pick("本地模型已启动", "Local model started");
-            SetNotice(UiLanguage.IsEnglish ? $"{action}. Service address 127.0.0.1:{_shared.ActiveModelSettings.Port}." : $"{action}，服务地址 127.0.0.1:{_shared.ActiveModelSettings.Port}。", MutedText);
             InputBox.Focus(FocusState.Programmatic);
         }
         catch (Exception error)
         {
             UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message);
-            SetNotice(UiLanguage.IsEnglish ? $"Could not start model: {error.Message}" : $"模型启动失败：{error.Message}", ErrorText);
+            ShowModelError(UiLanguage.IsEnglish ? $"Could not start model: {error.Message}" : $"模型启动失败：{error.Message}");
             if (throwOnFailure) throw;
         }
     }
@@ -1261,6 +1396,8 @@ public sealed partial class MainPage : Page
 
     private async Task ApplyStartupModelSelectionAsync(long startupNoticeVersion)
     {
+        // A fallback value is not the user's permission to start a model.
+        if (_settingsStore?.ReadPending == true) return;
         var plan = StartupModelPlan.Resolve(_shared.Settings.StartupModel);
         switch (plan.Mode)
         {
@@ -1268,6 +1405,7 @@ public sealed partial class MainPage : Page
                 if (plan.StartVideoModel) await StartVideoModelAsync();
                 break;
             case StartupModelSelection.None:
+                if (ShowingChatApi) break;
                 var textServiceAvailable = _shared.ModelManager is not null && await _shared.ModelManager.IsHealthyAsync();
                 // The composer is usable before this health probe returns. Its late
                 // idle status must not erase a newer missing-file or send notice.
@@ -1281,7 +1419,6 @@ public sealed partial class MainPage : Page
                     SetNotice(UiWorkspaceText.For(AppearanceController.Current, "chat").Idle, MutedText);
                 break;
             default:
-                if (plan.ChatNotice is not null) SetNotice(plan.ChatNotice, WarningText);
                 if (plan.StartTextModel) await StartTextModelAsync();
                 break;
         }
@@ -1289,6 +1426,8 @@ public sealed partial class MainPage : Page
 
     private async Task PrepareForVideoAsync(CancellationToken cancellationToken)
     {
+        if (_shared.ApplyingSettings)
+            throw new InvalidOperationException(UiLanguage.Pick("正在应用模型设置，请稍后生成。", "Applying model settings. Please try again shortly."));
         var hanhuaBusy = HanhuaArbitration.RefuseVideo(HanhuaPanel?.IsBusy == true);
         if (hanhuaBusy is not null)
             throw new InvalidOperationException(hanhuaBusy);
@@ -1296,11 +1435,20 @@ public sealed partial class MainPage : Page
             throw new InvalidOperationException(UiLanguage.Pick("仍有聊天回复正在生成，请先在对应会话停止后再生成视频。", "A chat reply is still generating. Stop it in its session before generating video."));
         if (_shared.ModelManager is null || !_shared.Settings.EnforceTextVideoModelExclusivity) return;
 
-        SetStatus(QwenStatusText, UiLanguage.Pick("• 正在释放聊天模型", "• Releasing chat model"), WarningText);
-        await _shared.ModelManager.StopServiceAsync(cancellationToken);
-        if (await _shared.ModelManager.IsHealthyAsync(cancellationToken))
-            throw new InvalidOperationException(UiLanguage.Pick("聊天服务仍在占用本地端口；为避免显存冲突，已拒绝启动视频模型。", "The chat service still holds the local port, so video model startup was refused to avoid a VRAM conflict."));
-        UpdateTextModelStatus(ModelLifecycleState.Released);
+        var previous = _shared.ChatModelState;
+        UpdateTextModelStatus(ModelLifecycleState.Starting, UiLanguage.Pick("正在释放", "Releasing"));
+        try
+        {
+            await _shared.ModelManager.StopServiceAsync(cancellationToken);
+            if (await _shared.ModelManager.IsHealthyAsync(cancellationToken))
+                throw new InvalidOperationException(UiLanguage.Pick("聊天服务仍在占用本地端口；为避免显存冲突，已拒绝启动视频模型。", "The chat service still holds the local port, so video model startup was refused to avoid a VRAM conflict."));
+            UpdateTextModelStatus(ModelLifecycleState.Released);
+        }
+        catch
+        {
+            UpdateTextModelStatus(previous);
+            throw;
+        }
     }
 
     private Microsoft.Windows.Storage.Pickers.FolderPicker CreateModelFolderPicker(string commitButtonText)
@@ -1327,15 +1475,14 @@ public sealed partial class MainPage : Page
     {
         if (_shared.Paths is null || _modelProfileStore is null || _shared.ModelProfiles is null || SettingsPanel.CurrentTextProfile is null)
             return;
+        // The picker belongs to Settings. Preserve any existing chat warning or recovery action.
         SettingsPanel.SetModelOperationStatus(video: false, UiLanguage.Pick("正在选择 GGUF 文件…", "Selecting GGUF file…"), busy: true);
-        SetNotice(UiLanguage.Pick("正在打开文本模型文件选择器…", "Opening text-model file picker…"), WarningText);
         try
         {
             var file = await CreateSettingsFilePicker(".gguf").PickSingleFileAsync();
             if (file is null)
             {
                 SettingsPanel.SetModelOperationStatus(false, UiLanguage.Pick("未选择模型文件；当前草稿已保留。", "No model file selected; your draft is kept."), false);
-                ShowBriefNotice(UiLanguage.Pick("已取消文本模型文件选择，仍可继续编辑当前草稿。", "Text-model file selection cancelled; you can keep editing your draft."));
                 return;
             }
             var returnToDraft = _returnToChatAfterTextModelImport && !SettingsPanel.IsDirty();
@@ -1350,7 +1497,6 @@ public sealed partial class MainPage : Page
         catch (Exception error)
         {
             SettingsPanel.SetModelOperationStatus(false, UiLanguage.IsEnglish ? $"Not imported: {error.Message}" : $"未导入：{error.Message}", false);
-            SetNotice(UiLanguage.IsEnglish ? $"Text-model file selection failed: {error.Message}" : $"文本模型文件选择失败：{error.Message}", ErrorText);
         }
     }
 
@@ -1376,7 +1522,7 @@ public sealed partial class MainPage : Page
             SettingsPanel.StageVideoImport(folder.Path);
             SettingsPanel.SetModelOperationStatus(true, UiLanguage.Pick("已添加到草稿。保存后切换模型。首次生成前会校验工作流节点。", "Added to the draft. Save to switch models. Workflow nodes are verified before generation."), false);
         }
-        catch (Exception error) { SettingsPanel.SetModelOperationStatus(true, UiLanguage.IsEnglish ? $"Not imported: {error.Message}" : $"未导入：{error.Message}", false); VideoPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Video-model folder selection failed: {error.Message}" : $"视频模型目录选择失败：{error.Message}"); }
+        catch (Exception error) { SettingsPanel.SetModelOperationStatus(true, UiLanguage.IsEnglish ? $"Not imported: {error.Message}" : $"未导入：{error.Message}", false); }
     }
 
     private async Task StartTextModelAsync()
@@ -1392,10 +1538,15 @@ public sealed partial class MainPage : Page
         try
         {
             await StopHanhuaFillModelAsync(CancellationToken.None);
-            if (_shared.Settings.EnforceTextVideoModelExclusivity && VideoPanel is not null) await VideoPanel.ReleaseModelAsync();
-            await InitializeModelAsync(throwOnFailure: true);
+            await ReleaseVideoForTextAsync();
+            await InitializeModelAsync();
         }
-        catch { }
+        catch (Exception error)
+        {
+            // Releasing another service can fail before initialization starts.
+            UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message);
+            ShowModelError(UiLanguage.IsEnglish ? $"Could not start model: {error.Message}" : $"模型启动失败：{error.Message}");
+        }
     }
 
     private async Task ReleaseTextModelAsync()
@@ -1439,8 +1590,7 @@ public sealed partial class MainPage : Page
         var message = UiLanguage.Pick(
             "先选择下载好的 GGUF 文本模型文件，再启动或发送第一条消息。",
             "Choose a downloaded GGUF text model file before starting it or sending your first message.");
-        _studio._returnToChatAfterTextModelImport = SelectedWorkspace == ChatModeItem;
-        if (!IsStudio) _studio._firstModelRequester = this;
+        _returnToChatAfterTextModelImport = SelectedWorkspace == ChatModeItem;
         OpenSettings(SettingsSectionKind.Text, message);
         SetNotice(message, WarningText);
         return true;
@@ -1458,7 +1608,7 @@ public sealed partial class MainPage : Page
         if (errors.Count == 0) return true;
         var message = string.Join("；", errors);
         UpdateTextModelStatus(ModelLifecycleState.Failed, message);
-        SetNotice(UiLanguage.IsEnglish ? $"Text-model configuration is not usable: {message}" : $"文本模型配置不可用：{message}", ErrorText);
+        ShowModelError(UiLanguage.IsEnglish ? $"Text-model configuration is not usable: {message}" : $"文本模型配置不可用：{message}");
         return false;
     }
 
@@ -1507,7 +1657,7 @@ public sealed partial class MainPage : Page
         {
             _shared.HanhuaCloseFailed = true;
             UpdateTextModelStatus(ModelLifecycleState.Failed, UiLanguage.IsEnglish ? $"Close failed: {error.Message}" : $"关闭失败：{error.Message}", "填字");
-            HanhuaPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not stop fill model: {error.Message}" : $"填字模型关闭失败：{error.Message}");
+            HanhuaPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not stop fill model: {error.Message}" : $"填字模型关闭失败：{error.Message}", modelError: true);
         }
     }
 
@@ -1516,7 +1666,7 @@ public sealed partial class MainPage : Page
         EnsureVideoPanel();
         _shared.VideoCloseFailed = false;
         try { await VideoPanel.StartModelAsync(); }
-        catch (Exception error) { VideoPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not start video model: {error.Message}" : $"视频模型启动失败：{error.Message}"); }
+        catch (Exception error) { VideoPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not start video model: {error.Message}" : $"视频模型启动失败：{error.Message}", modelError: true); }
     }
 
     private async Task ReleaseVideoModelAsync()
@@ -1537,81 +1687,126 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async void StartTextModelPageButton_Click(object sender, RoutedEventArgs e)
+    private void AppendModelCommands(MenuFlyout menu, QuickModelKind kind)
     {
-        if (_shared.TextModelPageActionInFlight) return;
+        if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
+        if (!IsCloudGameHanhua())
+        {
+            var command = CurrentModelCommand(kind);
+            var enabled = CanManageModel(command);
+            var action = new MenuFlyoutItem { Text = command.Label, IsEnabled = enabled };
+            AutomationProperties.SetAutomationId(action, "QuickModel_Action");
+            action.Click += async (_, _) => await RunModelCommandAsync(command);
+            menu.Items.Add(action);
+            if (kind == QuickModelKind.Video && command.Ready && VideoPanel?.OwnsModel == true)
+            {
+                var unload = new MenuFlyoutItem { Text = UiLanguage.Pick("释放显存", "Free video memory"), IsEnabled = enabled };
+                AutomationProperties.SetAutomationId(unload, "QuickModel_FreeVideo");
+                unload.Click += async (_, _) => await RunModelCommandAsync(command, freeMemory: true);
+                menu.Items.Add(unload);
+            }
+        }
+        var settings = new MenuFlyoutItem { Text = UiLanguage.Pick("模型设置", "Model settings"), Icon = new FontIcon { Glyph = "\uE713" } };
+        AutomationProperties.SetAutomationId(settings, "QuickModel_Settings");
+        settings.Click += ComposerModel_Click;
+        menu.Items.Add(settings);
+    }
+
+    private bool CanManageModel(ModelCommand command)
+        => !command.Busy && !_shared.ApplyingSettings
+           && !_shared.TextModelPageActionInFlight && !_shared.VideoModelPageActionInFlight
+           && _shared.ChatModelState != ModelLifecycleState.Starting && _shared.VideoModelState != ModelLifecycleState.Starting
+           && _shared.HanhuaFillModelState != ModelLifecycleState.Starting
+           && _shared.Generations.Count == 0 && !_shared.ChatQueue.Items.Any()
+           && HanhuaPanel?.IsBusy != true && VideoPanel?.HasPendingWork != true && VideoPanel?.IsGenerating != true;
+
+    private async Task RunModelCommandAsync(ModelCommand command, bool freeMemory = false)
+    {
+        // A flyout can outlive a profile or service change. Never turn a
+        // stale preload into a stop, or act on another workspace's service.
+        if (IsCloudGameHanhua() || command.Kind != CurrentModelKind || command != CurrentModelCommand(command.Kind)
+            || !CanManageModel(command)) return;
+        if (command.Kind == QuickModelKind.Video)
+        {
+            _shared.VideoModelPageActionInFlight = true;
+            try
+            {
+                if (freeMemory) await VideoPanel!.FreeVideoMemoryAsync();
+                else if (command.Ready) await ReleaseVideoModelAsync();
+                else await StartVideoModelAsync();
+            }
+            catch (Exception error) { VideoPanel?.ShowWorkspaceNotice(error.Message); }
+            finally { _shared.VideoModelPageActionInFlight = false; }
+            return;
+        }
+
         _shared.TextModelPageActionInFlight = true;
         try
         {
-            if (SelectedWorkspace == HanhuaModeItem)
+            if (command.Kind == QuickModelKind.Text)
             {
-                if (IsCloudGameHanhua())
-                {
-                    HanhuaPanel.ShowWorkspaceNotice(UiLanguage.Pick("当前游戏任务使用云端翻译，不会启动本机填字模型。", "The current game task uses cloud translation and will not start a local fill model."));
-                    RefreshHanhuaModelChrome();
-                    return;
-                }
-                if (_shared.HanhuaFillModelState is ModelLifecycleState.Ready or ModelLifecycleState.Reused || _shared.HanhuaCloseFailed)
-                {
-                    await ReleaseHanhuaFillModelAsync();
-                    return;
-                }
+                if (command.Ready) await ReleaseTextModelAsync();
+                else await StartTextModelAsync();
+            }
+            else if (command.Ready) await ReleaseHanhuaFillModelAsync();
+            else
+            {
+                _shared.HanhuaCloseFailed = false;
                 UpdateTextModelStatus(ModelLifecycleState.Starting, role: "填字");
-                try { await EnsureHanhuaFillModelAsync(CancellationToken.None, reportManualStart: true); }
+                try
+                {
+                    await ReleaseVideoForTextAsync();
+                    await EnsureHanhuaFillModelAsync(CancellationToken.None, reportManualStart: true);
+                }
                 catch (Exception error)
                 {
                     UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message, "填字");
-                    HanhuaPanel.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not start fill model: {error.Message}" : $"填字模型启动失败：{error.Message}");
+                    HanhuaPanel?.ShowWorkspaceNotice(UiLanguage.IsEnglish ? $"Could not start fill model: {error.Message}" : $"填字模型启动失败：{error.Message}", modelError: true);
                 }
-                return;
             }
-            if (_shared.ChatModelState is ModelLifecycleState.Ready or ModelLifecycleState.Reused || _shared.ChatCloseFailed)
-                await ReleaseTextModelAsync();
-            else
-                await StartTextModelAsync();
         }
         finally { _shared.TextModelPageActionInFlight = false; }
-    }
-
-    private async void StartVideoModelPageButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_shared.VideoModelPageActionInFlight) return;
-        _shared.VideoModelPageActionInFlight = true;
-        try
-        {
-            if (_shared.VideoModelState is ModelLifecycleState.Ready or ModelLifecycleState.Reused || _shared.VideoCloseFailed)
-                await ReleaseVideoModelAsync();
-            else
-                await StartVideoModelAsync();
-        }
-        finally { _shared.VideoModelPageActionInFlight = false; }
     }
 
     private void ShowWorkspaceModel()
     {
         if (TextModelSummaryText is null || _shared.ModelProfiles is null || _shared.ModelConfig is null) return;
+        if (CurrentApiArea is { } area && area is WorkspaceKind.Video or WorkspaceKind.Hanhua && _shared.Paths != null
+            && CurrentApiScope(area) is { } scope)
+        {
+            var display = SelectedWorkspace == VideoModeItem ? VideoModelSummaryText : TextModelSummaryText;
+            display.Text = WorkspaceApiLabel(area, scope);
+            ToolTipService.SetToolTip(display,null);
+            AutomationProperties.SetHelpText(display, display.Text);
+            return;
+        }
+        if (SelectedWorkspace == VideoModeItem && _shared.VideoProfiles != null)
+        {
+            var videoProfile = _shared.VideoProfiles.Resolve(_shared.Settings.SelectedVideoProfileId);
+            SetModelSummary(VideoModelSummaryText, videoProfile.DisplayName, videoProfile.Service.BindHost, videoProfile.Service.Port);
+            return;
+        }
+        if (ShowingChatApi)
+        {
+            TextModelSummaryText.Text = SelectedChatApi is { } profile ? $"API  {CurrentApiLabel(profile)}"
+                : UiLanguage.Pick("API  请重新选择", "API  Select connection");
+            ToolTipService.SetToolTip(TextModelSummaryText, null);
+            AutomationProperties.SetHelpText(TextModelSummaryText, ChatApiHelp);
+            return;
+        }
         if (SelectedWorkspace == HanhuaModeItem)
         {
             if (IsCloudGameHanhua())
             {
                 TextModelSummaryText.Text = UiLanguage.Pick("云端翻译", "Cloud translation");
-                var detail = UiLanguage.Pick("游戏文本使用云端翻译，不会启动本机填字模型。",
-                    "Game text uses cloud translation and does not start a local fill model.");
-                ToolTipService.SetToolTip(TextModelSummaryText, detail);
-                AutomationProperties.SetHelpText(TextModelSummaryText, detail);
+                ToolTipService.SetToolTip(TextModelSummaryText, null);
+                AutomationProperties.SetHelpText(TextModelSummaryText, CloudModelHelp);
                 return;
             }
             var fill = _shared.ModelProfiles.FindHanhuaFillProfile(_shared.Settings.HanhuaFillProfileId);
-            if (fill is null)
-            {
-                TextModelSummaryText.Text = UiLanguage.Pick("未配置填字模型", "No fill model configured");
-                ToolTipService.SetToolTip(TextModelSummaryText, null);
-                AutomationProperties.SetHelpText(TextModelSummaryText, "");
-            }
-            else
-            {
-                SetModelSummary(TextModelSummaryText, fill.DisplayName, fill.Service.BindHost, fill.Service.Port);
-            }
+            // An absent fill override follows the active chat profile.
+            fill ??= _shared.ModelProfiles.Resolve(_shared.Settings.SelectedTextProfileId);
+            SetModelSummary(TextModelSummaryText, fill.DisplayName, fill.Service.BindHost, fill.Service.Port);
             return;
         }
         var textProfile = _shared.ModelProfiles.Resolve(_shared.Settings.SelectedTextProfileId);
@@ -1622,13 +1817,38 @@ public sealed partial class MainPage : Page
     {
         summary.Text = name;
         var detail = UiLanguage.IsEnglish ? $"{name}\nService address {host}:{port}" : $"{name}\n服务地址 {host}:{port}";
-        ToolTipService.SetToolTip(summary, detail);
+        // One tooltip on the whole selector, including the text and the icon.
+        ToolTipService.SetToolTip(summary, null);
         AutomationProperties.SetHelpText(summary, detail);
+    }
+
+    private long? _modelErrorVersion;
+    private bool _chatClosing, _fillClosing;
+
+    private void ShowModelError(string message)
+    {
+        SetNotice(message, ErrorText);
+        _modelErrorVersion = _noticeVersion;
     }
 
     private void UpdateTextModelStatus(ModelLifecycleState state, string? detail = null, string role = "聊天")
     {
-        if (IsHanhuaFillSharedWithChat())
+        bool shared = IsHanhuaFillSharedWithChat();
+        // A retry clears only its own error. A later task, edit or warning wins.
+        if (state is ModelLifecycleState.Ready or ModelLifecycleState.Reused or ModelLifecycleState.Released)
+        {
+            if ((shared || role == "聊天") && _modelErrorVersion == _noticeVersion)
+                SetNotice(UiWorkspaceText.For(AppearanceController.Current, "chat").Idle, MutedText);
+            if (shared || role == "填字") HanhuaPanel?.ClearModelError();
+        }
+        if (state != ModelLifecycleState.Starting || detail is not null)
+        {
+            var closing = state == ModelLifecycleState.Starting &&
+                (detail == UiLanguage.Pick("正在释放", "Releasing") || detail == UiLanguage.Pick("正在关闭", "Closing"));
+            if (shared || role == "聊天") _chatClosing = closing;
+            if (shared || role == "填字") _fillClosing = closing;
+        }
+        if (shared)
         {
             _shared.ChatModelState = _shared.HanhuaFillModelState = state;
             if (role == "聊天") _shared.HanhuaCloseFailed = _shared.ChatCloseFailed;
@@ -1639,66 +1859,31 @@ public sealed partial class MainPage : Page
             _shared.ChatModelState = state;
         }
         else if (role == "填字") _shared.HanhuaFillModelState = state;
-        if (role == "聊天")
-            foreach (var view in OtherEditors)
-                view.RenderTextModelStatus(state, detail, role);
+        if (shared) role = SelectedWorkspace == HanhuaModeItem ? "填字" : "聊天";
         RenderTextModelStatus(state, detail, role);
     }
 
     private void RenderTextModelStatus(ModelLifecycleState state, string? detail, string role)
     {
-        var name = UiLanguage.IsEnglish
-            ? (role == "填字" ? "fill model" : "chat model")
-            : role + "模型";
-        bool closeFailed = role == "聊天" ? _shared.ChatCloseFailed : _shared.HanhuaCloseFailed;
-        var needsTextModelSelection = role == "聊天" && IsTextModelFileMissing();
-        var (text, color, busy, ready) = needsTextModelSelection
-            ? (UiLanguage.Pick("○ 尚未选择文本模型", "○ No text model selected"), WarningText, false, false)
-            : state switch
-        {
-            ModelLifecycleState.Starting when detail == UiLanguage.Pick("正在释放", "Releasing") || detail == UiLanguage.Pick("正在关闭", "Closing") => (UiLanguage.Pick($"• {name}正在关闭", $"• Closing {name}"), WarningText, true, false),
-            ModelLifecycleState.Starting => (UiLanguage.Pick($"• {name}正在启动", $"• Starting {name}"), WarningText, true, false),
-            ModelLifecycleState.Ready => (UiLanguage.Pick($"• {name}已启动", $"• {name} started"), PrimaryText, false, true),
-            ModelLifecycleState.Reused => (UiLanguage.Pick($"• {name}已复用", $"• {name} reused"), PrimaryText, false, true),
-            ModelLifecycleState.Failed when closeFailed => (UiLanguage.Pick($"× {name}关闭失败", $"× Could not close {name}"), ErrorText, false, true),
-            ModelLifecycleState.Failed => (UiLanguage.Pick($"× {name}启动失败", $"× Could not start {name}"), ErrorText, false, false),
-            ModelLifecycleState.Released => (UiLanguage.Pick($"○ {name}已释放", $"○ {name} released"), MutedText, false, false),
-            _ => (UiLanguage.Pick($"○ {name}未启动", $"○ {name} not started"), MutedText, false, false),
-        };
-        if (QwenStatusText is null || StartTextModelPageButton is null) return;
+        if (ComposerModelButton is null) return;
+        var kind = role == "填字" ? QuickModelKind.HanhuaFill : QuickModelKind.Text;
+        if (kind == QuickModelKind.Text)
+            _textModelMissing = IsTextModelFileMissing();
+        var command = CurrentModelCommand(kind);
         SettingsPanel.SetTextServiceState(_shared.ChatModelState);
-        SettingsPanel.SetModelOperationStatus(false, detail is null ? text.TrimStart('•', '×', '○', ' ') : UiLanguage.IsEnglish ? $"{text.TrimStart('•', '×', '○', ' ')}: {detail}" : $"{text.TrimStart('•', '×', '○', ' ')}：{detail}", busy);
-        if ((role == "填字") != (SelectedWorkspace == HanhuaModeItem)) return;
-        if (IsCloudGameHanhua())
-        {
-            RefreshHanhuaModelChrome();
-            return;
-        }
-        if (role == "聊天" && !needsTextModelSelection && state == ModelLifecycleState.NotStarted)
-            text = UiLanguage.Pick("未启动，发送时自动启动", "Starts when you send");
-        StartTextModelPageButton.Visibility = Visibility.Visible;
-        SetStatus(QwenStatusText, text, color);
+        if (kind == QuickModelKind.Text || IsHanhuaFillSharedWithChat())
+            SettingsPanel.SetModelOperationStatus(false, ModelOperationDetail(command.Status, detail), command.Busy);
+        if (kind != CurrentModelKind) return;
+        UpdateChatNoticeVisibility();
         RefreshModelSignal();
-        StartTextModelPageButton.Content = busy ? (detail == UiLanguage.Pick("正在释放", "Releasing") || detail == UiLanguage.Pick("正在关闭", "Closing")
-                ? UiLanguage.Pick("模型关闭中", "Closing model")
-                : UiLanguage.Pick("模型启动中", "Starting model"))
-            : closeFailed ? UiLanguage.Pick("重试关闭模型", "Retry closing model")
-            : ready ? UiLanguage.Pick("关闭模型", "Stop model")
-            : needsTextModelSelection ? UiLanguage.Pick("选择模型", "Choose model")
-            : state == ModelLifecycleState.Failed ? UiLanguage.Pick("重新启动模型", "Restart model")
-            : UiLanguage.Pick("启动模型", "Start model");
-        StartTextModelPageButton.IsEnabled = !busy;
-        var actionName = closeFailed ? UiLanguage.Pick($"重试关闭当前{name}", $"Retry closing current {name}")
-            : ready ? UiLanguage.Pick($"关闭当前{name}", $"Stop current {name}")
-            : needsTextModelSelection ? UiLanguage.Pick("选择文本模型 GGUF 文件", "Choose text-model GGUF file")
-            : UiLanguage.Pick($"启动当前{name}", $"Start current {name}");
-        AutomationProperties.SetName(StartTextModelPageButton, actionName);
-        ToolTipService.SetToolTip(StartTextModelPageButton, ready ? actionName : null);
     }
+
+    private static string ModelOperationDetail(string status, string? detail)
+        => detail is null ? status : UiLanguage.IsEnglish ? $"{status}: {detail}" : $"{status}：{detail}";
 
     private bool IsCloudGameHanhua()
         => SelectedWorkspace == HanhuaModeItem
-           && HanhuaPanel.CurrentKind == HanhuaKind.Game
+           && (IsStudioHome && _welcomeHanhuaSession == HanhuaPanel.ActiveSession.Id ? _welcomeKind : HanhuaPanel.CurrentKind) == HanhuaKind.Game
            && HanhuaPanel.CurrentEngine == HanhuaEngine.Aliyun;
 
     private bool IsHanhuaFillSharedWithChat()
@@ -1712,55 +1897,26 @@ public sealed partial class MainPage : Page
 
     private void RefreshHanhuaModelChrome()
     {
-        if (TextModelSummaryText is null || QwenStatusText is null || StartTextModelPageButton is null) return;
+        if (TextModelSummaryText is null || ComposerModelButton is null) return;
         ShowWorkspaceModel();
         if (IsCloudGameHanhua())
         {
-            SetStatus(QwenStatusText, UiLanguage.Pick("○ 开始任务时连接", "○ Connects when the task starts"), MutedText);
             RefreshModelSignal();
-            ToolTipService.SetToolTip(StartTextModelPageButton, null);
-            StartTextModelPageButton.Visibility = Visibility.Collapsed;
-            StartTextModelPageButton.IsEnabled = false;
             return;
         }
 
-        ToolTipService.SetToolTip(StartTextModelPageButton, UiLanguage.Pick("启动汉化填字模型。开始汉化时也会自动启动。",
-            "Start the translation fill model. It also starts automatically when translation begins."));
         UpdateTextModelStatus(_shared.HanhuaFillModelState, role: "填字");
     }
 
     private void UpdateVideoModelStatus(ModelLifecycleUpdate update)
     {
         _shared.VideoModelState = update.State;
-        var (text, color, busy, ready) = update.State switch
-        {
-            ModelLifecycleState.Starting when update.Detail == UiLanguage.Pick("正在关闭", "Closing") => (UiLanguage.Pick("• 视频模型正在关闭", "• Closing video model"), WarningText, true, false),
-            ModelLifecycleState.Starting => (UiLanguage.Pick("• 视频模型正在启动", "• Starting video model"), WarningText, true, false),
-            ModelLifecycleState.Ready => (UiLanguage.Pick("• 视频模型已启动", "• Video model started"), PrimaryText, false, true),
-            ModelLifecycleState.Reused => (UiLanguage.Pick("• 视频模型已复用", "• Video model reused"), PrimaryText, false, true),
-            ModelLifecycleState.Failed when _shared.VideoCloseFailed => (UiLanguage.Pick("× 视频模型关闭失败", "× Could not close video model"), ErrorText, false, true),
-            ModelLifecycleState.Failed => (UiLanguage.Pick("× 视频模型启动失败", "× Could not start video model"), ErrorText, false, false),
-            ModelLifecycleState.Released => (UiLanguage.Pick("○ 视频模型已释放", "○ Video model released"), MutedText, false, false),
-            _ => (UiLanguage.Pick("○ 视频模型未启动", "○ Video model not started"), MutedText, false, false),
-        };
-        SetStatus(VideoModelStatusText, text, color);
+        if (update.State is ModelLifecycleState.Ready or ModelLifecycleState.Reused or ModelLifecycleState.Released)
+            VideoPanel?.ClearModelError();
+        _videoClosing = update.State == ModelLifecycleState.Starting && update.Detail == UiLanguage.Pick("正在关闭", "Closing");
+        var command = CurrentModelCommand(QuickModelKind.Video);
         if (SelectedWorkspace == VideoModeItem) RefreshModelSignal();
-        StartVideoModelPageButton.Content = busy ? (update.Detail == UiLanguage.Pick("正在关闭", "Closing")
-                ? UiLanguage.Pick("模型关闭中", "Closing model")
-                : UiLanguage.Pick("模型启动中", "Starting model"))
-            : _shared.VideoCloseFailed ? UiLanguage.Pick("重试关闭模型", "Retry closing model")
-            : ready ? UiLanguage.Pick("关闭模型", "Stop model")
-            : update.State == ModelLifecycleState.Failed ? UiLanguage.Pick("重新启动模型", "Restart model")
-            : UiLanguage.Pick("启动模型", "Start model");
-        StartVideoModelPageButton.IsEnabled = !busy;
-        AutomationProperties.SetName(StartVideoModelPageButton,
-            _shared.VideoCloseFailed ? UiLanguage.Pick("重试关闭当前视频模型", "Retry closing current video model")
-            : ready ? UiLanguage.Pick("关闭当前视频模型", "Stop current video model")
-            : UiLanguage.Pick("启动当前视频模型", "Start current video model"));
-        ToolTipService.SetToolTip(StartVideoModelPageButton, ready
-            ? _shared.VideoCloseFailed ? UiLanguage.Pick("重试关闭当前视频模型", "Retry closing current video model")
-                : UiLanguage.Pick("关闭当前视频模型", "Stop current video model") : null);
-        SettingsPanel.SetModelOperationStatus(true, update.Detail is null ? text.TrimStart('•', '×', '○', ' ') : UiLanguage.IsEnglish ? $"{text.TrimStart('•', '×', '○', ' ')}: {update.Detail}" : $"{text.TrimStart('•', '×', '○', ' ')}：{update.Detail}", busy);
+        SettingsPanel.SetModelOperationStatus(true, ModelOperationDetail(command.Status, update.Detail), command.Busy);
     }
 
     private async void SendButton_Click(object sender, RoutedEventArgs e)
@@ -1784,7 +1940,7 @@ public sealed partial class MainPage : Page
 
         // Prefer planned long-form next segment over prefill continue when both apply.
         var plan = _sessions.Active.LongFormPlan;
-        if (_shared.Settings.SegmentedLongForm
+        if (!ChatUsesApi && _shared.Settings.SegmentedLongForm
             && LongFormPlanner.CanContinueNextSegment(plan, _history))
         {
             await SendAsync(isSegmentContinue: true);
@@ -1798,7 +1954,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        // True assistant prefill: no synthetic "请继续写" user turn.
+        // Local models use prefill. A compatible API gets a follow-up within the same connection.
         await SendAsync(isContinuation: true);
     }
 
@@ -1858,6 +2014,13 @@ public sealed partial class MainPage : Page
 
     private static bool ControlDown => InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
 
+    private void EndChatPreviewOnEdit(TextBox box)
+    {
+        // An edit can return to the recalled text before the next draft save.
+        if (_chatBrowse is { } browse && !browse.IsPreview(_sessions.Active.Id, box.Text))
+            _chatBrowse = null;
+    }
+
     private async void InputBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (sender is not TextBox input) return;
@@ -1867,13 +2030,14 @@ public sealed partial class MainPage : Page
         if (!shift && e.Key is VirtualKey.Up or VirtualKey.Down
             && !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down)
             && !InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down)
-            && ComposerTextBoxLayout.CanRecall(input))
+            && ComposerTextBoxLayout.CanRecall(input, e.Key == VirtualKey.Down
+                && _chatBrowse?.IsPreview(_sessions.Active.Id, input.Text) == true))
         {
             e.Handled = true;
-            var recalled = e.Key == VirtualKey.Up
-                ? _inputHistory.Previous(input.Text)
-                : _inputHistory.Next(input.Text);
-            input.Text = recalled;
+            if (_chatBrowse is null && e.Key == VirtualKey.Down) return;
+            var browse = _chatBrowse ??= _inputHistory.StartBrowse("\r");
+            input.Text = browse.Browse(_sessions.Active.Id, input.Text, e.Key == VirtualKey.Up);
+            if (!browse.IsPreview(_sessions.Active.Id, input.Text)) _chatBrowse = null;
             input.SelectionStart = input.Text.Length;
             return;
         }
@@ -1899,20 +2063,26 @@ public sealed partial class MainPage : Page
     }
 
     private void ExpandChatInputButton_Click(object sender, RoutedEventArgs e)
-        => ShowExpandedEditor(ExpandedEditorMode.Chat, UiLanguage.Pick("编辑消息", "Edit message"), InputBox.Text, UiLanguage.Pick("发送", "Send"));
+        => ShowExpandedEditor(ExpandedEditorMode.Chat, UiLanguage.Pick("编辑消息", "Edit message"), InputBox.Text, ChatSendLabel);
 
     private void ShowVideoExpandedText(string title, string text, bool readOnly)
-        => ShowExpandedEditor(readOnly ? ExpandedEditorMode.ReadOnly : ExpandedEditorMode.Video, title, text, readOnly ? UiLanguage.Pick("关闭", "Close") : UiLanguage.Pick("生成视频", "Generate video"));
+        => ShowExpandedEditor(readOnly ? ExpandedEditorMode.ReadOnly : ExpandedEditorMode.Video, title, text, readOnly ? UiLanguage.Pick("关闭", "Close") : UiWorkspaceText.ActionLabel("video"));
 
     private void ShowExpandedEditor(ExpandedEditorMode mode, string title, string text, string actionLabel, FrameworkElement? returnFocus = null)
     {
         if (ExpandedEditorContent is null)
         {
             _ = FindName(nameof(ExpandedEditorContent));
+            ExpandedEditorText.TextChanging += (box, _) =>
+            {
+                if (IsChatEditorExpanded) EndChatPreviewOnEdit(box);
+            };
             ExpandedEditorText.TextChanged += (_, _) =>
             {
+                if (!_disposed && IsChatEditorExpanded) ScheduleChatDraftSave();
                 UpdateExpandedMentions();
                 UpdateExpandedShot();
+                RefreshExpandedImageAction();
             };
             ExpandedEditorText.SelectionChanged += (_, _) =>
             {
@@ -1923,7 +2093,9 @@ public sealed partial class MainPage : Page
                 ? ExpandedEditorText.SelectedText : ExpandedEditorText.Text;
         }
         var source = mode == ExpandedEditorMode.Chat ? InputBox
-            : mode == ExpandedEditorMode.Video ? VideoPanel.EditablePrompt : null;
+            : mode == ExpandedEditorMode.VideoHome ? StudioPrompt
+            : mode == ExpandedEditorMode.Video ? VideoPanel.EditablePrompt
+            : mode == ExpandedEditorMode.Image ? ImagePrompt : null;
         var start = source?.SelectionStart ?? (mode == ExpandedEditorMode.ReadOnly ? 0 : text.Length);
         var length = source?.SelectionLength ?? 0;
         _expandedEditorReturnFocus = returnFocus;
@@ -1937,6 +2109,8 @@ public sealed partial class MainPage : Page
         focusBrush.Color = ((SolidColorBrush)Application.Current.Resources[focusKey]).Color;
         ExpandedEditorHint.Text = mode == ExpandedEditorMode.ReadOnly
             ? UiLanguage.Pick("完整内容可选择，也可以复制到剪贴板", "The full content can be selected or copied to the clipboard.")
+            : mode == ExpandedEditorMode.VideoHome ? UiLanguage.Pick("Ctrl+Enter 进入创作，Enter 换行", "Ctrl+Enter opens the studio, Enter adds a new line")
+            : mode == ExpandedEditorMode.Image ? ImageKeyHint
             : mode == ExpandedEditorMode.Chat
                 ? ChatInteractionPolicy.EnterHint(_reading.Workspaces.ChatCtrlEnter, UiLanguage.Pick("发送", "send"), UiLanguage.Pick("换行", "new line"))
                 : ChatInteractionPolicy.EnterHint(_reading.Workspaces.VideoCtrlEnter, UiLanguage.Pick("生成", "generate"), UiLanguage.Pick("换行", "new line")) + (VideoPanel.MentionCandidates().Count > 0
@@ -1954,6 +2128,7 @@ public sealed partial class MainPage : Page
             ExpandedEditorMode.Video => (DataTemplate)Application.Current.Resources["VideoActionLabelTemplate"],
             _ => null,
         };
+        ExpandedEditorActionButton.IsEnabled = true;
         ExpandedEditorActionButton.Content = actionLabel;
         ExpandedEditorActionButton.Visibility = mode == ExpandedEditorMode.ReadOnly ? Visibility.Collapsed : Visibility.Visible;
         if (ExpandedInsertTemplateButton is not null)
@@ -1966,6 +2141,7 @@ public sealed partial class MainPage : Page
         HideExpandedMentions();
         ExpandedEditorOverlay.Visibility = Visibility.Visible;
         ExpandedEditorOverlay.IsHitTestVisible = true;
+        RefreshExpandedImageAction();
         ExpandedShotActualScroll.Visibility = Visibility.Collapsed;
         UpdateExpandedShot();
         RefreshNativeCaptionOverlay();
@@ -1991,7 +2167,7 @@ public sealed partial class MainPage : Page
         ExpandedEditorActionButton.Content = plan.EditAction ?? (plan.Story is { Scenes.Length: > 1 } movie && !plan.CameraConflict
             ? UiLanguage.Pick($"生成 {movie.Scenes.Length} 镜", $"Make {movie.Scenes.Length} shots") : plan.CameraConflict
             ? UiLanguage.Pick("仍然生成", "Generate anyway")
-            : UiLanguage.Pick("生成视频", "Generate video"));
+            : UiWorkspaceText.ActionLabel("video"));
         ExpandedShotBar.Visibility = plan.Prompt.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ExpandedShotSummary.Text = (plan.EditAction != null ? UiLanguage.Pick("修改成片　", "Edit take   ")
             : plan.Story != null ? UiLanguage.Pick("分镜与后期　", "Film plan   ")
@@ -2035,6 +2211,8 @@ public sealed partial class MainPage : Page
         ExpandedEditorOverlay.IsHitTestVisible = false;
         RefreshNativeCaptionOverlay();
         if (_expandedEditorMode == ExpandedEditorMode.Chat) RestoreTextFocus(InputBox, start, length);
+        else if (_expandedEditorMode == ExpandedEditorMode.VideoHome) RestoreTextFocus(StudioPrompt, start, length);
+        else if (_expandedEditorMode == ExpandedEditorMode.Image) RestoreTextFocus(ImagePrompt, start, length);
         else if (_expandedEditorMode == ExpandedEditorMode.Video)
         {
             if (VideoPanel.EditablePrompt is { } prompt) RestoreTextFocus(prompt, start, length);
@@ -2047,17 +2225,25 @@ public sealed partial class MainPage : Page
     {
         if (!ExpandedEditorOverlay.IsHitTestVisible || _expandedEditorMode == ExpandedEditorMode.ReadOnly) return;
         if (_expandedEditorMode == ExpandedEditorMode.Chat) InputBox.Text = ExpandedEditorText.Text;
+        else if (_expandedEditorMode == ExpandedEditorMode.Image)
+        {
+            // SaveWindowDraft can run before the next TextChanged dispatch.
+            ImagePrompt.Text = ExpandedEditorText.Text;
+            if (_images != null) CaptureImageDraft(_images.Active);
+        }
+        else if (_expandedEditorMode == ExpandedEditorMode.VideoHome)
+        {
+            _writingOnHome = VideoPanel.ActiveSession.Id;
+            StudioPrompt.Text = ExpandedEditorText.Text;
+            VideoPanel.HomePrompt = StudioPrompt.Text;
+        }
         else if (_expandedEditorMode == ExpandedEditorMode.Video) VideoPanel.ApplyExpandedPrompt(ExpandedEditorText.Text);
     }
 
     private async void ExpandedEditorActionButton_Click(object sender, RoutedEventArgs e)
     {
         if (_expandedEditorMode == ExpandedEditorMode.ReadOnly) { CloseExpandedEditor(commitText: false); return; }
-        var mode = _expandedEditorMode;
-        var text = ExpandedEditorText.Text;
-        CloseExpandedEditor(commitText: true);
-        if (mode == ExpandedEditorMode.Chat) await SendAsync();
-        else await VideoPanel.GenerateFromExpandedPromptAsync(text);
+        await SubmitExpandedDraftAsync();
     }
 
     private async void ExpandedEditorText_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -2085,14 +2271,28 @@ public sealed partial class MainPage : Page
             }
         }
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
-        bool controlRequired = _expandedEditorMode == ExpandedEditorMode.Video ? _reading.Workspaces.VideoCtrlEnter : _reading.Workspaces.ChatCtrlEnter;
+        bool controlRequired = _expandedEditorMode switch
+        {
+            ExpandedEditorMode.VideoHome => true,
+            ExpandedEditorMode.Video => _reading.Workspaces.VideoCtrlEnter,
+            ExpandedEditorMode.Image => _reading.Workspaces.ImageCtrlEnter,
+            _ => _reading.Workspaces.ChatCtrlEnter
+        };
         if (ChatInteractionPolicy.ResolveEnter(e.Key == VirtualKey.Enter, shift, ControlDown, controlRequired) != ComposerKeyAction.Send) return;
         e.Handled = true;
+        await SubmitExpandedDraftAsync();
+    }
+
+    private async Task SubmitExpandedDraftAsync()
+    {
         var mode = _expandedEditorMode;
+        if (mode == ExpandedEditorMode.Image && !ExpandedEditorActionButton.IsEnabled) return;
         var text = ExpandedEditorText.Text;
         CloseExpandedEditor(commitText: true);
         if (mode == ExpandedEditorMode.Chat) await SendAsync();
-        else await VideoPanel.GenerateFromExpandedPromptAsync(text);
+        else if (mode == ExpandedEditorMode.VideoHome) BeginVideoFromHome();
+        else if (mode == ExpandedEditorMode.Image) SubmitOrCancelImage();
+        else if (mode == ExpandedEditorMode.Video) await VideoPanel.GenerateFromExpandedPromptAsync(text);
     }
 
     private bool IsExpandedMentionListOpen()
@@ -2270,8 +2470,13 @@ public sealed partial class MainPage : Page
         ChatTurnInput? editedInput = null,
         bool skipMissing = false)
     {
-        if (_shared.ModelManager is null || _shared.ChatClient is null) return false;
-        if (!EnsureTextModelCanStart()) return false;
+        if (!ChatUsesApi && (_shared.ModelManager is null || _shared.ChatClient is null)) return false;
+        if (_shared.ApplyingSettings)
+        {
+            SetNotice(UiLanguage.Pick("正在应用模型设置，请稍后发送。", "Applying model settings. Please send again shortly."), WarningText);
+            return false;
+        }
+        if (!ChatUsesApi && !EnsureTextModelCanStart()) return false;
 
         var hanhuaBusy = HanhuaArbitration.RefuseChat(HanhuaPanel?.IsBusy == true);
         if (hanhuaBusy is not null)
@@ -2304,6 +2509,9 @@ public sealed partial class MainPage : Page
             if (_disposed || owner != _sessions.Active || FindGeneration(owner.Id) is not null
                 || _shared.ChatQueue.Position(owner.Id) is not null) return false;
         }
+        if (owner.ApiScopeId is not null)
+            return await SendChatApiAsync(owner, isContinuation, isSegmentContinue, editedInput, regenerationRollback,
+                regenerationDraftInput, requestHistoryOverride, regenerationTranscriptBase);
         ChatProgress? temporaryProgress=null;
         var withoutSource = skipMissing || editedInput is { Reference: null } && ChatReferenceSearch.ParseFor(editedInput.Prompt,owner,_sessions.Sessions).Count>0;
         if (!isContinuation && !isSegmentContinue && !skipAttachments)
@@ -2319,6 +2527,17 @@ public sealed partial class MainPage : Page
         var reference = isContinuation || isSegmentContinue ? null
             : skipAttachments ? editedInput?.Reference : owner.DraftReference;
         var submittedInput = InputBox.Text;
+        var plainPrompt = editedInput?.Prompt ?? submittedInput.Trim();
+        ManuscriptRequest? manuscript = null;
+        if (!isContinuation && !isSegmentContinue && ManuscriptRequest.Requested(editedInput?.Prompt ?? forcedUserMessage ?? plainPrompt))
+        {
+            manuscript = ManuscriptRequest.Capture(owner.Id,owner.Manuscript);
+            if (manuscript is null)
+            {
+                SetNotice(UiLanguage.Pick("本会话的当前稿是空的。请先加入稿件，或直接粘贴正文再发送。", "This chat has no manuscript. Add a passage or paste the text before sending."), WarningText);
+                return false;
+            }
+        }
         var submittedAttachmentPaths = skipAttachments ? Array.Empty<string>() : _attachmentPaths.ToArray();
         string userMessage;
         string visibleUserText;
@@ -2393,13 +2612,7 @@ public sealed partial class MainPage : Page
                     RebuildChatAttachmentChips();
                     CaptureActiveSession();
                     PersistSessions();
-                    var missing = submittedAttachmentPaths.Where(path => loaded.FindByPath(path)?.IsReadable != true);
-                    var names = string.Join("、", missing.Select(path => AttachmentLabel(path, submittedAttachmentPaths)));
-                    SetNotice(UiLanguage.IsEnglish
-                        ? $"Not sent. Reselect or remove the unavailable files: {names}."
-                        : loaded.Errors.FirstOrDefault() is { } reason
-                            ? $"未发送。{reason} 请重选或清除未读入的附件。"
-                            : $"未发送。请重选或清除未读入的附件：{names}。", WarningText);
+                    ShowUnavailableAttachments(loaded, submittedAttachmentPaths);
                     return false;
                 }
                 userMessage = input.ModelText;
@@ -2436,7 +2649,7 @@ public sealed partial class MainPage : Page
             if (regenerationRollback is null)
                 owner.LongFormPlan = null;
             if (regenerationRollback is null
-                && reference is null
+                && reference is null && manuscript is null
                 && _shared.Settings.SegmentedLongForm
                 && LongFormPlanner.TryBeginSegmentedPlan(prompt) is { } newPlan)
             {
@@ -2464,18 +2677,19 @@ public sealed partial class MainPage : Page
                 attachmentPrompt = userMessage;
         }
 
-        var plainPrompt = editedInput?.Prompt ?? submittedInput.Trim();
         var eligibleRules = isContinuation || isSegmentContinue ? Array.Empty<ChatRule>()
             : _sessions.RulesFor(owner.Project, plainPrompt).Where(r => !owner.SkippedRuleIds.Contains(r.Id)).ToArray();
         var skipSystemInstruction = _skipInstructionOnce.Remove(owner.Id);
         var instruction = ChatRule.Compose(skipSystemInstruction ? "" : owner.SystemInstruction, eligibleRules);
         var progress=owner.TaskProgress ?? temporaryProgress;
+        if (owner.TaskProgress is {InUse:true} && !isContinuation && !isSegmentTurn && editedInput is null)
+            progress=ChatProgress.ResumeContext(owner,plainPrompt);
         if (progress is not null) instruction=progress.Apply(instruction, plainPrompt);
         if (reference is not null) instruction = reference.ApplyToInstruction(instruction);
-        var sharedMemory = progress is not {InUse:true} && reference is null && !withoutSource && owner.Project.Length == 0 && eligibleRules.Length == 0;
+        var sharedMemory = manuscript is null && progress is not {InUse:true} && reference is null && !withoutSource && owner.Project.Length == 0 && eligibleRules.Length == 0;
         // Resolve only at submission, against the immediately preceding completed turn.
         // A queued send owns its snapshot just like a file explicitly selected by the user.
-        var previousImage = !isContinuation && !isSegmentTurn && !skipAttachments && forcedUserMessage is null
+        var previousImage = manuscript is null && !isContinuation && !isSegmentTurn && !skipAttachments && forcedUserMessage is null
             && reference is null && !withoutSource && progress is not { InUse: true }
             && regenerationRollback is null && attachmentSnapshot is not { Count: > 0 }
             && CurrentAttachmentPolicy().AllowImage
@@ -2519,27 +2733,24 @@ public sealed partial class MainPage : Page
         {
             ImageVersion = _recentImage.Version,
             ReusesImage = previousImage is not null,
+            RequestedManuscript = manuscript,
         };
 
-        if (_shared.Generations.Count >= MaxParallelGenerations)
-        {
-            if (turn.RestoreInputOnCancel)
-            {
-                InputBox.Text = string.Empty;
-                owner.DraftInput = string.Empty;
-                owner.DraftAttachmentPaths.Clear();
-            }
-            EnqueueActiveChatTurn(turn);
-            return true;
-        }
+        return await SubmitChatTurnAsync(turn, owner);
+    }
 
+    private async Task<bool> SubmitChatTurnAsync(ChatQueuedTurn turn, ConversationSession owner)
+    {
         if (turn.RestoreInputOnCancel)
         {
             InputBox.Text = string.Empty;
             owner.DraftInput = string.Empty;
             owner.DraftAttachmentPaths.Clear();
         }
-        await RunChatTurnAsync(turn, owner);
+        if (_shared.Generations.Count >= MaxParallelGenerations)
+            EnqueueActiveChatTurn(turn);
+        else
+            await RunChatTurnAsync(turn, owner);
         return true;
     }
 
@@ -2551,7 +2762,6 @@ public sealed partial class MainPage : Page
         // Snapshot history/session before any await so a later session switch cannot re-route this job.
         var gen = new SessionGeneration
         {
-            Editor = this,
             SessionId = turn.SessionId,
             Submission = turn,
             Sources = turn.Reference is null ? null : new ChatSourceMap(turn.PlainPrompt ?? "", [], turn.Reference),
@@ -2576,6 +2786,7 @@ public sealed partial class MainPage : Page
         };
 
         var sendToken = gen.Cts.Token;
+        _failedChatGenerations.Remove(gen.SessionId);
         _shared.Generations[gen.SessionId] = gen;
         RefreshComposerBusyState();
         if (_shared.Generations.Count > 1)
@@ -2584,7 +2795,7 @@ public sealed partial class MainPage : Page
                 ? $"Concurrent generations {_shared.Generations.Count}/{MaxParallelGenerations}: this chat was sent; the others continue in the background."
                 : $"并发生成 {_shared.Generations.Count}/{MaxParallelGenerations}：当前会话已发送，其它会话后台继续。", MutedText);
         }
-        else
+        else if (turn.Api is null)
         {
             var goalNote = LongFormPlanner.GoalFeedback(
                 userMessage: gen.Session.LongFormPlan?.OriginalUserPrompt ?? gen.VisibleUserText,
@@ -2595,12 +2806,10 @@ public sealed partial class MainPage : Page
                 plan: gen.Session.LongFormPlan,
                 isSegmentTurn: gen.IsSegmentTurn);
             gen.ProgressBaseNote = goalNote;
-            if (goalNote is not null)
-                SetNotice(goalNote, MutedText);
+            if (IsViewingSession(gen.SessionId))
+                SetGenerationProgress(gen, goalNote ?? UiLanguage.Pick("正在准备回复…", "Preparing reply…"));
         }
 
-        var modelManager = _shared.ModelManager ?? throw new InvalidOperationException(
-            UiLanguage.Pick("文本模型尚未初始化。", "Text model is not initialized."));
         Microsoft.UI.Dispatching.DispatcherQueueTimer? clock = null;
         string latestVisible = "";
         void RefreshElapsed(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
@@ -2614,10 +2823,18 @@ public sealed partial class MainPage : Page
         }
         try
         {
-            if (IsViewingSession(gen.SessionId))
-                UpdateTextModelStatus(ModelLifecycleState.Starting);
-            if (_shared.Settings.EnforceTextVideoModelExclusivity && VideoPanel is not null)
-                await VideoPanel.ReleaseModelAsync(sendToken);
+            // The accepted first turn owns the working view during service
+            // startup too. These rows are transient until the turn commits.
+            if (TranscriptItems.Count == 0 && !gen.IsContinuation && gen.RegenerationRollback is null)
+                EnsureLiveGenerationBubbles(gen);
+            if (turn.Api is { } api)
+            {
+                await RunChatApiAsync(gen, api, sendToken);
+                return;
+            }
+            var modelManager = _shared.ModelManager ?? throw new InvalidOperationException(
+                UiLanguage.Pick("文本模型尚未初始化。", "Text model is not initialized."));
+            await ReleaseVideoForTextAsync(sendToken);
             var topK = _shared.Settings.MemosTopK;
             var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             MemosStdioClient? memoryClient = null;
@@ -2637,16 +2854,27 @@ public sealed partial class MainPage : Page
             var resetServerCache = false;
             async Task PrepareModelAsync(CancellationToken token)
             {
-                try { await modelManager.EnsureAvailableAsync(token); }
-                catch (Exception error)
+                // Service state is shared between sessions. A session switch
+                // must not swallow the final state or leak a "starting" badge.
+                var previous = _shared.ChatModelState;
+                if (previous is not (ModelLifecycleState.Ready or ModelLifecycleState.Reused))
+                    UpdateTextModelStatus(ModelLifecycleState.Starting);
+                ModelAvailability service;
+                try { service = await modelManager.EnsureAvailableAsync(token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
-                    if (IsViewingSession(gen.SessionId)) UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message);
+                    if (_shared.ChatModelState == ModelLifecycleState.Starting && _shared.Generations.Count <= 1)
+                        UpdateTextModelStatus(previous == ModelLifecycleState.Starting ? ModelLifecycleState.NotStarted : previous);
                     throw;
                 }
+                catch (Exception error)
+                {
+                    UpdateTextModelStatus(ModelLifecycleState.Failed, error.Message);
+                    throw;
+                }
+                UpdateTextModelStatus(service.Reused ? ModelLifecycleState.Reused : ModelLifecycleState.Ready);
                 token.ThrowIfCancellationRequested();
                 available.TrySetResult();
-                if (IsViewingSession(gen.SessionId))
-                    UpdateTextModelStatus(modelManager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused);
 
                 if (gen.AttachmentSnapshot?.Any(file => file.HasImageForModel) == true)
                 {
@@ -2704,7 +2932,7 @@ public sealed partial class MainPage : Page
                 && gen.RegenerationRollback is null && turn.SubmittedProgress is not { InUse: true }
                 && string.IsNullOrWhiteSpace(gen.SystemInstruction) && userPrompt == gen.UserMessage
                 ? recalledLiteral : null;
-            var contract = literal is null && !gen.IsContinuation && !gen.IsSegmentTurn && gen.AttachmentSnapshot is not { Count: > 0 }
+            var contract = turn.RequestedManuscript is null && literal is null && !gen.IsContinuation && !gen.IsSegmentTurn && gen.AttachmentSnapshot is not { Count: > 0 }
                 ? ChatOutputContract.ForRequest(userPrompt, profile is not null && ChatThinkingPolicy.SupportsOutputContract(profile))
                 : null;
             bool? enableThinking = gen.IsContinuation ? false : effort is null ? null : effort == "low";
@@ -2712,6 +2940,7 @@ public sealed partial class MainPage : Page
             var template = ChatGenerationOptions.FromSettings(_shared.Settings, _shared.ActiveModelSettings.ModelAlias,
                 gen.RequestedMaxOutputTokens, enableThinking) with { ReasoningEffort = effort, Images = images };
             var tokenCounter = client.ForTemplate(template);
+            if (turn.RequestedManuscript is { } draft) tokenCounter=draft.Counter(tokenCounter);
             // Never put hidden formatting in open-ended conversation, recall, edits or files.
             bool PlainValueTurn() => contract is { IsSingleValue: true } && turn.Reference is null
                 && string.IsNullOrWhiteSpace(memoryContext) && recallError is null && !hasFiles && gen.RegenerationRollback is null
@@ -2778,10 +3007,10 @@ public sealed partial class MainPage : Page
                 }
                 // Request-only guidance never enters the user's message, session, log or memory.
                 var requestText = contract?.PrepareRequest(gen.UserMessage) ?? gen.UserMessage;
-                if (!turn.IsSegmentTurn && turn.Reference is null && gen.AttachmentSnapshot is not { Count:>0 }
+                if (turn.RequestedManuscript is null && !turn.IsSegmentTurn && turn.Reference is null && gen.AttachmentSnapshot is not { Count:>0 }
                     && turn.SubmittedProgress is {InUse:true} confirmed)
                     requestText=confirmed.ResumeRequest(requestText);
-                if (gen.RequestHistory.Count >= 2 && !gen.IsSegmentTurn && turn.Reference is null
+                if (gen.RequestHistory.Count >= 2 && !gen.IsSegmentTurn && turn.Reference is null && turn.RequestedManuscript is null
                     && gen.AttachmentSnapshot is not { Count: > 0 } && turn.SubmittedProgress is not { InUse: true }
                     && requestText == gen.UserMessage && LongFormPlanner.TryParseTargetChars(userPrompt) is null)
                     contextPolicy = contextPolicy with { PreferRecentHistory = true };
@@ -2794,7 +3023,10 @@ public sealed partial class MainPage : Page
                     fitted = await ConversationContext.BuildAsync(gen.RequestHistory, gen.UserMessage, tokenCounter,
                         memoryContext, gen.SystemInstruction, contextPolicy, sendToken);
             }
-            var requestMessages = fitted.Messages;
+            if (turn.RequestedManuscript is not null && fitted.PromptTokens > ContextBudget.InputTokenBudget(contextPolicy))
+                throw new InvalidOperationException(UiLanguage.Pick("未发送。当前稿和本次要求合起来超出了上下文容量，请缩短正文、分段发送或增大上下文。",
+                    "Not sent. The manuscript and request exceed the context budget. Shorten the draft, send it in sections, or increase context."));
+            var requestMessages = turn.RequestedManuscript?.Project(fitted.Messages) ?? fitted.Messages;
             var budget = ContextBudget.Plan(
                 fitted.PromptTokens,
                 effectiveContext,
@@ -2959,9 +3191,11 @@ public sealed partial class MainPage : Page
         {
             if (gen.Settled) return;
             gen.Settled = true;
+            _failedChatGenerations.Add(gen.SessionId);
             CommitGenerationFailed(
                 gen,
-                error,
+                error is ChatApiRequestException rejection && UiLanguage.IsEnglish
+                    ? new InvalidOperationException(rejection.EnglishMessage) : error,
                 turn.SubmittedInput,
                 restoreInput: turn.RestoreInputOnCancel);
         }
@@ -2976,7 +3210,6 @@ public sealed partial class MainPage : Page
                 _shared.Generations.Remove(gen.SessionId);
             try { gen.Cts.Dispose(); } catch { }
             RefreshComposerBusyState();
-            UpdateMemosStatus();
             UpdateContinueButtonState();
             RefreshSessionPicker();
             await StartNextChatQueuedAsync();
@@ -2985,6 +3218,7 @@ public sealed partial class MainPage : Page
 
     private void EnqueueActiveChatTurn(ChatQueuedTurn turn)
     {
+        _failedChatGenerations.Remove(turn.SessionId);
         var position = _shared.ChatQueue.Enqueue(turn);
         // A queue position belongs to the live status area, not the transcript.
         // Its lifetime ends as soon as this turn starts or is withdrawn.
@@ -3040,8 +3274,7 @@ public sealed partial class MainPage : Page
             return;
         }
         RefreshQueuedChatNotices();
-        var destination = OtherEditors.FirstOrDefault(p => p._sessions.Active.Id == session.Id) ?? this;
-        await destination.RunChatTurnAsync(next, session);
+        await RunChatTurnAsync(next, session);
     }
 
     private TranscriptEntry? FindStreamingReplyForGeneration(SessionGeneration gen)
@@ -3095,6 +3328,7 @@ public sealed partial class MainPage : Page
             // Extend the same assistant turn — do not append a synthetic user/assistant pair.
             gen.Session.History = AssistantContinuation.ReplaceLastAssistant(
                 gen.RequestHistory, assistantMessage).ToList();
+            gen.Session.History[^1] = gen.Session.History[^1] with { ApiScopeId = gen.Submission.Api?.Profile.ScopeId };
             UpsertContinuedAssistantTranscript(gen.Session, assistantMessage);
         }
         else
@@ -3107,8 +3341,8 @@ public sealed partial class MainPage : Page
             }
             if (gen.RegenerationRollback is not null) gen.Session.LongFormPlan = null;
             gen.Session.History = gen.RequestHistory
-                .Concat([new ChatMessage("user", gen.UserMessage) { TurnId = gen.TurnId, Sources = gen.Sources },
-                         new ChatMessage("assistant", assistantMessage) { TurnId = gen.TurnId }])
+                .Concat([new ChatMessage("user", gen.UserMessage) { TurnId = gen.TurnId, Sources = gen.Sources, ApiScopeId = gen.Submission.Api?.Profile.ScopeId },
+                         new ChatMessage("assistant", assistantMessage) { TurnId = gen.TurnId, ApiScopeId = gen.Submission.Api?.Profile.ScopeId }])
                 .ToList();
             CommitTranscript(gen.Session, gen, assistantMessage);
             gen.Session.PruneRevisions();
@@ -3118,13 +3352,12 @@ public sealed partial class MainPage : Page
                 gen.Session.TaskProgress=submitted.AfterSuccess();
                 if (viewing) RebuildChatAttachmentChips();
             }
-            if (gen.Submission.RestoreInputOnCancel && gen.Session.SkippedRuleIds.Count > 0)
+            if (gen.Submission.Api is null && gen.Submission.RestoreInputOnCancel && gen.Session.SkippedRuleIds.Count > 0)
             {
                 gen.Session.SkippedRuleIds.Clear();
                 if (viewing) RebuildChatAttachmentChips();
             }
-            if (gen.Session.RetryEdit is { } retry && !gen.Session.History.Any(m => m.TurnId == retry.TurnId))
-                gen.Session.RetryEdit = null;
+            gen.Session.PruneQuestionEdits();
         }
         gen.Session.LastFinishReason = completion.FinishReason;
         gen.Session.UpdatedAt = DateTimeOffset.Now;
@@ -3144,7 +3377,7 @@ public sealed partial class MainPage : Page
         {
             if (!gen.IsContinuation)
             {
-                _inputHistory.Record(gen.Submission.PlainPrompt ?? gen.VisibleUserText);
+                _inputHistory.Record(gen.Submission.PlainPrompt ?? gen.VisibleUserText, gen.TurnId);
                 RebuildChatAttachmentChips();
             }
 
@@ -3188,7 +3421,7 @@ public sealed partial class MainPage : Page
             var capturedClient = memoryClient;
             var memosSessionId = gen.MemosSessionId;
             var userMessage = gen.UserMessage;
-            _shared.MemoryQueue.Enqueue(async cancellationToken =>
+            _shared.MemoryQueue.Enqueue(gen.SessionId, async cancellationToken =>
                 await capturedClient.RememberAsync(userMessage, assistantMessage, memosSessionId, cancellationToken));
         }
 
@@ -3203,6 +3436,13 @@ public sealed partial class MainPage : Page
                 SetNotice(UiLanguage.IsEnglish
                     ? $"Stopped (about {cjk} CJK characters, {elapsed}s). Select Continue to resume from where it stopped."
                     : $"已停止（约 {cjk} 字，用时 {elapsed}s）。可点「{LongFormPlanner.PrefillContinueButtonLabel}」从中断处接着写。", WarningText);
+            else if (gen.Submission.Api is { } api)
+            {
+                if (completion.FinishReason == "length")
+                    SetNotice(UiLanguage.Pick("已达到 API 的回复长度上限。可点「继续生成」。", "The API reply reached its limit. Select Continue to resume."), WarningText);
+                else if (_chatSaveWarningVersion != _noticeVersion)
+                    SetNotice(UiLanguage.Pick($"{api.Profile.Endpoint.Authority} 已回复，用时 {elapsed} 秒。", $"Reply from {api.Profile.Endpoint.Authority} in {elapsed}s."), MutedText);
+            }
             else if (remaining is not null && remaining.Active)
                 SetNotice(UiLanguage.IsEnglish
                     ? $"Segment {remaining.CompletedSegments}/{remaining.TotalSegments} completed (about {cjk} CJK characters, {elapsed}s; target about {remaining.TargetChars} characters). Select Continue to write the next segment."
@@ -3445,7 +3685,8 @@ public sealed partial class MainPage : Page
             return;
         }
         var visible = IsViewingSession(session.Id);
-        session.Capture([], [], null, visible ? InputBox.Text : null, visible ? _attachmentPaths : null);
+        _failedChatGenerations.Remove(session.Id);
+        session.Capture([], [], null, visible ? ChatDraftText(session) : null, visible ? _attachmentPaths : null);
         session.LongFormPlan = null;
         if (discardManuscript) session.Manuscript=null;
         session.TaskProgress = null;
@@ -3512,6 +3753,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
+        _failedChatGenerations.Remove(session.Id);
         SetNotice(string.Empty, MutedText);
         ApplySessionToUi(next);
         PersistSessions();
@@ -3525,13 +3767,6 @@ public sealed partial class MainPage : Page
         if (_suppressSessionPicker) return;
         if (SessionPicker.SelectedItem is not SessionPickerItem<ConversationSession> { Session: var selected }) return;
         if (selected.Id == _sessions.Active.Id) return;
-        if (OtherOwner(selected.Id) is { } other)
-        {
-            RefreshSessionPicker();
-            other.RevealChat(selected.Id);
-            return;
-        }
-
         // Capture current UI (including in-progress stream bubbles), then show the other thread.
         // Generation for the previous session continues in the background.
         if (!_sessions.TryActivate(selected.Id, CaptureIntoSession, out var session))
@@ -3546,17 +3781,38 @@ public sealed partial class MainPage : Page
         RefreshSessionPicker();
         RefreshComposerBusyState();
         if (RefreshQueuedChatNotices()) return;
-        var others = OtherRunningGenerations(session.Id).Select(g => DisplayConversationTitle(g.Session)).ToList();
-        if (FindGeneration(session.Id) is not null)
-            SetNotice(others.Count > 0
-                ? UiLanguage.IsEnglish ? $"Returned to the generating chat: {DisplayConversationTitle(session)} (also in background: {string.Join(", ", others)})" : $"已回到生成中的会话：{DisplayConversationTitle(session)}（另有后台：{string.Join("、", others)}）"
-                : UiLanguage.IsEnglish ? $"Returned to the generating chat: {DisplayConversationTitle(session)}" : $"已回到生成中的会话：{DisplayConversationTitle(session)}", WarningText);
+        var background = OtherRunningGenerations(session.Id).Select(g => g.Session).ToList();
+        var participants = background.Append(session);
+        // Use the existing duplicate-title rule without exposing unsent drafts.
+        var details = DuplicateChoiceDetails(participants, s => s.Id, DisplayConversationTitle, s => s.UpdatedAt,
+            s => ConversationSession.ShortTitle(LastVisibleChatText(s) ?? "", 24));
+        string Title(ConversationSession s) => details.TryGetValue(s.Id, out var detail)
+            ? $"{ConversationSession.ShortTitle(DisplayConversationTitle(s), 24)} — {detail}"
+            : DisplayConversationTitle(s);
+        var currentTitle = Title(session);
+        var others = background.Select(Title).ToList();
+        if (FindGeneration(session.Id) is { } current)
+            SetGenerationProgress(current, others.Count > 0
+                ? UiLanguage.IsEnglish ? $"Returned to the generating chat: {currentTitle} (also in background: {string.Join(", ", others)})" : $"已回到生成中的会话：{currentTitle}（另有后台：{string.Join("、", others)}）"
+                : UiLanguage.IsEnglish ? $"Returned to the generating chat: {currentTitle}" : $"已回到生成中的会话：{currentTitle}", WarningText);
         else if (others.Count > 0)
-            SetNotice(UiLanguage.IsEnglish ? $"Current chat: {DisplayConversationTitle(session)} (generating in background: {string.Join(", ", others)})" : $"当前会话：{DisplayConversationTitle(session)}（后台生成中：{string.Join("、", others)}）", MutedText);
+            SetNotice(UiLanguage.IsEnglish ? $"Current chat: {currentTitle} (generating in background: {string.Join(", ", others)})" : $"当前会话：{currentTitle}（后台生成中：{string.Join("、", others)}）", MutedText);
+        else
+            ShowMemoryWriteFailureForActiveSession();
     }
 
     private void CaptureActiveSession()
         => CaptureIntoSession(_sessions.Active);
+
+    // Even an empty expanded editor owns the draft. Writing a failed prompt into
+    // the hidden footer would leave its materials attached to the text saved here.
+    private bool IsChatEditorExpanded => ExpandedEditorOverlay.IsHitTestVisible && _expandedEditorMode == ExpandedEditorMode.Chat;
+
+    private string ChatDraftText(ConversationSession session)
+    {
+        var text = IsChatEditorExpanded ? ExpandedEditorText.Text : InputBox.Text;
+        return _chatBrowse?.DraftForSave(session.Id, text) ?? text;
+    }
 
     private void CaptureIntoSession(ConversationSession session)
     {
@@ -3565,10 +3821,18 @@ public sealed partial class MainPage : Page
         if (_sessions.Sessions.Count > 0 && session.Id != _sessions.Active.Id)
             return;
 
+        // A footer with no changes must not short-circuit capture of an
+        // independent, in-place edit. Never copy the edited text to history.
+        if (TranscriptItems.FirstOrDefault(item => item.IsEditing) is { } editing)
+            session.QuestionDraft = CaptureQuestionDraft(session, editing);
+
         // Completed messages are committed by the owning generation only. Capturing
         // a draft must never regenerate UI rows or write a cancelled send as a prompt.
-        var draft = ExpandedEditorOverlay.IsHitTestVisible && _expandedEditorMode == ExpandedEditorMode.Chat
-            ? ExpandedEditorText.Text : InputBox.Text;
+        CaptureComposerDraft(session, ChatDraftText(session));
+    }
+
+    private void CaptureComposerDraft(ConversationSession session, string draft)
+    {
         if (session.DraftInput == draft && session.DraftAttachmentPaths.SequenceEqual(_attachmentPaths))
             return;
         session.DraftInput = draft;
@@ -3584,7 +3848,8 @@ public sealed partial class MainPage : Page
     /// </summary>
     private bool RestoreSubmittedDraft(string submittedInput, IReadOnlyList<string>? submittedAttachmentPaths, ChatReference? reference = null)
     {
-        if (InputBox.Text.Length != 0 || _attachmentPaths.Count != 0 || _sessions.Active.DraftReference is not null) return false;
+        if (IsChatEditorExpanded || InputBox.Text.Length != 0
+            || _attachmentPaths.Count != 0 || _sessions.Active.DraftReference is not null) return false;
         _sessions.Active.DraftReference = reference;
         InputBox.Text = submittedInput;
         _attachmentPaths.AddRange((submittedAttachmentPaths ?? [])
@@ -3607,6 +3872,7 @@ public sealed partial class MainPage : Page
         if (IsViewingSession(session.Id)) CaptureActiveSession();
         _sessions.ApplySort();
         PersistSessions();
+        if (IsViewingSession(session.Id)) RefreshDraftRecoverySurface();
         return true;
     }
 
@@ -3629,7 +3895,8 @@ public sealed partial class MainPage : Page
         RebuildVisibleTranscriptFromSession(session, liveGen: null);
         if (!string.IsNullOrWhiteSpace(regenerationDraftInput))
         {
-            if (string.IsNullOrWhiteSpace(InputBox.Text) && _attachmentPaths.Count == 0 && session.DraftReference is null)
+            if (!IsChatEditorExpanded && string.IsNullOrWhiteSpace(InputBox.Text)
+                && _attachmentPaths.Count == 0 && session.DraftReference is null)
                 InputBox.Text = regenerationDraftInput;
             else
                 PreserveFailedSubmission(session, regenerationDraftInput, []);
@@ -3691,7 +3958,7 @@ public sealed partial class MainPage : Page
             gen.SubmittedEntry = AppendTurn("你", gen.VisibleUserText, PrimaryText, turnId: gen.TurnId);
             gen.SubmittedEntry.SetSource(gen.Submission.Reference);
         }
-        if (_shared.Settings.StreamResponses && FindStreamingReplyForGeneration(gen) is null)
+        if ((gen.Submission.Api?.Stream ?? _shared.Settings.StreamResponses) && FindStreamingReplyForGeneration(gen) is null)
             gen.ReplyEntry = AppendTurn(TranscriptPresentationPolicy.AssistantLabel, partial,
                 PrimaryText, isStreaming: true, turnId: gen.TurnId);
     }
@@ -3700,14 +3967,15 @@ public sealed partial class MainPage : Page
     /// Rebuild the visible transcript from session data; attach live generation bubbles without
     /// reinterpreting an older completed assistant row as the current stream.
     /// </summary>
-    private void RebuildVisibleTranscriptFromSession(ConversationSession session, SessionGeneration? liveGen)
+    private void RebuildVisibleTranscriptFromSession(ConversationSession session, SessionGeneration? liveGen,
+        IReadOnlyList<ConversationTurn>? regenerationBase = null)
     {
         BeginTranscriptRebuild();
         TranscriptItems.Clear();
 
-        var references = session.History.Where(m => m.Role == "user" && m.TurnId is not null && m.Sources?.Reference is not null)
-            .ToLookup(m => m.TurnId, m => m.Sources!.Reference);
-        foreach (var turn in liveGen?.RegenerationTranscriptBase ?? session.Transcript)
+        var references = ChatReference.SentByTurn(session);
+        regenerationBase ??= liveGen?.RegenerationTranscriptBase;
+        foreach (var turn in regenerationBase ?? session.Transcript)
         {
             if (string.Equals(turn.Label, "SYSTEM", StringComparison.OrdinalIgnoreCase))
             {
@@ -3719,8 +3987,14 @@ public sealed partial class MainPage : Page
             }
 
             var entry = AppendTurn(turn.Label, turn.Text, PrimaryText, turnId: turn.TurnId);
-            if (entry.CanEdit && turn.TurnId is { } id) entry.SetSource(references[id].FirstOrDefault());
-            if (liveGen is null && entry.CanEdit && session.RetryEdit is { } retry && turn.TurnId == retry.TurnId)
+            if (entry.CanEdit && turn.TurnId is { } id && references.TryGetValue(id, out var quote)) entry.SetSource(quote);
+            if (!entry.CanEdit || turn.TurnId is null || regenerationBase is not null) continue;
+            if (session.QuestionDraft is { } draft)
+            {
+                if (turn.TurnId == draft.TurnId && OriginalQuestionInput(session, entry) is { } original)
+                    entry.BeginEdit(draft.Restore(original), hadQuote: original.Reference is not null);
+            }
+            else if (liveGen is null && session.RetryEdit is { } retry && turn.TurnId == retry.TurnId)
                 entry.BeginEdit(retry.Restore());
         }
 
@@ -3734,45 +4008,28 @@ public sealed partial class MainPage : Page
         TranscriptContentChanged();
     }
 
-    private void RebuildVisibleRegenerationTranscript(IReadOnlyList<ConversationTurn> turns)
-    {
-        BeginTranscriptRebuild();
-        TranscriptItems.Clear();
-        foreach (var turn in turns)
-        {
-            if (string.Equals(turn.Label, "SYSTEM", StringComparison.OrdinalIgnoreCase))
-            {
-                if (SystemNoticePolicy.IsModelLifecycleNotice(turn.Text)
-                    || SystemNoticePolicy.IsEmptySessionPlaceholder(turn.Label, turn.Text))
-                    continue;
-                AppendSystem(turn.Text);
-                continue;
-            }
-            AppendTurn(turn.Label, turn.Text, PrimaryText, turnId: turn.TurnId);
-        }
-
-        TranscriptContentChanged();
-    }
-
     private void ApplySessionSortMode(SessionSortMode mode)
     {
         _sessions.SortMode = mode;
         RefreshSessionPicker();
     }
 
-    private void PersistSessions()
+    private bool PersistSessions()
     {
-        if (_shared.SessionStore is null || _sessions.Sessions.Count == 0) return;
+        if (_shared.SessionStore is null || _sessions.Sessions.Count == 0) return false;
         try
         {
-            foreach (var other in OtherEditors) other.CaptureActiveSession();
-            _shared.SessionStore.Save(_shared.RestoreOnExit ?? _sessions);
-            UpdateOtherEditors();
+            _shared.SessionStore.Save(_sessions);
         }
         catch (Exception error)
         {
             SetNotice(UiLanguage.IsEnglish ? $"Could not save the chat: {error.Message}" : $"会话保存失败：{error.Message}", WarningText);
+            _chatSaveWarningVersion = _noticeVersion;
+            return false;
         }
+        if (!_disposed && _chatSaveWarningVersion == _noticeVersion) SetNotice(string.Empty, MutedText);
+        _chatSaveWarningVersion = null;
+        return true;
     }
 
     private void ApplySessionToUi(ConversationSession session)
@@ -3782,13 +4039,17 @@ public sealed partial class MainPage : Page
         ClearNoticeAction();
         HidePassageAction();
         _inputHistory.Clear();
+        _chatBrowse = null;
         InputBox.Text = session.DraftInput ?? string.Empty;
         if (InputBox.Text.Length > 0)
             InputBox.SelectionStart = InputBox.Text.Length;
         _attachmentPaths.Clear();
         _attachmentPaths.AddRange(session.DraftAttachmentPaths);
+        ClearAttachmentNotice(changingSession: true);
         RebuildChatAttachmentChips();
+        RefreshDraftRecoverySurface();
         SyncChatInstructionEditor(session);
+        RefreshChatConnection(reload: true);
 
         var liveGen = FindGeneration(session.Id);
         if (session.Transcript.Count == 0)
@@ -3827,7 +4088,7 @@ public sealed partial class MainPage : Page
         {
             SessionPicker.ItemsSource = null;
             var details = DuplicateChoiceDetails(_sessions.Sessions, s => s.Id, DisplayConversationTitle, s => s.UpdatedAt,
-                s => s.Transcript.LastOrDefault(t => !string.IsNullOrWhiteSpace(t.Text))?.Text ?? s.DraftInput);
+                ChatSearchSummary);
             string ChoiceTitle(ConversationSession s) => details.TryGetValue(s.Id, out var detail)
                 ? DisplayConversationTitle(s) + "  " + detail : DisplayConversationTitle(s);
             SessionPicker.ItemsSource = _sessions.Sessions
@@ -3851,25 +4112,21 @@ public sealed partial class MainPage : Page
             var recents = _reading.Workspaces.History("chat", eligible, session => session.Id).Take(2).ToArray();
             var recent = recents.FirstOrDefault();
             UpdateChatClipState();
-            SecondRecentChat.Tag = recents.ElementAtOrDefault(1);
-            static string Preview(ConversationSession? session)
+            void FillRecent(ConversationSession? session, Button button, TextBlock title, TextBlock preview)
             {
-                if (session is null) return "";
-                var excerpt = !string.IsNullOrWhiteSpace(session.DraftInput) ? session.DraftInput
-                    : session.Transcript.LastOrDefault(turn => !string.Equals(turn.Label, "SYSTEM", StringComparison.OrdinalIgnoreCase)
+                button.Tag = session;
+                var name = session is null ? "" : DisplayConversationTitle(session);
+                var excerpt = !string.IsNullOrWhiteSpace(session?.DraftInput) ? session.DraftInput
+                    : session?.Transcript.LastOrDefault(turn => !string.Equals(turn.Label, "SYSTEM", StringComparison.OrdinalIgnoreCase)
                         && !TranscriptPresentationPolicy.IsAssistant(turn.Label) && !string.IsNullOrWhiteSpace(turn.Text))?.Text;
-                return (excerpt ?? "").Trim().ReplaceLineEndings(" ");
+                SetRecentText(title, preview, name, excerpt);
+                var choice = session is null ? null : ChoiceTitle(session);
+                AutomationProperties.SetName(button, UiLanguage.Pick("打开最近对话 ", "Open recent chat ") + choice);
+                ToolTipService.SetToolTip(button, choice);
             }
-            RecentChatPreview.Text = Preview(recent);
-            SecondRecentPreview.Text = Preview(recents.ElementAtOrDefault(1));
-            SecondRecentTitle.Text = recents.Length == 2 ? DisplayConversationTitle(recents[1]) : "";
-            AutomationProperties.SetName(SecondRecentChat, UiLanguage.Pick("继续最近对话 ", "Continue recent chat ") + SecondRecentTitle.Text);
-            ToolTipService.SetToolTip(SecondRecentChat, SecondRecentTitle.Text);
-            ResumeRecentChat.Tag = recent;
+            FillRecent(recent, ResumeRecentChat, RecentChatTitle, RecentChatPreview);
+            FillRecent(recents.ElementAtOrDefault(1), SecondRecentChat, SecondRecentTitle, SecondRecentPreview);
             RefreshRailHistory();
-            RecentChatTitle.Text = recent is null ? string.Empty : DisplayConversationTitle(recent);
-            AutomationProperties.SetName(ResumeRecentChat, UiLanguage.IsEnglish ? $"Continue recent chat {RecentChatTitle.Text}" : $"继续最近对话 {RecentChatTitle.Text}");
-            ToolTipService.SetToolTip(ResumeRecentChat, recent is null ? null : ChoiceTitle(recent));
             UpdateChatLandingLayout();
         }
         finally
@@ -3881,6 +4138,7 @@ public sealed partial class MainPage : Page
     private void RefreshVideoSessionPicker()
     {
         if (SelectedWorkspace != VideoModeItem) return;
+        RefreshWorkspaceApi(WorkspaceKind.Video);
         _suppressVideoSessionPicker = true;
         try
         {
@@ -3904,9 +4162,6 @@ public sealed partial class MainPage : Page
             _suppressVideoSessionPicker = false;
         }
     }
-
-    private void NewVideoSessionButton_Click(object sender, RoutedEventArgs e)
-        => NewVideoSession();
 
     private void NewVideoSession()
     {
@@ -3965,12 +4220,13 @@ public sealed partial class MainPage : Page
     private void RefreshHanhuaSessionPicker()
     {
         if (SelectedWorkspace != HanhuaModeItem) return;
+        RefreshWorkspaceApi(WorkspaceKind.Hanhua);
         _suppressHanhuaSessionPicker = true;
         try
         {
             HanhuaSessionPicker.ItemsSource = null;
             var details = DuplicateChoiceDetails(HanhuaPanel.Sessions, s => s.Id, DisplayHanhuaTitle, s => s.UpdatedAt,
-                s => s.SourcePath);
+                s => s.SourcePath, pathSummary: _ => true);
             string ChoiceTitle(HanhuaSession s) => details.TryGetValue(s.Id, out var detail)
                 ? DisplayHanhuaTitle(s) + "  " + detail : DisplayHanhuaTitle(s);
             DeleteHanhuaSessionButton.IsEnabled = HanhuaPanel.Sessions.Count > 1;
@@ -3988,9 +4244,6 @@ public sealed partial class MainPage : Page
             _suppressHanhuaSessionPicker = false;
         }
     }
-
-    private void NewHanhuaSessionButton_Click(object sender, RoutedEventArgs e)
-        => NewHanhuaSession();
 
     private void NewHanhuaSession()
     {
@@ -4031,11 +4284,19 @@ public sealed partial class MainPage : Page
         HanhuaPanel.ShowBackgroundNotice();
     }
 
+    private long? _exportProblemVersion;
+
+    private void SetExportProblem(string message, SolidColorBrush brush)
+    {
+        SetNotice(message, brush);
+        _exportProblemVersion = _noticeVersion;
+    }
+
     private async void ExportButton_Click(object sender, RoutedEventArgs e)
     {
         if (IsActiveSessionGenerating())
         {
-            SetNotice(UiLanguage.Pick("当前会话仍在生成，请停止或等完成后再导出。", "This chat is still generating. Stop it or wait for it to finish before exporting."), WarningText);
+            SetExportProblem(UiLanguage.Pick("当前会话仍在生成，请停止或等完成后再导出。", "This chat is still generating. Stop it or wait for it to finish before exporting."), WarningText);
             return;
         }
 
@@ -4046,7 +4307,7 @@ public sealed partial class MainPage : Page
                 .Select(item => (item.Label, item.Text)));
         if (turns.Count == 0)
         {
-            SetNotice(UiLanguage.Pick("当前窗口没有可导出的对话内容。", "There is no conversation content to export in this window."), WarningText);
+            SetExportProblem(UiLanguage.Pick("当前窗口没有可导出的对话内容。", "There is no conversation content to export in this window."), WarningText);
             return;
         }
 
@@ -4054,30 +4315,18 @@ public sealed partial class MainPage : Page
     }
 
     private void ShowChatSessions_Click(object sender, RoutedEventArgs args)
-    {
-        if (SelectedWorkspace != ChatModeItem)
-        {
-            ShowStudioHistory(BrowseRecentChats);
-            return;
-        }
-        var target = ReferenceEquals(sender, BrowseRecentChats) ? BrowseRecentChats : MoreButton;
-        var menu = new MenuFlyout();
-        foreach (var entry in SessionPicker.Items.OfType<SessionPickerItem<ConversationSession>>()
-                     .OrderByDescending(choice => choice.Session.UpdatedAt))
-        {
-            var item = new MenuFlyoutItem { Text = entry.Title, MaxWidth = 370 };
-            AutomationProperties.SetAutomationId(item, "BrowseChat_" + entry.Session.Id);
-            item.Click += (_, _) => SessionPicker.SelectedItem = entry;
-            menu.Items.Add(item);
-        }
-        DispatcherQueue.TryEnqueue(() => menu.ShowAt(target));
-    }
+        => QueueStudioHistory(ReferenceEquals(sender, BrowseRecentChats) ? BrowseRecentChats : MoreButton);
 
     private void ConversationMenu_Opening(object sender, object args)
     {
-        ChatModelStartItem.Text = StartTextModelPageButton.Content?.ToString() ?? UiLanguage.Pick("启动模型", "Start model");
-        ChatModelStartItem.IsEnabled = StartTextModelPageButton.IsEnabled;
-        ChatModelSettingsItem.Text = UiLanguage.Pick("模型设置", "Model settings");
+        bool home = WorkspaceSessionBar.Visibility != Visibility.Visible;
+        ChatClipsItem.Visibility = ChatDeleteItem.Visibility = ChatSessionActionsSeparator.Visibility =
+            home ? Visibility.Visible : Visibility.Collapsed;
+        ChatNewItem.Visibility = home && ShowNewInHomeMenu ? Visibility.Visible : Visibility.Collapsed;
+        ChatHistoryItem.Visibility = home && ShowHistoryInHomeMenu ? Visibility.Visible : Visibility.Collapsed;
+        FillContinuationMenu(ChatBranchMenu, home);
+        StudioChatHome.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
+        StudioChatHome.Text = UiLanguage.Pick("作品与往返…","Works and transfers…");
         ChatClipsItem.Text = UiLanguage.Pick("摘录夹", "Clips");
         ChatNewItem.Text = UiLanguage.Pick("新建对话", "New chat");
         ChatHistoryItem.Text = UiLanguage.Pick("全部会话", "All chats");
@@ -4092,7 +4341,7 @@ public sealed partial class MainPage : Page
     {
         if (IsActiveSessionGenerating())
         {
-            SetNotice(UiLanguage.Pick("请在回复完成后保存。", "Wait until the reply is complete before saving."), WarningText);
+            SetExportProblem(UiLanguage.Pick("请在回复完成后保存。", "Wait until the reply is complete before saving."), WarningText);
             return;
         }
         var reply = TranscriptItems.LastOrDefault(item => TranscriptPresentationPolicy.IsAssistant(item.Label)
@@ -4107,6 +4356,10 @@ public sealed partial class MainPage : Page
 
     private async Task SaveMarkdownAsync(string markdown, string fileName, bool revealInExplorer = false)
     {
+        var owner = _sessions.Active;
+        bool Current() => !_disposed && ReferenceEquals(owner, _sessions.Active);
+        // A retry supersedes only the previous export problem, never a newer attachment or task warning.
+        if (_exportProblemVersion == _noticeVersion) SetNotice(string.Empty, MutedText);
         try
         {
             var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(XamlRoot.ContentIslandEnvironment.AppWindowId)
@@ -4119,17 +4372,17 @@ public sealed partial class MainPage : Page
             var file = await picker.PickSaveFileAsync();
             if (file is null)
             {
-                ShowBriefNotice(UiLanguage.Pick("已取消导出。", "Export cancelled."));
+                if (Current()) ShowBriefNotice(UiLanguage.Pick("已取消导出。", "Export cancelled."));
                 return;
             }
 
-            await File.WriteAllTextAsync(file.Path, markdown);
+            await ConversationExport.SaveMarkdownAsync(file.Path, markdown);
             // Reveal the file in Explorer so the user can open it or its folder.
             if (revealInExplorer)
             {
                 try
                 {
-                    ChatExportReveal.Show(file.Path);
+                    ExplorerFileReveal.Show(file.Path);
                 }
                 catch
                 {
@@ -4137,11 +4390,11 @@ public sealed partial class MainPage : Page
                 }
             }
 
-            ShowBriefNotice(UiLanguage.IsEnglish ? $"Saved: {file.Path}" : $"已保存：{file.Path}");
+            if (Current()) ShowBriefNotice(UiLanguage.IsEnglish ? $"Saved: {file.Path}" : $"已保存：{file.Path}");
         }
         catch (Exception error)
         {
-            SetNotice(UiLanguage.IsEnglish ? $"Export failed: {error.Message}" : $"导出失败：{error.Message}", ErrorText);
+            if (Current()) SetExportProblem(UiLanguage.IsEnglish ? $"Export failed: {error.Message}" : $"导出失败：{error.Message}", ErrorText);
         }
     }
 
@@ -4183,8 +4436,6 @@ public sealed partial class MainPage : Page
 
         _shared.Settings = candidate;
         if (_chatLog is not null) _chatLog.Enabled = e.SaveChatLogs;
-        foreach (var other in OtherEditors)
-            if (other._chatLog is not null) other._chatLog.Enabled = e.SaveChatLogs;
         if (previous.UseMemos && !e.UseMemos)
         {
             try
@@ -4201,6 +4452,27 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private long? _editGuardNotice;
+
+    private ChatTurnInput? OriginalQuestionInput(ConversationSession session, TranscriptEntry entry)
+        => session.RetryEdit is { } retry && entry.TurnId == retry.TurnId ? retry.Restore()
+            : ConversationEdit.GetInput(session, entry.TurnId, entry.Text, OccurrenceFromEnd(entry));
+
+    private ChatQuestionDraft? CaptureQuestionDraft(ConversationSession session, TranscriptEntry entry)
+        => entry.TurnId is { } id && OriginalQuestionInput(session, entry) is { } original
+            ? ChatQuestionDraft.Capture(id, original, new(entry.EditText, entry.EditFiles, entry.EditQuote))
+            : null;
+
+    private bool HasUnsavedQuestionEdit(ConversationSession session, TranscriptEntry entry)
+    {
+        if (CaptureQuestionDraft(session, entry) is not null) return true;
+        // A restored retry can still differ from the sent question even if the
+        // user hasn't typed anything since reopening it. There is only one retry slot.
+        if (session.RetryEdit is not { } retry || retry.TurnId != entry.TurnId) return false;
+        var sent = ConversationEdit.GetInput(session, retry.TurnId, entry.Text, 0);
+        return sent is null || ChatQuestionDraft.Capture(retry.TurnId, sent, retry.Restore()) is not null;
+    }
+
     private async void EditUserMessageButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: TranscriptEntry entry }) return;
@@ -4211,14 +4483,23 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        foreach (var item in TranscriptItems)
+        if (TranscriptItems.FirstOrDefault(item => item.IsEditing) is { } editing)
         {
-            if (!ReferenceEquals(item, entry))
-                item.CancelEdit();
+            if (ReferenceEquals(editing, entry)) return;
+            if (HasUnsavedQuestionEdit(_sessions.Active, editing))
+            {
+                ScrollTranscriptToQuestion(editing);
+                var before = _noticeVersion;
+                ShowBriefNotice(UiLanguage.Pick("上一条提问还有修改。请先重新生成或取消编辑。",
+                    "Another question has unsaved changes. Regenerate or cancel that edit first."));
+                if (before != _noticeVersion) _editGuardNotice = _noticeVersion;
+                return;
+            }
+            editing.CancelEdit();
+            _sessions.Active.QuestionDraft = null;
         }
-        var input = _sessions.Active.RetryEdit is { } retry && entry.TurnId == retry.TurnId ? retry.Restore()
-            : ConversationEdit.GetInput(_sessions.Active, entry.TurnId, entry.Text, OccurrenceFromEnd(entry));
-        if (input is null)
+        // A position-only match cannot own an unsent edit after a switch or restart.
+        if (entry.TurnId is null || OriginalQuestionInput(_sessions.Active, entry) is not { } input)
         {
             await ReviewUnmatchedTurnAsync(entry);
             return;
@@ -4231,12 +4512,14 @@ public sealed partial class MainPage : Page
     {
         if (sender is Button { Tag: TranscriptEntry entry })
         {
+            if (!TranscriptItems.Contains(entry)) return;
             entry.CancelEdit();
-            if (_sessions.Active.RetryEdit is { } retry && retry.TurnId == entry.TurnId)
-            {
-                _sessions.Active.RetryEdit = null;
-                PersistSessions();
-            }
+            if (_editGuardNotice == _noticeVersion) DismissBriefNotice();
+            var session = _sessions.Active;
+            if (session.QuestionDraft?.TurnId == entry.TurnId) session.QuestionDraft = null;
+            if (session.RetryEdit?.TurnId == entry.TurnId) session.RetryEdit = null;
+            CaptureActiveSession();
+            PersistSessions();
         }
     }
 
@@ -4262,7 +4545,6 @@ public sealed partial class MainPage : Page
             !TranscriptItems.Contains(entry) || IsActiveSessionGenerating()) return;
         var occurrenceFromEnd = OccurrenceFromEnd(entry);
         var owner = _sessions.Active;
-        var rollback = ConversationEdit.CaptureRollback(owner);
         if (!ConversationEdit.TryPrepareRegenerate(
                 _history,
                 owner.Transcript,
@@ -4279,12 +4561,14 @@ public sealed partial class MainPage : Page
             return;
         }
         var editedTextChanged = !string.Equals(prepared.VisibleUserText, entry.Text, StringComparison.Ordinal);
-        rollback = rollback with { Retry = ChatEditRetry.Create(entry.TurnId, prepared.Input) };
+        var rollback = ConversationEdit.CaptureRollback(owner, entry.TurnId, prepared.Input);
+        // The existing regeneration path now owns failure/close recovery.
+        owner.QuestionDraft = null;
 
         // Keep the persisted branch unchanged until a replacement answer
         // succeeds. The visible preview is allowed to show the proposed
         // branch, but a crash or ordinary close can still reopen the old one.
-        RebuildVisibleRegenerationTranscript(prepared.Transcript);
+        RebuildVisibleTranscriptFromSession(owner, liveGen: null, regenerationBase: prepared.Transcript);
         UpdateContinueButtonState();
         var accepted = await SendAsync(
             forcedUserMessage: prepared.ModelUserText,
@@ -4398,6 +4682,15 @@ public sealed partial class MainPage : Page
     private ChatAttachmentPolicy CurrentAttachmentPolicy()
         => (_shared.Settings.ChatAttachments ?? ChatAttachmentPolicy.SafeDefaults).Normalized();
 
+    private void SaveChatAttachmentDraft(ConversationSession owner)
+    {
+        CaptureIntoSession(owner);
+        PlaceNewCommand();
+        // Attachment-only edits do not raise TextChanged. Use the same one-shot
+        // retry as a restored draft, without capturing this owner's UI again.
+        if (!PersistSessions()) ScheduleChatDraftSave(retry: true);
+    }
+
     private async void AttachChatFileButton_Click(object sender, RoutedEventArgs e)
     {
         var policy = CurrentAttachmentPolicy();
@@ -4408,13 +4701,13 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var remaining = policy.MaxFiles - _attachmentPaths.Count;
-        if (remaining <= 0)
+        if (_attachmentPaths.Count >= policy.MaxFiles)
         {
             SetNotice(UiLanguage.IsEnglish ? $"You can attach at most {policy.MaxFiles} files." : $"附件最多 {policy.MaxFiles} 个。", WarningText);
             return;
         }
 
+        var owner = _sessions.Active;
         try
         {
             var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(XamlRoot.ContentIslandEnvironment.AppWindowId)
@@ -4425,17 +4718,17 @@ public sealed partial class MainPage : Page
             foreach (var extension in extensions)
                 picker.FileTypeFilter.Add(extension);
             var files = await picker.PickMultipleFilesAsync();
-            if (files is null || files.Count == 0) return;
-            var incoming = files.Select(file => file.Path).Take(remaining);
-            var merged = VideoMediaInputs.MergeReferencePaths(_attachmentPaths, incoming, policy.MaxFiles);
-            _attachmentPaths.Clear();
-            _attachmentPaths.AddRange(merged);
+            if (_disposed || !ReferenceEquals(owner, _sessions.Active) || files is null || files.Count == 0) return;
+            var remaining = CurrentAttachmentPolicy().MaxFiles - _attachmentPaths.Count;
+            _attachmentPaths.AddRange(ChatAttachmentComposer.AdditionalPaths(
+                _attachmentPaths, files.Select(file => file.Path), remaining));
+            ClearAttachmentNotice();
             RebuildChatAttachmentChips();
-            CaptureIntoSession(_sessions.Active);
-            PersistSessions();
+            SaveChatAttachmentDraft(owner);
         }
         catch (Exception error)
         {
+            if (_disposed || !ReferenceEquals(owner, _sessions.Active)) return;
             SetNotice(UiLanguage.IsEnglish ? $"Could not choose attachments: {error.Message}" : $"选择附件失败：{error.Message}", ErrorText);
         }
     }
@@ -4469,9 +4762,9 @@ public sealed partial class MainPage : Page
             clear.Click += (_, _) =>
             {
                 _attachmentPaths.Remove(current);
+                ClearAttachmentNotice();
                 RebuildChatAttachmentChips();
-                CaptureIntoSession(_sessions.Active);
-                PersistSessions();
+                SaveChatAttachmentDraft(_sessions.Active);
             };
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
             var preview = MaterialAction(string.IsNullOrWhiteSpace(name) ? UiLanguage.Pick("未命名", "Untitled") : name,
@@ -4502,20 +4795,30 @@ public sealed partial class MainPage : Page
             var owner = _sessions.Active;
             replace.Click += async (_, _) =>
             {
+                var previousNotice = _noticeVersion;
                 var file = await PickReplacementAsync();
                 var index = _attachmentPaths.IndexOf(current);
                 if (file is null || !ReferenceEquals(owner, _sessions.Active) || index < 0) return;
-                if (_attachmentPaths.Where((_, i) => i != index).Contains(file.Path, StringComparer.OrdinalIgnoreCase))
+                var others = _attachmentPaths.Where((_, i) => i != index);
+                if (ChatAttachmentComposer.AdditionalPaths(others, [file.Path], 1).Count == 0)
                 {
-                    SetNotice(UiLanguage.Pick("文件已在附件中。", "This file is already attached."), WarningText);
+                    if (previousNotice == _noticeVersion && !_showingUnavailableAttachments)
+                    {
+                        ShowBriefNotice(UiLanguage.Pick("文件已在附件中。", "This file is already attached."));
+                        if (_briefNoticeVersion == _noticeVersion) _attachmentNoticeVersion = _noticeVersion;
+                    }
                     return;
                 }
                 _attachmentPaths[index] = file.Path;
                 _attachmentPreviewKey = null;
                 RebuildChatAttachmentChips();
-                CaptureActiveSession();
-                PersistSessions();
-                SetNotice(UiLanguage.Pick("已重新选择附件，请核对后发送。", "File reselected. Review before sending."), MutedText);
+                SaveChatAttachmentDraft(owner);
+                if (previousNotice == _noticeVersion)
+                {
+                    ClearAttachmentNotice();
+                    ShowBriefNotice(UiLanguage.Pick("已重新选择附件，请核对后发送。", "File reselected. Review before sending."));
+                    if (_briefNoticeVersion == _noticeVersion) _attachmentNoticeVersion = _noticeVersion;
+                }
             };
             row.Children.Add(replace);
             ToolTipService.SetToolTip(row, attachment?.Error ?? (attachment?.HasImageForModel == true
@@ -4627,20 +4930,7 @@ public sealed partial class MainPage : Page
     private void RestorePendingSubmissionMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: ConversationDraftRecovery recovery }) return;
-        CaptureActiveSession();
-        var session = _sessions.Active;
-        if (!session.TryRestorePendingSubmission(recovery, out var exchangedDraft, out var restoredFailedSubmission)) return;
-        InputBox.Text = session.DraftInput;
-        _attachmentPaths.Clear();
-        _attachmentPaths.AddRange(session.DraftAttachmentPaths);
-        RebuildChatAttachmentChips();
-        PersistSessions();
-        RefreshSessionPicker();
-        SetNotice(restoredFailedSubmission
-            ? exchangedDraft
-                ? UiLanguage.Pick("已取回失败的提交；原来的草稿已保留，可再次切回。", "The failed submission was restored; the previous draft was kept and can be switched back to.")
-                : UiLanguage.Pick("已取回失败的提交。", "The failed submission was restored.")
-            : UiLanguage.Pick("已切回上一份草稿。", "Switched back to the previous draft."), MutedText);
+        RestorePendingSubmission(recovery);
     }
 
     private void ChatInstructionFlyout_Opening(object sender, object e)
@@ -4713,10 +5003,25 @@ public sealed partial class MainPage : Page
         catch (Exception error) { SetNotice(UiLanguage.IsEnglish ? $"Could not delete the instruction preset: {error.Message}" : $"指令预设未删除：{error.Message}", WarningText); }
     }
 
+    private void SetSendLabel()
+    {
+        SendButton.Content = ChatSendLabel;
+        if (ChatUsesApi)
+        {
+            AutomationProperties.SetName(SendButton, ChatSendLabel);
+            return;
+        }
+        AutomationProperties.SetName(SendButton, AppearanceController.Current.ButtonTextFor("chat").Action is { Length: > 0 } label
+            ? label : UiLanguage.Pick("发送消息", "Send message"));
+    }
+
     private void RefreshComposerBusyState()
     {
         // Stop mode only when the *currently viewed* session owns an in-flight generation.
         var busyHere = IsActiveSessionGenerating();
+        if (SelectedWorkspace == ChatModeItem && _shared.ChatModelState == ModelLifecycleState.NotStarted
+            && _shared.ModelManager is not null)
+            RenderTextModelStatus(_shared.ChatModelState, null, "聊天");
         var queuedHere = _shared.ChatQueue.Position(_sessions.Active.Id) is not null;
         _busy = busyHere;
         var composerState = ChatInteractionPolicy.ComposerState(busyHere || queuedHere);
@@ -4733,10 +5038,9 @@ public sealed partial class MainPage : Page
         }
         else
         {
-            SendButton.Content = UiLanguage.Pick(ChatInteractionPolicy.ActionLabel(busy: false), "Send");
+            SetSendLabel();
             SendButton.ContentTemplate = (DataTemplate)Resources["SendLabelTemplate"];
             SendButton.Style = (Style)Application.Current.Resources["WorkspacePrimaryButtonStyle"];
-            AutomationProperties.SetName(SendButton, UiLanguage.Pick("发送消息", "Send message"));
         }
 
         MoreButton.IsEnabled = true;
@@ -4765,12 +5069,12 @@ public sealed partial class MainPage : Page
         }
 
         var plan = _sessions.Active.LongFormPlan;
-        var canSegment = _shared.Settings.SegmentedLongForm
+        var canSegment = !ChatUsesApi && _shared.Settings.SegmentedLongForm
             && LongFormPlanner.CanContinueNextSegment(plan, _history);
         // Drop stale segment plans when the feature is off so the button does not linger.
         if (!_shared.Settings.SegmentedLongForm && plan is not null)
             _sessions.Active.LongFormPlan = null;
-        var canPrefill = ConversationExport.CanContinue(_history, _lastFinishReason);
+        var canPrefill = (!ChatUsesApi || ApiCanContinue) && ConversationExport.CanContinue(_history, _lastFinishReason);
         var canContinue = canSegment || canPrefill;
         ContinueButton.IsEnabled = canContinue;
         ContinueButton.Visibility = canContinue ? Visibility.Visible : Visibility.Collapsed;
@@ -4828,10 +5132,28 @@ public sealed partial class MainPage : Page
         return n;
     }
 
-    private void UpdateMemosStatus()
+    private void RecordMemoryWriteOutcome(MemoryWriteOutcome outcome)
     {
-        if (!_shared.Settings.UseMemos || _shared.MemoryQueue.LastError is null) return;
-        SetNotice(UiLanguage.IsEnglish ? $"MemOS write failed: {_shared.MemoryQueue.LastError.Message}" : $"MemOS 写入失败：{_shared.MemoryQueue.LastError.Message}", WarningText);
+        if (outcome.Error is null || outcome.WasCancelled || string.IsNullOrWhiteSpace(outcome.SessionId)) return;
+        _shared.MemoryWriteFailures[outcome.SessionId] = outcome;
+        if (IsViewingSession(outcome.SessionId)) ShowMemoryWriteFailure(outcome);
+    }
+
+    private void ShowMemoryWriteFailureForActiveSession()
+    {
+        if (_shared.MemoryWriteFailures.TryGetValue(_sessions.Active.Id, out var outcome))
+            ShowMemoryWriteFailure(outcome);
+    }
+
+    private void ShowMemoryWriteFailure(MemoryWriteOutcome outcome)
+    {
+        if (!IsViewingSession(outcome.SessionId) || outcome.Error is null) return;
+        // A late background result must not displace a current warning, error, or task.
+        if (ActiveGeneration is not null || ChatNoticeAction.Visibility == Visibility.Visible ||
+            ReferenceEquals(NoticeText.Foreground, ErrorText) || ReferenceEquals(NoticeText.Foreground, WarningText)) return;
+        SetNotice(UiLanguage.IsEnglish
+            ? $"MemOS write failed: {outcome.Error.Message}"
+            : $"MemOS 写入失败：{outcome.Error.Message}", WarningText);
     }
 
     private MarkdownChatLog NewLog()
@@ -4847,14 +5169,44 @@ public sealed partial class MainPage : Page
         };
     }
 
-    private void SetGenerationProgress(SessionGeneration gen, string text)
+    private void SetGenerationProgress(SessionGeneration gen, string text, SolidColorBrush? color = null)
     {
-        SetNotice(text, MutedText);
+        SetNotice(text, color ?? MutedText);
         gen.ProgressNoticeVersion = _noticeVersion;
     }
 
     private long _noticeVersion;
     private long? _briefNoticeVersion;
+    private long? _attachmentNoticeVersion;
+
+    private bool _showingUnavailableAttachments;
+
+    private bool ShowUnavailableAttachments(ChatAttachmentLoadResult loaded, IReadOnlyList<string> paths)
+    {
+        var missing = loaded.UnavailablePaths(paths);
+        if (missing.Count == 0) return false;
+        var names = string.Join("、", missing.Select(path => AttachmentLabel(path, paths)));
+        var reason = loaded.Errors.FirstOrDefault();
+        var detail = reason is null ? "" : reason + " ";
+        var label = reason?.Contains(names, StringComparison.Ordinal) == true ? "" : "：" + names;
+        var message = UiLanguage.IsEnglish
+            ? $"Not sent. Reselect or remove the unavailable files: {names}."
+            : $"未发送。{detail}请重选或清除未读入的附件{label}。";
+        if (_showingUnavailableAttachments && NoticeText.Text == message) return true;
+        SetNotice(message, WarningText);
+        _attachmentNoticeVersion = _noticeVersion;
+        _showingUnavailableAttachments = true;
+        return true;
+    }
+
+    private void ClearAttachmentNotice(bool changingSession = false)
+    {
+        if (_attachmentNoticeVersion != _noticeVersion) return;
+        // A removal can free a slot, and a reselected path may now be readable.
+        if (!changingSession && _showingUnavailableAttachments
+            && ShowUnavailableAttachments(LoadAttachments(), _attachmentPaths)) return;
+        SetNotice(UiWorkspaceText.For(AppearanceController.Current, "chat").Idle, MutedText);
+    }
 
     private void DismissBriefNotice()
     {
@@ -4863,16 +5215,21 @@ public sealed partial class MainPage : Page
     }
 
     // Only explicit confirmations expire. A later task or warning owns its own version.
-    private async void ShowBriefNotice(string text)
+    private void ShowBriefNotice(string text)
     {
         if (SelectedWorkspace != ChatModeItem || ActiveGeneration is not null ||
             ChatNoticeAction.Visibility == Visibility.Visible ||
             ReferenceEquals(NoticeText.Foreground, ErrorText) || ReferenceEquals(NoticeText.Foreground, WarningText)) return;
+        ShowConfirmation(text);
+    }
+
+    private async void ShowConfirmation(string text)
+    {
         SetNotice(text, MutedText);
         var version = _noticeVersion;
         _briefNoticeVersion = version;
         await Task.Delay(TimeSpan.FromSeconds(2.5));
-        if (version == _noticeVersion) DismissBriefNotice();
+        if (!_disposed && version == _noticeVersion) DismissBriefNotice();
     }
 
 
@@ -4880,6 +5237,8 @@ public sealed partial class MainPage : Page
     {
         _noticeVersion++;
         _briefNoticeVersion = null;
+        _attachmentNoticeVersion = null;
+        _showingUnavailableAttachments = false;
         ClearNoticeAction();
         NoticeText.Text = text;
         NoticeText.Foreground = brush;
@@ -4889,20 +5248,11 @@ public sealed partial class MainPage : Page
     private void UpdateChatNoticeVisibility()
     {
         var text = NoticeText.Text;
-        var blank = string.IsNullOrWhiteSpace(text);
-        var chat = SelectedWorkspace == ChatModeItem && !blank;
-        NoticeText.Visibility = chat ? Visibility.Visible : Visibility.Collapsed;
-        // Retain real notices (including missing attachments and background
-        // work) and custom home text, without reserving a row for "Ready".
-        var idle = text == UiLanguage.Pick("就绪", "Ready")
+        bool chat = SelectedWorkspace == ChatModeItem;
+        bool idle = text == UiLanguage.Pick("就绪", "Ready")
             || text == StartupModelPlan.ChatNoticeForTextServiceAvailability(true);
-        ChatTaskStatusSurface.Visibility = TranscriptItems.Count == 0 && (blank || idle)
-            ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private static void SetStatus(TextBlock target, string text, SolidColorBrush brush)
-    {
-        target.Text = text;
-        target.Foreground = brush;
+        bool notice = chat && !string.IsNullOrWhiteSpace(text) && !idle;
+        NoticeText.Visibility = notice ? Visibility.Visible : Visibility.Collapsed;
+        ChatTaskStatusSurface.Visibility = notice ? Visibility.Visible : Visibility.Collapsed;
     }
 }

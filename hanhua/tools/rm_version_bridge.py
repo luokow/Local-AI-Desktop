@@ -6,7 +6,6 @@ show its suggestions and must explicitly choose any migration.
 from __future__ import annotations
 
 from copy import deepcopy
-import hashlib
 import base64
 import json
 from pathlib import Path
@@ -91,10 +90,6 @@ def commit_work(work,table,state):
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def _fingerprint(value: Any) -> str:
-    return hashlib.sha256(_json(value).encode("utf-8")).hexdigest()
 
 
 def project_identity(source: Path) -> dict[str, Any] | None:

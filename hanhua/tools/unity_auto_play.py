@@ -329,6 +329,9 @@ def auto_fill_while_playing(
             # A fill rewrites dictionaries/variants. Acknowledge that output so it
             # cannot masquerade as a fresh plugin source on the next poll.
             previous = capture_stamp(root)
+            if "HANHUA_API_SCOPE" in os.environ and (rc in {2,3} or rc == 0 and remaining):
+                session_log(root, "API 补译未完成，已暂停自动补译。请先核对服务记录。")
+                return
             if rc == 0 and not remaining:
                 retry_at = None
             elif rc in {2, 3}:
@@ -349,8 +352,15 @@ def auto_fill_while_playing(
         sleep(poll_seconds)
 
 
-def community_game_env(root: Path) -> dict[str, str]:
+def game_env() -> dict[str, str]:
     env = os.environ.copy()
+    for key in ("HANHUA_API_SCOPE", "HANHUA_CLOUD_CONFIG", "HANHUA_GLOSSARY", "HANHUA_UNITY_ENGINE"):
+        env.pop(key, None)
+    return env
+
+
+def community_game_env(root: Path) -> dict[str, str]:
+    env = game_env()
     plugins = root / "BepInEx" / "plugins"
     if not plugins.is_dir():
         return env
@@ -406,6 +416,9 @@ def play_community(root: Path, exe: Path, args: list[str], community) -> int:
             session_log(root, "待补剧本已写入原生语言文件，游戏下次读取剧本时生效。")
             acknowledged = True
             continue
+        if "HANHUA_API_SCOPE" in os.environ:
+            session_log(root, "API 补译未完成，已保留待译原文。请先核对服务记录。")
+            return game.wait()
         if rc not in {0, 2, 3} or (rc == 0 and set(remaining) == set(pending)):
             session_log(root, f"仍有 {len(remaining)} 条原文未通过校验，已保留。")
             acknowledged = True
@@ -428,35 +441,40 @@ def launch_and_watch(root: Path, exe_name: str, *, game_args: list[str] | None =
         if lock is None:
             session_log(root, "已有同一游戏的自动补译进程，本次启动被拒绝。")
             return 2
-        import unity_nani_community as community
-
-        if community.prepared_community(root).get("ready"):
-            return play_community(root, exe, game_args or [], community)
-        endpoint = RuntimeEndpoint(root, one_click_unity.make_translate(root, automatic=True))
-        endpoint.start()
-        ensure_runtime_output(root)
-        config, previous = configure_runtime_endpoint(root, endpoint.url)
-        try:
-            game = subprocess.Popen([str(exe), *(game_args or [])], cwd=root)
-        except OSError:
-            restore_runtime_endpoint(config, endpoint.url, previous)
-            endpoint.close()
-            raise
-        try:
-            auto_fill_while_playing(root, game)
-            result = game.wait()
-            manifest = native_assets.read_manifest(root)
-            if manifest.get("records"):
-                with root_gate(root):
-                    message = native_assets.publish(root, manifest, playing=False)
-                if message:
-                    session_log(root, message)
-            return result
-        finally:
-            endpoint.close()
-            restore_runtime_endpoint(config, endpoint.url, previous)
+        with one_click_unity.live_translation(root):
+            return _start_game(root, exe, game_args)
     finally:
         release_lock(root, lock)
+
+
+def _start_game(root: Path, exe: Path, game_args: list[str] | None) -> int:
+    import unity_nani_community as community
+
+    if community.prepared_community(root).get("ready"):
+        return play_community(root, exe, game_args or [], community)
+    endpoint = RuntimeEndpoint(root, one_click_unity.make_translate(root, automatic=True))
+    endpoint.start()
+    ensure_runtime_output(root)
+    config, previous = configure_runtime_endpoint(root, endpoint.url)
+    try:
+        game = subprocess.Popen([str(exe), *(game_args or [])], cwd=root, env=game_env())
+    except OSError:
+        restore_runtime_endpoint(config, endpoint.url, previous)
+        endpoint.close()
+        raise
+    try:
+        auto_fill_while_playing(root, game)
+        result = game.wait()
+        manifest = native_assets.read_manifest(root)
+        if manifest.get("records"):
+            with root_gate(root):
+                message = native_assets.publish(root, manifest, playing=False)
+            if message:
+                session_log(root, message)
+        return result
+    finally:
+        endpoint.close()
+        restore_runtime_endpoint(config, endpoint.url, previous)
 
 
 def main(argv: list[str] | None = None) -> int:

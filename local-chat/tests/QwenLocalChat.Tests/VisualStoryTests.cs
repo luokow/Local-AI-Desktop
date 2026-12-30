@@ -36,6 +36,15 @@ internal static class VisualStoryTests
             "actual scene prompt must include its camera and reference");
         Require(new VideoStoryboardDraft([new("alpha",5), new("",5), new("omega",5)]).Normalize(caps) is null,
             "a blank card must never silently remove a shot");
+        foreach (var blank in new[] {
+            "第 1 镜：开门\r\n第 2 镜：\r\n第 3 镜：关门",
+            "第一镜开门，第二镜，第三镜关门",
+            "Shot 1: Open\nShot 2:\nShot 3: Close" })
+            Require(VideoStory.Plan(blank, caps)?.Error == VideoEditReason.InvalidTimeline,
+                "an empty shot must not take the following shot's number and action");
+        var numbered = VideoStory.Plan("第 1 镜：开门\r\n第 2 镜：举伞\r\n第 3 镜：关门", caps);
+        Require(numbered?.Scenes is [{ Action: "开门" }, { Action: "举伞" }, { Action: "关门" }],
+            "a numbered multiline draft must keep all three actions separate");
         var path = Path.Combine(Path.GetTempPath(), "visual-story-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
@@ -54,6 +63,39 @@ internal static class VisualStoryTests
             Require(restored.StoryboardDraft is { Shots: { Length: 2 } saved }
                 && saved[0] == draft.Shots[0] && saved[1] == draft.Shots[1] && restored.DraftPrompt == prompt,
                 "storyboard must survive save and reload");
+
+            var other = VideoSession.Create("同名");
+            other.DraftPrompt = "乙的独立稿";
+            other.FirstFramePath = "乙.png";
+            restored.Title = other.Title;
+            restored.ReferenceImagePaths = ["甲.png"];
+            workspace.ReplaceAll([restored, other], restored.Id);
+            var moved = draft with { Shots = [draft.Shots[1] with { Action = "猫举起前爪" }, draft.Shots[0]], ReviewEachShot = true };
+            restored.StoryboardDraft = moved;
+            restored.DraftPrompt = moved.ToPrompt();
+            const string takeText = "summary: 白天花园\ndetailed_description: 白天花园";
+            var job = new VideoQueuedJob(restored.Id, takeText, new() { RandomSeed = false }, VideoMediaInputs.TextOnly)
+            {
+                Origin = new(new(takeText), null, "h3", null, new Dictionary<string, string>())
+            };
+            var take = restored.RecordOutput(job, "saved", "saved.mp4", CreativePiece.Digest("saved"));
+            Require(!restored.ReuseVersion("missing") && restored.PreviousDraft == null && restored.StoryboardDraft == moved,
+                "an unavailable take must not displace the edited board");
+            Require(restored.ReuseVersion(take.Id, "把白天改成晚上", out _) &&
+                restored.DraftPrompt == "summary: 白天花园\ndetailed_description: 晚上花园" && restored.RestoreDraft(),
+                "only the picture in the new draft should change before undo");
+            Require(workspace.TryActivate(other.Id, _ => { }, out _), "switch to the other draft");
+            var store = new VideoSessionStore(path);
+            store.Save(workspace);
+            var reopened = new VideoSessionWorkspace();
+            Require(store.LoadInto(reopened).Restored && reopened.Active.Id == other.Id &&
+                reopened.Active is { DraftPrompt: "乙的独立稿", FirstFramePath: "乙.png", StoryboardDraft: null },
+                "the same-title neighbor should stay independent");
+            Require(reopened.TryActivate(restored.Id, _ => { }, out var owner) && owner.DraftPrompt == moved.ToPrompt() &&
+                owner.StoryboardDraft is { ReviewEachShot: true, Shots: [{ Action: "猫举起前爪", Seconds: 7, Camera: "侧跟" }, var adjacent] } &&
+                adjacent == draft.Shots[0] && owner.ReferenceImagePaths is ["甲.png"] &&
+                owner.SelectedVersion?.Request?.Prompt == takeText && owner.PreviousDraft?.Editor.Text == "summary: 白天花园\ndetailed_description: 晚上花园",
+                "undo must retain the moved shot, its neighbor, the original take and the separate revision");
 
             var legacy = new VideoSessionWorkspace();
             var old = legacy.EnsureBootstrap();

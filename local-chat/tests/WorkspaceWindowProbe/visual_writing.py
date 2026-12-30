@@ -11,6 +11,7 @@ import traceback
 import run
 from chat_continuity import find, fixture, session, wait_for_workspace, wait_json
 from chat_reference import choose, read
+from chat_revision import flat
 from footer_actions import wait_until
 
 
@@ -18,7 +19,7 @@ def _seed(client, root, document):
     """Keep the blank-session entry check separate from data-bearing checks."""
     client.stop()
     note = root / "可预览附件.txt"
-    note.write_text("附件正文：保持可预览，重选或移除不应改动输入。", encoding="utf-8")
+    note.write_text("附件正文：保持可预览，重选或移除不应改动输入。\n\n末段也要显示：$9 + 3 = 12$。", encoding="utf-8")
     image = root / "预览图.png"
     # Reuse a packaged PNG rather than hand-writing a tiny encoded sample:
     # native image decoders correctly reject a malformed IDAT checksum.
@@ -62,9 +63,11 @@ def verify(client, root, out):
     client.shot(out / "writing.png")
     # Compact attachments expose a real preview; neither preview changes input.
     client.click("PreviewChatAttachment_0")
-    assert read(client, "ChatAttachmentPreviewText", "附件正文") == note.read_text(encoding="utf-8")
+    preview = read(client, "ChatAttachmentPreviewText", "附件正文")
+    assert flat(preview) == note.read_text(encoding="utf-8"), "Attachment preview must include all lines and blank rows"
     assert Path(read(client, "ChatAttachmentPath")).samefile(note)
-    choose(client, "cancel")
+    from overlay_theme import check_dialog_surface
+    run.put(out / "text-preview-backdrop.json", check_dialog_surface(client, preview=True))
     client.click("PreviewChatAttachment_1")
     # Dialog content belongs to the transient popup root, not the window root.
     wait_until(client, lambda: "ChatAttachmentPreviewImage" in client.req("interactive-rects")["bounds"])

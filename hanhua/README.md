@@ -227,7 +227,7 @@ RPG Maker MV/MZ 从「正文复核」进，漫画从「图片复核」进。选�
 - 如果只需要这些贴图，可运行 `python tools/one_click_rm.py --textures-only "游戏目录"`。加 `--dry-run` 可以先查看匹配情况。新游戏或不同版本要先用原图核对字位、背景和实际场景，再添加对应的贴图规则。
 - 在「汉化 → 游戏」选游戏目录，工具也能从已适配的 Electron、TyranoScript、Ren’Py、Godot、Unreal 和 WOLF 资源中提取正文。回执列出去重后的待译数和实际写入数。各类发行包的支持条件、已有中文的处理方式及真实样本见[游戏格式与验收](../local-chat/docs/game-text-formats-20261211.md)。
 - 本机翻句：RPG 的本地 bat 仍打 `127.0.0.1:18135` 的 chat Qwen。图片和 Unity 填字走 Sakura（`sakura-galtransl-7b-v3-7`）。Local AI 会把 `HANHUA_LOCAL_PORT` 设成填字档；没设时客户端仍落到 18135。一批 8 句。
-- 阿里云翻句：读本机 MTool 配置，不把密钥写进这个仓库。
+- 阿里云翻句使用包含 `baseUrl`、`apiKey` 和 `model` 的 JSON 文件。Local AI 的云端汉化与聊天分开配置。工具优先读取 `HANHUA_CLOUD_CONFIG` 指向的文件，未指定时沿用本机 MTool 配置。密钥留在配置文件中，不写入本仓库。
 - 图片：检测和嵌字走 manga-image-translator 的 Lama。填字只填已经抽出的字。
 - 在 Local AI 选择 Unity 游戏目录，点「开始汉化」。工具会预读本地场景、剧情包、共享资源、语言表、StreamingAssets 文本，以及 Mono 游戏脚本的日文常量。能按条目 ID 对齐的简中译文会直接复用，其余待填词条交给页面所选的翻译引擎。重复准备会沿用已有词库。
 - Naninovel 的明确英日场景本地化 TextAsset 会按编译记录标记提取完整日文台词；英文注释、内部命令不会进入词库，富文本和字面 `\n` 保持原样以匹配游戏显示键。
