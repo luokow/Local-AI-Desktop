@@ -1,4 +1,5 @@
 """Reading commands change the active transcript, independently of the source and page preferences."""
+import os
 from pathlib import Path
 
 import run
@@ -53,17 +54,38 @@ def verify(client, root, out):
         wait_until(client, lambda: client.info("EditReadingHere")["enabled"])
         client.click("EditReadingHere")
         wait_until(client, lambda: client.info("InlineBodySize")["enabled"])
+    def saved_after(edit, expected):
+        # MoveFileEx can fail while a reader holds the destination, even with
+        # delete sharing. Watch the directory and read only published snapshots.
+        def stamp():
+            with os.scandir(data) as entries:
+                return next(entry.stat().st_mtime_ns for entry in entries if entry.name == path.name)
+
+        previous = stamp()
+        edit()
+
+        def published():
+            nonlocal previous
+            current = stamp()
+            if current == previous:
+                return False
+            previous = current
+            return expected(run.get(path))
+
+        wait_until(client, published)
+
     def adjust(font, spacing):
         open_editor()
         client.req("set", "InlineBodySize", str(font))
         client.req("set", "InlineLineSpacing", str(spacing))
         client.select("InlineReadingWidth", "720")
-        client.req("set", "InlineInputSize", "18")
-        wait_until(client, lambda: run.get(path).get("BodyFontSize") == font)
+        saved_after(lambda: client.req("set", "InlineInputSize", "18"),
+                    lambda row: row.get("BodyFontSize") == font and row.get("InputFontSize") == 18
+                    and row.get("LineSpacingPercent") == spacing and row.get("ChatReadingWidth") == 720)
     original_font = run.get(path).get("BodyFontSize", 17)
     adjust(18, 115)
-    client.click("UndoInlineReading")
-    wait_until(client, lambda: run.get(path)["BodyFontSize"] == original_font)
+    saved_after(lambda: client.click("UndoInlineReading"),
+                lambda row: row["BodyFontSize"] == original_font)
     adjust(20, 120)
     client.click("FinishInlineReading")
     prefs = run.get(path)
@@ -77,11 +99,9 @@ def verify(client, root, out):
         client.req("set", "InlineBodySize", "21")
         wait_until(client, lambda: float(client.req("value", "InlineBodySize")["value"]) == 20)
         assert run.get(path) == prefs
-    client.req("set", "InlineInputSize", "19")
-    wait_until(client, lambda: run.get(path)["InputFontSize"] == 19)
-    assert run.get(path) == {**prefs, "InputFontSize": 19}
-    client.click("UndoInlineReading")
-    wait_until(client, lambda: run.get(path) == prefs)
+    saved_after(lambda: client.req("set", "InlineInputSize", "19"),
+                lambda row: row == {**prefs, "InputFontSize": 19})
+    saved_after(lambda: client.click("UndoInlineReading"), lambda row: row == prefs)
     assert client.req("selected", "SessionPicker")["id"] == selected
     client.shot(out / "reading.png")
     visit("chat-same-title", "乙独立稿", False)

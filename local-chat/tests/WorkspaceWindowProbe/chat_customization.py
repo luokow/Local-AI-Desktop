@@ -149,8 +149,13 @@ def verify(client, root):
 
     client.resize(570, 740)
     client.click("ChatModeItem")
-    # The history fixture restores a draft; starter buttons appear on an empty composer.
-    client.set_value("MessageInput", "")
+    # Clearing a restored draft stays on its detail page. Keep that draft
+    # intact and use the same New action a user takes to reach the home page.
+    draft = client.req("value", "MessageInput")["value"]
+    assert draft and "ChatDraftDetails" in client.req("rects")["bounds"]
+    client.click("NewSessionButton")
+    _wait(lambda: "NewHomeShortcut" in client.req("rects")["bounds"])
+    assert client.req("selected", "SessionPicker")["id"] != original_session_id
     custom_button = "StarterModule_" + custom_id
 
     def check_pinned_starter():
@@ -188,9 +193,10 @@ def verify(client, root):
     wait_for_workspace(client)
     client.resize(570, 740)
     client.click("ChatModeItem")
-    # The history fixture restores a draft; starter buttons appear on an empty composer.
-    client.set_value("MessageInput", "")
     assert check_pinned_starter() == narrow, "pinned shortcut layout changed after restart"
+    client.select("SessionPicker", original_session_id)
+    run.wait_value(client, "MessageInput", draft)
+    assert "ChatDraftDetails" in client.req("rects")["bounds"]
     _open_instruction(client)
     _wait(lambda: client.req("value", "ChatInstructionSetting")["value"] == first_instruction)
     assert run.get(root / "local-chat" / "data" / "settings.json")["chat_attachments"]["max_chars_per_file"] == 15001

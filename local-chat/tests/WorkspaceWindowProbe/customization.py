@@ -341,6 +341,11 @@ def main(exe, out, section=None):
                     client.start(configure=seeds.get(check_name))
                     wait_for_workspace(client)
                     client.resize(960, 740)
+                    if check_name in ("artwork_picker", "media_customization"):
+                        # The restored draft has its own detail page, without a home header.
+                        client.click("ChatModeItem")
+                        client.click("NewSessionButton")
+                        wait_until(client, lambda: "NewHomeShortcut" in client.req("rects")["bounds"])
                     fn = navigation if check_name == "navigation" else module.verify
                     receipt["checks"][check_name] = fn(client, root, out) if check_name in out_aware else fn(client, root)
                 except Exception:
