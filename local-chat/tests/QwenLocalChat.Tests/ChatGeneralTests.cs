@@ -35,6 +35,61 @@ internal static class ChatGeneralTests
             "optional instructions displaced real history");
     }
 
+    public static void GuidedHistory()
+    {
+        ChatMessage[] history = [
+            new("user", "Our label is green with white letters."), new("assistant", "Understood."),
+            new("user", "Correction: make it orange. Keep the white letters."), new("assistant", "OK."),
+            new("user", "Make a list."), new("assistant", new string('x', 5400)),
+            new("user", "It might rain tomorrow."), new("assistant", "Pack a raincoat.")];
+        const string ask = "Use the revised plan. Which color is the background of the label? Answer with one lowercase word.";
+        var formatted = ChatOutputContract.ForRequest(ask, true)!.PrepareRequest(ask);
+        int Count(IReadOnlyList<ChatMessage> messages) => 12 + messages.Sum(m => m.Content.Length + 4);
+        FittedPrompt Fit(int room, ChatMessage[] source, string question, string? prepared) =>
+            ConversationContext.BuildAsync(source, question, new LiteralPromptTokens(Count),
+                policy: new(room + 512, 256) { PreferRecentHistory = true },
+                formattedRequest: prepared).GetAwaiter().GetResult();
+        var original = Fit(3600, history, ask, null);
+        var sent = Fit(3600, history, ask, formatted);
+        Check(sent.Messages.SkipLast(1).SequenceEqual(original.Messages.SkipLast(1)) &&
+            sent.Messages.Contains(history[0]) && sent.Messages.Contains(history[2]) &&
+            sent.Messages[^2] == history[^1] && !sent.Messages.Contains(history[5]),
+            "a format hint hid the changed plan or displaced a recent exchange");
+        Check(sent.Messages[^1].Content == formatted && formatted != ask && sent.PromptTokens == Count(sent.Messages),
+            "sent an unmeasured format hint or lost it despite sufficient space");
+        foreach (var source in new[] { history, history[..4] })
+        {
+            var limit = Fit(3600, source, ask, formatted).PromptTokens;
+            var exact = Fit(limit, source, ask, formatted);
+            var tight = Fit(limit - 1, source, ask, formatted);
+            Check(exact.PromptTokens == limit && exact.Messages[^1].Content == formatted &&
+                tight.Messages[^1].Content == ask && tight.PromptTokens == Count(tight.Messages) &&
+                tight.Messages.SkipLast(1).SequenceEqual(exact.Messages.SkipLast(1)),
+                "a one-token overflow dropped evidence instead of optional guidance");
+        }
+        ChatMessage[] venue = [new("user", "周三去东湖。"), new("assistant", "好。"),
+            new("user", "地点改到白杏园，日期不变。"), new("assistant", "行。"), .. history[4..]];
+        const string where = "按最后确认的来，现在哪里？只答地名。";
+        var request = ChatOutputContract.ForRequest(where, true)!.PrepareRequest(where);
+        var cached = new SingleValuePrefix("a", venue, [.. venue[..^1]]);
+        var fit = cached.FitAsync("a", venue, where, new LiteralPromptTokens(Count),
+            new() { PreferRecentHistory = true }, default, request).GetAwaiter().GetResult();
+        Check(request != where && fit.Messages[^1].Content == request && fit.Messages.Contains(venue[2]) &&
+            !fit.Messages.Contains(venue[5]) && fit.PromptTokens == Count(fit.Messages),
+            "a cache miss ignored the original question or restored an oversized prefix");
+        using var cancel = new CancellationTokenSource();
+        try
+        {
+            ConversationContext.BuildAsync(history, ask, new LiteralPromptTokens(ms => {
+                if (ms.SequenceEqual(sent.Messages)) cancel.Cancel();
+                return Count(ms);
+            }), policy: new() { PreferRecentHistory = true }, cancellationToken: cancel.Token,
+                formattedRequest: formatted).GetAwaiter().GetResult();
+            throw new InvalidOperationException("cancel during final recount did not abort");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+    }
+
     public static void FollowUp()
     {
         var history = History(5);

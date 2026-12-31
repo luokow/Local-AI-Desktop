@@ -2258,7 +2258,7 @@ public sealed partial class VideoGenerationPanel : UserControl
     {
         _displayedDraftParameters = null;
         var settings = CurrentSettings;
-        var capabilities = CurrentProfile.Capabilities;
+        var capabilities = ParameterLimits(CurrentProfile.Capabilities, IsApiVideoDraft);
         ResetWorkflowSelection(settings);
         _populatingJobParameters = true;
         try
@@ -2342,6 +2342,10 @@ public sealed partial class VideoGenerationPanel : UserControl
         return option;
     }
 
+    private VideoGenerationOverrides DraftOverrides(VideoGenerationOverrides displayed)
+        => displayed != _displayedDraftParameters ? displayed : ActiveSession.JobOverrides
+            ?? new VideoGenerationOverrides { QualityMode = displayed.QualityMode, AutomaticDuration = displayed.AutomaticDuration };
+
     private void VideoGenerationPresetPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_populatingJobParameters || VideoGenerationPresetPicker.SelectedItem is not ComboBoxItem { Tag: string id } || string.IsNullOrEmpty(id))
@@ -2352,8 +2356,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         var preset = _generationPresets.FirstOrDefault(item => item.Id == id && item.ProfileId == CurrentProfile.Id);
         if (preset is null) return;
         var displayed = ReadJobOverrides();
-        var draft = displayed != _displayedDraftParameters ? displayed : ActiveSession.JobOverrides
-            ?? new VideoGenerationOverrides { QualityMode = displayed.QualityMode, AutomaticDuration = displayed.AutomaticDuration };
+        var draft = DraftOverrides(displayed);
         var applied = preset.ApplyTo(draft);
         ApplyJobOverrides(applied);
         // Keep the controls' range corrections without pinning unrelated defaults.
@@ -2464,6 +2467,7 @@ public sealed partial class VideoGenerationPanel : UserControl
         var settings = ReadJobOverrides().ApplyTo(CurrentSettings);
         // Same meta style as chat "上下文 / 输出上限": compact values only, no extra labels.
         VideoPresetText.Text = DraftFrameLabel(settings.Width,settings.Height);
+        HomeParametersChanged?.Invoke();
         UpdateApiParameterLabels();
         if (_clipSeconds <= 0) UpdatePreviewMetric(settings.DurationSeconds);
         VideoDurationSummaryText.Text = L($"{settings.DurationSeconds} 秒", $"{settings.DurationSeconds} sec");

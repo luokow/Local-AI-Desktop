@@ -104,7 +104,7 @@
   <data name="AppearanceSettingsViewWorkspaceArtworkWorkspacePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择要自定义题图的工作区</value></data>
   <data name="CompactAppearanceSettingsSectionItem.Content" xml:space="preserve"><value>外观</value></data>
   <data name="CompactGeneralSettingsSectionItem.Content" xml:space="preserve"><value>通用</value></data>
-  <data name="CompactHanhuaSettingsSectionItem.Content" xml:space="preserve"><value>汉化</value></data>
+  <data name="CompactHanhuaSettingsSectionItem.Content" xml:space="preserve"><value>汉化模型</value></data>
   <data name="CompactReadingSettingsSectionItem.Content" xml:space="preserve"><value>阅读与布局</value></data>
   <data name="CompactStarterSettingsSectionItem.Content" xml:space="preserve"><value>快捷模块</value></data>
   <data name="CompactTextSettingsSectionItem.Content" xml:space="preserve"><value>文本模型</value></data>
@@ -383,7 +383,7 @@
   <data name="RuntimeSettingsPanelHanhuaPythonExeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Python 可执行文件</value></data>
   <data name="RuntimeSettingsPanelHanhuaPythonExePickButton.Content" xml:space="preserve"><value>浏览</value></data>
   <data name="RuntimeSettingsPanelHanhuaPythonExePickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>浏览 Python 可执行文件</value></data>
-  <data name="RuntimeSettingsPanelHanhuaSettingsSectionItem.Text" xml:space="preserve"><value>汉化</value></data>
+  <data name="RuntimeSettingsPanelHanhuaSettingsSectionItem.Text" xml:space="preserve"><value>汉化模型</value></data>
   <data name="RuntimeSettingsPanelJinjaToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
   <data name="RuntimeSettingsPanelJinjaToggle.OnContent" xml:space="preserve"><value>开启</value></data>
   <data name="RuntimeSettingsPanelJinjaToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Jinja 模板</value></data>
@@ -679,7 +679,7 @@
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.Header" xml:space="preserve"><value>档案与模型操作</value></data>
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频模型档案与操作</value></data>
   <data name="RuntimeSettingsPanelVideoModelProfileBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>当前视频模型</value></data>
-  <data name="RuntimeSettingsPanelVideoModelSettingsCardSummary.Text" xml:space="preserve"><value>分辨率、时长、步数和种子按当前视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。</value></data>
+  <data name="RuntimeSettingsPanelVideoModelSettingsCardSummary.Text" xml:space="preserve"><value>每个视频模型单独保存默认值。在视频首页可单独调整本稿的画幅、时长和种子。</value></data>
   <data name="RuntimeSettingsPanelVideoModelSettingsCardTitle.Text" xml:space="preserve"><value>此模型的设置记录</value></data>
   <data name="RuntimeSettingsPanelVideoOutputFormatBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>输出格式</value></data>
   <data name="RuntimeSettingsPanelVideoProfileAlignmentMultipleBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>帧对齐倍数</value></data>
@@ -1045,15 +1045,15 @@
   <data name="RuntimeSettingsPanelComboBoxItemImageLayout.Content" xml:space="preserve"><value>生图</value></data>
   <data name="AppearanceSettingsViewComboBoxItemImages.Content" xml:space="preserve"><value>生图</value></data>
   <data name="AppearanceSettingsViewComboBoxItemImages2.Content" xml:space="preserve"><value>生图</value></data>
-  <data name="RuntimeImageTab.Text" xml:space="preserve"><value>生图</value></data>
-  <data name="CompactImageTab.Content" xml:space="preserve"><value>生图</value></data>
+  <data name="RuntimeImageTab.Text" xml:space="preserve"><value>生图模型</value></data>
+  <data name="CompactImageTab.Content" xml:space="preserve"><value>生图模型</value></data>
   <data name="ImageSettingsModelTitle.Text" xml:space="preserve"><value>当前生图模型</value></data>
   <data name="ImageSettingsDefaultsTitle.Text" xml:space="preserve"><value>生成参数</value></data>
-  <data name="ImageSettingsHelp.Text" xml:space="preserve"><value>编辑本稿时，勾选“新建时沿用参数”才会同步修改新稿默认值。已生成的图片保留原参数。</value></data>
+  <data name="ImageSettingsHelp.Text" xml:space="preserve"><value>已生成的图片保留原参数。本稿参数也可以在生图首页修改。</value></data>
   <data name="ImageCurrentRunTitle.Text" xml:space="preserve"><value>当前稿的下一次生成</value></data>
-  <data name="ImageBlankDraftTitle.Text" xml:space="preserve"><value>新建空白稿</value></data>
+  <data name="ImageBlankDraftTitle.Text" xml:space="preserve"><value>新稿默认值</value></data>
   <data name="ImageBlankDraftHint.Text" xml:space="preserve"><value>只用于以后新建的空白稿，每次从 1 张开始。</value></data>
-  <data name="ImageBlankEdit.Content" xml:space="preserve"><value>编辑新稿默认值</value></data>
+  <data name="ImageBlankEdit.Content" xml:space="preserve"><value>保存</value></data>
   <data name="ImageSettingsEdit.Content" xml:space="preserve"><value>编辑参数</value></data>
   <data name="HanhuaDefaultKindCard.Header" xml:space="preserve"><value>默认汉化类型</value></data>
   <data name="HanhuaDefaultKindBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>默认汉化类型</value></data>

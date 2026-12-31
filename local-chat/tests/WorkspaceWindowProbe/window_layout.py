@@ -66,6 +66,7 @@ def sample_pages(client, capture=None):
         client.click(selector)
         layout = frames[name] = client.req("rects")
         errors = design_parity.home_errors(layout, name)
+        errors.extend(design_parity.model_group_errors(name, layout))
         if errors:
             raise AssertionError(errors)
         bounds = layout["bounds"]
@@ -77,6 +78,7 @@ def sample_pages(client, capture=None):
             "art": bounds.get("ChapterArtwork"),
             "stage": bounds.get({"chat":"ChatEmptyState", "image":"ImageIntroduction"}.get(name,"StudioWelcome")),
             "primary_action": bounds[design_parity.ACTIONS[name]],
+            "model_controls": {key: bounds[key] for key in ("ComposerModelButton", "WorkspaceModelMenu")},
             "header": client.req("header-baselines"),
         }
         if capture is not None and name == "chat":
@@ -119,7 +121,10 @@ def compact_actions(client):
         selector = run.HEIGHT_BARS[page][0]
         surface, submit = design_parity.CARDS[page], design_parity.ACTIONS[page]
         client.click(selector)
-        bounds = client.req("rects")["bounds"]
+        frame = client.req("rects")
+        if errors := design_parity.model_group_errors(page, frame):
+            raise AssertionError(errors)
+        bounds = frame["bounds"]
         card = bounds[surface]
         controls = results[page] = {key: bounds[key] for key in (*tools, submit)}
         for key, rect in controls.items():

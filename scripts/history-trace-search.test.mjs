@@ -34,6 +34,24 @@ test("withheld facts do not resurface, and editing requests do not expand the se
   assert.equal(calls, 0);
 });
 
+test("a same-subject restricted-only record blocks ranked fallback without searching history", async () => {
+  const query = "霜岚项目周报默认用什么格式？只答格式。";
+  for (const userText of [
+    "霜岚项目本周周报改用 CSV。",
+    "霜岚项目周报默认用 CSV，仅限当前对话。",
+    "霜岚项目周报默认用 CSV，后续对话别使用。",
+    "霜岚项目周报仅这一次改用 CSV。",
+  ]) {
+    let calls = 0;
+    const answer = await findChatHistoryEvidence(query, [{ id:"S1", ts:Date.now() - 8 * 86400_000, sessionId:"S", userText }], {
+      findHistorical: () => { calls++; return [{ id:"old", ts:1, userText:"霜岚项目周报默认用 PDF。" }]; },
+    });
+    assert.equal(answer.evidence?.filtered, true, userText);
+    assert.deepEqual(answer.evidence?.rows, [], userText);
+    assert.equal(calls, 0, userText);
+  }
+});
+
 test("explicit request can recover a named raw quotation without turning it into a literal", async () => {
   const q="请核对《水镜》里车票编号的历史原文。";
   const rows=[{id:"ok",ts:1,userText:"《水镜》里车票编号为 TN-611。"},

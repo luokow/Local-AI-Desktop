@@ -34,6 +34,10 @@ public sealed record ImageGenerationSettings(int Width = 1024, int Height = 1024
     public string Adapter => Steps == 4 ? "turbo4" : Steps == 8 ? "turbo8" : "none";
 }
 
+// The selected target keeps the legacy flat fields. Only park parameters, never
+// a second copy of prompts, image materials, results or connection details.
+public sealed record ImageTargetParameters(ImageGenerationSettings Settings, bool LocalSettings, int Count = 1);
+
 public sealed class ImageSession
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -59,6 +63,21 @@ public sealed class ImageSession
     // request, seed, receipt and PNG per record.
     public int DraftCount { get; set; } = 1;
     public bool LocalSettings { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImageTargetParameters? InactiveParameters { get; set; }
+
+    public void SelectTarget(string? scope)
+    {
+        if ((ApiScopeId == null) != (scope == null))
+        {
+            // Never take a local batch count into the first potentially billed request.
+            var next = InactiveParameters ?? new ImageTargetParameters(DraftSettings, LocalSettings);
+            InactiveParameters = new(DraftSettings, LocalSettings, DraftCount);
+            (DraftSettings, LocalSettings, DraftCount) = (next.Settings, next.LocalSettings, next.Count);
+        }
+        ApiScopeId = scope;
+    }
+
     public string? BatchId { get; set; }
     public int BatchIndex { get; set; } = 1;
     public int BatchSize { get; set; } = 1;
@@ -85,6 +104,9 @@ public sealed class ImageSession
     // the author removed the original, even when it is still on disk.
     internal void RestoreMissingDraftFields(ImageGenerationSettings preferences)
     {
+        if (InactiveParameters is { } other && (other.Settings is not { IsValid: true }
+            || other.Count is < 1 or > ImageWorkspace.MaximumBatchSize))
+            InactiveParameters = null;
         _draftSettings ??= State == ImageState.Draft ? preferences :
             Settings.IsValid ? Settings : ImageLocalSource.WorkingSize(Settings.Width, Settings.Height);
         if (Local == null) return;
@@ -144,7 +166,8 @@ public sealed partial class ImageWorkspace
     }
 
     private ImageSession? ReusableDraft(ImageGenerationSettings settings) =>
-        Sessions.FirstOrDefault(s => s.State == ImageState.Draft && s.ApiScopeId == null && s.DraftCount == 1 && !s.LocalSettings
+        Sessions.FirstOrDefault(s => s.State == ImageState.Draft && s.ApiScopeId == null && s.InactiveParameters == null
+            && s.DraftCount == 1 && !s.LocalSettings
             && s.ParentId == null && s.ChatSource == null && !s.FromWorkspace && !s.DraftPlan.HasContent && s.PreviousMaterials == null
             && string.IsNullOrWhiteSpace(s.Draft) && s.DraftSettings == settings);
 
@@ -210,7 +233,11 @@ public sealed partial class ImageWorkspace
         var task = previous.State == ImageState.Draft ? previous : null;
         if (task == null)
         {
-            task = new() { Id = Guid.NewGuid().ToString("N"), DraftSettings = submittedSettings };
+            task = new()
+            {
+                Id = Guid.NewGuid().ToString("N"), DraftSettings = submittedSettings,
+                InactiveParameters = previous.InactiveParameters is { } parked ? parked with { Count = 1 } : null
+            };
             Sessions.Insert(0, task);
         }
         ActiveId = task.Id;
@@ -296,6 +323,7 @@ public sealed partial class ImageWorkspace
         {
             Id = Guid.NewGuid().ToString("N"), ParentId = previous.ParentId,
             ApiScopeId = previous.ApiScopeId,
+            InactiveParameters = previous.InactiveParameters is { } parked ? parked with { Count = 1 } : null,
             BatchId = previous.BatchId, BatchSize = previous.BatchSize, BatchIndex = previous.BatchIndex + 1,
             State = ImageState.Running, Prompt = previous.Prompt, Draft = previous.Prompt,
             SeriesId = previous.Series, FrameId = previous.Frame,

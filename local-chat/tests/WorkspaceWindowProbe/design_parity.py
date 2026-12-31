@@ -8,6 +8,36 @@ CARDS = {"chat": "ChatComposerSurface", "video": "StudioHomeCard", "hanhua": "St
 ACTIONS = {"chat": "SendButton", "video": "BeginVideoStudio", "hanhua": "BeginHanhuaStudio", "image": "ImageSubmit"}
 
 
+def model_group_errors(page, frame):
+    """The label must identify the settings target, not just a nearby summary or menu."""
+    from geometry import contains
+    b = frame["bounds"]
+    name = {"image": "ImageModel", "video": "VideoModelSummaryText"}.get(page, "TextModelSummaryText")
+    main, menu = "ComposerModelButton", "WorkspaceModelMenu"
+    missing = [key for key in (main, name, menu) if key not in b]
+    if missing:
+        return [f"{page}: missing model name, settings or switch action: {missing}"]
+    button, label, arrow = b[main], b[name], b[menu]
+    errors = []
+    if label["w"] < 24 or label["h"] < 10 or not contains(button, label):
+        errors.append(f"{page}: profile name outside the settings target: {label}, {button}")
+    gap = arrow["x"] - button["x"] - button["w"]
+    if not -1 <= gap <= 4 or abs(arrow["y"] + arrow["h"]/2 - button["y"] - button["h"]/2) > 2:
+        errors.append(f"{page}: menu detached from model settings: {button}, {arrow}")
+    for key in main, menu:
+        r = b[key]
+        if min(r["w"], r["h"]) < 31 or r["x"] < -1 or r["y"] < -1 or (
+                r["x"] + r["w"] > frame["width"] + 1 or r["y"] + r["h"] > frame["height"] + 1):
+            errors.append(f"{page}: small or clipped {key}: {r}")
+    if page == "image":
+        values = [b[key] for key in ("ImageNext", "ImageCompactSettings") if key in b]
+        if len(values) != 1 or values[0]["w"] < 64 or values[0]["h"] < 10:
+            errors.append(f"image: missing or duplicate parameter readout: {values}")
+        if "ImageNext" in b and ("ImageParameters" not in b or not contains(b["ImageParameters"], b["ImageNext"])):
+            errors.append("image: the inline parameter readout must open the parameter editor")
+    return errors
+
+
 def recent_route_errors(page, bounds):
     if "ResumeRecentChat" in bounds and any(key.startswith("RailHistory_") for key in bounds):
         return [f"{page}: recent items appear in both the rail and the landing page"]
@@ -45,6 +75,18 @@ def action_route_errors(page, bounds, menu):
     return errors
 
 
+def continuation_label_errors(bounds):
+    errors = []
+    for prefix in ("WorkspaceContinue", "ImageContinue"):
+        button, label = (bounds.get(prefix + part) for part in ("Shortcut", "Label"))
+        if button and label:
+            # An Auto label can extend under the button clip even when the button fits.
+            # Both shortcuts use 7 DIP side insets. Allow one DIP for rounding.
+            if label["x"] < button["x"] + 6 or label["x"] + label["w"] > button["x"] + button["w"] - 6:
+                errors.append(f"{prefix}: continuation action text clipped")
+    return errors
+
+
 def home_errors(frame, page):
     b = frame["bounds"]
     host = b.get("WorkspaceLayoutHost")
@@ -78,6 +120,7 @@ def home_errors(frame, page):
     strip = b.get("RecentChatStrip")
     first, second = b.get("ResumeRecentChat"), b.get("SecondRecentChat")
     quick, browse = b.get("ImageContinueShortcut"), b.get("BrowseRecentChats")
+    errors.extend(continuation_label_errors(b))
     if strip and any(abs(strip[k]-card[k]) > 2 for k in ("x", "w")):
         errors.append(f"{page}: recents diverged from the card")
     if strip and "ImageInspiration" in b:

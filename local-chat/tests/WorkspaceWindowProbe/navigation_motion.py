@@ -236,16 +236,20 @@ def _capture_action(client, box, window, action, duration=.88, reduce=1, *, pres
         before, click_errors = capture(), []
 
         def click():
+            nonlocal ended
             try:
                 action()
             except BaseException:
                 click_errors.append(traceback.format_exc())
+            finally:
+                # PrintWindow can block across the entire click. Count the
+                # settling interval from completion on the action thread.
+                ended = time.perf_counter()
 
         worker = threading.Thread(target=click)
-        started = time.perf_counter()
+        started = ended = time.perf_counter()
         worker.start()
         images = []
-        ended = started
         while time.perf_counter() - started < duration or worker.is_alive() or time.perf_counter() - ended < .56:
             # Folder confirmation can take longer than a click. Retain the
             # frames adjacent to the task, not an unbounded queue of bitmaps.
@@ -257,8 +261,6 @@ def _capture_action(client, box, window, action, duration=.88, reduce=1, *, pres
                     raise AssertionError("tab cycle exceeded its 192-frame capture budget")
             elif len(images) >= 64:
                 del images[0]
-            if worker.is_alive():
-                ended = time.perf_counter()
             image = capture()
             images.append((round(1000 * (time.perf_counter() - started)), image))
             time.sleep(.003)

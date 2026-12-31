@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')]
-    [string]$Version = '1.0.14.113',
+    [string]$Version = '1.0.14.121',
     [string]$BackendDirectory,
     [string]$Dotnet = 'dotnet',
     [string]$Iscc,
@@ -61,6 +61,12 @@ $artifactRoot = [IO.Path]::GetFullPath($artifactRoot)
 if ($publishRoot -notlike ([IO.Path]::GetFullPath((Join-Path $root 'artifacts')) + '\*')) {
     throw "Refusing to use a release directory outside local-chat artifacts: $publishRoot"
 }
+
+# The notice inventory includes the window probe's SDK dependencies. A binary
+# probe copied from another checkout does not bring its NuGet assets with it.
+$probeProject = Join-Path $root 'tests\WorkspaceWindowProbe\WorkspaceWindowProbe.csproj'
+& $Dotnet restore $probeProject -p:Configuration=Release --nologo
+if ($LASTEXITCODE -ne 0) { throw "Window probe dependency restore failed with exit code $LASTEXITCODE" }
 
 if (!$SkipPublish) {
     if (Test-Path -LiteralPath $publishRoot) {

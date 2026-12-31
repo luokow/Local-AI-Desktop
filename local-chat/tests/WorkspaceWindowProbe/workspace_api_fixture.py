@@ -16,13 +16,13 @@ IMAGE_MODEL, VIDEO_MODEL, HANHUA_MODEL = "image-fixture", "video-fixture", "tran
 
 
 @contextmanager
-def receiver(*, frames=None):
+def receiver(*, frames=None, parameters=None, image_size=(1024, 1024)):
     events, errors = [], []
     ready = threading.Event()
     clip = MEDIA_FIXTURE.read_bytes()
     assert b"soun" not in clip
     frame = BytesIO()
-    Image.new("RGB", (1024,1024), "#425888").save(frame,"PNG")
+    Image.new("RGB", image_size, "#425888").save(frame,"PNG")
     png = base64.b64encode(frame.getvalue()).decode("ascii")
 
     class Handler(BaseHTTPRequestHandler):
@@ -68,7 +68,7 @@ def receiver(*, frames=None):
                 return self.reply({"data": [{"b64_json":png}]})
             body = json.loads(raw)
             if path == "/v1/images/generations":
-                assert body == dict(model=IMAGE_MODEL,prompt="blue paper",size="1024x1024",n=1)
+                assert body == dict(model=IMAGE_MODEL,prompt="blue paper",size="%dx%d" % image_size,n=1)
                 events.append("image")
                 return self.reply({"data": [{"b64_json":png}]})
             if path == VIDEO_PATH:
@@ -98,6 +98,8 @@ def receiver(*, frames=None):
                     events.append("first-frame")
                     # A server can accept the work but lose the receipt. Never submit automatically again.
                     return self.reply({"output":{"task_status":"PENDING"}})
+                if parameters is not None:
+                    parameters.append(dict(body["parameters"]))
                 events.append("video")
                 return self.reply({"output":dict(task_id=TASK,task_status="PENDING")})
             if path == "/v1/chat/completions":

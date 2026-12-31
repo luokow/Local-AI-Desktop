@@ -4,7 +4,7 @@
 
 [确定范围](#确定范围) · [核对现状](#核对现状) · [按改动选择验收](#按改动选择验收) · [构建和验证候选版](#构建和验证候选版) · [安装与回退](#安装与回退) · [公开发布](#公开发布) · [更新记录模板](#更新记录模板)
 
-日常更新先对照已装版和累计改动。沿用隔离快照时，用上次发行源码、当前开发目录和日常配置实际指向的工具逐项对照，写清已包含、待合入、被取代和仍在试验的差异。补齐打包清单后，在只含测试文件的目录分别从候选包和实际工具路径导入，走到按需加载的依赖，防止开发目录掩盖漏包。单项用 [`-Group`](#候选验收与续测)，多个风险合并成一份 [`-Scoped` 计划](#组内按风险选测)，用[定版汇总](#定版选测交付)核对。只装已交付的包，从[日常安装](#日常安装)开始。
+日常更新先对照已装版和累计改动。沿用隔离快照时，用上次发行源码、当前开发目录和日常配置实际指向的工具逐项对照，写清已包含、待合入、被取代和仍在试验的差异。对仍在验收的独立分支，按上次安装点、原始增量与本轮候选核对；未合入项写明缺哪次实测、证据位置和重开条件。交付记录里的已实现项对照实际入口、读写和服务返回。版本号跨过独立候选不代表已合入。补齐打包清单后，在只含测试文件的目录分别从候选包和实际工具路径导入，走到按需加载的依赖，防止开发目录掩盖漏包。单项用 [`-Group`](#候选验收与续测)，多个风险合并成一份 [`-Scoped` 计划](#组内按风险选测)，用[定版汇总](#定版选测交付)核对。只装已交付的包，从[日常安装](#日常安装)开始。
 
 每轮验收结束即做[验收截图收尾](windows-installer.md#验收截图收尾)，包括单项、专项、补测、独立走查和未安装的候选。保留必要记录和关键原图，清理已确认多余的过程图。等待复核、续测或仍用于定版的证据先留，到依赖解除时由当轮维护者复查。
 
@@ -91,7 +91,7 @@ Select-String -Path .\tools\build-release-installer.ps1 -Pattern '\[string\]\$Ve
 
 本轮维护者对照日常已装版和本次交付包，包含尚未安装的累积改动。沿调用方、数据读写、共享组件和资源加载追踪，再从实际入口反查同类操作、异常恢复和独立选择。按[组内选测表](#组内按风险选测)取并集，在更新记录写清关联项、排除依据和缺口。现有整套结果或后续专项暴露差异时，由当轮维护者回查初选和原回执，分清漏选、判据漏检和环境失效。稳定关联补选测，漏检补原判据，写回本轮记录。无需为比对另跑全套。
 
-- 工作区切换与弹层改动，先按[首页命令](workspace-ui-sop.md#首页命令与生图设置)和[关联项检查](workspace-ui-sop.md#关联项检查)核对直接入口、首帧、中间状态、结果和重开。`window-layout.landing` 的四向命中记录必须含有稿直达新建和成片加载过程。只测菜单、终态或关闭按钮不能替代。生图参数的应用范围由 `workspace_actions.py` 和 `image-generation-history` 验证，续画按 `image_continuous.py` 实际操作，另查有无其他工作区时的 Esc。运行时按钮、原生选中态和遮罩同时核对清单、真实颜色和取消后原稿。新共用工厂须把调用者接入日常清单检查，重复调用独立计数。
+- 工作区切换与弹层改动，先按[首页命令](workspace-ui-sop.md#首页命令与生图设置)和[关联项检查](workspace-ui-sop.md#关联项检查)核对直接入口、首帧、中间状态、结果和重开。`window-layout.landing` 的四向命中记录必须含有稿直达新建和成片加载过程。只测菜单、终态或关闭按钮不能替代。视频与生图的首页参数、设置内联编辑和按稿保存用 `workspace_actions.py` 验证，另用 `workspace_api_flow.py` 的 `--case video` 与 `--case image` 检查切换保存和远端实收值，用 `image-generation-history` 核对成图与新稿，续画按 `image_continuous.py` 实际操作，另查有无其他工作区时的 Esc。运行时按钮、原生选中态和遮罩同时核对清单、真实颜色和取消后原稿。新共用工厂须把调用者接入日常清单检查，重复调用独立计数。
 - [动态菜单](workspace-ui-sop.md#更多菜单与底栏)改动须同时查入口清单与首开结果。测试中见到 `ShowAt` 异常时保留首次记录，不能用重试成功抵消。核对当前页、同名记录编号、仅有一份菜单、取消后原稿和确认后的实际存储。首页、独立工作台和窄窗入口分开验。
 - 改检查本身，先用旧漏项与正常对照验证。窗口切换沿 `tests/test_installed_release_suite.py`，代码和 XAML 按钮与工厂沿 `tests/test_ui_surface_inventory.py`。新检查若用到专用脚本，同时核对维护快照和候选输入依赖。受影响的交付证据由本轮维护者复核，原始记录保持不变。
 
@@ -252,6 +252,8 @@ Debug 编译只检验构建。用原生窗口验收时，优先使用本轮发�
 
 在已核对的构建目录操作。显式给出本轮版本，避免沿用脚本默认值。脚本会重建同版本暂存目录，重试前把有价值的旧候选和证据单独归档。`-SkipInstaller` 只生成程序目录，`-SkipPublish` 复用现有输出，均不能代替对最终输入的完整构建。
 
+构建脚本按源码和测试项目已还原的依赖收集第三方说明。打包入口会先还原实窗探针的依赖，避免干净目录或复用探针时漏掉 SDK 说明。原位升级前比对旧清单里退出本版的文件，逐项确认安装器会处理或另有恢复安排。保留安装后的清单外文件检查。
+
 ```powershell
 $version = Read-Host 'Target version (three or four numbers separated by dots)'
 if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw 'Check target version' }
@@ -263,6 +265,12 @@ if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $setup)) {
 & .\tools\build-release-installer.ps1 -Version $version -Iscc $iscc
 if ($LASTEXITCODE) { throw 'Packaging failed' }
 Get-FileHash -LiteralPath $setup -Algorithm SHA256
+if ($installed) {
+    $before = Get-Content -LiteralPath (Join-Path $installed.InstallLocation 'release-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $after = Get-Content -LiteralPath (Join-Path $stage 'release-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $retired = @($before.Files.Path | Where-Object { $_ -notin $after.Files.Path })
+    if ($retired.Count) { Write-Warning ("Review files left by an in-place upgrade: " + ($retired -join ', ')) }
+}
 ```
 
 如需离线复用后端，按[安装版构建说明](windows-installer.md#从源码生成安装包)指定 `-BackendDirectory`。检查打包脚本与[资源准备脚本](../tools/stage-release-content.ps1)是否包含本次新资源、翻译和许可证。核对本机路径、用户配置、密钥、模型权重、真实对话和测试素材没有混入。暂存区在 `local-chat\artifacts\release`，安装包在**仓库根**的 `artifacts\releases`。
@@ -321,7 +329,7 @@ function Test-LocalAiReleaseFiles {
 
 #### 候选验收与续测
 
-**准备。** 每个候选在暂存区外新建一份 `$run`。旧版文字说明式 Scope 与已归档结果不能当成 READY 计划续跑。新计划单独留证。同一候选的所有续测沿用该目录，每次调用自动新建独立的 installed-… 子目录。协作者共用同一份记录。保留分项回执与日志，不挪动、覆盖或拼接旧目录。
+**准备。** 每个候选在暂存区外新建一份 `$run`。旧版文字说明式 Scope 与已归档结果不能当成 READY 计划续跑。新计划单独留证。首次记录这一候选的 $run、Python 路径和实际临时目录（用 `& $python -B -c "import tempfile; print(tempfile.gettempdir())"` 读取）。同一候选的续测、汇总和安装静态复用沿用这套环境。隔离启动器若会重设 TMPDIR、TEMP 或 TMP，先固定到该候选的同一个私有临时目录。每次调用自动新建独立的 installed-… 子目录。协作者共用同一份记录。保留分项回执与日志，不挪动、覆盖或拼接旧目录。
 
 复制到隔离目录时保留 [PowerShell 入口](../tests/verify-installed-release.ps1)、[用例顺序和续测逻辑](../tests/installed_release_suite.py)、完整的 tests、对应源码资源及工作流的相对位置，bin、obj 与缓存可重建。入口会先检查程序文件、桌面可用性、公共配置和样片、选中用例及依赖，再做资源与回复文件检查、编译探针。桌面可用仍须用实际窗口检查截图和交互。发现缺项先区分测试依赖和安装内容。
 
@@ -380,7 +388,7 @@ if ($LASTEXITCODE) { throw 'Settings layout check failed' }
 | --- | --- |
 | 模板下手改视频正文 | `video_blank_full_prompt.py` 核清空、仅留空白、切会话、重开、改四格、移除模板和未手改对照，不提交生成。旧例加 `--reference-109` 仅作对照。核心测试 `video-draft-roundtrip`、`video-reuse-same-take` 核组装及还原空稿。 |
 | 聊天编辑、附件、返回未发稿 | `draft_return.py` 不加筛选验完整往返。单验编辑或仅增删附件可加 `--case edits` 或 `--case attachments`。锁住记录、切稿再解锁，核正文、附件、选区、自动补存和重开。 |
-| 首页最近记录与生图续画 | 四页共用布局用 `window-layout.landing`。生图另验 `image_studio.py --section recent` 和 `--section recent-order`，核宽窄窗、置顶和手排、同名恢复、转入稿、全部历史与独立续画。涉及首页灵感再验 `image_continuous.py --scene inspiration`。见[工作区连续切换](workspace-ui-sop.md#工作区连续切换)。 |
+| 首页最近记录与生图续画 | 四页共用布局用 `window-layout.landing` 核在输入列右侧的新建按钮和直接命中。用 `prototype_acceptance.history` 核对话、生图、视频有稿时重新打开的内容、操作栏、可见状态、编号与重开。生图另验 `image_studio.py --section recent` 和 `--section recent-order`，核宽窄窗、置顶和手排、同名恢复、转入稿、全部历史与独立续画。涉及首页灵感再验 `image_continuous.py --scene inspiration`。见[工作区连续切换](workspace-ui-sop.md#工作区连续切换)。 |
 | 素材来源和搜索 | `recall_sources.py` 验历史预览、缺失文件、首尾帧和选图结果归属。仅帧操作可加 `--frames-only`。`search_sources.py` 用 `--language zh-CN` 和 `--language en-US` 分别验刚输入即搜索、同文不同位置和过期命中。 |
 | 汉化旧队列和快捷项 | `offline_preservation.py --case history-job-read` 单验旧库无队列、任务库被占用和恢复时的归属。它不在该脚本的默认检查内。快捷项另跑 `starter_editing.py`，核临时默认项、解锁后的同号旧项和未受影响的相邻操作。 |
 | 圈选和画组 | `image_studio.py` 分别加 `--section local-mask`、`--section retained-canvas`、`--section board_export`。核失败留窗、重试、撤回、压缩包内的原图和重开后的两组独立草稿。纯像素用 `../test_image_polish_mask.py`。转入视频另验 `flow` 和 `removed`。 |
@@ -463,7 +471,7 @@ if ($LASTEXITCODE) { throw 'Staged release checks failed' }
 
 打包入口会在发布前核对资源脚本的默认解码和 UTF-8 原文。若出现 `Script decoding mismatch`，先检查所报文件。含中文路径的脚本以带 BOM 的 UTF-8 保存，复测时比对源文件与实际打入 `Resources` 的词典和翻译脚本摘要。仅验证词典在源码中存在，仍可能在复制时找不到它。
 
-专项示例取本轮候选程序。单独跑 Python 用例前先编译探针。每次换新输出目录。真实视频、图片、记忆和物理输入用例另看[工作区 SOP](workspace-ui-sop.md#正式安装包)，参数和影响范围不同。
+专项示例取本轮候选程序。打包只还原依赖，单独跑 Python 用例前先编译当前探针。每次换新输出目录。真实视频、图片、记忆和物理输入用例另看[工作区 SOP](workspace-ui-sop.md#正式安装包)，参数和影响范围不同。
 
 ```powershell
 dotnet build .\tests\WorkspaceWindowProbe\WorkspaceWindowProbe.csproj -c Release

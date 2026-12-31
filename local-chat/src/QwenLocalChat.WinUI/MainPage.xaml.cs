@@ -142,7 +142,7 @@ public sealed partial class MainPage : Page
         if (HistoryOpenError is { Visibility: Visibility.Visible }
             && (StudioHomeSessionId is not string currentId || (HistoryOpenError.Tag as string) != currentId))
             HistoryOpenError.Visibility = Visibility.Collapsed;
-        bool landing = imageHome || studioHome || TranscriptItems.Count == 0 && SelectedWorkspace == ChatModeItem;
+        bool landing = imageHome || studioHome || IsChatHome;
         bool chat = SelectedWorkspace == ChatModeItem;
         WorkspaceSessionBar.Visibility = landing ? Visibility.Collapsed : Visibility.Visible;
         PlaceNewCommand();
@@ -172,7 +172,7 @@ public sealed partial class MainPage : Page
         // the reading column. Reclaim that space inside narrower windows.
         const double navigationWidth = 52;
         double availableMargin = Math.Max(0, (WorkspaceLayoutHost.ActualWidth - columnWidth) / 2);
-        double scrollOutset = landing ? 0 : 12 + Math.Min(navigationWidth, availableMargin);
+        double scrollOutset = landing || IsChatDraftDetails ? 0 : 12 + Math.Min(navigationWidth, availableMargin);
         ChatTranscriptHost.Margin = new Thickness(0, 0, -scrollOutset, 0);
         ChatTranscriptHost.MaxWidth = ChatTranscriptReadingColumn.MaxWidth = columnWidth + scrollOutset;
         TranscriptList.Padding = new Thickness(0, 6, navigationWidth + (landing ? 0 : 12), 0);
@@ -215,14 +215,13 @@ public sealed partial class MainPage : Page
         bool showRecent = landing && hasRecent
             && room >= (reserveStarters ? 350 : 302) + typeScale;
         bool showBoth = showRecent && SecondRecentChat.Tag is not null && columnWidth >= 515;
-        bool compact = room < 330 || columnWidth < 435;
         double gap = Math.Clamp((room - 383) * .32, 10, 51);
         LandingTools.Spacing = gap;
         double starterInset = spacious ? Math.Clamp(6 + (room - 410) * .15, 6, 9) : 6;
         StarterPrompts.Margin = new Thickness(0, starterInset, 0, 0);
         StarterPrompts.Visibility = showStarters ? Visibility.Visible : Visibility.Collapsed;
         RefreshShortcutFeedback(showStarters);
-        if (showStarters) ArrangeStarters(columnWidth, compact);
+        if (showStarters) ArrangeStarters(columnWidth);
         RecentChatStrip.Margin = new Thickness(0, !showStarters && reserveStarters ? StarterCardHeight + StarterPrompts.Margin.Top + gap : 0, 0, 0);
         RecentChatStrip.Visibility = showRecent ? Visibility.Visible : Visibility.Collapsed;
         SecondRecentChat.Visibility = showBoth ? Visibility.Visible : Visibility.Collapsed;
@@ -251,6 +250,17 @@ public sealed partial class MainPage : Page
         ImageContinueSourceTitle.Visibility = columnWidth >= (UiLanguage.IsEnglish ? 505 : 445) + typeScale * 4
             ? Visibility.Visible : Visibility.Collapsed;
         UpdateContinuationShortcut(showRecent && !imageHome, columnWidth, typeScale);
+        if (showRecent)
+        {
+            // Shorten the heading before taking space from any of the four continuation actions.
+            var next = quick ? ImageContinueShortcut : WorkspaceContinueShortcut;
+            var brief = next.Visibility == Visibility.Visible &&
+                MeasuredWidth(next) + MeasuredWidth(BrowseRecentChats) + 2 * RecentActions.ColumnSpacing
+                + MeasuredWidth(RecentClock) + FullRecentHeading.Spacing + MeasuredWidth(RecentChatCaption)
+                + FullRecentHeading.Margin.Left + FullRecentHeading.Margin.Right > columnWidth;
+            FullRecentHeading.Visibility = brief ? Visibility.Collapsed : Visibility.Visible;
+            BriefRecentHeading.Visibility = brief ? Visibility.Visible : Visibility.Collapsed;
+        }
         bool feature = !showRecent && ideas && columnWidth >= 345 && room >= (showStarters ? 370 : 320) + typeScale;
         ImageInspiration.Visibility = feature ? Visibility.Visible : Visibility.Collapsed;
         if (feature) LandingTools.Spacing = 10;
@@ -303,7 +313,8 @@ public sealed partial class MainPage : Page
         VideoSessionToolsHost.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         HanhuaSessionToolsHost.Visibility = hanhua ? Visibility.Visible : Visibility.Collapsed;
         // The dock and current draft share one New command.
-        TextModelSummaryText.Visibility = video ? Visibility.Collapsed : Visibility.Visible;
+        TextModelSummaryText.Visibility = video || image ? Visibility.Collapsed : Visibility.Visible;
+        ImageModel.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
         VideoModelSummaryText.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
         UpdateChatNoticeVisibility();
         if (hanhua)
@@ -348,6 +359,7 @@ public sealed partial class MainPage : Page
         public required string MemosSessionId { get; init; }
         public StringBuilder Accumulated { get; } = new();
         public List<ChatMessage> RequestHistory { get; init; } = [];
+        public AnswerEvidence? Evidence { get; set; }
         public CancellationTokenSource Cts { get; } = new();
         /// <summary>UI bubbles for this job only — never look up "last streaming" globally.</summary>
         public TranscriptEntry? SubmittedEntry { get; set; }
@@ -393,6 +405,7 @@ public sealed partial class MainPage : Page
         DeleteVideoSessionButton.Text = UiLanguage.Pick("删除当前会话", "Delete this session");
         ConnectWelcome();
         BrowseChatsLabel.Text = UiLanguage.Pick("查看全部", "View all");
+        BriefRecentHeading.Text = UiLanguage.Pick("最近", "Recent");
         RecentChatCaption.Text = UiLanguage.Pick("最近对话", "Recent chats");
         OpenClipsText.Text = UiLanguage.Pick("摘录夹", "Clips");
         TranscriptItems.CollectionChanged += (_, _) => UpdateChatEmptyState();
@@ -427,6 +440,7 @@ public sealed partial class MainPage : Page
             if (_missingRequest is { Editing: null }) SetNotice("", MutedText);
             if (_restoreSessions is { IsCompleted: false }) _startupInputEdited = true;
             ScheduleChatDraftSave();
+            RefreshChatDraftDetails();
             UpdateChatComposerLayout();
             UpdateAttachmentBudgetPreview();
         };
@@ -489,6 +503,7 @@ public sealed partial class MainPage : Page
                 ExpandedTemplatePicker.Refresh(VideoPanel.CurrentConditioningMode, VideoPanel.CurrentTemplateMedia(), VideoPanel.CurrentPhrases());
         };
         VideoPanel.SessionsChanged += (_, _) => RefreshVideoSessionPicker();
+        VideoPanel.HomeParametersChanged += RefreshVideoHomeParameters;
         VideoPanel.ComposerHeightChanged += SetSharedComposerHeight;
         VideoPanel.PreviewActualSizeChanged += value => ReadingLayoutChanged(_reading with { VideoPreviewActualSize = value });
         VideoPanel.ApplyReadingLayout(_reading);
@@ -640,7 +655,7 @@ public sealed partial class MainPage : Page
             _sessions.ReplaceAll(snapshot.Sessions, snapshot.Active.Id);
             if (_disposed) return; // No live edits to flush, leave the original data untouched.
             _chatLog = NewLog();
-            ApplySessionToUi(_sessions.Active);
+            ApplySessionToUi(_sessions.Active, restoreDraft: true);
         }
         else
         {
@@ -2051,10 +2066,47 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private string? _chatDetailId;
+    private bool IsChatDraftDetails => _chatDetailId is not null && _sessions.Sessions.Count > 0 && _sessions.Active.Id == _chatDetailId
+        && TranscriptItems.Count == 0;
+    private bool IsChatHome => SelectedWorkspace == ChatModeItem && TranscriptItems.Count == 0 && !IsChatDraftDetails;
+
+    private void DraftDetails_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Keep the reading column still as the draft grows or shrinks.
+        if (sender is ScrollViewer { Content: FrameworkElement body })
+            body.Width = Math.Clamp(e.NewSize.Width - 32, 0, 840);
+    }
+
+    private void RefreshChatDraftDetails()
+    {
+        if (!IsChatDraftDetails) return;
+        var session = _sessions.Active;
+        ChatDraftHeading.Text = UiLanguage.Pick("对话草稿（未发送）", "Draft (not sent)");
+        ChatDraftBodyText.Text = string.IsNullOrWhiteSpace(InputBox.Text)
+            ? UiLanguage.Pick("可在下方继续写消息。", "Continue writing your message below.") : InputBox.Text;
+        var context = _attachmentPaths.Select(path => AttachmentLabel(path, _attachmentPaths)).ToList();
+        if (session.DraftReference is { } selection)
+            context.Insert(0, UiLanguage.Pick("引用  ", "Quote  ") + (selection.Title ?? selection.Excerpt));
+        if (session.Manuscript is { HasWork: true }) context.Add(UiLanguage.Pick("当前稿", "Manuscript"));
+        if (session.TaskProgress is { IsEmpty: false } progress) context.Add(progress.Summary);
+        ChatDraftSummary.Text = string.Join(Environment.NewLine, context);
+        ChatDraftSummary.Visibility = context.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OpenCurrentChatDraft()
+    {
+        if (TranscriptItems.Count != 0 || !HasLandingDraft()) return;
+        _chatDetailId = _sessions.Active.Id;
+        UpdateChatEmptyState();
+    }
+
     private void UpdateChatEmptyState()
     {
         var empty = TranscriptItems.Count == 0;
-        ChatIntroduction.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ChatIntroduction.Visibility = empty && !IsChatDraftDetails ? Visibility.Visible : Visibility.Collapsed;
+        ChatDraftDetails.Visibility = IsChatDraftDetails ? Visibility.Visible : Visibility.Collapsed;
+        RefreshChatDraftDetails();
         TranscriptList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         if (empty) ClearTranscriptQuestionNavigator();
         RefreshTranscriptQuestionNavigatorChrome();
@@ -2125,6 +2177,7 @@ public sealed partial class MainPage : Page
         ExpandedEditorActionButton.ContentTemplate = mode switch
         {
             ExpandedEditorMode.Chat => (DataTemplate)Resources["SendLabelTemplate"],
+            ExpandedEditorMode.VideoHome => (DataTemplate)Resources["EntryLabelTemplate"],
             ExpandedEditorMode.Video => (DataTemplate)Application.Current.Resources["VideoActionLabelTemplate"],
             _ => null,
         };
@@ -2476,21 +2529,6 @@ public sealed partial class MainPage : Page
             SetNotice(UiLanguage.Pick("正在应用模型设置，请稍后发送。", "Applying model settings. Please send again shortly."), WarningText);
             return false;
         }
-        if (!ChatUsesApi && !EnsureTextModelCanStart()) return false;
-
-        var hanhuaBusy = HanhuaArbitration.RefuseChat(HanhuaPanel?.IsBusy == true);
-        if (hanhuaBusy is not null)
-        {
-            SetNotice(hanhuaBusy, WarningText);
-            return false;
-        }
-
-        if (VideoPanel?.IsGenerating == true)
-        {
-            SetNotice(UiLanguage.Pick("视频仍在生成；请先等待完成或取消视频任务。", "Video is still generating. Wait for it to finish or cancel the video task first."), WarningText);
-            return false;
-        }
-
         var owner = _sessions.Active;
         if (_shared.ChatQueue.Position(owner.Id) is not null)
         {
@@ -2509,6 +2547,30 @@ public sealed partial class MainPage : Page
             if (_disposed || owner != _sessions.Active || FindGeneration(owner.Id) is not null
                 || _shared.ChatQueue.Position(owner.Id) is not null) return false;
         }
+        if (forcedUserMessage is null && editedInput is null && !skipAttachments && !isContinuation && !isSegmentContinue
+            && _attachmentPaths.Count == 0 && owner.DraftReference is null && owner.History.LastOrDefault() is { Role:"assistant" } last
+            && AnswerEvidence.IsQuestion(InputBox.Text))
+        {
+            InputBox.Text = owner.DraftInput = "";
+            await ShowAnswerEvidenceAsync(owner, last.TurnId);
+            return true;
+        }
+        if (owner.ApiScopeId is null && !EnsureTextModelCanStart()) return false;
+
+        var hanhuaBusy = HanhuaArbitration.RefuseChat(HanhuaPanel?.IsBusy == true);
+        if (hanhuaBusy is not null)
+        {
+            SetNotice(hanhuaBusy, WarningText);
+            return false;
+        }
+
+        if (VideoPanel?.IsGenerating == true)
+        {
+            SetNotice(UiLanguage.Pick("视频仍在生成；请先等待完成或取消视频任务。", "Video is still generating. Wait for it to finish or cancel the video task first."), WarningText);
+            return false;
+        }
+
+
         if (owner.ApiScopeId is not null)
             return await SendChatApiAsync(owner, isContinuation, isSegmentContinue, editedInput, regenerationRollback,
                 regenerationDraftInput, requestHistoryOverride, regenerationTranscriptBase);
@@ -2686,10 +2748,30 @@ public sealed partial class MainPage : Page
             progress=ChatProgress.ResumeContext(owner,plainPrompt);
         if (progress is not null) instruction=progress.Apply(instruction, plainPrompt);
         if (reference is not null) instruction = reference.ApplyToInstruction(instruction);
-        var sharedMemory = manuscript is null && progress is not {InUse:true} && reference is null && !withoutSource && owner.Project.Length == 0 && eligibleRules.Length == 0;
+        var ignoreMemory = !isContinuation && !isSegmentTurn && regenerationRollback is null && _skipMemoryOnce.Contains(owner.Id);
+        var evidenceSources = new List<AnswerSource>();
+        foreach (var rule in eligibleRules)
+            evidenceSources.Add(new("rule", rule.Id, rule.Instruction.Trim().ReplaceLineEndings(" "),
+                (rule.Scope == "project" ? rule.Project : "*") + " / v" + rule.Revision, Origin: rule.SourceSession + "/" + rule.SourceTurn));
+        if (!skipSystemInstruction && !string.IsNullOrWhiteSpace(owner.SystemInstruction))
+            evidenceSources.Add(new("instruction", owner.Id, owner.SystemInstruction.Trim()));
+        if (progress is { InUse:true })
+            foreach (var key in ChatProgress.Keys)
+                if (progress.Value(key) is { Length: >0 } part)
+                    evidenceSources.Add(new("progress", key, part.ReplaceLineEndings("\n│ ")));
+        var creative = !ignoreMemory && !isContinuation && !isSegmentTurn && reference is null && !withoutSource
+            && progress is not { InUse:true } && attachmentSnapshot is not { Count: >0 }
+            ? CreativeInput.ForChat(owner, plainPrompt, regenerationTranscriptBase) : null;
+        if (creative is not null)
+        {
+            instruction = (instruction + "\n" + creative.Instruction).Trim();
+            evidenceSources.AddRange(creative.Sources);
+        }
+        var sharedMemory = manuscript is null && progress is not {InUse:true} && reference is null && !withoutSource && owner.Project.Length == 0 && eligibleRules.Length == 0
+            && !ignoreMemory && creative is null;
         // Resolve only at submission, against the immediately preceding completed turn.
         // A queued send owns its snapshot just like a file explicitly selected by the user.
-        var previousImage = manuscript is null && !isContinuation && !isSegmentTurn && !skipAttachments && forcedUserMessage is null
+        var previousImage = !ignoreMemory && manuscript is null && !isContinuation && !isSegmentTurn && !skipAttachments && forcedUserMessage is null
             && reference is null && !withoutSource && progress is not { InUse: true }
             && regenerationRollback is null && attachmentSnapshot is not { Count: > 0 }
             && CurrentAttachmentPolicy().AllowImage
@@ -2734,6 +2816,10 @@ public sealed partial class MainPage : Page
             ImageVersion = _recentImage.Version,
             ReusesImage = previousImage is not null,
             RequestedManuscript = manuscript,
+            EvidenceSources = evidenceSources,
+            IgnoreMemory = ignoreMemory,
+            HasCreativeContext = creative is not null,
+            LocalClarification = creative?.Question,
         };
 
         return await SubmitChatTurnAsync(turn, owner);
@@ -2838,16 +2924,15 @@ public sealed partial class MainPage : Page
             var topK = _shared.Settings.MemosTopK;
             var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             MemosStdioClient? memoryClient = null;
-            string? recalledLiteral = null;
+            RecallEvidence? packet = null;
             async Task<string> RecallAsync(CancellationToken token)
             {
                 memoryClient = await EnsureMemosAsync(token);
                 // MemOS recall can itself start llama-server. Open the store in parallel,
                 // but let this client establish and validate model ownership first.
                 await available.Task.WaitAsync(token);
-                var result = await memoryClient.RecallForChatAsync(gen.UserMessage, topK, token);
-                recalledLiteral = result.Literal;
-                return result.Context;
+                packet = await memoryClient.RecallWithEvidenceAsync(gen.UserMessage, topK, token);
+                return packet.Context;
             }
 
             IReadOnlyList<byte[]> images = [];
@@ -2931,7 +3016,9 @@ public sealed partial class MainPage : Page
                 && !gen.IsContinuation && !gen.IsSegmentTurn && turn.Reference is null
                 && gen.RegenerationRollback is null && turn.SubmittedProgress is not { InUse: true }
                 && string.IsNullOrWhiteSpace(gen.SystemInstruction) && userPrompt == gen.UserMessage
-                ? recalledLiteral : null;
+                ? packet?.Clarification ?? packet?.Literal : null;
+            if (turn.LocalClarification is { Length: >0 } question && !hasFiles && turn.RequestedManuscript is null)
+                literal = question;
             var contract = turn.RequestedManuscript is null && literal is null && !gen.IsContinuation && !gen.IsSegmentTurn && gen.AttachmentSnapshot is not { Count: > 0 }
                 ? ChatOutputContract.ForRequest(userPrompt, profile is not null && ChatThinkingPolicy.SupportsOutputContract(profile))
                 : null;
@@ -2942,11 +3029,13 @@ public sealed partial class MainPage : Page
             var tokenCounter = client.ForTemplate(template);
             if (turn.RequestedManuscript is { } draft) tokenCounter=draft.Counter(tokenCounter);
             // Never put hidden formatting in open-ended conversation, recall, edits or files.
-            bool PlainValueTurn() => contract is { IsSingleValue: true } && turn.Reference is null
+            bool PlainValueTurn() => !turn.IgnoreMemory && !turn.HasCreativeContext && contract is { IsSingleValue: true } && turn.Reference is null
                 && string.IsNullOrWhiteSpace(memoryContext) && recallError is null && !hasFiles && gen.RegenerationRollback is null
                 && string.IsNullOrWhiteSpace(gen.SystemInstruction) && turn.SubmittedProgress is not { InUse: true }
                 && _shared.Generations.Count == 1 && prefixVersion == _prefixVersion && IsViewingSession(gen.SessionId)
                 && ReferenceEquals(client, _shared.ChatClient);
+            IReadOnlyList<ChatMessage> modelHistory = turn.IgnoreMemory ? [] : turn.HasCreativeContext
+                ? CreativeInput.ProjectHistory(gen.RequestHistory, userPrompt) : gen.RequestHistory;
             FittedPrompt fitted;
             if (gen.IsContinuation)
             {
@@ -2961,7 +3050,7 @@ public sealed partial class MainPage : Page
                 if (gen.AttachmentSnapshot is { Count: > 0 } && gen.UserPrompt is not null)
                 {
                     var prefix = await ConversationContext.BuildAsync(
-                        gen.RequestHistory, gen.UserMessage, tokenCounter,
+                        modelHistory, gen.UserMessage, tokenCounter,
                         recalledMemory: memoryContext,
                         systemInstruction: gen.SystemInstruction,
                         policy: contextPolicy,
@@ -3010,17 +3099,29 @@ public sealed partial class MainPage : Page
                 if (turn.RequestedManuscript is null && !turn.IsSegmentTurn && turn.Reference is null && gen.AttachmentSnapshot is not { Count:>0 }
                     && turn.SubmittedProgress is {InUse:true} confirmed)
                     requestText=confirmed.ResumeRequest(requestText);
-                if (gen.RequestHistory.Count >= 2 && !gen.IsSegmentTurn && turn.Reference is null && turn.RequestedManuscript is null
+                string? formattedRequest = null;
+                if (modelHistory.Count >= 2 && !gen.IsSegmentTurn && turn.Reference is null && turn.RequestedManuscript is null
                     && gen.AttachmentSnapshot is not { Count: > 0 } && turn.SubmittedProgress is not { InUse: true }
-                    && requestText == gen.UserMessage && LongFormPlanner.TryParseTargetChars(userPrompt) is null)
-                    contextPolicy = contextPolicy with { PreferRecentHistory = true };
+                    && LongFormPlanner.TryParseTargetChars(userPrompt) is null)
+                {
+                    // A formatting suffix is optional. Translation prefixes, transformed
+                    // inputs and resumptions must retain their existing request semantics.
+                    if (requestText != gen.UserMessage && contract is not null && userPrompt == gen.UserMessage
+                        && requestText.StartsWith(gen.UserMessage, StringComparison.Ordinal))
+                    {
+                        formattedRequest = requestText;
+                        requestText = gen.UserMessage;
+                    }
+                    if (requestText == gen.UserMessage)
+                        contextPolicy = contextPolicy with { PreferRecentHistory = true };
+                }
                 fitted = previousPrefix is not null && !resetServerCache && PlainValueTurn()
                     ? await previousPrefix.FitAsync(gen.SessionId, gen.RequestHistory, requestText,
-                        tokenCounter, contextPolicy, sendToken)
-                    : await ConversationContext.BuildAsync(gen.RequestHistory, requestText, tokenCounter,
-                        memoryContext, gen.SystemInstruction, contextPolicy, sendToken);
+                        tokenCounter, contextPolicy, sendToken, formattedRequest)
+                    : await ConversationContext.BuildAsync(modelHistory, requestText, tokenCounter,
+                        memoryContext, gen.SystemInstruction, contextPolicy, sendToken, formattedRequest);
                 if (requestText!=gen.UserMessage && fitted.PromptTokens > ContextBudget.InputTokenBudget(contextPolicy))
-                    fitted = await ConversationContext.BuildAsync(gen.RequestHistory, gen.UserMessage, tokenCounter,
+                    fitted = await ConversationContext.BuildAsync(modelHistory, gen.UserMessage, tokenCounter,
                         memoryContext, gen.SystemInstruction, contextPolicy, sendToken);
             }
             if (turn.RequestedManuscript is not null && fitted.PromptTokens > ContextBudget.InputTokenBudget(contextPolicy))
@@ -3153,6 +3254,17 @@ public sealed partial class MainPage : Page
             }
 
             if (gen.Settled) return;
+            if (!gen.IsContinuation)
+            {
+                var mode = literal is not null
+                    ? (packet?.Clarification is not null || turn.LocalClarification is not null ? "clarify" :
+                        packet?.Context.Length > 0 ? "literal" : "fallback")
+                    : turn.IgnoreMemory ? "ignored" : turn.Reference is not null || hasFiles ? "explicit"
+                    : turn.RequestedManuscript is not null ? "manuscript" : !gen.UseMemos ? "off"
+                    : recallError is not null ? "failed" : !string.IsNullOrWhiteSpace(memoryContext) ? "model"
+                    : packet?.Filtered == true ? "filtered" : "empty";
+                gen.Evidence = AnswerEvidence.Capture(requestMessages, turn.EvidenceSources, packet, mode, gen.RequestHistory);
+            }
             CommitGenerationSuccess(gen, completion, maxOutputTokens, memoryClient);
             gen.Settled = true;
             if (!_disposed && !sendToken.IsCancellationRequested && PlainValueTurn()
@@ -3342,9 +3454,10 @@ public sealed partial class MainPage : Page
             if (gen.RegenerationRollback is not null) gen.Session.LongFormPlan = null;
             gen.Session.History = gen.RequestHistory
                 .Concat([new ChatMessage("user", gen.UserMessage) { TurnId = gen.TurnId, Sources = gen.Sources, ApiScopeId = gen.Submission.Api?.Profile.ScopeId },
-                         new ChatMessage("assistant", assistantMessage) { TurnId = gen.TurnId, ApiScopeId = gen.Submission.Api?.Profile.ScopeId }])
+                         new ChatMessage("assistant", assistantMessage) { TurnId = gen.TurnId, Evidence = gen.Evidence, ApiScopeId = gen.Submission.Api?.Profile.ScopeId }])
                 .ToList();
             CommitTranscript(gen.Session, gen, assistantMessage);
+            if (gen.Submission.IgnoreMemory) _skipMemoryOnce.Remove(gen.SessionId);
             gen.Session.PruneRevisions();
             if (gen.Submission.RestoreInputOnCancel && gen.Session.TaskProgress is { } submitted
                 && ReferenceEquals(submitted,gen.Submission.SubmittedProgress))
@@ -3755,7 +3868,7 @@ public sealed partial class MainPage : Page
 
         _failedChatGenerations.Remove(session.Id);
         SetNotice(string.Empty, MutedText);
-        ApplySessionToUi(next);
+        ApplySessionToUi(next, restoreDraft: true);
         PersistSessions();
         RefreshSessionPicker();
         RefreshComposerBusyState();
@@ -3776,7 +3889,7 @@ public sealed partial class MainPage : Page
         }
 
         SetNotice(string.Empty, MutedText);
-        ApplySessionToUi(session);
+        ApplySessionToUi(session, restoreDraft: true);
         PersistSessions();
         RefreshSessionPicker();
         RefreshComposerBusyState();
@@ -4032,8 +4145,11 @@ public sealed partial class MainPage : Page
         return true;
     }
 
-    private void ApplySessionToUi(ConversationSession session)
+    private void ApplySessionToUi(ConversationSession session, bool restoreDraft = false)
     {
+        _chatDetailId = restoreDraft && session.Transcript.Count == 0 && WorkspaceHistoryPolicy.HasConversationContent(session)
+            ? session.Id : null;
+        if (_chatDetailId != null) ChatDraftDetails.ChangeView(null, 0, null, true);
         ClearRequestPrefix();
         _recentImage.Clear();
         ClearNoticeAction();
@@ -4736,7 +4852,9 @@ public sealed partial class MainPage : Page
     private void RebuildChatAttachmentChips()
     {
         if (ChatAttachmentsHost is null) return;
+        RefreshChatDraftDetails();
         ChatAttachmentsHost.Items.Clear();
+        AddMemorySkipChip();
         if (_sessions.Active.DraftReference is { } quote) AddChatReferenceChip(quote);
         AddSessionInstructionChip();
         AddRuleChip();

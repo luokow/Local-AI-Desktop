@@ -436,9 +436,58 @@ def inspect(theme, section=None):
             c.resize(1080,760,allow_offscreen=True)
             steps = stats['steps'] = []
             if theme == 'large':
+                def check_entry(key):
+                    for width in (530, 460, 420, 400):
+                        c.resize(width, 814 if width == 530 else 675)
+                        label = c.req("entry-label", key)
+                        item = dict(label=label, hits={})
+                        stats.setdefault("narrowEntries", {}).setdefault(key, {})[str(width)] = item
+                        expect(label["text"] and not label["trimmed"] and label["arrowVisible"],
+                               f"{key} clipped at UI size 22, width {width}: {label}")
+                        bounds = c.req("rects")["bounds"]
+                        label_errors = design.continuation_label_errors(bounds)
+                        expect(not label_errors, f"{key} at {width}: {label_errors}")
+                        controls = ["HomeGameKind", "HomeImageKind"] if key == 'BeginHanhuaStudio' else [
+                            "ImportFirstFrame", "VideoHomeParameters", "ExpandHomeVideoPrompt"]
+                        for control in [*controls, "StudioHomeMore", key]:
+                            rect = bounds[control]
+                            # Geometry and centre hits alone missed a clipped right edge in the source selector.
+                            hits = [c.req("hit-test-point", control, f"{x:.3f},{rect['y']+rect['h']/2:.3f}")["ownsFirst"]
+                                    for x in (rect["x"] + 4, rect["x"] + rect["w"] / 2, rect["x"] + rect["w"] - 4)]
+                            item["hits"][control] = hits
+                            expect(all(hits), f"{control} clipped at {width}: {hits}")
+                        if key == 'BeginHanhuaStudio':
+                            for control in controls:
+                                option = c.info(control)
+                                expect(option["accessibleName"] and option["accessibleName"] == option["tooltip"],
+                                       f"{control} lost its full name at {width}")
+                    if key == 'BeginHanhuaStudio':
+                        # Rebuild the shortcuts at the narrow width. Resizing from wide alone
+                        # used to conceal a clipped first shortcut and an unreachable New button.
+                        for option in ('HomeImageKind', 'HomeGameKind'):
+                            c.click(option)
+                            row = c.req("rects")["bounds"]
+                            card = row["StudioHomeCard"]
+                            row_hits = stats.setdefault('rebuiltShortcuts', {}).setdefault(option, {})
+                            expect('NewHomeShortcut' in row and 'MoreStarterModules' in row,
+                                   f"Missing shortcut actions after {option}")
+                            for name, rect in row.items():
+                                if name not in ('NewHomeShortcut', 'MoreStarterModules') and not name.startswith('StarterModule_'):
+                                    continue
+                                expect(rect["x"] >= card["x"] - 1 and rect["x"] + rect["w"] <= card["x"] + card["w"] + 1,
+                                       f"Clipped {name} after {option}: {rect}, card {card}")
+                                if name.startswith('StarterModule_'):
+                                    continue  # A separate management button owns the right edge.
+                                hits = [c.req("hit-test-point", name, f"{x:.3f},{rect['y']+rect['h']/2:.3f}")["ownsFirst"]
+                                        for x in (rect["x"] + 4, rect["x"] + rect["w"] / 2, rect["x"] + rect["w"] - 4)]
+                                row_hits[name] = hits
+                                expect(all(hits), f"{name} unreachable after {option}: {hits}")
+                    c.resize(1080, 760, allow_offscreen=True)
+
                 # The medium inspector is narrower than the stacked one. Check both
                 # with the same loaded font and real content in the preview.
                 c.click('VideoModeItem')
+                check_entry('BeginVideoStudio')
                 c.click('BeginVideoStudio')
                 wait_visible(c, 'StudioInsertTemplate')
                 cap('video')
@@ -457,6 +506,7 @@ def inspect(theme, section=None):
                        'inline shot plan repeats the visible prompt')
                 c.resize(1080,760,allow_offscreen=True)
                 c.click('HanhuaModeItem')
+                check_entry('BeginHanhuaStudio')
                 c.click('BeginHanhuaStudio')
                 expect(run.drive_native_folder_picker(c, sample_game(root))=='selected', 'large type folder picker')
                 wait_visible(c, 'SourceSampleRow0')
@@ -689,6 +739,75 @@ def inspect(theme, section=None):
 
 
 
+def verify_saved_drafts(exe, directory):
+    """Follow the same unsent text through New, Recent and a process restart."""
+    from image_generation import pressed, until, wait_for_workspace, draft_detail_bounds
+    from window_layout import normal_close
+    pages = {
+        "chat": ("ChatModeItem", "SessionPicker", "MessageInput", "MessageInput", "ChatEmptyState"),
+        "video": ("VideoModeItem", "VideoSessionPicker", "StudioHomePrompt", "VideoPromptInput", "StudioIntroduction"),
+        "image": ("ImageDockButton", "ImageHistory", "ImagePrompt", "ImagePrompt", "ImageIntroduction"),
+    }
+    saved = {}
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        root = Path(temp)
+        data = root / "local-chat/data"
+        data.mkdir(parents=True)
+        run.put(data/"reading-layout.json", dict(NavigationDock="top", UiFontSize=14, InterfaceMotion=False))
+        for stage in ("recent", "reopen"):
+            client = run.Client(exe, root, False)
+            client.extra_env.update(LOCAL_AI_USER_ROOT=str(root/"test-user"), LOCAL_AI_IMAGE_FIXTURE="1")
+            client.preserve_reading = True
+            bounds = lambda: client.req("rects")["bounds"]
+            def press(command):
+                until(lambda: command in bounds())
+                pressed(client, command)
+            try:
+                client.start()
+                wait_for_workspace(client)
+                client.resize(1100, 800)
+                for kind, (mode, picker, editor, restored, intro) in pages.items():
+                    press(mode)
+                    selected = lambda: client.req("selected", picker)["id"]
+                    if stage == "recent":
+                        value = "新写的" + kind + "稿件，保存但不发送"
+                        client.set_value(editor, value)
+                        until(lambda: "NewSessionButton" in bounds())
+                        assert intro in bounds(), kind
+                        state = saved[kind] = dict(id=selected(), value=value)
+                        press("NewSessionButton")
+                        until(lambda: selected() != state["id"])
+                        state["blank"] = selected()
+                        assert intro in bounds() and not client.req("value", editor)["value"]
+                        press("ResumeRecentChat")
+                    state = saved[kind]
+                    until(lambda: selected() == state["id"] and picker in bounds())
+                    box = bounds()
+                    assert intro not in box and "RecentChatStrip" not in box
+                    assert client.req("value", restored)["value"] == state["value"], (kind,stage)
+                    if kind == "image":
+                        draft_detail_bounds(box)
+                    heading = {"chat":"ChatDraftHeading", "image":"ImageDraftHeading"}.get(kind)
+                    if heading:
+                        body = "ChatDraftBodyText" if kind == "chat" else "ImageDraftText"
+                        assert "草稿" in client.req("value", heading)["value"]
+                        assert client.req("value", body)["value"] == state["value"]
+                        if stage == "recent":
+                            state["value"] += "，编辑并保留。"
+                            client.set_value(editor, state["value"])
+                            until(lambda: client.req("value", body)["value"] == state["value"])
+                            assert abs(bounds()[heading]["x"] - box[heading]["x"]) <= 2
+                    client.shot(directory / f"{kind}-draft-{stage}.png")
+                    state[stage] = dict(id=selected(), visible=sorted(box),
+                                        new=box["NewSessionButton"], toolbar=box["WorkspaceModeToolbar"])
+                normal_close(client)
+            finally:
+                if client.process or int(client.desk):
+                    client.stop()
+        assert not (root/"received.jsonl").exists()
+        return saved
+
+
 def main(exe, directory, section=None):
     global app, out, errors, report
     out = directory.resolve()
@@ -711,6 +830,8 @@ def main(exe, directory, section=None):
             print(errors[-1], flush=True)
         run.put(out/"receipt.json", report)
     try:
+        if "history" in selected:
+            report["savedDrafts"] = verify_saved_drafts(app, out)
         if "chat" in selected:
             report["chat"] = verify_send(app, out)
         if "model" in selected:

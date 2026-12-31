@@ -145,21 +145,47 @@ public sealed partial class MainPage
     private async void RefreshCreativeContext(ImageSession task, int version)
     {
         ImagePickItems.Children.Clear();
+        ImageDraftMaterials.Children.Clear();
+        var showReferences = IsImageDraftDetails;
+        ImageDraftMaterials.Visibility = Visibility.Collapsed;
+        if (showReferences) ImageDraftText.Visibility = Visibility.Visible;
         var plan = task.DraftPlan;
         ImagePicks.Visibility = plan.HasContent || task.Plan.HasContent ? Visibility.Visible : Visibility.Collapsed;
         ImageReceiptPreview.Content = task.State == ImageState.Completed ? ArtText("查看用图", "Inputs") : ArtText("预览请求", "Preview");
         ImageCamera.Visibility = plan.Area == null && plan.HasContent ? Visibility.Visible : Visibility.Collapsed;
         ImageCamera.IsEnabled = ImagePickMore.IsEnabled = task != _runningImage;
         ImagePickMore.Content = ArtText("用图…","Pictures…");
-        var thumbnails = new List<(Image Thumbnail, string Path, string Hash)>();
-        void Add(string name, string? path, string? digest, Action action)
+        var thumbnails = new List<(Image Thumbnail, Image? Reference, string Path, string Hash)>();
+        void Add(string name, string? path, string? digest, Action action, string? roles = null)
         {
             var strip = new StackPanel { Spacing = 6, Orientation = Orientation.Horizontal };
+            Image? reference = null;
+            if (showReferences)
+            {
+                var index = ImageDraftMaterials.Children.Count;
+                var row = new Grid { ColumnSpacing = 14 };
+                row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new());
+                if (path != null && digest != null)
+                {
+                    reference = Identify(new Image { Width = 84, Height = 84, Stretch = Stretch.Uniform },
+                        "ImageDraftReference" + index);
+                    AutomationProperties.SetName(reference, name);
+                    row.Children.Add(reference);
+                }
+                var label = ArtNote(roles ?? name, "ImageDraftRole" + index);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(label, 1);
+                row.Children.Add(label);
+                ImageDraftMaterials.Children.Add(row);
+                ImageDraftMaterials.Visibility = Visibility.Visible;
+                if (string.IsNullOrWhiteSpace(task.Draft)) ImageDraftText.Visibility = Visibility.Collapsed;
+            }
             if (path != null && digest != null)
             {
                 var pic = new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform };
                 strip.Children.Add(pic);
-                thumbnails.Add((pic,path,digest));
+                thumbnails.Add((pic,reference,path,digest));
             }
             strip.Children.Add(new TextBlock { Text = name, MaxWidth = 180, VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis });
@@ -181,15 +207,15 @@ public sealed partial class MainPage
                 var label = person != null && group.Any(m => m.Kind == MaterialKind.Outfit && m.PersonId == person.Id) ?
                     person.Name + ArtText(" · 含造型"," · Outfit") : group.First().Name + " · " + MaterialLabel(group.First().Kind);
                 bool text = group.First().TextOnly;
-                Add(text ? ArtText("文字 · ","Text · ") + label : label,text ? null : _imageStore!.AssetPath(group.Key),
-                    text ? null : group.Key, () => RunCreative("ImageMaterials"));
-                var button = ImagePickItems.Children.Last();
                 var details = string.Join("\n",group.Select(m => MaterialLabel(m.Kind)+" · "+m.Name));
+                Add(text ? ArtText("文字 · ","Text · ") + label : label,text ? null : _imageStore!.AssetPath(group.Key),
+                    text ? null : group.Key, () => RunCreative("ImageMaterials"), details);
+                var button = ImagePickItems.Children.Last();
                 ToolTipService.SetToolTip(button,details);
                 AutomationProperties.SetName(button,details);
             }
             ImagePickMore.Content = ArtText($"素材 {ImagePickItems.Children.Count}…",$"{ImagePickItems.Children.Count} items…");
-            if (task.State == ImageState.Draft && task.ParentId == null && task.ChatSource == null && !task.FromWorkspace)
+            if (IsImageHome && task.ParentId == null && task.ChatSource == null && !task.FromWorkspace)
             {
                 var own = HomeIdeaSource;
                 ImageInspirationPicture.Source = ImageContinueThumbnail.Source = null;
@@ -216,12 +242,19 @@ public sealed partial class MainPage
                     if (own != null) ImageContinueThumbnail.Source = picture;
                 }
             }
-            foreach (var (thumb,path,hash) in thumbnails)
+            foreach (var (thumb,reference,path,hash) in thumbnails)
             {
                 if (!IsCurrentImage(task,version)) return;
-                try { thumb.Source = await ReadArtAsync(path,hash,80); }
+                try
+                {
+                    var picture = await ReadArtAsync(path,hash,reference == null ? 80 : 220);
+                    if (!IsCurrentImage(task,version)) return;
+                    thumb.Source = picture;
+                    if (reference != null) reference.Source = picture;
+                }
                 catch (Exception) when (!_disposed)
                 {
+                    if (reference != null) reference.Visibility = Visibility.Collapsed;
                     if (IsCurrentImage(task,version)) SetImageStatus(ArtText("有参考图丢失或已变化。打开「素材」重新选择或移除。", "A reference changed. Replace or remove it in Materials."));
                 }
             }

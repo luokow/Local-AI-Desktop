@@ -314,13 +314,13 @@
                     </Grid.ColumnDefinitions>
                     <Grid x:Name="HanhuaSubmitActions" Grid.ColumnSpan="2" ColumnSpacing="10" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <Button x:Uid="HanhuaPanelHanhuaComposerInfoButton" x:Name="HanhuaComposerInfoButton" AutomationProperties.AutomationId="HanhuaComposerInfoButton" AutomationProperties.Name="汉化目录说明" ToolTipService.ToolTip="汉化目录说明" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
+                        <Button x:Uid="HanhuaPanelHanhuaComposerInfoButton" x:Name="HanhuaComposerInfoButton" AutomationProperties.AutomationId="HanhuaComposerInfoButton" AutomationProperties.Name="汉化目录说明" ToolTipService.ToolTip="汉化目录说明" Style="{StaticResource ComposerIconButtonStyle}">
                             <FontIcon Glyph="&#xE946;" FontSize="14" />
                             <Button.Flyout>
                                 <Flyout Placement="Top"><TextBlock x:Uid="HanhuaPanelHanhuaComposerHint" x:Name="HanhuaComposerHint" TextWrapping="Wrap" Text="Unity 会提前翻译可读取的文字，启动汉化版后自动补译新句。" Style="{StaticResource ComposerHintTextStyle}" MaxWidth="320" /></Flyout>
                             </Button.Flyout>
                         </Button>
-                        <Button x:Uid="HanhuaPanelHanhuaComposerMoreButton" x:Name="HanhuaComposerMoreButton" AutomationProperties.AutomationId="HanhuaComposerMoreButton" AutomationProperties.Name="汉化更多工具" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0" ToolTipService.ToolTip="更多汉化工具">
+                        <Button x:Uid="HanhuaPanelHanhuaComposerMoreButton" x:Name="HanhuaComposerMoreButton" AutomationProperties.AutomationId="HanhuaComposerMoreButton" AutomationProperties.Name="汉化更多工具" Style="{StaticResource ComposerIconButtonStyle}" ToolTipService.ToolTip="更多汉化工具">
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
                         <Button x:Uid="HanhuaPanelComposerStartButton" x:Name="ComposerStartButton" CornerRadius="12" Grid.Column="1" AutomationProperties.AutomationId="HanhuaComposerStartButton" AutomationProperties.Name="开始汉化" Content="开始汉化" Click="StartOrCancel_Click" Style="{StaticResource WorkspacePrimaryButtonStyle}" MinWidth="{StaticResource WorkspaceComposerPrimaryActionMinWidth}" HorizontalAlignment="Stretch" VerticalAlignment="Center">

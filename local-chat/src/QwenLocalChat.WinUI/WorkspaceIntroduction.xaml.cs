@@ -36,8 +36,8 @@ public sealed partial class WorkspaceIntroduction : UserControl
             Style = (Style)Application.Current.Resources["QuietToolbarButtonStyle"],
             Content = new FontIcon { Glyph = "\uE70F", FontSize = 13 },
             MinWidth = 30, MinHeight = 30, Padding = new Thickness(5),
-            Margin = new Thickness(0, 4, 8, 0),
-            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(8, 4, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Opacity = 0,
         };

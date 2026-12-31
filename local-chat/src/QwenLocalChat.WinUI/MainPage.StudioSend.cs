@@ -261,6 +261,16 @@ public sealed partial class MainPage
         public CreativeStudio Work { get; } = work;
     }
 
+    private IReadOnlyList<CreativeFact> StudioMemory(CreativeStudio book, CreativePiece source, string? workId, string instruction)
+    {
+        if (source.Area != StudioArea.Chat || source.Passage is not { } passage
+            || _sessions.Find(passage.SessionId) is not { } owner) return [];
+        if (workId != null && !book.Works.Any(w => w.Id == workId && w.Items.Any(i =>
+            i.Versions.Any(v => v.Source.Matches(source)))) && !book.Trips.Any(t => t.WorkId == workId &&
+                (t.Source.Matches(source) || t.Destination == StudioArea.Chat && t.TargetSession == owner.Id))) return [];
+        return CreativeInput.FromAnswer(owner,passage,source.Text,instruction);
+    }
+
     private static string CarriedText(CreativePiece source, CreativePick[] picks, string instruction)
         => StudioImageDraft.Carry(source,picks,instruction,KindName);
 
@@ -336,8 +346,12 @@ public sealed partial class MainPage
         var pictures = new[] {piece.Picture}.Concat(picks.Select(p => p.Source.Picture)).OfType<string>()
             .Distinct().ToArray();
         var files = pictures.Select(Asset).ToArray();
-        var illustration = target == StudioArea.Image ? StudioImageDraft.Create(piece,picks,instruction) : null;
-        var text = illustration?.Text ?? CarriedText(piece,picks,instruction);
+        var facts = target is StudioArea.Image or StudioArea.Video ? StudioMemory(book,piece,workId,instruction) : [];
+        // Keep the original trip and its material bindings unchanged. Add only
+        // applicable context to the visible draft, before the user's directions.
+        var carried = CreativeInput.WithContext(piece, facts, picks, instruction);
+        var illustration = target == StudioArea.Image ? StudioImageDraft.Create(carried,picks,instruction) : null;
+        var text = illustration?.Text ?? CarriedText(carried,picks,instruction);
         CreativeTrip? trip = null;
         TranslationDraft? translation = null;
         void Commit(string address, Action? saveTarget)

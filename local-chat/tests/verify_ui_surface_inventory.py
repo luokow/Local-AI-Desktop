@@ -552,6 +552,40 @@ def review_scope_errors(ledger_path: Path, receipt_path: Path | None,
     return []
 
 
+def reply_source_errors(source_root: Path, ledger_path: Path) -> list[str]:
+    """Catch a copied contract with a matching, but equally old, UI inventory.
+
+    These are the automation and wire identifiers used by memory_receipts,
+    not a substitute for exercising the dialog and reloading a saved answer.
+    """
+    try:
+        contracts = json.loads(ledger_path.read_text(encoding="utf-8-sig")).get("runtime_contracts", [])
+    except (OSError, ValueError, AttributeError) as error:
+        return [f"Cannot read reply source contract: {error}"]
+    if not any(isinstance(c, dict) and c.get("integration") == "本地聊天记忆与回答依据" for c in contracts):
+        return []
+
+    source_root = source_root.resolve()
+
+    def content(path: Path) -> str:
+        return path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+
+    core = source_root.parent / "QwenLocalChat.Core"
+    server = source_root.parent.parent.parent / "scripts/mcp-server.mjs"
+    views = "\n".join(content(p) for p in source_root.glob("*.xaml"))
+    code = "\n".join(content(p) for p in source_root.glob("*.cs"))
+    required = (
+        ("reply action", views, r'AutomationProperties\.AutomationId\s*=\s*"\{x:Bind\s+EvidenceAutomationId\b'),
+        ("per-turn button", code, r'"AnswerEvidenceButton_"'),
+        ("sources dialog", code, r'"AnswerEvidenceBody"'),
+        ("persisted answer", content(core / "ConversationSessionStore.cs"), r'"answerEvidence"'),
+        ("MemOS client", content(core / "MemosStdioClient.cs"), r'"evidence"'),
+        ("MemOS response", content(server), r'[{,]\s*evidence\s*[:,}]'),
+    )
+    return ["Missing declared reply sources integration: " + label
+            for label, source, pattern in required if not re.search(pattern, source)]
+
+
 def verify(source_root: Path, manifest_path: Path, change_ledger: Path | None = None,
            review_receipt: Path | None = None) -> tuple[list[dict[str, object]], list[str]]:
     findings = discover(source_root)
@@ -573,6 +607,7 @@ def verify(source_root: Path, manifest_path: Path, change_ledger: Path | None = 
         errors.append("Native review receipt requires a change ledger")
     elif change_ledger is not None:
         errors.extend(review_scope_errors(change_ledger, review_receipt, findings))
+        errors.extend(reply_source_errors(source_root, change_ledger))
     return findings, errors
 
 

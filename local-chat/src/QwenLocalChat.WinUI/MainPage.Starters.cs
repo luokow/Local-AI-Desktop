@@ -41,6 +41,15 @@ public sealed partial class MainPage
         => StarterPrompts.Visibility == Visibility.Visible
             && _shortcuts.Take(Math.Max(0, _inlineCount)).Any(pair => pair.Button.Tag is StarterModule item && item.Action == action);
 
+    // The first measure precedes the button's live size binding. Measure both captions
+    // at the selected size, keeping the native button face. Size changes rebuild this row.
+    private TextBlock StarterCaption(string text) => new()
+    {
+        Text = text, FontSize = _reading.UiFontSize * 13d / 14,
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
+        TextTrimming = TextTrimming.CharacterEllipsis
+    };
+
     private void RefreshStarters()
     {
         var workspace = CurrentStarterWorkspace;
@@ -74,11 +83,8 @@ public sealed partial class MainPage
                 Child = new FontIcon { Glyph = glyph, FontSize = 14, Foreground = (Brush)resources[color + "InkBrush"] }
             };
             content.Children.Add(icon);
-            var label = new TextBlock
-            {
-                Text = item.Name, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
-                MaxWidth = 132, TextTrimming = TextTrimming.CharacterEllipsis
-            };
+            var label = StarterCaption(item.Name);
+            label.MaxWidth = 132;
             Grid.SetColumn(label, 1);
             content.Children.Add(label);
             var reserve = new Border { Width = 26 };
@@ -148,22 +154,24 @@ public sealed partial class MainPage
         AutomationProperties.SetName(_newShortcut, addName);
         ToolTipService.SetToolTip(_newShortcut, addName);
         _newShortcut.Click += async (_, _) => await EditHomeShortcutAsync(null);
+        var moreName = UiLanguage.Pick("更多模块", "More modules");
         _moreShortcuts = new Button
         {
-            Content = UiLanguage.Pick("更多模块", "More modules"),
+            Content = StarterCaption(moreName),
             Style = (Style)Resources["StarterStyle"], Padding = new Thickness(10, 3, 10, 3), MinHeight = 42
         };
+        AutomationProperties.SetName(_moreShortcuts, moreName);
         AutomationProperties.SetAutomationId(_moreShortcuts, "MoreStarterModules");
         UpdateChatLandingLayout();
     }
 
-    private static double MeasuredWidth(Button button)
+    private static double MeasuredWidth(FrameworkElement element)
     {
-        button.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        return Math.Ceiling(button.DesiredSize.Width);
+        element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Ceiling(element.DesiredSize.Width);
     }
 
-    private void ArrangeStarters(double available, bool compact)
+    private void ArrangeStarters(double available)
     {
         if (_moreShortcuts is null || _newShortcut is null || available <= 0) return;
         var gap = StarterPrompts.Spacing;
@@ -173,9 +181,7 @@ public sealed partial class MainPage
         int count = _shortcuts.Count;
         if (used > available)
         {
-            // Compact landing rows share their width with Recent chats.  Keep
-            // the existing overflow and New actions, but use a spare card slot
-            // for the first (already pinned/custom-prioritized) shortcut.
+            // Reserve both fixed actions before placing pinned and custom shortcuts in order.
             count = 0;
             used = MeasuredWidth(_moreShortcuts);
             while (count < _shortcuts.Count)

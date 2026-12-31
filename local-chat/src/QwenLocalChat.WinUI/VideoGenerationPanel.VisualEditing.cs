@@ -25,19 +25,11 @@ public sealed partial class VideoGenerationPanel
     private void VideoAspectButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string aspect } || _populatingJobParameters) return;
-        var caps = CurrentProfile.Capabilities;
+        var caps = ParameterLimits(CurrentProfile.Capabilities, IsApiVideoDraft);
         var currentWidth = Math.Max(caps.MinimumDimension, (int)Math.Round(VideoJobWidthBox.Value));
         var currentHeight = Math.Max(caps.MinimumDimension, (int)Math.Round(VideoJobHeightBox.Value));
         var longEdge = Math.Max(currentWidth, currentHeight);
-        var target = aspect switch
-        {
-            "portrait" => (width: (int)Math.Round(longEdge * 9d / 16d), height: longEdge),
-            "square" => (width: longEdge, height: longEdge),
-            _ => (width: longEdge, height: (int)Math.Round(longEdge * 9d / 16d))
-        };
-        int Snap(int value) => Math.Clamp((int)Math.Round(value / (double)caps.DimensionStep) * caps.DimensionStep,
-            caps.MinimumDimension, caps.MaximumDimension);
-        (var width, var height) = FitAspectToCapabilities(Snap(target.width), Snap(target.height), caps);
+        var (width, height) = FitVideoAspect(aspect, longEdge, caps, IsApiVideoDraft);
         VideoJobWidthBox.Value = width;
         VideoJobHeightBox.Value = height;
         _qualityMode = VideoQuality.Manual;
@@ -59,6 +51,27 @@ public sealed partial class VideoGenerationPanel
         // Assigning the existing NumberBox intentionally reuses its persisted
         // override, validation, preview refresh and session-capture path.
         VideoJobDurationBox.Value = seconds;
+    }
+
+    internal static (int Width, int Height) FitVideoAspect(string aspect, int longEdge, VideoGenerationCapabilities caps, bool remote)
+    {
+        if (remote)
+        {
+            int shortEdge = Math.Max(caps.MinimumDimension, (int)Math.Round(longEdge * 9d / 16d));
+            return aspect switch
+            {
+                "portrait" => (shortEdge, longEdge), "square" => (longEdge, longEdge), _ => (longEdge, shortEdge)
+            };
+        }
+        var target = aspect switch
+        {
+            "portrait" => (width: (int)Math.Round(longEdge * 9d / 16d), height: longEdge),
+            "square" => (width: longEdge, height: longEdge),
+            _ => (width: longEdge, height: (int)Math.Round(longEdge * 9d / 16d))
+        };
+        int Snap(int value) => Math.Clamp((int)Math.Round(value / (double)caps.DimensionStep) * caps.DimensionStep,
+            caps.MinimumDimension, caps.MaximumDimension);
+        return FitAspectToCapabilities(Snap(target.width), Snap(target.height), caps);
     }
 
     private static (int Width, int Height) FitAspectToCapabilities(int desiredWidth, int desiredHeight,

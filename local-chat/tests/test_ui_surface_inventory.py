@@ -16,6 +16,38 @@ import verify_ui_surface_inventory as inventory
 
 
 class SurfaceInventoryTests(unittest.TestCase):
+    def test_declared_reply_sources_need_an_entry_a_dialog_and_stored_receipts(self) -> None:
+        # A change ledger can be newer than the product in a historical snapshot.
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base / "local-chat/src/QwenLocalChat.WinUI"
+            root.mkdir(parents=True)
+            ledger = base / "ledger.json"
+            ledger.write_text('{"runtime_contracts":[]}', encoding="utf-8")
+            self.assertEqual([], inventory.reply_source_errors(root, ledger))
+            ledger.write_text(json.dumps({"runtime_contracts": [
+                {"integration": "本地聊天记忆与回答依据"}]}), encoding="utf-8")
+            self.assertTrue(inventory.reply_source_errors(root, ledger))
+            files = {
+                "local-chat/src/QwenLocalChat.WinUI/MainPage.xaml": '<Button AutomationProperties.AutomationId = "{x:Bind EvidenceAutomationId}" Click="OpenBasis"/>',
+                "local-chat/src/QwenLocalChat.WinUI/Replies.cs": 'void OpenBasis() { Show("AnswerEvidenceBody"); } string EvidenceAutomationId => "AnswerEvidenceButton_" + Id;',
+                "local-chat/src/QwenLocalChat.Core/ConversationSessionStore.cs": '[JsonPropertyName("answerEvidence")]',
+                "local-chat/src/QwenLocalChat.Core/MemosStdioClient.cs": 'GetProperty("evidence")',
+                "scripts/mcp-server.mjs": 'return { evidence: rows };',
+            }
+            for name, text in files.items():
+                (base / name).parent.mkdir(parents=True, exist_ok=True)
+                (base / name).write_text(text, encoding="utf-8")
+            self.assertEqual([], inventory.reply_source_errors(root, ledger))
+            (base / "scripts/mcp-server.mjs").write_text("quotedValue(query, selected.evidence, traces)")
+            self.assertTrue(inventory.reply_source_errors(root, ledger))
+            (base / "scripts/mcp-server.mjs").write_text(files["scripts/mcp-server.mjs"])
+            for name, text in files.items():
+                with self.subTest(name=name):
+                    (base / name).write_text("", encoding="utf-8")
+                    self.assertTrue(inventory.reply_source_errors(root, ledger))
+                    (base / name).write_text(text, encoding="utf-8")
+
     def test_workspace_menu_uses_the_opening_queue(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

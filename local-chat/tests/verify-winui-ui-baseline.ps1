@@ -1146,7 +1146,7 @@ $picker = $models.SelectSingleNode("xaml:Button[@x:Name='ComposerModelButton' an
 if ($null -eq $picker -or $null -eq $picker.SelectSingleNode("xaml:Button.ContextFlyout/xaml:MenuFlyout[@Opening='ModelPicker_Opening']", $pageNs)) {
     throw 'The model name must open settings on click and expose a profile context menu.'
 }
-foreach ($summaryName in @('TextModelSummaryText', 'VideoModelSummaryText')) {
+foreach ($summaryName in @('TextModelSummaryText', 'VideoModelSummaryText', 'ImageModel')) {
     if ($null -eq $picker.SelectSingleNode(".//xaml:TextBlock[@x:Name='$summaryName']", $pageNs)) {
         throw "The model picker must display the selected profile: $summaryName"
     }
@@ -1193,8 +1193,10 @@ foreach ($buttonName in @('OpenVideoOutputButton', 'CancelVideoButton')) {
 $videoFooterGrid = $videoPanel.SelectSingleNode("//local:WorkspaceSurface[@x:Name='VideoCommandSurface']/xaml:Grid", $videoNs)
 Require-Equal '12' $videoFooterGrid.ColumnSpacing 'Video footer must use the shared 12-DIP column separation.'
 Require-Equal '6' $videoFooterGrid.SelectSingleNode("xaml:StackPanel[@Grid.Column='0']", $videoNs).Spacing 'Video footer left actions must use the compact 6-DIP spacing.'
+$iconStyle = $appXaml.SelectSingleNode("//xaml:Style[@x:Key='ComposerIconButtonStyle']", $appNs)
+Require-Equal '{StaticResource QuietToolbarButtonStyle}' $iconStyle.BasedOn 'Composer icons must retain the quiet toolbar appearance.'
 $chatMore = $mainPage.SelectSingleNode("//xaml:Button[@x:Name='MoreButton']", $pageNs)
-if ($null -eq $chatMore -or $chatMore.Style -ne '{StaticResource QuietToolbarButtonStyle}' -or
+if ($null -eq $chatMore -or $chatMore.Style -ne '{StaticResource ComposerIconButtonStyle}' -or
     $null -eq $chatMore.SelectSingleNode('xaml:Button.Flyout/xaml:MenuFlyout', $pageNs)) {
     throw 'Chat More must remain a reachable quiet overflow action with its command flyout.'
 }
@@ -1541,7 +1543,20 @@ if ($null -eq $settingsPanel.SelectSingleNode("//xaml:SelectorBarItem[@x:Name='I
 }
 # An editable current draft cannot substitute for the new-blank default, and
 # both must identify the model and scope in the settings page itself.
-$scopes = @('ImageSettingsOwner', 'ImageDefaultsSummary', 'EditImageDefaults', 'ImageBlankSummary', 'EditImageBlankDefaults')
+$defaultEditor = $settingsPanel.SelectSingleNode("//*[@x:Name='ImageSettingsSection']//*[@x:Name='ImageDefaultsEditorHost']", $settingsNs)
+$defaultSave = $settingsPanel.SelectSingleNode("//xaml:Button[@AutomationProperties.AutomationId='EditImageBlankDefaults']", $settingsNs)
+if (!$defaultEditor -or !$defaultSave -or $defaultSave.SelectSingleNode("ancestor::xaml:ScrollViewer", $settingsNs) -or
+    !($defaultSave.HasAttribute('Click') -or $defaultSave.HasAttribute('Command'))) {
+    throw 'Image defaults require an inline editor and a separate, reachable Save in the header.'
+}
+foreach ($name in @('VideoHomeParameters', 'VideoCompactParameters', 'ImageParameters', 'ImageCompactParameters')) {
+    $action = $mainPage.SelectSingleNode("//xaml:Button[@AutomationProperties.AutomationId='$name']", $pageNs)
+    if (!$action -or !($action.HasAttribute('Click') -or $action.HasAttribute('Command')) -or
+        !$action.SelectSingleNode(".//xaml:TextBlock[@AutomationProperties.AutomationId]", $pageNs)) {
+        throw "Missing actionable generation readout: $name"
+    }
+}
+$scopes = @('ImageSettingsOwner', 'ImageDefaultsSummary', 'EditImageDefaults', 'ImageBlankSummary')
 foreach ($key in $scopes) {
     $scopeNode = $settingsPanel.SelectSingleNode("//*[@x:Name='ImageSettingsSection']//*[@AutomationProperties.AutomationId='$key']", $settingsNs)
     if ($null -eq $scopeNode) { throw "Missing current or new-draft image scope: $key" }

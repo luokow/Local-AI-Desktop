@@ -162,7 +162,7 @@ public sealed partial class MainPage
         try
         {
             var height = SharedComposerHeight;
-            ChatInputResizeHost.ShowReset(TranscriptItems.Count > 0 || height.HasValue);
+            ChatInputResizeHost.ShowReset(TranscriptItems.Count > 0 || IsChatDraftDetails || height.HasValue);
             VideoPanel?.SetSharedComposerHeight(height);
             HanhuaPanel?.SetSharedComposerHeight(height);
             if (ShowingImages) ArrangeImageComposer();
@@ -216,7 +216,7 @@ public sealed partial class MainPage
     private void UpdateChatComposerToolOverflow()
     {
         var width = ChatComposerHost.ActualWidth;
-        ChatComposerTools.Spacing = width >= 790 ? 6 : 2;
+        ChatComposerTools.ColumnSpacing = width >= 790 ? 6 : 2;
         WorkspaceLayoutMetrics.ArrangeComposerActions(width, ChatComposerGrid, ChatComposerTools, ChatSubmitActions);
         var compactTools = width > 0 && width < 495;
         ChatAttachLabel.Visibility = ChatExpandLabel.Visibility = Visibility.Collapsed;
@@ -227,16 +227,17 @@ public sealed partial class MainPage
 
     private void ArrangeModelTools(bool chat, bool studioHome, double columnWidth)
     {
-        var width = Math.Min(WorkspaceLayoutHost.ActualWidth, chat || studioHome ? columnWidth : double.PositiveInfinity);
+        var image = CurrentApiArea == WorkspaceKind.Image;
+        var width = image ? ImageComposer?.ActualWidth ?? 0
+            : Math.Min(WorkspaceLayoutHost.ActualWidth, chat || studioHome ? columnWidth : double.PositiveInfinity);
         var extra = Math.Max(0, _reading.UiFontSize - 14);
-        // Reserve the attachment, instruction, info and send controls before
-        // allocating space for a profile name of arbitrary length.
-        var free = width - (UiLanguage.IsEnglish ? 450 : 400) - 10 * extra;
-        bool fits = free >= 273 + 6 * extra;
-        bool inline = chat && fits;
-        var studio = studioHome && (SelectedWorkspace == VideoModeItem || SelectedWorkspace == HanhuaModeItem);
-        var studioInline = studio && fits;
-        var slot = inline ? ChatModelSlot : studioInline ? StudioModelSlot : WorkspaceModelFooter;
+        var fits = width >= (UiLanguage.IsEnglish ? 780 : 680) + extra * 16;
+        var inline = chat && fits;
+        var studioInline = studioHome && fits && (SelectedWorkspace == VideoModeItem || SelectedWorkspace == HanhuaModeItem);
+        // The image surface is lazy-loaded, so use the footer until its grid is measured.
+        var imageSlot = image && fits ? ImageModelSlot : null;
+        var slot = inline ? ChatModelSlot : studioInline ? StudioModelSlot
+            : imageSlot ?? WorkspaceModelFooter;
         if (WorkspaceModelsHost.Parent is Grid old && old != slot)
         {
             old.Children.Remove(WorkspaceModelsHost);
@@ -246,13 +247,22 @@ public sealed partial class MainPage
         // On the compact landing pages the same space below recents keeps
         // the art and editor stationary, even on pages without a local action.
         StudioModelSlot.Visibility = studioInline ? Visibility.Visible : Visibility.Collapsed;
-        WorkspaceModelsHost.Visibility = SelectedWorkspace == ImageDockButton ? Visibility.Collapsed : Visibility.Visible;
-        // Images own their summary and footer together in ArrangeImageComposer.
-        if (SelectedWorkspace != ImageDockButton)
-            WorkspaceModelFooter.Visibility = inline || studioInline ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceModelFooter.MaxWidth = chat || studioHome ? columnWidth : double.PositiveInfinity;
-        var budget = Math.Max(1, inline || studioInline ? free : width);
-        WorkspaceModelsHost.MaxWidth = budget;
+        if (ImageModelSlot != null)
+            ImageModelSlot.Visibility = ImageNext.Visibility = imageSlot != null ? Visibility.Visible : Visibility.Collapsed;
+        var footer = slot == WorkspaceModelFooter;
+        WorkspaceModelFooter.Visibility = footer ? Visibility.Visible : Visibility.Collapsed;
+        var video = studioHome && SelectedWorkspace == VideoModeItem;
+        ImageCompactParameters.Visibility = image && footer ? Visibility.Visible : Visibility.Collapsed;
+        VideoCompactParameters.Visibility = video && footer ? Visibility.Visible : Visibility.Collapsed;
+        // Keep both generation cards' sliders in place when the summary moves below.
+        VideoHomeParameters.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+        VideoHomeNext.Visibility = video && !footer ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceModelFooter.MaxWidth = image || chat || studioHome ? Math.Max(1, width) : double.PositiveInfinity;
+
+        // Each inline grid reserves the actual tool and submit widths before the model.
+        // Leave room for a clickable parameter summary below both generation cards.
+        WorkspaceModelsHost.MaxWidth = !footer ? double.PositiveInfinity
+            : image || video ? Math.Max(128, width * .52) : Math.Max(1, width);
         RefreshModelSignal();
     }
 

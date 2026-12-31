@@ -39,6 +39,13 @@
   ],
   "surfaces": [
     {
+      "id": "dialog-factory-call-bfae7375cdde",
+      "path": "MainPage.AnswerEvidence.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs"
+    },
+    {
       "id": "user-control-3eb09be0a0e2",
       "path": "ActivityDrawer.xaml",
       "kind": "user-control",
@@ -276,12 +283,12 @@
       "real_window": "tests/WorkspaceWindowProbe/image_studio.py"
     },
     {
-      "id": "content-dialog-12a22a1a8865",
-      "path": "MainPage.ImageParameters.cs",
-      "kind": "content-dialog",
-      "locator": "new ContentDialog",
+      "id": "content-dialog-factory-21362fe25e06",
+      "path": "MainPage.GenerationParameters.cs",
+      "kind": "content-dialog-factory",
+      "locator": "ContentDialog ParameterDialog(",
       "group": "dialogs",
-      "real_window": "tests/WorkspaceWindowProbe/image_generation.py"
+      "real_window": "tests/WorkspaceWindowProbe/workspace_actions.py"
     },
     {
       "id": "workspace-menu-call-5a3c845a7e28",
@@ -578,7 +585,8 @@
       "path": "MainPage.xaml",
       "kind": "xaml-menu-flyout",
       "locator": "<MenuFlyout [occurrence 3]",
-      "group": "popups"
+      "group": "popups",
+      "purpose": "当前模型的右键菜单，按实际工作区展开"
     },
     {
       "id": "xaml-flyout-fdd3cb288f44",
@@ -1797,14 +1805,6 @@
       "locator": "WorkspaceConfirmation.AskAsync(\"WorkspaceApiDelete\")",
       "group": "dialogs",
       "purpose": "删除指定模型或其整个服务"
-    },
-    {
-      "id": "xaml-menu-flyout-7b97cd1df9e3",
-      "path": "MainPage.xaml",
-      "kind": "xaml-menu-flyout",
-      "locator": "<MenuFlyout [occurrence 4]",
-      "group": "popups",
-      "purpose": "当前模型的右键菜单，按实际工作区展开"
     },
     {
       "id": "dialog-factory-call-f6104a865f51",

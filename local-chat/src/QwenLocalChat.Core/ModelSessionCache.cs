@@ -6,19 +6,21 @@ namespace QwenLocalChat.Core;
 public sealed class SingleValuePrefix(string sessionId, IReadOnlyList<ChatMessage> committed, IReadOnlyList<ChatMessage> sent)
 {
     public async Task<FittedPrompt> FitAsync(string session, IReadOnlyList<ChatMessage> history,
-        string question, IPromptTokenCounter counter, ContextWindowPolicy policy, CancellationToken token)
+        string question, IPromptTokenCounter counter, ContextWindowPolicy policy, CancellationToken token,
+        string? formattedRequest = null)
     {
         // Try the exact wire prefix only if the entire exchange still fits. Never
         // evict even one real turn to make room for optional formatting hints.
         if (session == sessionId && history.Count >= 2 && history.Count / 2 <= policy.MaxHistoryRounds
             && sent.Count == history.Count - 1 && history.SequenceEqual(committed))
         {
-            ChatMessage[] full = [.. sent, history[^1], new("user", question)];
+            ChatMessage[] full = [.. sent, history[^1], new("user", formattedRequest ?? question)];
             var count = await counter.CountAsync(full, token);
             token.ThrowIfCancellationRequested();
             if (count <= ContextBudget.InputTokenBudget(policy)) return new(full, count);
         }
-        return await ConversationContext.BuildAsync(history, question, counter, policy: policy, cancellationToken: token);
+        return await ConversationContext.BuildAsync(history, question, counter, policy: policy,
+            cancellationToken: token, formattedRequest: formattedRequest);
     }
 }
 

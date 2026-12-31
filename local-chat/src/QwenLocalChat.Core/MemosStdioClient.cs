@@ -87,9 +87,51 @@ public sealed class MemosStdioClient(
     public async Task<(string Context, string? Literal)> RecallForChatAsync(
         string query, int topK = 5, CancellationToken cancellationToken = default)
     {
-        var result = await CallToolAsync("memos_recall", new { query, top_k = topK }, cancellationToken);
-        return ReadChatRecall(result, query);
+        var result = await RecallWithEvidenceAsync(query, topK, cancellationToken);
+        return (result.Context, result.Literal);
     }
+
+    public async Task<RecallEvidence> RecallWithEvidenceAsync(
+        string query, int topK = 5, CancellationToken cancellationToken = default)
+        => ReadEvidence(await CallToolAsync("memos_recall", new { query, top_k = topK }, cancellationToken), query);
+
+    public static RecallEvidence ReadEvidence(JsonElement result, string query)
+    {
+        var (context, literal) = ReadChatRecall(result, query);
+        var selected = new List<AnswerSource>();
+        static string? Field(JsonElement row, string property) =>
+            row.ValueKind == JsonValueKind.Object && row.TryGetProperty(property, out var value)
+                && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (result.TryGetProperty("evidence", out var rows) && rows.ValueKind == JsonValueKind.Array
+            && result.TryGetProperty("hits", out var hits) && hits.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var row in rows.EnumerateArray().Take(12))
+            {
+                if (Field(row,"id") is not { Length: >0 and <=160 } id
+                    || Field(row,"text") is not { Length: >0 and <=8192 } text
+                    || !hits.EnumerateArray().Any(h => Field(h, "refKind") == "trace" && Field(h, "refId") == id
+                        && (Field(h,"snippet") == text || Field(row,"reason") == "history"
+                            && context.Contains("\n   [user] " + text + "\n   [assistant] ", StringComparison.Ordinal)))
+                    || !(context.Contains(text, StringComparison.Ordinal)
+                        || context.Contains(JsonSerializer.Serialize(text, QuotedText), StringComparison.Ordinal))) continue;
+                var reason = Field(row,"reason");
+                var ts = row.TryGetProperty("ts", out var time) && time.ValueKind == JsonValueKind.Number
+                    && time.TryGetInt64(out var ms) && ms is >0 and <253402300800000L ? ms : (long?)null;
+                selected.Add(new("memory",id,AnswerSource.Excerpt(text),
+                    reason is "original" or "current" or "temporary" or "history" or "uncertain" ? reason : null, ts));
+            }
+        }
+        var filtered = result.TryGetProperty("filtered", out var skipped) && skipped.ValueKind == JsonValueKind.True;
+        // A recall packet may contain arbitrary text. Only the application owns a local response.
+        var clarify = selected.Any(s => s.Reason == "uncertain") && Field(result,"clarification") is { Length: >0 }
+            ? selected.Any(s => s.Text.Contains("临时", StringComparison.Ordinal))
+                ? "这次临时安排适用于周报、月报，还是其他报表？" : "之前的安排已撤回或尚未确定。这次按什么安排？"
+            : null;
+        return new(context, clarify is null ? literal : null, selected, filtered, clarify);
+    }
+
+    private static readonly JsonSerializerOptions QuotedText = new()
+        { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     // The model's prompt is never parsed as a command or an answer. An optional
     // typed value is usable only when it occurs verbatim in its single trace.

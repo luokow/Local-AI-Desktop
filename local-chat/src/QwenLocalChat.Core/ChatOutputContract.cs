@@ -23,9 +23,15 @@ public sealed class ChatOutputContract
     private static readonly Regex DigitsOnly = new(NumericInstruction + @"(?:总(?:件数|数目|数量)|(?:应(?:退|付|找回|找零|收)|剩余|最终)?的?金额)?(?:(?<width>[一二两三四五六七八九十]|\d{1,4})位|一个)?\s*数字(?:作答|回答|输出)?(?=[，,。！？!\s]|$)", RegexOptions.CultureInvariant);
     private static readonly Regex UnsignedIntegerOnly = new(NumericInstruction + @"(?:一个\s*)?(?:正整数|无符号整数|阿拉伯数字)(?:作答|回答|输出)?(?=[，,。！？!\s]|$)", RegexOptions.CultureInvariant);
     private static readonly Regex PresentedNumber = new(@"^(?<number>[+−-]?[0-9]+(?:\.[0-9]+)?)[。．.!！？]*$", RegexOptions.CultureInvariant);
-    private const string Counter = @"(?<unit>[个件本张台辆位人盒箱袋支条份只册页枚把套瓶包块朵])";
+    private const string Counter = @"(?<unit>[个件本张台辆位人盒箱袋支条份只册页枚把套瓶包块朵颗])";
     private static readonly Regex CountQuestion = new(@"(?:几|多少)" + Counter + @"[呢了？?。！!，,\s]*$");
     private static readonly Regex CountAnswer = new(@"^(?<number>[0-9]+)[ \t]*" + Counter + @"[。．.!！？]*$");
+    private const string ChineseDigit = @"[零〇一二两三四五六七八九十百千万亿]";
+    private static readonly Regex ChineseCountRequest = new(
+        @"(?:(?:几|多少)" + Counter + @"[呢了]?|(?:[0-9]|" + ChineseDigit + @")" + Counter + @"呢)" +
+        @"[？?。！!，,]\s*(?:请)?(?:仍然?|还是)?(?:只|仅)(?:答|回答|输出|写|给|返回|用)\s*中文数字(?:作答|回答|输出)?[。！!\s]*\z");
+    private static readonly Regex ChineseCountAnswer = new(
+        @"^(?<number>" + ChineseDigit + @"+)(?:[ \t]*" + Counter + @")?[。．.!！]*\z");
     private static readonly Regex Numeric = new(@"^[+-]?[0-9]+(?:\.[0-9]+)?$", RegexOptions.CultureInvariant);
     private static readonly Regex Digits = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
     private static readonly Regex ExactFirstLine = new("第一句必须逐字为\\s*[：:]\\s*[“\\\"](?<value>[^”\\\"\\r\\n]+)[”\\\"]", RegexOptions.CultureInvariant);
@@ -198,7 +204,7 @@ public sealed class ChatOutputContract
         var requiredDigitCount = ParseCount(digitsOnly, "width");
         var format = (ValueOrNull(outputOnly, "format") ?? ValueOrNull(oneLineFormat, "format"))?.TrimEnd('，', ',');
         var single = sentenceCount is null && paragraphCount is null && format is null && !digitsOnly.Success && !unsignedIntegerOnly.Success
-            ? SingleValue.Read(instructions) : null;
+            ? SingleValue.Read(instructions, prompt) : null;
         var preservePrecision = single is null && !digitsOnly.Success && !unsignedIntegerOnly.Success && format is null
             && ChatFactReview.NeedsPrecision(instructions);
 
@@ -235,6 +241,15 @@ public sealed class ChatOutputContract
     {
         var raw = answer.Trim();
         if (raw.Length is 0 or > 128) return answer;
+        // Keep the literal numeral. Only drop an echoed counter from the final count question.
+        if (ChineseCountAnswer.Match(raw) is { Success: true } count)
+        {
+            var request = ChineseCountRequest.Match(prompt);
+            if (request.Success && !IsCodeOrTranslationRequest(prompt) &&
+                (!count.Groups["unit"].Success || count.Groups["unit"].Value == request.Groups["unit"].Value))
+                return count.Groups["number"].Value;
+            return answer;
+        }
         if (Regex.Match(raw, @"^\*\*(?<value>[\p{L}0-9_-]{1,48})\*\*$") is { Success: true } bold)
         {
             var value = bold.Groups["value"].Value;
@@ -349,7 +364,9 @@ public sealed class ChatOutputContract
     }
 
     public string RepairInstruction(string violation)
-        => $"刚才的回答未满足这项明确要求：{violation}。请只重写最终答案，保留正确事实与原样文本，不要解释。{Guidance}";
+        => _single is { Form: ValueForm.LowercaseWord }
+            ? "Keep the original meaning. " + Guidance
+            : $"刚才的回答未满足这项明确要求：{violation}。请只重写最终答案，保留正确事实与原样文本，不要解释。{Guidance}";
 
     private string Unit => HanOnly ? "个汉字" : "字";
 
@@ -389,7 +406,8 @@ public sealed class ChatOutputContract
     }
 
     // Opt in only at the end of a direct instruction, never via words in a quoted example.
-    private sealed record SingleValue(string? HanCount, bool Place)
+    private enum ValueForm { Identifier, Place, HanCharacters, LowercaseWord, QuotedReply }
+    private sealed record SingleValue(ValueForm Form, string? HanCount = null, string? ExactText = null)
     {
         private static readonly Regex Request = new(
             @"(?:^|[，,。；;！？!?\r\n])\s*(?:请)?(?:只|仅)(?:给出|给|答|回答|返回|输出|写|要)\s*(?:一个)?" +
@@ -397,21 +415,46 @@ public sealed class ChatOutputContract
             @"(?:[，,。；;\s]*(?:不加标点(?:符号)?|不带标点|不要标点|不加解释|不要解释|无需解释|不要说明|不要其他内容))*[。！!\s]*$",
             RegexOptions.NonBacktracking);
         private static readonly Regex Identifier = new(@"^[a-zA-Z0-9]+(?:[-_./][a-zA-Z0-9]+)*$", RegexOptions.NonBacktracking);
-        public static SingleValue? Read(string text)
+        private static readonly Regex WordRequest = new(
+            @"(?:^|[.?!\r\n])\s*(?:please\s+)?(?:answer|reply|respond|return|output|give)(?:\s+(?:with|in))?" +
+            @"\s+(?:only\s+)?(?:exactly\s+)?(?:one|a single)\s+lower-?case\s+word(?:\s+only)?[.!]?\s*\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+        private static readonly Regex Lowercase = new(@"^\p{Ll}+(?:['’-]\p{Ll}+)*\z", RegexOptions.NonBacktracking);
+        // Preserve direct final instructions such as a short quoted acknowledgement.
+        // A condition, an alternative, or a quoted example is not a fixed reply.
+        private static readonly Regex Quoted = new(
+            """(?:^|[。！？!?\r\n])\s*(?:请)?(?:只|仅)(?:回复|回|答复)\s*(?:“(?<value>[^”\r\n]+)”|"(?<value>[^"\r\n]+)")[。！!\s]*\z""",
+            RegexOptions.NonBacktracking);
+        public static SingleValue? Read(string text, string original)
         {
+            if (WordRequest.IsMatch(text)) return new(ValueForm.LowercaseWord);
+            if (Quoted.Match(original) is { Success: true } literal &&
+                !Regex.IsMatch(text, @"如果|假如|若|否则|除非|是否|能否|只有|每(?:一)?[行条项]|分别|原文\s*[:：]|示例|举例|例如|请解释|并解释"))
+            {
+                var expected = literal.Groups["value"].Value;
+                if (Regex.IsMatch(expected, @"^[\p{L}\p{N}][\p{L}\p{N}_-]{0,47}\z") && !expected.Contains('或'))
+                    return new(ValueForm.QuotedReply, ExactText: expected);
+            }
             var m = Request.Match(text);
             if (!m.Success || Regex.IsMatch(text, @"分别|逐[一条个项]|每(?:一)?[行项条个]|(?:所有的?|全部|多个|各自|哪些|(?:列出|返回|写出|给出|输出)[两二三四五六七八九十\d]个)\w{0,4}(?:编号|号码|单号|地名)|原文\s*[:：]|(?:请|并|要|还需)解释|(?:不用|不要|别)只(?:给|写|答|输出)"))
                 return null;
             var n = m.Groups["n"].Success ? m.Groups["n"].Value : null;
-            return new(n, m.Groups["place"].Success);
+            return new(n is not null ? ValueForm.HanCharacters :
+                m.Groups["place"].Success ? ValueForm.Place : ValueForm.Identifier, n);
         }
 
-        public string Guidance => "只返回所问的单个值，" + (HanCount is not null ? $"恰好{HanCount}个汉字"
-            : Place ? "只写地名原文" : "原样保留编号中的字母、数字和连接符") + "。不要加粗、标题、依据或换行。";
+        public string Guidance => Form == ValueForm.QuotedReply
+            ? $"只写“{ExactText}”这段文字，写完立即结束。不要引号、标点、换行或后续建议。"
+            : Form == ValueForm.LowercaseWord
+            ? "Return just one lowercase word. Stop after that word, without punctuation, formatting or explanation."
+            : "只返回所问的单个值，" + (HanCount is not null ? $"恰好{HanCount}个汉字"
+                : Form == ValueForm.Place ? "只写地名原文" : "原样保留编号中的字母、数字和连接符") + "。不要加粗、标题、依据或换行。";
 
         public bool Accepts(string value)
         {
-            if (HanCount is null && !Place) return Identifier.IsMatch(value);
+            if (Form == ValueForm.QuotedReply) return value == ExactText;
+            if (Form == ValueForm.Identifier) return Identifier.IsMatch(value);
+            if (Form == ValueForm.LowercaseWord) return Lowercase.IsMatch(value);
             var count = 0;
             foreach (var rune in value.EnumerateRunes())
             {
@@ -429,6 +472,7 @@ public sealed class ChatOutputContract
             var bare = raw.TrimEnd('。', '！', '!', '.').TrimEnd();
             if (bare.Length > 4 && bare.StartsWith("**", StringComparison.Ordinal) && bare.EndsWith("**", StringComparison.Ordinal))
                 bare = bare[2..^2].Trim();
+            if (Form == ValueForm.LowercaseWord) bare = bare.ToLowerInvariant();
             return Accepts(bare) ? bare : raw;
         }
     }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatMemoryContext } from "./chat-memory-context.mjs";
+import { chatMemoryContext, chatMemoryPacket } from "./chat-memory-context.mjs";
 
 const examples = [
   ["start", 1724443911000, "固定在海棠馆。", "海棠馆。"],
@@ -64,4 +64,16 @@ test("never add raw text from a truncated trace or restore a forged context boun
   }
   p.injectedContext = p.injectedContext.replace('id="change"', 'id="start"');
   assert.equal(await chatMemoryContext(p, byId), p.injectedContext);
+});
+
+test("ranked evidence is emitted only for user text proven visible in rebuilt context", async () => {
+  const p = packet([examples[2], examples[0]]);
+  const selected = await chatMemoryPacket(p, byId);
+  assert.deepEqual(selected.evidence, [
+    { id: "start", text: "固定在海棠馆。", ts: 1724443911000, reason: "history" },
+    { id: "change", text: "以后固定在兰亭茶室。", ts: 1724443916000, reason: "history" },
+  ]);
+  const unknown = await chatMemoryPacket({ ...p, injectedContext: "custom" }, byId);
+  assert.equal(unknown.context, "custom");
+  assert.deepEqual(unknown.evidence, []);
 });

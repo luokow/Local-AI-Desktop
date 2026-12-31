@@ -103,14 +103,33 @@ def pressed(client, key):
     time.sleep(.25)
 
 
-def draft_menu_rows(popups, diagnostics):
-    """At a fresh empty sibling the return path belongs to More, exactly once."""
+def draft_detail_bounds(bounds, across=True):
+    """Selecting the correct ID alone used to leave the welcome page on screen."""
+    required = ("ImageDraftDetails", "ImageDraftHeading", "ImageDraftSummary", "ImageHistory",
+                "WorkspaceModeToolbar", "DeleteImageSessionButton", "NewSessionButton", "ImageComposerSurface")
+    for key in required:
+        assert key in bounds and min(bounds[key]["w"], bounds[key]["h"]) > 0, key
+    conflicts = {"ImageIntroduction", "RecentChatStrip", "ImageOpen", "ImageContinueShortcut"} & bounds.keys()
+    assert not conflicts, conflicts
+    if across:
+        right = lambda key: bounds[key]["x"] + bounds[key]["w"]
+        assert abs(right("NewSessionButton") - right("WorkspaceModeToolbar")) <= 2, "New at wrong edge"
+    return {key: bounds[key] for key in required}
+
+
+def draft_menu_rows(popups, diagnostics, *, detail=False, has_history=False):
+    """Commands on the toolbar must not be repeated in the overflow."""
     if "IFlyoutBaseMethods.ShowAt" in diagnostics:
         raise AssertionError("A native menu failed to open on the first attempt")
     opened = [p for p in popups if p["isOpen"] and p.get("tooltipIsOpen") is not True]
     assert len(opened) == 1 and opened[0]["childType"] == "MenuFlyoutPresenter", opened
     rows = opened[0]["menuItemIds"]
-    assert sorted(rows) == sorted(("StudioHomeWork", "StudioHomeHistory", "StudioHomeApi", "StudioOpenImage", "StudioHomeDelete")), rows
+    expected = ["StudioHomeApi", "StudioOpenImage"]
+    if not detail:
+        expected.extend(("StudioHomeWork", "StudioHomeDelete"))
+        if not has_history:
+            expected.append("StudioHomeHistory")
+    assert sorted(rows) == sorted(expected), rows
     return rows
 
 
@@ -209,6 +228,8 @@ def verify(exe, out, root, results):
         return values
 
     def apply_parameters(expected):
+        assert not client.req("check", "ImageRememberSettings")["isChecked"]
+        assert client.req("check", "ImageRememberSettings", "toggle")["isChecked"]
         assert client.req("dialog-primary-enabled")["enabled"]
         assert client.req("dialog-choice", "primary")["result"] == "Primary"
         def closed():
@@ -265,8 +286,21 @@ def verify(exe, out, root, results):
         pressed(client, "NewSessionButton")
         assert active()["id"] != draft_id and text("ImagePrompt") == "" and not received()
         blank_id = active()["id"]
+        # An unsent draft still owns its home menu. Verify its first opening
+        # and cancel on that exact sibling before reopening the saved record.
+        client.set_value("ImagePrompt", "临时输入")
+        history_visible = "BrowseRecentChats" in client.req("rects")["bounds"]
+        pressed(client, "ImageHomeMore")
+        results["draftHomeRows"] = draft_menu_rows(client.req("open-tooltips")["popups"], client.diagnostic_tail(),
+                                                     has_history=history_visible)
+        client.click("StudioHomeDelete")
+        assert client.req("dialog-choice", "cancel")["result"] == "None"
+        assert active()["id"] == blank_id and text("ImagePrompt") == "临时输入" and not received()
+        client.set_value("ImagePrompt", "")
         client.select("ImageHistory", draft_id)
         assert text("ImagePrompt") == "单独保留的生图草稿"
+        results["draftDetail"] = draft_detail_bounds(client.req("rects")["bounds"])
+        assert text("ImageDraftText") == text("ImagePrompt")
         def draft_state():
             state = history()
             return {s["id"]: (s["state"], s["draft"]) for s in state["sessions"]}
@@ -278,10 +312,13 @@ def verify(exe, out, root, results):
             assert active()["id"] == draft_id and text("ImagePrompt") == "单独保留的生图草稿"
             assert not any(p["isOpen"] and p["childType"] == "MenuFlyoutPresenter"
                            for p in client.req("open-tooltips")["popups"])
-            client.click("ImageHomeMore")
-            rows = draft_menu_rows(client.req("open-tooltips")["popups"], client.diagnostic_tail())
+            pressed(client, "ImageHomeMore")
+            rows = draft_menu_rows(client.req("open-tooltips")["popups"], client.diagnostic_tail(), detail=True)
             assert "HistoryOpenError" not in client.req("rects")["bounds"]
-            client.click("StudioHomeDelete")
+            client.window_key(run.con.VK_ESCAPE)
+            until(lambda: not any(p["isOpen"] and p["childType"] == "MenuFlyoutPresenter"
+                                  for p in client.req("open-tooltips")["popups"]))
+            pressed(client, "DeleteImageSessionButton")
             assert client.req("dialog-choice", choice)["result"] == expected_result
             assert not received()
             menus.append(dict(action=choice, owner=draft_id, rows=rows, result=expected_result))
@@ -363,12 +400,14 @@ def verify(exe, out, root, results):
         client.select("ImageHistory", non_turbo_result["id"])
         pressed(client, "SettingsButton")
         assert client.req("settings-layout")["selectedTab"] == "ImageSettingsSectionItem"
+        client.req("scroll-into-view", "EditImageDefaults", "center")
         client.click("EditImageDefaults")
         time.sleep(.35)
         client.req("capture-dialog")
         (out / "parameters-max-seed.png").write_bytes((root / "frame.png").read_bytes())
         set_parameters(1024, 1024, 4, 1, 0, random=True)
         max_seed_settings = dict(width=1024, height=1024, steps=4, cfg=1, seed=-1)
+        assert client.req("check", "ImageRememberSettings", "toggle")["isChecked"]
         assert client.req("dialog-choice", "primary")["result"] == "Primary"
         until(lambda: history()["preferences"] == max_seed_settings)
         client.click("CloseSettingsButton")

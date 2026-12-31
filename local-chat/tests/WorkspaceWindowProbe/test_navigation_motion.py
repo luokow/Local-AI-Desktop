@@ -17,6 +17,46 @@ def sample(steps, *, enabled=True):
 
 
 class StudioReturn(unittest.TestCase):
+    def test_send_finishes_during_blocking_native_capture(self):
+        # A synchronous PrintWindow straddled the click acknowledgement.
+        # Keep the animation after the click, including its adjacent frames.
+        for completed in (993, 1055):
+            with self.subTest(completed=completed):
+                tick = 0
+                clock = Mock()
+                clock.perf_counter.side_effect = lambda: tick / 1000
+                worker = Mock()
+                active = False
+
+                def begin():
+                    nonlocal active
+                    active = True
+
+                def grab():
+                    nonlocal tick, active
+                    if active and tick == 100:
+                        tick = 50 + completed
+                        worker.target()
+                        active = False
+                    else:
+                        tick += 50
+                    return tick
+
+                def thread(target):
+                    worker.target = target
+                    worker.start.side_effect = begin
+                    worker.is_alive.side_effect = lambda: active
+                    return worker
+
+                with patch.object(motion, "time", clock), patch.object(
+                    motion, "_region", return_value=nullcontext(grab)
+                ), patch.object(motion.threading, "Thread", side_effect=thread):
+                    _, images, _ = motion._capture_action(None, None, None, lambda: None, 1.18)
+                self.assertGreaterEqual(images[-1][0] - completed, 560)
+                self.assertGreaterEqual(len(images), motion.MIN_FRAMES)
+                self.assertGreaterEqual(sum(completed + 160 < ms < completed + 430
+                                            for ms, _ in images), 3)
+
     def test_tab_cycle_preserves_early_frames_after_64_captures(self):
         # A fast window yielded 78 frames with its first switch visible only
         # before 247 ms. Keeping a tail silently erased that entire visit.

@@ -14,8 +14,8 @@ import { bootstrapMemoryCoreFull } from "@memtensor/memos-local-plugin/dist/core
 import { loadConfig } from "@memtensor/memos-local-plugin/dist/core/config/index.js";
 import { ensureModelService, loadModelServiceConfig, probeModelService } from "./model-service.mjs";
 import { PendingChatMemory } from "./pending-chat-memory.mjs";
-import { chatMemoryContext } from "./chat-memory-context.mjs";
-import { acknowledgementOnly, declinesHistoryLookup, quotedValue } from "./chat-user-evidence.mjs";
+import { chatMemoryPacket } from "./chat-memory-context.mjs";
+import { acknowledgementOnly, declinesHistoryLookup, evidenceRecords, quotedValue } from "./chat-user-evidence.mjs";
 import { findChatHistoryEvidence } from "./chat-history-recall.mjs";
 import { searchHistoricalUserTraces } from "./history-trace-search.mjs";
 
@@ -239,7 +239,14 @@ async function recall(args) {
           ownerAgentKind: namespace.agentKind, ownerProfileId: namespace.profileId,
         }));
         const literal = quotedValue(query, selected.evidence, selected.traces);
-        return { query, hit_count: hits.length, context: selected.evidence.context, hits, ...(literal ? { literal } : {}) };
+        const evidence = evidenceRecords(query, selected.evidence);
+        return {
+          query, hit_count: hits.length, context: selected.evidence.context, hits,
+          ...(literal ? { literal } : {}),
+          ...(evidence.length ? { evidence } : {}),
+          ...(selected.evidence.clarification ? { clarification: selected.evidence.clarification } : {}),
+          ...(selected.evidence.filtered ? { filtered: true } : {}),
+        };
       }
     } catch {
       console.error("Local AI: recent user evidence unavailable, using ranked results");
@@ -251,13 +258,15 @@ async function recall(args) {
     query,
     topK: { tier1: top, tier2: top, tier3: top },
   });
+  const ranked = namespace === chatNamespace
+    ? await chatMemoryPacket(result, id => core.getTrace(id, namespace))
+    : { context: result.injectedContext, evidence: [] };
   return {
     query,
     hit_count: result.hits.length,
-    context: namespace === chatNamespace
-      ? await chatMemoryContext(result, id => core.getTrace(id, namespace))
-      : result.injectedContext,
+    context: ranked.context,
     hits: result.hits,
+    ...(ranked.evidence.length ? { evidence: ranked.evidence } : {}),
   };
 }
 

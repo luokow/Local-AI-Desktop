@@ -427,6 +427,33 @@ internal static class ImageGenerationTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    private static void TargetParameters(ImageSessionStore store)
+    {
+        var work = new ImageWorkspace();
+        var first = work.NewDraft();
+        first.SelectTarget("service-a");
+        var api = new ImageGenerationSettings(1280, 720);
+        work.ApplyParameters(api, 2, remember: false);
+        first.SelectTarget("service-b");
+        Check(first.DraftCount == 2 && first.DraftSettings == api, "API selection discarded the current API draft");
+        first.SelectTarget(null);
+        Check(first.DraftCount == 1 && first.DraftSettings == work.Preferences &&
+            WorkspaceHistoryPolicy.HasImageWork(first, work.Preferences),
+            "a parked API draft hid from history or changed the local defaults");
+        Check(work.NewDraft() != first && work.Select(first.Id), "a clean draft reused parked API parameters");
+        store.Save(work);
+        var restored = store.Load();
+        restored.Active.SelectTarget("service-a");
+        Check(restored.Active.Id == first.Id && restored.Active.DraftSettings == api && restored.Active.DraftCount == 2,
+            "API draft parameters did not survive saving from the local target");
+        restored.Active.SelectTarget(null);
+        restored.Active.InactiveParameters = new(api with { Width = 1 }, true, 99);
+        store.Save(restored);
+        var valid = store.Load().Active;
+        Check(valid.Id == first.Id && valid.InactiveParameters == null && valid.DraftSettings == work.Preferences,
+            "a malformed optional parameter set damaged a valid draft");
+    }
+
     public static void History()
     {
         NewDraftDefaults();
@@ -528,6 +555,7 @@ internal static class ImageGenerationTests
             finally { Directory.Delete(legacyRoot, true); }
             SaveBeforeStarting(store);
             PictureVersions(store, root);
+            TargetParameters(store);
         }
         finally { Directory.Delete(root, true); }
     }

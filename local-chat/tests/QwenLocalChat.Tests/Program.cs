@@ -129,6 +129,16 @@ var tests = new (string Name, Action Body)[]
     ("studio-work-cards", StudioWorkCardTests.Run),
     ("studio-caption-exports", StudioCaptionTests.Run),
     ("video-board-preview", VideoBoardPreviewTests.KeepSourcesAndVersions),
+    ("answer-evidence", AnswerEvidenceTests.Receipts),
+    ("answer-evidence-follow-up", AnswerEvidenceTests.FollowUp),
+    ("creative-memory", CreativeMemoryTests.KeepsConfirmedCharacterAcrossTemporaryAndDefaultChanges),
+    ("creative-memory-session-scope", CreativeMemoryTests.DoesNotMixSameNamedCharacterFromAnotherSession),
+    ("creative-memory-temporal", CreativeMemoryTests.AppliesTemporaryChangeOnlyInItsChapterThenRestores),
+    ("creative-memory-work-and-undo", CreativeMemoryTests.KeepsWorksSeparateAndSupportsCorrectionUndoAndDialogue),
+    ("creative-memory-trial-and-ambiguity", CreativeMemoryTests.LimitsTrialToCurrentPromptAndAsksForAmbiguousPronoun),
+    ("creative-memory-selected-version", CreativeMemoryTests.KeepsSelectedVersionAndWrittenDirectionAfterAutomaticFacts),
+    ("creative-memory-final-input", CreativeMemoryTests.BranchAndChangeBoundaries),
+    ("answer-evidence-safety", AnswerEvidenceTests.RejectsAmbiguousAndUnsentSources),
     ("video-creative-shot-anchor", CreativeShotTests.AnchorsRejectReplacedShotAndKeepPriorDraft),
     ("image-creation", ImageCreationTests.Run),
     ("image-generation-receipts", ImageGenerationTests.Receipts),
@@ -385,12 +395,14 @@ var tests = new (string Name, Action Body)[]
     ("chat-thinking-policy-respects-profile", QwenLocalChat.Tests.ChatThinkingPolicyTests.Run),
     ("chat-general-prepare-and-image", ChatPreparationTests.Run),
     ("chat-repair-validates-once-and-preserves-draft", ChatTurnTests.Review),
+    ("chat-explicit-quoted-reply", ChatTurnTests.QuotedReplies),
     ("prompt-tokens-come-from-the-server-template", PromptTokensComeFromTheServerTemplate),
     ("context-keeps-latest-20-rounds", ContextKeepsLatest20Rounds),
     ("context-removes-oldest-complete-round-for-budget", ContextRemovesOldestCompleteRoundForBudget),
     ("context-budget-dynamically-reserves-output", ContextBudgetDynamicallyReservesOutput),
     ("chat-general-follow-up", ChatGeneralTests.FollowUp),
     ("chat-single-value-follow-up", ChatGeneralTests.SingleValueFollowUp),
+    ("chat-guided-history", ChatGeneralTests.GuidedHistory),
     ("chat-general-fit-patterns", ChatGeneralTests.FitPatterns),
     ("chat-general-recall", ChatGeneralTests.Recall),
     ("chat-general-apply-correction", ChatGeneralTests.ApplyCorrection),
@@ -1077,6 +1089,8 @@ static void VideoSessionStoreRoundTrip()
             AssembledOverride: "Handheld close-up body"));
         var second = workspace.CreateAndActivate(static _ => { });
         second.DraftPrompt = "第二个窗口草稿";
+        first.InactiveParameters = new(new VideoGenerationOverrides { Width = 1080, Height = 1920, DurationSeconds = 30 });
+        second.InactiveParameters = new(null);
         store.Save(workspace);
 
         Equal(true, File.Exists(path), "save must create video-sessions.json");
@@ -1087,6 +1101,7 @@ static void VideoSessionStoreRoundTrip()
         Equal(2, reloaded.Sessions.Count, "both video windows must reload");
         Equal(second.Id, reloaded.Active.Id, "active video window id must persist");
         Equal("第二个窗口草稿", reloaded.Active.DraftPrompt, "active draft must persist");
+        Equal(true, reloaded.Active.InactiveParameters is { Values: null }, "inherited settings are distinct from a legacy draft");
 
         Equal(true, reloaded.TryActivate(first.Id, static _ => { }, out var restoredFirst), "first video window must still exist");
         Equal("草稿提示词", restoredFirst.DraftPrompt, "inactive draft must persist");
@@ -1095,6 +1110,7 @@ static void VideoSessionStoreRoundTrip()
         Equal("D:\\out\\clip.mp4", restoredFirst.LastOutputPath, "bound clip path must persist");
         Equal(640, restoredFirst.JobOverrides?.Width, "job width override must persist");
         Equal(21, restoredFirst.JobOverrides?.Steps, "job steps override must persist");
+        Equal(first.InactiveParameters, restoredFirst.InactiveParameters, "API frame must be independent of the active local draft");
         Equal(true, restoredFirst.JobOverrides?.LoraEnabled, "job LoRA enablement must persist");
         Equal(0.8, restoredFirst.JobOverrides?.LoraStrength, "job LoRA strength must persist");
         Equal("HMNSFW_V4_minimax-h3.safetensors", restoredFirst.JobOverrides?.LoraFileName,
@@ -1106,6 +1122,9 @@ static void VideoSessionStoreRoundTrip()
         Equal(true, restoredFirst.AssembledOverride?.Contains("Handheld", StringComparison.Ordinal) == true,
             "an edited full body must persist");
 
+        restoredFirst.ClearWindow();
+        Equal(null, restoredFirst.InactiveParameters, "clear must also discard the alternate parameters");
+
         var legacyPath = Path.Combine(directory, "video-sessions-legacy.json");
         File.WriteAllText(legacyPath, """
             {"version":1,"activeId":"legacy","sessions":[{"id":"legacy","title":"旧会话","createdAt":"2026-11-22T00:00:00+00:00","updatedAt":"2026-11-22T00:00:00+00:00","width":640}]}
@@ -1113,6 +1132,7 @@ static void VideoSessionStoreRoundTrip()
         var legacyWorkspace = new VideoSessionWorkspace();
         Equal(true, new VideoSessionStore(legacyPath).LoadInto(legacyWorkspace).Restored,
             "a session file without LoRA fields must remain readable");
+        Equal(null, legacyWorkspace.Active.InactiveParameters, "legacy drafts have no stored alternate parameters");
         Equal(null, legacyWorkspace.Active.JobOverrides?.LoraEnabled,
             "old session data must not imply a LoRA override");
         Equal(0.8, (legacyWorkspace.Active.JobOverrides ?? new VideoGenerationOverrides())

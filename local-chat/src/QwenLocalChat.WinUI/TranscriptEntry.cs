@@ -83,6 +83,8 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
     public string ReferenceAutomationId => IsAssistant ? "QuoteAssistantMessage" : "QuoteUserMessage";
     public string ReferenceLabel => UiLanguage.Pick("选段引用到新对话", "Quote in a new chat");
     public string ReviseLabel => UiLanguage.Pick("修改回答、预览关联或撤销", "Revise, review related changes or undo");
+    public string EvidenceLabel => UiLanguage.Pick("查看依据", "View sources");
+    public string EvidenceAutomationId => "AnswerEvidenceButton_" + TurnId;
     public Visibility ReviseVisibility => IsAssistant && !_isStreaming ? Visibility.Visible : Visibility.Collapsed;
     internal string? SelectedExcerpt { get; set; }
     internal ChatReference? SentReference { get; private set; }

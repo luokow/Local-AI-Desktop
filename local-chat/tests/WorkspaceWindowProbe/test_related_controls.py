@@ -4,6 +4,16 @@ from related_controls import compare, landing_overlap_errors, require_review_sco
 
 
 class RelatedControlTests(unittest.TestCase):
+    def test_restored_chat_is_checked_before_the_new_home(self):
+        from related_controls import restored_chat_errors
+        item = dict(id='chat-draft', original='稿件甲', displayed='稿件甲',
+                    details={'h': 222}, newId='new', retained='稿件甲', input='')
+        self.assertEqual([], restored_chat_errors(item))
+        for change in [dict(newId='chat-draft'), dict(displayed='旁稿'), dict(input='稿件甲'),
+                       dict(retained=''), dict(details=None)]:
+            with self.subTest(change=change):
+                self.assertTrue(restored_chat_errors({**item, **change}))
+
     def setUp(self):
         self.rows = [dict(id=name, region='rail', x=10, w=170, iconX=28,
                           textX=44, centered=False, label=name) for name in ('Inbox', 'Notes', 'Search')]

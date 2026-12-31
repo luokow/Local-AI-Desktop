@@ -74,7 +74,7 @@ public sealed partial class MainPage
         {
             var previous = _images!.ActiveId;
             var commit = DirectTransfer(source,StudioArea.Image);
-            var draft = _images.FromChat(source.Passage, source.Text);
+            var draft = _images.FromChat(source.Passage, CreativeInput.ToDraft(owner,source.Passage,source.Text));
             SaveNewImage(draft,previous,(image,save) => commit(image.Frame,save));
             OpenImages();
             if (!ShowingImages) ShowBriefNotice(UiLanguage.Pick("草稿已保存在生图记录中。", "Draft saved in image history."));
@@ -95,13 +95,13 @@ public sealed partial class MainPage
             ShowBriefNotice(UiLanguage.Pick("视频工作区当前已隐藏。", "The video workspace is currently hidden."));
             return false;
         }
-        return AcceptVideoDraft(source);
+        return AcceptVideoDraft(source, CreativeInput.ToDraft(owner,source.Passage,source.Text));
     }
 
-    private bool AcceptVideoDraft(CreativePiece source)
+    private bool AcceptVideoDraft(CreativePiece source, string draft)
     {
         EnsureVideoPanel();
-        VideoPanel.CreateChatDraft(source.Passage!, source.Text,DirectTransfer(source,StudioArea.Video));
+        VideoPanel.CreateChatDraft(source.Passage!, draft,DirectTransfer(source,StudioArea.Video));
         ModeSelector.SelectedItem = VideoModeItem;
         RefreshVideoSessionPicker();
         VideoPanel.ShowWorkspaceNotice(UiLanguage.Pick("已新建视频草稿。确认内容后再点「生成视频」。",

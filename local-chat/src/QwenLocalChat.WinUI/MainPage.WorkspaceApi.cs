@@ -75,11 +75,11 @@ public sealed partial class MainPage
             case WorkspaceKind.Image:
                 var task = _images!.Active;
                 CaptureImageDraft(task);
-                var old = task.ApiScopeId;
-                task.ApiScopeId = scope;
+                var old = (task.ApiScopeId, task.DraftSettings, task.LocalSettings, task.DraftCount, task.InactiveParameters);
+                task.SelectTarget(scope);
                 if (!SaveImages(true))
                 {
-                    task.ApiScopeId = old;
+                    (task.ApiScopeId, task.DraftSettings, task.LocalSettings, task.DraftCount, task.InactiveParameters) = old;
                     throw new IOException(Pick("未能保存生图选择。","Could not save the image selection."));
                 }
                 break;
@@ -149,7 +149,7 @@ public sealed partial class MainPage
         {
             var settings = new MenuFlyoutItem { Text = Pick("生图设置", "Image settings"), Icon = new FontIcon { Glyph = "\uE713" } };
             AutomationProperties.SetAutomationId(settings, "QuickModel_Settings");
-            settings.Click += ImageProfileButton_Click;
+            settings.Click += ComposerModel_Click;
             menu.Items.Add(settings);
             return true;
         }

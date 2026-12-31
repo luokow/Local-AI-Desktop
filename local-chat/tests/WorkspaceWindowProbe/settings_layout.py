@@ -314,8 +314,8 @@ def verify_tab_interaction(client, label, errors):
 def check_opening_actions(client, page, bounds, viewport, errors):
     # A command can exist, work and still be several screens below the fold.
     # Run on the untouched page, before selecting/focusing a particular field.
-    header_save = bounds.get("HeaderSaveSettingsButton")
-    if page in ("general", "text", "video", "hanhua"):
+    header_save = bounds.get("EditImageBlankDefaults" if page == "image" else "HeaderSaveSettingsButton")
+    if page in ("general", "text", "video", "hanhua", "image"):
         close = bounds["CloseSettingsButton"]
         if (not header_save or header_save["w"] <= 0 or header_save["h"] <= 0
                 or header_save["x"] < viewport["x"] - LAYOUT_TOLERANCE
@@ -354,8 +354,8 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
                        "AppearanceArtworkToggle", "AppearanceMotionToggle", "AppearanceStyleManagerExpander", "AppearanceArtworkPicker",
                        "AppearanceLibraryExpander", "AppearanceIconPicker", "AppearanceIconLibraryExpander",
                        "WorkspaceArtworkBackgroundExpander", "HomePageTextExpander"),
-        "Image": ("ImageSettingsOwner", "ImageDefaultsSummary", "EditImageDefaults",
-                  "ImageBlankSummary", "EditImageBlankDefaults"),
+        "Image": ("ImageModelProfileSetting", "ImageSettingsOwner", "ImageDefaultsSummary",
+                  "BlankImageWidth", "BlankImageSeed", "ImageBlankSummary"),
         "Starter": ("StarterModulePicker", "StarterModulePromptSetting", "SaveStarterModuleButton",
                     "StarterPinnedSetting", "StarterOrderList"),
     }
@@ -379,6 +379,14 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
                 continue
             if measured[earlier]["y"] + measured[earlier]["h"] > measured[later]["y"] + LAYOUT_TOLERANCE:
                 errors.append(f"{label}/{page}: {earlier} must precede {later}")
+        if page == "Image":
+            edit = measured["EditImageDefaults"] = require_rect(bounds.get("EditImageDefaults"), "EditImageDefaults")
+            owner = measured["ImageSettingsOwner"]
+            bottom = edit["y"] + edit["h"]
+            if (not contains(viewport, edit) or edit["x"] < right(owner)
+                    or edit["y"] >= owner["y"] + owner["h"] or bottom <= owner["y"]
+                    or bottom > measured["ImageDefaultsSummary"]["y"] + LAYOUT_TOLERANCE):
+                errors.append(f"{label}/Image: edit must be visible beside this draft, above its summary")
         if page == "Starter" and label == "ordinary":
             for control in ("StarterModulePromptSetting", "SaveStarterModuleButton"):
                 if not contains(viewport, measured[control]):
@@ -391,6 +399,13 @@ def verify_settings_order(client, label, errors, *, screenshots=None):
         positions[page] = {"controls": measured, "viewport": viewport}
         if screenshots is not None and page in order:
             client.shot(screenshots / f"ordinary-{page.lower()}-settings.png")
+        if page == "Image":
+            for key in ("BlankImageSeed", "ImageBlankSummary"):
+                client.req("scroll-into-view", key, "center")
+                wait_for_settled_bounds(client, key)
+                actual = require_rect(client.req("rects")["bounds"].get(key), key)
+                assert contains(viewport, actual), (label, key, actual)
+                positions[page].setdefault("scrolled", {})[key] = actual
         if page == "Appearance":
             client.expand("WorkspaceArtworkBackgroundExpander")
             wait_for_settled_bounds(client, "WorkspaceArtworkWorkspacePicker")
@@ -574,6 +589,12 @@ def inspect(exe, out, receipt):
                 receipt["states"]["ordinary"] = sample_pages(client, "ordinary", out, errors)
                 receipt["states"]["ordinarySettingsOrder"] = verify_settings_order(client, "ordinary", errors, screenshots=out)
                 receipt["states"]["ordinaryTabInteraction"] = verify_tab_interaction(client, "ordinary", errors)
+                receipt["fullTabLabels"] = verify_tab_density(client, "ordinary", {
+                    "GeneralSettingsSectionItem": "通用", "TextSettingsSectionItem": "文本模型",
+                    "VideoSettingsSectionItem": "视频模型", "HanhuaSettingsSectionItem": "汉化模型",
+                    "ReadingSettingsSectionItem": "阅读与布局", "AppearanceSettingsSectionItem": "外观",
+                    "StarterSettingsSectionItem": "快捷模块", "ImageSettingsSectionItem": "生图模型",
+                }, errors)
 
                 # Windows system maximize is a distinct state from an artificially large
                 # viewport and therefore remains a separate sample.

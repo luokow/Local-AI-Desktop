@@ -11,7 +11,7 @@ using Windows.Globalization.NumberFormatting;
 
 namespace QwenLocalChat_WinUI;
 
-internal enum ImageSettingsAction { Overview, Current, Blank }
+internal enum ImageSettingsAction { Overview, Current, SaveDefaults }
 
 public sealed class SettingsSaveRequestedEventArgs(
     LocalChatSettings settings,
@@ -157,7 +157,24 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     internal bool ShowingImageSettings => IsHitTestVisible && _displayedSection == SettingsSectionKind.Image;
     internal event Action<ImageSettingsAction>? ImageParametersRequested;
     private void EditImageDefaults_Click(object sender, RoutedEventArgs args) => ImageParametersRequested?.Invoke(ImageSettingsAction.Current);
-    private void EditImageBlankDefaults_Click(object sender, RoutedEventArgs args) => ImageParametersRequested?.Invoke(ImageSettingsAction.Blank);
+    private void EditImageBlankDefaults_Click(object sender, RoutedEventArgs args)
+    {
+        HideDiscardConfirm();
+        ImageParametersRequested?.Invoke(ImageSettingsAction.SaveDefaults);
+    }
+
+    // Like the API editor, image defaults have their own store. Keep an unfinished
+    // edit across tabs, include it in discard, and never save it from another tab.
+    internal bool ImageDefaultsDirty { get; private set; }
+    internal bool HasImageDefaultsEditor => ImageDefaultsEditorHost.Content != null;
+    internal void SetImageDefaultsEditor(FrameworkElement editor) => ImageDefaultsEditorHost.Content = editor;
+
+    internal void ImageDefaultsChanged(bool changed, bool valid)
+    {
+        ImageDefaultsDirty = changed;
+        EditImageBlankDefaults.IsEnabled = changed && valid;
+        QueueSaveHint();
+    }
 
     internal void SetImageSummary(string owner, string current, string defaults, string detail, bool editable, string? notice = null,
         string? selectedApi = null)
@@ -175,10 +192,10 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         ImageSettingsOwner.Text = selectedApi == null ? owner : owner + "  " + selectedApi;
         ToolTipService.SetToolTip(ImageSettingsOwner, ImageSettingsOwner.Text);
         ImageDefaultsSummary.Text = current;
-        ImageBlankSummary.Text = defaults;
-        ImageSettingsModel.Description = selectedApi == null ? detail : UiLanguage.Pick("本机模型  ", "Local model  ") + detail;
+        ImageBlankSummary.Text = defaults.Length == 0 ? "" : UiLanguage.Pick("已保存  ", "Saved  ") + defaults;
+        ImageSettingsModel.Description = detail.Length == 0 ? "" : UiLanguage.Pick("本机权重  ", "Local weights  ") + detail;
         EditImageDefaults.IsEnabled = editable;
-        EditImageBlankDefaults.IsEnabled = defaults.Length > 0;
+        if (defaults.Length == 0) EditImageBlankDefaults.IsEnabled = false;
         ImageSettingsNotice.Text = notice ?? "";
         ImageSettingsNotice.Visibility = string.IsNullOrEmpty(notice) ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -227,6 +244,12 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         EnsureSettingsContent();
         _isClosing = false;
         _displayedSection = null;
+        ImageDefaultsEditorHost.Content = null;
+        ImageDefaultsDirty = false;
+        EditImageBlankDefaults.IsEnabled = false;
+        var saveImages = UiLanguage.Pick("保存新稿默认值", "Save new draft defaults");
+        AutomationProperties.SetName(EditImageBlankDefaults, saveImages);
+        ToolTipService.SetToolTip(EditImageBlankDefaults, saveImages);
         _videoScrollOffset = 0;
         _projectRoot = projectRoot;
         _openedTexts = _textProfiles = textProfiles;
@@ -390,8 +413,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         VideoModelProfileBox.MaxWidth = TextModelProfileBox.MaxWidth;
         SaveScopeHint.Visibility = availableWidth >= (UiLanguage.IsEnglish ? 840 : 670) * scale
             ? Visibility.Visible : Visibility.Collapsed;
-        // Eight full Chinese labels occupy 542 DIP at the default font size.
-        var compact = availableWidth < 560 * scale;
+        // Both strips use one density for all four model labels.
+        var compact = availableWidth < 622 * scale;
         foreach (var tab in SettingsSectionSelector.Items)
         {
             // In the narrowest strip, keep eight two-character labels and full-height targets.
@@ -400,6 +423,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         }
         TextSettingsSectionItem.Text = UiLanguage.Pick(compact ? "文本" : "文本模型", "Text models");
         VideoSettingsSectionItem.Text = UiLanguage.Pick(compact ? "视频" : "视频模型", "Video models");
+        HanhuaSettingsSectionItem.Text = UiLanguage.Pick(compact ? "汉化" : "汉化模型", "Translation models");
+        ImageSettingsSectionItem.Text = UiLanguage.Pick(compact ? "生图" : "生图模型", "Image models");
         ReadingSettingsSectionItem.Text = UiLanguage.Pick(compact ? "阅读" : "阅读与布局", "Reading & layout");
         StarterSettingsSectionItem.Text = UiLanguage.Pick(compact ? "快捷" : "快捷模块", "Shortcuts");
         UpdateCompactSettingsPagePicker(availableWidth, scale);
@@ -426,7 +451,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
     private void UpdateCompactSettingsPagePicker(double availableWidth, double scale)
     {
         // Use the same accessible picker when large Chinese labels no longer fit.
-        var usePicker = availableWidth < (UiLanguage.IsEnglish ? 820 : 390) * scale;
+        // All eight full English labels measure 844 DIP at the default size.
+        // Keep the row usable in the common 960 DIP window (871 DIP of strip).
+        var usePicker = availableWidth < (UiLanguage.IsEnglish ? 860 : 390) * scale;
         SettingsSectionSelector.Visibility = usePicker ? Visibility.Collapsed : Visibility.Visible;
         CompactSettingsPagePicker.Visibility = usePicker ? Visibility.Visible : Visibility.Collapsed;
         SyncCompactSettingsPagePicker();
@@ -498,6 +525,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         if (kind == SettingsSectionKind.Appearance) AppearanceSettingsSection.Refresh();
         if (kind == SettingsSectionKind.Starter) StarterSettingsSection.Refresh();
         ImageSettingsSection.Visibility = kind == SettingsSectionKind.Image ? Visibility.Visible : Visibility.Collapsed;
+        EditImageBlankDefaults.Visibility = ImageSettingsSection.Visibility;
         if (kind == SettingsSectionKind.Image) ImageParametersRequested?.Invoke(ImageSettingsAction.Overview);
         var saveVisibility = kind is SettingsSectionKind.General or SettingsSectionKind.Text or SettingsSectionKind.Video or SettingsSectionKind.Hanhua
             ? Visibility.Visible : Visibility.Collapsed;
@@ -1873,13 +1901,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             {
                 SettingsSectionKind.Reading => UiLanguage.Pick("本页自动保存", "This page saves automatically"),
                 SettingsSectionKind.Appearance => UiLanguage.Pick("主题即时应用", "Themes apply immediately"),
-                SettingsSectionKind.Image => UiLanguage.Pick("在参数窗口中应用", "Apply in the parameters dialog"),
+                SettingsSectionKind.Image when ImageDefaultsDirty => UiLanguage.Pick("新稿默认值尚未保存", "Unsaved image defaults"),
+                SettingsSectionKind.Image => UiLanguage.Pick("保存只改新稿默认值", "Save applies to new drafts"),
                 SettingsSectionKind.Starter => UiLanguage.Pick("在模块内保存", "Save in the module"),
                 _ when pending => UiLanguage.Pick("有未保存的更改", "Unsaved changes"),
                 SettingsSectionKind.General => UiLanguage.Pick("启动项与排序需保存", "Save startup and sorting changes"),
                 _ => UiLanguage.Pick("修改后点保存", "Save after editing")
             };
-            if (pending && HeaderSaveSettingsButton.Visibility == Visibility.Collapsed)
+            if (pending && HeaderSaveSettingsButton.Visibility == Visibility.Collapsed && CurrentSection != SettingsSectionKind.Image)
                 SaveScopeHint.Text = UiLanguage.Pick("其他分区有未保存的更改", "Unsaved changes in other sections");
             AutomationProperties.SetName(SaveScopeHint, SaveScopeHint.Text);
             ToolTipService.SetToolTip(SaveScopeHint, SaveScopeHint.Text);
@@ -1888,7 +1917,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
 
     internal bool IsDirty()
     {
-        if (ChatApiDirty) return true;
+        if (ImageDefaultsDirty || ChatApiDirty) return true;
         if (!BuildDraft().IsSameAs(_openedDraft) || BuildEditedVideoProfile() != _openedVideoProfile
             || BuildEditedHanhuaFillProfile()?.Service.ModelPath != _openedHanhuaFillProfile?.Service.ModelPath)
             return true;
@@ -2217,6 +2246,14 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             FocusChatApi();
             ChatApiStatus.Text = UiLanguage.Pick("请先点「保存并用于此对话」或「取消」，再保存其他设置。",
                 "Choose Save and use in this chat or Cancel before saving other settings.");
+            return;
+        }
+        if (ImageDefaultsDirty)
+        {
+            SettingsSectionSelector.SelectedItem = ImageSettingsSectionItem;
+            ImageSettingsNotice.Text = UiLanguage.Pick("请先保存或撤销新稿默认值的修改，再保存其他设置。",
+                "Save or undo the image defaults before saving other settings.");
+            ImageSettingsNotice.Visibility = Visibility.Visible;
             return;
         }
         CaptureTextProfile();

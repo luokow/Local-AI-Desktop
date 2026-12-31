@@ -27,6 +27,41 @@ internal static class ChatTurnTests
             "manual mode keeps the template default");
     }
 
+    public static void QuotedReplies()
+    {
+        const string prompt = "例行汇报改用表格。请只回复“收到”。";
+        const string extra = "收到\n回答已完成。接下来如需继续追问，直接说：\n\n- **继续问** — 追问\n- **换个方向** — 新问题";
+        var rule = ChatOutputContract.ForRequest(prompt, false)!;
+        Check(rule is { IsSingleValue: true } && rule.PrepareRequest(prompt).StartsWith(prompt + "\n\n", StringComparison.Ordinal),
+            "a direct quoted reply needs a format check without changing the saved prompt");
+        var attempts = 0;
+        ChatOutputReview ReviewReply(string original, string revision, string reason = "stop") =>
+            ChatOutputReview.CheckAsync(rule, new(original, reason, 1, 1), (_, _) =>
+            {
+                attempts++;
+                return Task.FromResult(new ChatCompletionResult(revision, "stop", 1, 1));
+            }, default).GetAwaiter().GetResult();
+        Check(ReviewReply("**收到**。", "unused").Result.Content == "收到" && attempts == 0,
+            "an exact whole reply should not be regenerated");
+        Check(rule!.Normalize(extra) == extra && rule.Violation(extra) is not null &&
+            ReviewReply(extra, "收到").Result.Content == "收到" && attempts == 1,
+            "do not synthesize the requested word or strip arbitrary prose");
+        var refused = ReviewReply("无法确认。", "仍待核实。");
+        Check(attempts == 2 && refused.Warning is not null && refused.Result.Content == "无法确认。",
+            "a failed correction must retain the first response");
+        Check(ReviewReply(extra, "收到", "cancelled").Result.Content == extra && attempts == 2,
+            "do not repair interrupted turns");
+        var different = ChatOutputContract.ForRequest("仅回复\"B-14\"。", true)!;
+        Check(different is not null && different.Normalize("**B-14**") == "B-14" &&
+            different.Violation("b-14") is not null, "the requested text must match exactly");
+        foreach (var other in new[] { "不要只回复“收到”。", "若能完成。请只回复“已提交”。",
+            "如果同意，请只回复“好的”。", "每行只回复“是”。", "她写的是「请只回复“收到”。」",
+            "能不能只回复“是”？", "原文：先暂停。请只回复“收到”。", "请翻译。请只回复“是”。",
+            "请只回复“是或否”。", "只回复“收到”，然后解释原因。", "请只回复“收到”。这样合适吗？" })
+            Check(ChatOutputContract.ForRequest(other, true) is not { IsSingleValue: true },
+                "a quoted example, question, condition or negative is not a fixed reply: " + other);
+    }
+
     public static void Review()
     {
         var rule = ChatOutputContract.Parse("总字数不超过10字。")!;
@@ -96,6 +131,58 @@ internal static class ChatTurnTests
                 "do not select or convert an ambiguous value: " + uncertain);
         Check(ChatOutputContract.NormalizeLiteral("不要只答数字，写完整句话。", "21件。") == "21件。",
             "preserve units when digits alone were not requested");
+
+        foreach (var (question, raw, expected) in new[] {
+            ("两只纸袋里各有三颗糖，一共有几颗？请只答中文数字。", "六颗", "六"),
+            ("再吃掉两颗呢？仍只答中文数字。", "四颗", "四"),
+            ("图书馆还剩几本？仅输出中文数字。", "二十三 本。", "二十三"),
+            ("剩下多少份？只用中文数字回答。", "零。", "零"),
+            ("剩下几本？只答中文数字。", "三册。", "三册。"),
+            ("剩下几本？只答中文数字。", "三本或四本", "三本或四本"),
+            ("剩下几本？只答中文数字。", "3本", "3本"),
+            ("剩下几本？只答中文数字。", "三本？", "三本？"),
+            ("剩下几本？只答中文数字。", "大约三本。", "大约三本。"),
+            ("剩下几本？不要只答中文数字。", "三本。", "三本。"),
+            ("剩下几本？只答数字。", "三本。", "三本。"),
+            ("剩下几本？", "三本。", "三本。"),
+            ("原话是“剩下几本？只答中文数字。”", "三本。", "三本。"),
+            ("请翻译成英文：剩下几本？只答中文数字。", "三本。", "三本。"),
+            ("两颗糖多少钱？只答中文数字。", "六颗", "六颗"),
+            ("总共几本？只答中文数字，再带上单位。", "三本。", "三本。") })
+            Check(ChatOutputContract.NormalizeLiteral(question, raw) == expected,
+                $"unexpected Chinese count cleanup for {question} / {raw}");
+
+        const string wordPrompt = "Use the revised plan. Which color is the background of the label? Answer with one lowercase word.";
+        var word = ChatOutputContract.ForRequest(wordPrompt, false);
+        Check(word is { IsSingleValue: true } && word.PrepareRequest(wordPrompt).StartsWith(wordPrompt, StringComparison.Ordinal)
+            && word.AnswerBudget(4096) == 128, "one lowercase word requires the single-value path");
+        var wordAttempts = 0;
+        ChatOutputReview CheckWord(string first, string reply, string reason = "stop")
+            => ChatOutputReview.CheckAsync(word, new(first, reason, 1, 1), (_, _) =>
+            {
+                wordAttempts++;
+                return Task.FromResult(new ChatCompletionResult(reply, "stop", 1, 1));
+            }, default).GetAwaiter().GetResult();
+        Check(CheckWord("**Violet**.", "unused").Result.Content == "violet" && wordAttempts == 0,
+            "normalize one complete word without asking again");
+        const string prose = "The background of the label is **orange**.";
+        Check(CheckWord(prose, "orange").Result.Content == "orange" && wordAttempts == 1,
+            "a whole sentence is not the requested single word");
+        var uncertainWord = CheckWord("**red** or blue", "red or blue");
+        Check(uncertainWord.Result.Content == "**red** or blue" && uncertainWord.Warning is not null && wordAttempts == 2,
+            "do not guess from two candidates or discard the first response");
+        Check(CheckWord(prose, "orange", "cancelled").Result.Content == prose && wordAttempts == 2,
+            "a cancelled turn cannot trigger a rewrite");
+        var alt = ChatOutputContract.ForRequest("Which season? Please reply in exactly one lower-case word.", true);
+        Check(alt is not null && alt.Violation("winter") is null && alt.Violation("winter summer") is not null
+            && alt.Normalize("CAFÉ.") == "café", "independent wording and case conversion");
+        foreach (var prompt in new[] {
+            "Do not answer with one lowercase word.", "Can you answer with one lowercase word?",
+            "She wrote “Answer with one lowercase word.”", "Output one lowercase word per line.",
+            "Translate: Answer with one lowercase word.", "Answer with one lowercase word. Then explain.",
+            "Summarize the phrase 'Answer with one lowercase word.'", "Give me a word about the label." })
+            Check(ChatOutputContract.ForRequest(prompt, true) is not { IsSingleValue: true },
+                "avoid imposing the example, a negation, or a per-line format: " + prompt);
 
         var single = ChatOutputContract.ForRequest("只写提货号，不加标点。", false);
         var loop = draft with { FinishReason = "length", Content = string.Concat(Enumerable.Repeat("PQ-82 FN-56 GT-99\n\n", 6)) };

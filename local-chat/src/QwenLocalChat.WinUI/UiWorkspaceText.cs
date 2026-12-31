@@ -23,9 +23,12 @@ internal static class UiWorkspaceText
         => AppearanceController.Current.ButtonTextFor(workspace).Action is { Length: > 0 } custom
             ? custom : DefaultAction(workspace);
 
+    internal static string EntryLabel(string workspace, WorkspaceButtonText buttons)
+        => buttons.Entry.Length > 0 ? buttons.Entry : DefaultEntry(workspace);
+
     internal static string HomeLabel(string workspace, WorkspaceButtonText buttons)
         => workspace is "video" or "hanhua"
-            ? (buttons.Entry.Length > 0 ? buttons.Entry : DefaultEntry(workspace)) + "  →"
+            ? EntryLabel(workspace, buttons) + "  →"
             : (buttons.Action.Length > 0 ? buttons.Action : DefaultAction(workspace));
 
     public static WorkspacePageText For(AppearancePreferences preferences, string workspace)

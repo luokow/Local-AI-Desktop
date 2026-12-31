@@ -56,13 +56,23 @@ public sealed partial class MainPage
         var expand = UiLanguage.Pick("展开编辑视频描述", "Expand video description");
         AutomationProperties.SetName(ExpandHomeVideoPrompt, expand);
         ToolTipService.SetToolTip(ExpandHomeVideoPrompt, expand);
+        AutomationProperties.SetName(SourceGame, GameSourceLabel);
+        AutomationProperties.SetName(SourceImage, PictureSourceLabel);
+        ToolTipService.SetToolTip(SourceGame, GameSourceLabel);
+        ToolTipService.SetToolTip(SourceImage, PictureSourceLabel);
         RefreshEntryLabels(AppearanceController.Current);
     }
 
     private void RefreshEntryLabels(AppearancePreferences preferences)
     {
-        EnterVideo.Content = UiWorkspaceText.HomeLabel("video", preferences.ButtonTextFor("video"));
-        EnterHanhua.Content = UiWorkspaceText.HomeLabel("hanhua", preferences.ButtonTextFor("hanhua"));
+        void Entry(Button button, string key)
+        {
+            var label = UiWorkspaceText.EntryLabel(key, preferences.ButtonTextFor(key));
+            button.Content = label;
+            AutomationProperties.SetName(button, label);
+        }
+        Entry(EnterVideo, "video");
+        Entry(EnterHanhua, "hanhua");
         var videoHint = UiLanguage.Pick("Ctrl+Enter 进入创作，Enter 换行", "Ctrl+Enter opens the studio, Enter adds a new line");
         ToolTipService.SetToolTip(EnterVideo, $"{EnterVideo.Content}{Environment.NewLine}{videoHint}");
         AutomationProperties.SetHelpText(EnterVideo, videoHint);
@@ -107,34 +117,56 @@ public sealed partial class MainPage
             WorkspaceLayoutMetrics.ComposerNaturalCardHeight(ChatComposerHost, ChatComposerGrid, width));
         StudioResize.ShowReset(manual.HasValue);
         StudioResize.Opacity = manual.HasValue ? 1 : .27;
-        var compact = width < (UiLanguage.IsEnglish ? 520 : 424) + 12 * Math.Max(0, _reading.UiFontSize-14);
-        EnterVideo.MaxWidth = EnterHanhua.MaxWidth = Math.Clamp(width - (compact ? 210 : 330), 112, 200);
+        var extra = Math.Max(0, _reading.UiFontSize - 14);
+        var compact = width < (UiLanguage.IsEnglish ? 520 : 424) + 12 * extra;
         FirstFrameCaption.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        StudioPrompt.Visibility = ExpandHomeVideoPrompt.Visibility = ImportFirstFrame.Visibility = EnterVideo.Visibility =
+        StudioPrompt.Visibility = ExpandHomeVideoPrompt.Visibility = VideoHomeTools.Visibility = EnterVideo.Visibility =
             video ? Visibility.Visible : Visibility.Collapsed;
         StudioSourceKinds.Visibility = FolderGuidance.Visibility = EnterHanhua.Visibility =
             video ? Visibility.Collapsed : Visibility.Visible;
-        if (!video)
+        var padding = StudioHomeCard.Padding;
+        var edge = StudioHomeCard.BorderThickness;
+        StudioSourceTools.ColumnSpacing = StudioModelSlot.Visibility == Visibility.Collapsed ? 0 : 6;
+        var entryInset = compact && extra > 0 ? 6 : 16;
+        EnterVideo.Padding = EnterHanhua.Padding = new Thickness(entryInset, 0, entryInset, 0);
+        var room = width - padding.Left - padding.Right - edge.Left - edge.Right
+            - StudioHomeMore.Width - 3 * StudioActionRow.ColumnSpacing - StudioSourceTools.ColumnSpacing;
+        if (StudioModelSlot.Visibility == Visibility.Visible) room -= 174 + 6 * extra;
+        var limit = 200 + 4 * extra;
+        if (video)
         {
-            var wideSourceKinds = !compact && width >= (UiLanguage.IsEnglish ? 760 : 700) + Math.Max(0, _reading.UiFontSize - 14) * 14;
-            StudioSourceKinds.Width = wideSourceKinds ? Math.Clamp(width * 0.3, 240, 260) : double.NaN;
-            // The 3-DIP padding on each side and the 3-DIP gap remain inside the track.
-            SourceGame.Width = wideSourceKinds ? (StudioSourceKinds.Width - 9) / 2 : double.NaN;
-            SourceImage.Width = wideSourceKinds ? (StudioSourceKinds.Width - 9) / 2 : double.NaN;
+            RefreshVideoHomeParameters();
+            // In icon mode keep both 32-DIP targets and give the primary label the spare width.
+            var toolInset = compact ? 4 : 9;
+            ImportFirstFrame.Padding = VideoHomeParameters.Padding = new Thickness(toolInset, 0, toolInset, 0);
+            room -= ExpandHomeVideoPrompt.Width + MeasuredWidth(ImportFirstFrame);
+            if (VideoHomeNext.Visibility == Visibility.Collapsed)
+                room -= MeasuredWidth(VideoHomeParameters) + VideoHomeTools.Spacing;
+            EnterVideo.MaxWidth = Math.Clamp(room, 112, limit);
+            if (VideoHomeNext.Visibility == Visibility.Visible)
+            {
+                // Preserve the action and the split model button before widening the readout.
+                var free = room - MeasuredWidth(EnterVideo) - VideoHomeTools.Spacing - 44;
+                VideoHomeNext.Width = Math.Clamp(free, 108, 150 + 8 * extra);
+            }
+        }
+        else
+        {
+            // Leave two independently clickable targets even for a long custom action.
+            const double sourceButtonWidth = 36;
+            var sides = StudioSourceKinds.Padding.Left + StudioSourceKinds.Padding.Right + StudioSourceKinds.Spacing;
+            EnterHanhua.MaxWidth = Math.Clamp(room - 2 * sourceButtonWidth - sides, 112, limit);
+            ArrangeSourceKinds(room - MeasuredWidth(EnterHanhua), width, compact, sourceButtonWidth, sides);
             bool spaciousGuide = StudioHomeCard.Height >= 202;
             FolderSymbol.Visibility = spaciousGuide ? Visibility.Visible : Visibility.Collapsed;
             InlineFolderSymbol.Visibility = spaciousGuide ? Visibility.Collapsed : Visibility.Visible;
-            SourceGameSymbol.Visibility = SourceImageSymbol.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             var image = _welcomeKind == HanhuaKind.Image;
-            SourceGameText.Text = compact ? UiLanguage.Pick("游戏", "Game") : UiLanguage.Pick("游戏汉化", "Game translation");
-            SourceImageText.Text = compact ? UiLanguage.Pick("图片", "Image") : UiLanguage.Pick("图片汉化", "Image translation");
             SourceHint.Text = image ? UiLanguage.Pick("图片目录应包含待翻译的图片", "Use a folder containing the images to translate.")
                                     : UiLanguage.Pick("游戏目录应包含游戏原文", "Use the game folder containing the original text.");
             AutomationProperties.SetHelpText(EnterHanhua, SourceHint.Text);
+            ToolTipService.SetToolTip(EnterHanhua, $"{EnterHanhua.Content}{Environment.NewLine}{SourceHint.Text}");
             SourceImage.FontWeight = image ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             SourceGame.FontWeight = image ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.SemiBold;
-            AutomationProperties.SetName(SourceGame, SourceGameText.Text);
-            AutomationProperties.SetName(SourceImage, SourceImageText.Text);
             SourceImage.Background = (Brush)Application.Current.Resources[image ? "ChoiceSelectedBrush" : "TransparentBrush"];
             SourceGame.Background = (Brush)Application.Current.Resources[image ? "TransparentBrush" : "ChoiceSelectedBrush"];
             SourceImage.Foreground = (Brush)Application.Current.Resources[image ? "TextPrimaryBrush" : "TextSecondaryBrush"];
@@ -142,6 +174,44 @@ public sealed partial class MainPage
             AutomationProperties.SetItemStatus(SourceGame, !image ? UiLanguage.Pick("已选择","Selected") : "");
             AutomationProperties.SetItemStatus(SourceImage, image ? UiLanguage.Pick("已选择","Selected") : "");
         }
+    }
+
+    private static string GameSourceLabel => UiLanguage.Pick("游戏汉化", "Game translation");
+    private static string PictureSourceLabel => UiLanguage.Pick("图片汉化", "Image translation");
+
+    private void ArrangeSourceKinds(double room, double width, bool compact, double iconWidth, double sides)
+    {
+        // A horizontal StackPanel reports a full button rectangle even when its parent clips it.
+        // Measure the wider label in the selected weight before choosing a presentation for both.
+        var sample = new TextBlock { FontFamily = SourceGame.FontFamily,
+            FontSize = Math.Max(SourceGame.FontSize, SourceGameText.FontSize), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+        double Caption(string text)
+        {
+            sample.Text = text;
+            sample.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(sample.DesiredSize.Width);
+        }
+        var chrome = SourceGame.Padding.Left + SourceGame.Padding.Right
+            + SourceGame.BorderThickness.Left + SourceGame.BorderThickness.Right + 2;
+        var game = GameSourceLabel;
+        var picture = PictureSourceLabel;
+        var full = sides + 2 * (chrome + SourceGameSymbol.FontSize + 7 + Math.Max(Caption(game), Caption(picture)));
+        var abbreviated = compact || full > room;
+        if (abbreviated)
+        {
+            game = UiLanguage.Pick("游戏", "Game");
+            picture = UiLanguage.Pick("图片", "Image");
+        }
+        var iconsOnly = abbreviated && sides + 2 * (chrome + Math.Max(Caption(game), Caption(picture))) > room;
+        SourceGameText.Text = game;
+        SourceImageText.Text = picture;
+        SourceGameText.Visibility = SourceImageText.Visibility = iconsOnly ? Visibility.Collapsed : Visibility.Visible;
+        SourceGameSymbol.Visibility = SourceImageSymbol.Visibility =
+            !abbreviated || iconsOnly ? Visibility.Visible : Visibility.Collapsed;
+        var wide = !abbreviated && width >= (UiLanguage.IsEnglish ? 760 : 700);
+        var track = wide ? Math.Min(room, Math.Max(full, Math.Clamp(width * .3, 240, 260))) : double.NaN;
+        StudioSourceKinds.Width = track;
+        SourceGame.Width = SourceImage.Width = iconsOnly ? iconWidth : (track - sides) / 2;
     }
 
     private void ExpandHomeVideoPrompt_Click(object sender, RoutedEventArgs args)
@@ -232,9 +302,11 @@ public sealed partial class MainPage
     private void PopulateHomeCommands(MenuFlyout menu, Button anchor, RoutedEventArgs args)
     {
         if (!StudioHomeMoreHasActions() || StudioHomeSessionId is not string sessionId) return;
-        var image = IsImageHome;
+        var image = ShowingImages;
+        var imageDetails = IsImageDraftDetails;
         var owner = SelectedWorkspace;
-        bool Current() => !_disposed && SelectedWorkspace == owner && StudioHomeSessionId == sessionId;
+        bool Current() => !_disposed && SelectedWorkspace == owner && StudioHomeSessionId == sessionId
+            && imageDetails == IsImageDraftDetails;
         void Add(string title, string id, Action action)
         {
             var entry = new MenuFlyoutItem { Text = title };
@@ -246,12 +318,13 @@ public sealed partial class MainPage
             menu.Items.Add(entry);
         }
         var video = SelectedWorkspace == VideoModeItem;
-        Add(ArtText("作品与往返…","Works and transfers…"), "StudioHomeWork", () => StudioAction_Click(anchor,args));
+        if (!imageDetails)
+            Add(ArtText("作品与往返…","Works and transfers…"), "StudioHomeWork", () => StudioAction_Click(anchor,args));
         var area = image ? WorkspaceKind.Image : video ? WorkspaceKind.Video : WorkspaceKind.Hanhua;
         Add(UiLanguage.Pick("API 连接…","API connections…"), "StudioHomeApi", () => OpenWorkspaceApi(area));
-        if (ShowNewInHomeMenu)
+        if (!imageDetails && ShowNewInHomeMenu)
             Add(NewChatRailLabel.Text, "StudioHomeNew", NewWorkspaceSession);
-        if (ShowHistoryInHomeMenu)
+        if (!imageDetails && ShowHistoryInHomeMenu)
         {
             var history = new MenuFlyoutItem { Text = UiLanguage.Pick("历史记录", "History") };
             AutomationProperties.SetAutomationId(history, "StudioHomeHistory");
@@ -293,7 +366,7 @@ public sealed partial class MainPage
             Add(ArtText("换个世界", "Change world"), "ArtHomeWorld", () => RunCreative("WorldIdea"));
             Add(ArtText("只留场景", "Keep setting"), "ArtHomeScene", () => RunCreative("SceneIdea"));
         }
-        if (image && _images!.Sessions.Count > 1)
+        if (image && !imageDetails && _images!.Sessions.Count > 1)
         {
             var session = _images.Active;
             Add(UiLanguage.Pick("删除当前生图记录", "Delete this image record"), "StudioHomeDelete",
@@ -315,7 +388,7 @@ public sealed partial class MainPage
     private bool ShowHistoryInHomeMenu => RecentChatStrip.Visibility != Visibility.Visible;
 
     private bool StudioHomeMoreHasActions()
-        => IsImageHome || IsStudioHome;
+        => IsImageHome || IsImageDraftDetails || IsStudioHome;
 
     private string? MenuSessionId => SelectedWorkspace == ChatModeItem
         ? (_sessions.Sessions.Count > 0 ? _sessions.Active.Id : null)
@@ -323,8 +396,8 @@ public sealed partial class MainPage
         : SelectedWorkspace == VideoModeItem ? VideoPanel?.ActiveSession.Id
         : SelectedWorkspace == HanhuaModeItem ? HanhuaPanel?.ActiveSession.Id : null;
 
-    private string? StudioHomeSessionId => IsImageHome || IsStudioHome ||
-        (SelectedWorkspace == ChatModeItem && TranscriptItems.Count == 0) ? MenuSessionId : null;
+    private string? StudioHomeSessionId => IsImageHome || IsImageDraftDetails || IsStudioHome || IsChatHome
+        ? MenuSessionId : null;
 
     private MenuFlyout? _workspaceCommands;
     private MenuFlyout? _workspaceHistory;
@@ -419,7 +492,9 @@ public sealed partial class MainPage
                         if (_disposed || SelectedWorkspace != owner || StudioHomeSessionId != session) return;
                         var current = picker.Items.OfType<SessionPickerItem<T>>().FirstOrDefault(row => row.Id == id);
                         if (current == null) return;
-                        if (picker == VideoSessionPicker && id != VideoPanel.ActiveSession.Id) _writingOnHome = null;
+                        if (picker == ImageHistory) { OpenImages(id); return; }
+                        if (picker == SessionPicker && id == _sessions.Active.Id) { OpenCurrentChatDraft(); return; }
+                        if (picker == VideoSessionPicker) _writingOnHome = null;
                         picker.SelectedItem = current;
                         UpdateChatLandingLayout();
                     };
@@ -464,7 +539,7 @@ public sealed partial class MainPage
         {
             var item = items.ElementAtOrDefault(i);
             button.Tag = item;
-            SetRecentText(title, preview, item?.Title ?? "", item?.Detail ?? item?.Summary,
+            SetRecentText(title, preview, item?.Title ?? "", item?.Detail ?? (item?.Workspace == WorkspaceKind.Image ? null : item?.Summary),
                 video: item?.Workspace == WorkspaceKind.Video);
             icon.Glyph = item?.Glyph ?? "\uE714";
             var label = item?.Detail is { Length: > 0 } detail ? $"{title.Text}  {detail}" : title.Text;

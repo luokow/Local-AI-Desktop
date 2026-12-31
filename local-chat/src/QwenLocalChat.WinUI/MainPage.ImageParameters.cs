@@ -47,9 +47,9 @@ public sealed partial class MainPage
         AutomationProperties.SetName(box, label);
         return box;
     }
-    private static string NextImageSettings(ImageSession task) =>
+    private static string NextImageSettings(ImageSession task, bool compact = false) =>
         (task.DraftCount > 1 ? BatchLabel(task.DraftCount) + "  " : "") +
-        (task.ApiScopeId == null ? ImageSettingsText(task.DraftSettings) : ImageSizeText(task.DraftSettings));
+        (task.ApiScopeId == null ? ImageSettingsText(task.DraftSettings, compact) : ImageSizeText(task.DraftSettings));
 
     private static string ImageSizeText(ImageGenerationSettings s) => $"{s.Width} × {s.Height}";
 
@@ -57,12 +57,13 @@ public sealed partial class MainPage
         ? UiLanguage.Pick(" · 不使用 Turbo", " · No Turbo")
         : UiLanguage.Pick($" + {s.Steps} 步 Turbo LoRA", $" + {s.Steps}-step Turbo LoRA");
 
-    private static string ImageSettingsText(ImageGenerationSettings s)
+    private static string ImageSettingsText(ImageGenerationSettings s, bool compact = false)
     {
-        var seed = s.Seed == -1 ? UiLanguage.Pick("随机种子", "Random seed") : UiLanguage.Pick($"种子 {s.Seed}", $"Seed {s.Seed}");
+        var seed = s.Seed == -1 ? UiLanguage.Pick("随机种子", "Random\u00a0seed") : UiLanguage.Pick($"种子 {s.Seed}", $"Seed {s.Seed}");
         var steps = UiLanguage.Pick($"{s.Steps} 步", $"{s.Steps} steps");
         if (s.Adapter != "none") steps += " Turbo";
-        return $"{ImageSizeText(s)}  {steps}  CFG {s.Cfg:G}  {seed}";
+        var separator = compact ? "\n" : "  ";
+        return $"{ImageSizeText(s)}  {steps}{separator}CFG {s.Cfg:G}  {seed}";
     }
 
     internal const string ImageModelName = ImageGenerationClient.ModelName;
@@ -79,12 +80,9 @@ public sealed partial class MainPage
                 error ?? UiLanguage.Pick("无法读取生图参数。", "Image settings unavailable."));
             return;
         }
-        if (action != ImageSettingsAction.Overview)
-        {
-            await EditImageParametersAsync(action);
-            return;
-        }
-        RefreshImageSettings();
+        if (action == ImageSettingsAction.Current) await EditImageParametersAsync(fromSettings: true);
+        else if (action == ImageSettingsAction.SaveDefaults) SaveImageDefaults();
+        else RefreshImageSettings();
     }
 
     private void RefreshImageSettings(string? notice = null)
@@ -102,136 +100,156 @@ public sealed partial class MainPage
             task.ApiScopeId == null ? BatchLabel(task.DraftCount) + "  " + ImageSettingsText(task.DraftSettings) : NextImageSettings(task),
             ImageSettingsText(_images.Preferences), ImageBaseModel, task != _runningImage, notice,
             task.ApiScopeId is { } scope ? WorkspaceApiLabel(WorkspaceKind.Image, scope) : null);
+        if (!SettingsPanel.HasImageDefaultsEditor || _defaultsBaseline != _images.Preferences && !SettingsPanel.ImageDefaultsDirty)
+        {
+            _defaultsBaseline = _images.Preferences;
+            var editor = BuildImageParameters(task, _defaultsBaseline, defaultsOnly: true, allowRemember: false,
+                values =>
+                {
+                    _pendingDefaults = values;
+                    SettingsPanel.ImageDefaultsChanged(values != _defaultsBaseline, values != null);
+                });
+            SettingsPanel.SetImageDefaultsEditor(editor.Body);
+        }
     }
 
-    private void ImageProfileButton_Click(object sender, RoutedEventArgs args)
+    private ImageGenerationSettings? _defaultsBaseline;
+    private ImageGenerationSettings? _pendingDefaults;
+
+    private void SaveImageDefaults()
     {
-        if (_images?.Active.ApiScopeId != null) OpenWorkspaceApi(WorkspaceKind.Image);
-        else OpenSettings(SettingsSectionKind.Image);
+        if (_images == null || !SettingsPanel.ShowingImageSettings || !SettingsPanel.ImageDefaultsDirty
+            || _pendingDefaults is not { IsValid: true } pending) return;
+        var original = _images.Preferences;
+        if (_defaultsBaseline != original)
+        {
+            RefreshImageSettings(UiLanguage.Pick("新稿默认值已更新。请重新打开设置后再编辑。",
+                "New draft defaults changed. Reopen settings to edit the latest values."));
+            return;
+        }
+        _images.ApplyNewDraftDefaults(pending);
+        if (!SaveImages(allowUnopened: true))
+        {
+            _images.Preferences = original;
+            RefreshImageSettings(UiLanguage.Pick("保存失败，原参数未变。", "Save failed. Previous values retained."));
+            return;
+        }
+        SettingsPanel.ImageDefaultsChanged(false, true);
+        RefreshImageSettings(UiLanguage.Pick("已保存新稿默认值。本稿保留原参数。", "Defaults saved. This draft is unchanged."));
+        if (ShowingImages) UpdateImageAction();
     }
 
-    private async void ImageParameters_Click(object sender, RoutedEventArgs e)
-        => await EditImageParametersAsync();
+    private sealed record ImageParameterForm(StackPanel Body, ComboBox Count, CheckBox Remember);
 
-    private async Task EditImageParametersAsync(ImageSettingsAction? target = null)
+    private static Grid InlineSettingPair(FrameworkElement left, FrameworkElement right)
     {
-        bool fromSettings = target.HasValue, defaultsOnly = target == ImageSettingsAction.Blank;
-        if (_imageParameterDialog || _images == null || (!fromSettings && !ShowingImages)
-            || (!defaultsOnly && _images.Active == _runningImage)) return;
-        var task = _images.Active;
+        var grid = ParameterPair(left, right);
+        grid.ColumnSpacing = 20;
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.SizeChanged += (_, args) =>
+        {
+            var wide = args.NewSize.Width >= (UiLanguage.IsEnglish ? 820 : 720);
+            grid.RowSpacing = wide ? 0 : 10;
+            Grid.SetColumnSpan(left, wide ? 1 : 2);
+            Grid.SetColumnSpan(right, wide ? 1 : 2);
+            Grid.SetColumn(right, wide ? 1 : 0);
+            Grid.SetRow(right, wide ? 0 : 1);
+        };
+        return grid;
+    }
+
+    private static ImageParameterForm BuildImageParameters(ImageSession task, ImageGenerationSettings initial,
+        bool defaultsOnly, bool allowRemember, Action<ImageGenerationSettings?> changed)
+    {
         bool api = !defaultsOnly && task.ApiScopeId != null;
-        string? notice = null;
+        var prefix = defaultsOnly ? "Blank" : "";
         var resources = Application.Current.Resources;
-        Button Command(string id, string caption, Action onClick)
-        {
-            var button = Identify(new Button
-            {
-                Content = caption, Style = (Style)resources["ToolbarButtonStyle"], Padding = new Thickness(10, 5, 10, 5)
-            }, id);
-            button.Click += (_, _) => onClick();
-            return button;
-        }
-        static Grid Pair(FrameworkElement first, FrameworkElement second)
-        {
-            var grid = new Grid { ColumnSpacing = 12 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            Grid.SetColumn(second, 1);
-            grid.Children.Add(first);
-            grid.Children.Add(second);
-            return grid;
-        }
-        var width = ImageField("ImageWidth", UiLanguage.Pick("宽度 (px)", "Width (px)"));
-        var height = ImageField("ImageHeight", UiLanguage.Pick("高度 (px)", "Height (px)"));
-        var format = ImageChoice(UiLanguage.Pick("常用画幅", "Canvas"), "ImageAspectPreset",
+        var width = ImageField(prefix + "ImageWidth", UiLanguage.Pick("宽度 (px)", "Width (px)"));
+        var height = ImageField(prefix + "ImageHeight", UiLanguage.Pick("高度 (px)", "Height (px)"));
+        var format = ImageChoice(UiLanguage.Pick("常用画幅", "Canvas"), prefix + "ImageAspectPreset",
             ImageFormats.Select(f => (f.Ratio, $"{f.Ratio}   {f.Width} × {f.Height}"))
                 .Prepend(("", UiLanguage.Pick("自定义", "Custom"))), "");
-        var count = ImageChoice(UiLanguage.Pick("本次张数", "This run"), "ImageBatchCount",
+        var count = ImageChoice(UiLanguage.Pick("本次张数", "This run"), prefix + "ImageBatchCount",
             Enumerable.Range(1, ImageWorkspace.MaximumBatchSize).Select(n => (n.ToString(), BatchLabel(n))),
             (defaultsOnly ? 1 : task.DraftCount).ToString());
-        var recipe = ImageChoice(UiLanguage.Pick("采样方案", "Preset"), "ImageSamplingPreset",
+        var recipe = ImageChoice(UiLanguage.Pick("采样方案", "Preset"), prefix + "ImageSamplingPreset",
             [("", UiLanguage.Pick("自定义", "Custom")), ("4", UiLanguage.Pick("4 步 Turbo", "4-step Turbo")),
              ("8", UiLanguage.Pick("8 步 Turbo", "8-step Turbo")),
              ("35", UiLanguage.Pick("常规 · 35 步", "35 steps"))], "");
-        var steps = ImageField("ImageSteps", UiLanguage.Pick("采样步数", "Steps"));
-        var cfg = ImageField("ImageCfg", "CFG");
-        var seed = ImageField("ImageSeed", UiLanguage.Pick("种子", "Seed"));
+        var steps = ImageField(prefix + "ImageSteps", UiLanguage.Pick("采样步数", "Steps"));
+        var cfg = ImageField(prefix + "ImageCfg", "CFG");
+        var seed = ImageField(prefix + "ImageSeed", UiLanguage.Pick("种子", "Seed"));
         var random = Identify(new CheckBox
         {
             Style = (Style)resources["StableCheckBoxStyle"], IsChecked = true,
             Content = UiLanguage.Pick("每次随机", "Randomize"), VerticalAlignment = VerticalAlignment.Bottom
-        }, "ImageRandom");
+        }, prefix + "ImageRandom");
         var shape = Identify(new Border
         {
             BorderBrush = (Brush)resources["AccentBrush"], BorderThickness = new Thickness(2),
             Background = (Brush)resources["InputMaterial"], CornerRadius = new CornerRadius(4),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        }, "ImageAspect");
+        }, prefix + "ImageAspect");
         var frame = new Grid { Width = 60, Height = 54, Children = { shape } };
         var hint = Identify(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Style = (Style)resources["DialogBodyTextStyle"]
-        }, "ImageParameterHint");
+        }, prefix + "ImageParameterHint");
         AutomationProperties.SetLiveSetting(hint, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         var batchHint = Identify(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Style = (Style)resources["DialogBodyTextStyle"]
-        }, "ImageBatchHint");
+        }, prefix + "ImageBatchHint");
         var panel = new StackPanel { Spacing = 10 };
         var remember = Identify(new CheckBox
         {
             Style = (Style)resources["StableCheckBoxStyle"],
             Content = UiLanguage.Pick("新建时沿用参数（张数除外）", "Use for new drafts (except image count)"),
-            IsChecked = !defaultsOnly && !task.LocalSettings && task.DraftSettings == _images.Preferences
-        }, "ImageRememberSettings");
+            IsChecked = false, IsEnabled = allowRemember
+        }, prefix + "ImageRememberSettings");
         ReadingTypography.SetInterfaceSize(random, 14);
         ReadingTypography.SetInterfaceSize(remember, 13);
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
-            Title = defaultsOnly ? UiLanguage.Pick("新建空白稿的默认参数", "Defaults for new blank drafts")
-                : fromSettings ? UiLanguage.Pick("当前稿的下一次生成", "Next run for this draft")
-                : UiLanguage.Pick("生图参数", "Image parameters"),
-            Tag = new FloatingPanel.Purpose("image-parameters"),
-            Content = new ScrollViewer
-            {
-                Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollMode = ScrollMode.Disabled,
-                MaxHeight = Math.Clamp(ActualHeight - 240, 156, 520)
-            },
-            PrimaryButtonText = UiLanguage.Pick("应用", "Apply"),
-            CloseButtonText = UiLanguage.Pick("取消", "Cancel"),
-            DefaultButton = ContentDialogButton.Primary
-        };
         var dimensions = new Grid { ColumnSpacing = 12 };
         dimensions.ColumnDefinitions.Add(new ColumnDefinition());
         dimensions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        dimensions.Children.Add(Pair(width, height));
+        dimensions.Children.Add(ParameterPair(width, height));
         Grid.SetColumn(frame, 1);
         dimensions.Children.Add(frame);
-        var swap = Command("ImageSwapDimensions", UiLanguage.Pick("交换宽高", "Swap sides"), () =>
+        var swap = ParameterCommand(prefix + "ImageSwapDimensions", UiLanguage.Pick("交换宽高", "Swap sides"), () =>
         {
             (width.Text, height.Text) = (height.Text, width.Text);
         });
         swap.VerticalAlignment = VerticalAlignment.Bottom;
-        panel.Children.Add(Pair(format, swap));
-        panel.Children.Add(dimensions);
-        if (api)
+        var canvas = ParameterPair(format, swap);
+        if (defaultsOnly)
         {
-            panel.Children.Add(count);
-            remember.IsChecked = false;
-            remember.Visibility = Visibility.Collapsed;
+            // Reflow the same inputs. A resize must keep the draft, validation and focus.
+            var framing = new StackPanel { Spacing = 10, Children = { canvas, dimensions } };
+            var sampling = new StackPanel { Spacing = 10, Children = { recipe, ParameterPair(steps, cfg) } };
+            panel.Children.Add(InlineSettingPair(framing, sampling));
+            panel.Children.Add(InlineSettingPair(ParameterPair(seed, random), hint));
         }
         else
         {
-            panel.Children.Add(defaultsOnly ? recipe : Pair(recipe, count));
-            panel.Children.Add(Pair(steps, cfg));
-            panel.Children.Add(Pair(seed, random));
-        }
-        panel.Children.Add(hint);
-        if (!defaultsOnly)
-        {
+            panel.Children.Add(canvas);
+            panel.Children.Add(dimensions);
+            if (api)
+            {
+                panel.Children.Add(count);
+                remember.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                panel.Children.Add(ParameterPair(recipe, count));
+                panel.Children.Add(ParameterPair(steps, cfg));
+                panel.Children.Add(ParameterPair(seed, random));
+            }
+            panel.Children.Add(hint);
             panel.Children.Add(batchHint);
+            if (!allowRemember && !api)
+                remember.Content = UiLanguage.Pick("请先保存或撤销新稿默认值，才能同步参数。",
+                    "Save or undo the new draft defaults before copying these values.");
             panel.Children.Add(remember);
         }
         ImageGenerationSettings? pending = null;
@@ -259,7 +277,7 @@ public sealed partial class MainPage
                     UiLanguage.Pick("每张单独取随机种子。","Each image gets a random seed."))
                 + UiLanguage.Pick("取消或失败后停止，已完成的图片保留。"," Cancelling or a failure stops the run and keeps completed images.");
             pending = s.IsValid && (!seed.IsEnabled || validSeed) ? s : null;
-            dialog.IsPrimaryButtonEnabled = pending != null;
+            changed(pending);
             bool validSize = (s with { Steps = 4, Cfg = 1, Seed = -1 }).IsValid;
             shape.Visibility = validSize ? Visibility.Visible : Visibility.Collapsed;
             if (validSize)
@@ -293,18 +311,20 @@ public sealed partial class MainPage
             Update();
         }
         var actions = new ChipWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 6 };
-        actions.Children.Add(Command("ImageResetDefaults", UiLanguage.Pick("恢复默认", "Reset"), () =>
+        actions.Children.Add(ParameterCommand(prefix + "ImageResetDefaults", UiLanguage.Pick("恢复默认", "Reset"), () =>
         {
             count.SelectedIndex = 0;
             Fill(api ? task.DraftSettings with { Width = 1024, Height = 1024 } : new());
         }));
         if (!defaultsOnly && !api && task.Result is { Seed: >= 0 } result)
-            actions.Children.Add(Command("ImageReuseSeed", UiLanguage.Pick("使用原图种子", "Use original seed"), () =>
+            actions.Children.Add(ParameterCommand(prefix + "ImageReuseSeed", UiLanguage.Pick("使用原图种子", "Use original seed"), () =>
             {
                 seed.Text = result.Seed.ToString();
                 random.IsChecked = false;
                 Update();
             }));
+        if (defaultsOnly)
+            actions.Children.Add(ParameterCommand("BlankImageUndo", UiLanguage.Pick("撤销更改", "Undo changes"), () => Fill(initial)));
         panel.Children.Add(actions);
         format.SelectionChanged += (_, _) =>
         {
@@ -329,16 +349,40 @@ public sealed partial class MainPage
         foreach (var field in new[] { width, height, steps, cfg, seed }) field.TextChanged += (_, _) => Update();
         random.Checked += (_, _) => Update();
         random.Unchecked += (_, _) => Update();
-        Fill(defaultsOnly ? _images.Preferences : task.DraftSettings);
-        _imageParameterDialog = true;
-        try
+        Fill(initial);
+        return new(panel, count, remember);
+    }
+
+    private async void ImageParameters_Click(object sender, RoutedEventArgs e)
+        => await EditImageParametersAsync();
+
+    private async Task EditImageParametersAsync(bool fromSettings = false)
+    {
+        if (_imageParameterDialog || _images == null || (!fromSettings && !ShowingImages)
+            || _images.Active == _runningImage) return;
+        var task = _images.Active;
+        var scope = task.ApiScopeId;
+        var initial = task.DraftSettings;
+        string? notice = null;
+        ImageGenerationSettings? pending = null;
+        ContentDialog? owner = null;
+        var editor = BuildImageParameters(task, initial, defaultsOnly: false,
+            allowRemember: !fromSettings || !SettingsPanel.ImageDefaultsDirty, values =>
+            {
+                pending = values;
+                if (owner != null) owner.IsPrimaryButtonEnabled = values != null;
+            });
+        var dialog = ParameterDialog(fromSettings ? UiLanguage.Pick("当前稿的下一次生成", "Next run for this draft")
+            : UiLanguage.Pick("生图参数", "Image parameters"), "image-parameters", editor.Body);
+        owner = dialog;
+        dialog.IsPrimaryButtonEnabled = pending != null;
+try
         {
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || pending == null ||
                 _disposed || (fromSettings ? !SettingsPanel.ShowingImageSettings : !ShowingImages)
-                || (!defaultsOnly && (_images.Active != task || task == _runningImage))) return;
+                || _images.Active != task || task == _runningImage || task.ApiScopeId != scope || task.DraftSettings != initial) return;
             var prior = (task.DraftSettings, _images.Preferences, task.DraftCount, task.LocalSettings);
-            if (defaultsOnly) _images.ApplyNewDraftDefaults(pending);
-            else _images.ApplyParameters(pending, count.SelectedIndex + 1, remember.IsChecked == true);
+            _images.ApplyParameters(pending, editor.Count.SelectedIndex + 1, editor.Remember.IsChecked == true);
             if (!SaveImages(fromSettings))
             {
                 (task.DraftSettings, _images.Preferences, task.DraftCount, task.LocalSettings) = prior;

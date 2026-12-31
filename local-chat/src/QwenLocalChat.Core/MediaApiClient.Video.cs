@@ -5,9 +5,12 @@ namespace QwenLocalChat.Core;
 
 public sealed record VideoApiPlan(string Resolution, string Ratio, int Duration, bool Audio, int Seed)
 {
+    public const int MinimumSeconds = 2;
+    public const int MaximumSeconds = 30;
+
     public static VideoApiPlan For(VideoGenerationSettings settings, string prompt)
     {
-        if (settings.DurationSeconds is < 2 or > 30 || settings.Width <= 0 || settings.Height <= 0 ||
+        if (settings.DurationSeconds is < MinimumSeconds or > MaximumSeconds || settings.Width <= 0 || settings.Height <= 0 ||
             !settings.RandomSeed && settings.Seed is < 0 or > int.MaxValue)
             throw new ArgumentException("万相 3.0  2–30 s  Seed 0–2147483647");
         var frame = Frame(settings.Width, settings.Height);

@@ -42,6 +42,15 @@ def verify(client, root, out):
     assert client.info("CloseSettingsButton")["accessibleName"] == "Back to workspace"
     labels = client.req("settings-layout")["tabLabels"]
     assert len(labels) == 8 and all(value and not re.search(r"[\u3400-\u9fff]", value) for value in labels.values()), labels
+    assert [labels[k + "SettingsSectionItem"] for k in ("Text", "Video", "Hanhua", "Image")] == [
+        "Text models", "Video models", "Translation models", "Image models"], labels
+    rects = client.req("rects")["bounds"]
+    strip, last = rects["SettingsSelectorHost"], rects["ImageSettingsSectionItem"]
+    assert last["x"] + last["w"] <= strip["x"] + strip["w"] + 1, (strip, last)
+    from image_generation import pressed
+    pressed(client, "ImageSettingsSectionItem")
+    assert client.req("settings-layout")["selectedTab"] == "ImageSettingsSectionItem"
+    pressed(client, "GeneralSettingsSectionItem")
     client.shot(out / "english-general.png")
     client.click("CloseSettingsButton")
     for nav, content, expected_workspace in (
@@ -94,7 +103,9 @@ def verify(client, root, out):
     client.resize(500, 720)
     client.popup_select("CompactSettingsPagePicker", "ImageSettingsSectionItem")
     assert client.info("EditImageDefaults")["label"] == "Edit parameters"
-    assert client.info("EditImageBlankDefaults")["label"] == "Edit new draft defaults"
+    assert client.info("EditImageBlankDefaults")["label"] == "Save"
+    assert client.info("EditImageBlankDefaults")["accessibleName"] == "Save new draft defaults"
+    assert client.info("BlankImageWidth")["accessibleName"] == "Width (px)"
     client.popup_select("CompactSettingsPagePicker", "StarterSettingsSectionItem")
     assert client.info("StarterModulePicker")["accessibleName"] == "Current shortcut"
     client.shot(out / "english-compact.png")

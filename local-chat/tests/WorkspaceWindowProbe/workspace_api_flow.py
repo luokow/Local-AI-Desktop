@@ -118,7 +118,7 @@ def check_no_plaintext(data):
 
 def select_for_branch(c, data, kind, scope):
     assert not active(data,kind).get("apiScopeId")
-    pressed(c, "ImageModelMenu" if kind=="image" else "WorkspaceModelMenu")
+    pressed(c, "WorkspaceModelMenu")
     until(lambda:"QuickWorkspaceApi_0" in c.req("interactive-rects")["bounds"])
     c.click("QuickWorkspaceApi_0")
     until(lambda:active(data,kind).get("apiScopeId")==scope)
@@ -436,6 +436,168 @@ def verify_video_frames(exe, out, rotate):
         print(log,flush=True)
 
 
+def verify_target_switch(exe, out, kind):
+    """A local draft and its API settings survive an edit, restart and round trip."""
+    from workspace_actions import press_summary, read_field
+    out.mkdir(parents=True)
+    states = {}
+    video = kind == "video"
+    summary = "VideoHomeNext" if video else "ImageNext"
+
+    def prepare(folder, packaged):
+        data = folder / "local-chat/data"
+        run.put(data / "reading-layout.json", dict(NavigationDock="top", InterfaceMotion=False))
+        if video:
+            path = data / "video-sessions.json"
+            doc = run.get(path)
+            for item in doc["sessions"]:
+                item["title"] = "同一片名"
+            doc["sessions"][0].update(width=640, height=384, steps=17, durationSeconds=7,
+                                      automaticDuration=False, qualityMode="manual")
+            run.put(path, doc)
+
+    def snapshot(c, key):
+        row = active(data, kind)
+        values = [row.get(k) for k in ("width", "height", "durationSeconds", "steps")] if video else (
+            row["draftSettings"], row["draftCount"])
+        states[key] = dict(summary=read_field(c, summary), active=row["id"],
+                           values=values, api=bool(row.get("apiScopeId")))
+        run.put(out / "states.json", states)
+
+    def siblings():
+        return {row["id"]: [row.get(k) for k in ("width", "height", "durationSeconds", "steps",
+                                                 "draftPrompt", "apiScopeId", "inactiveParameters")]
+                for row in run.get(data / "video-sessions.json")["sessions"]
+                if row["id"] != states["original"]["active"]}
+
+    with tempfile.TemporaryDirectory(prefix="target-switch-") as folder, receiver(
+            image_size=(1280, 720)) as (base, events, errors, _):
+        root = Path(folder)
+        data = root / "local-chat/data"
+        with opened(exe, root, out, True, prepare) as c:
+            pressed(c, TARGETS[kind][0])
+            if not video:
+                press_summary(c, "ImageParameters", summary)
+                until(lambda: read_field(c, "ImageWidth"))
+                c.set_value("ImageWidth", "768")
+                c.set_value("ImageSteps", "8")
+                c.select("ImageBatchCount", "3")
+                dialog(c)
+            snapshot(c, "original")
+            if video:
+                others = siblings()
+                assert others and states["original"]["values"] == [640, 384, 7, 17]
+            else:
+                assert states["original"]["values"][1] == 3
+            editor(c, kind, out, base, events)
+            snapshot(c, "connected")
+            if video:
+                press_summary(c, "VideoHomeParameters", summary)
+                until(lambda: read_field(c, "VideoHomeWidth"))
+                for key, value in (("Width", "1080"), ("Height", "1920"), ("Duration", "30")):
+                    c.set_value("VideoHome" + key, value)
+            else:
+                assert states["connected"]["values"][1] == 1
+                press_summary(c, "ImageParameters", summary)
+                until(lambda: read_field(c, "ImageWidth"))
+                c.set_value("ImageWidth", "1280")
+                c.set_value("ImageHeight", "720")
+            dialog(c)
+            snapshot(c, "cloud")
+            assert ("1080P" if video else "1280") in states["cloud"]["summary"]
+            scope = active(data, kind)["apiScopeId"]
+            pressed(c, "WorkspaceModelMenu")
+            until(lambda: "QuickWorkspaceApi_Local" in c.req("interactive-rects")["bounds"])
+            c.click("QuickWorkspaceApi_Local")
+            until(lambda: not active(data, kind).get("apiScopeId"))
+            snapshot(c, "local")
+            assert states["local"] == states["original"], states
+        with opened(exe, root, out, False) as c:
+            pressed(c, TARGETS[kind][0])
+            snapshot(c, "reopened")
+            assert states["reopened"] == states["original"], states
+            select_for_branch(c, data, kind, scope)
+            snapshot(c, "again")
+            assert states["again"] == states["cloud"], states
+            if video:
+                assert siblings() == others
+            assert events == ([] if video else ["directory"]) and not errors
+            if not video:
+                c.set_value("ImagePrompt", "blue paper")
+                pressed(c, "ImageSubmit")
+                until(lambda: c.req("dialog-surface", "count")["count"] == 1)
+                assert events == ["directory"]
+                dialog(c)
+                until(lambda: active(data, kind)["state"].lower() == "completed" or errors)
+                assert events == ["directory", "image"] and not errors, (events, errors)
+                task = active(data, kind)
+                with Image.open(data / "generated-images" / (task["id"] + ".png")) as picture:
+                    assert picture.size == (1280, 720)
+                    run.put(out / "image-receipt.json", dict(size=list(picture.size), events=events))
+        check_no_plaintext(data)
+
+
+def verify_home_parameters(exe, out, seconds):
+    """From a blank draft to the consumer, including timings outside the local profile."""
+    from workspace_actions import press_summary, read_field
+    out.mkdir(parents=True, exist_ok=False)
+    received = []
+    def prepare(folder, packaged):
+        run.put(folder / "local-chat/data/reading-layout.json", dict(NavigationDock="top", InterfaceMotion=False))
+
+    with tempfile.TemporaryDirectory(prefix="api-home-") as folder, receiver(parameters=received) as (base, events, errors, ready):
+        root = Path(folder)
+        data = root / "local-chat/data"
+        with opened(exe, root, out, True, prepare) as c:
+            pressed(c, "VideoModeItem")
+            editor(c, "video", out, base, events)
+            before = active(data, "video")
+            assert before["apiScopeId"]
+            press_summary(c, "VideoHomeParameters", "VideoHomeNext")
+            until(lambda: read_field(c, "VideoHomeWidth"))
+            controls = c.req("interactive-rects")["bounds"]
+            assert not {"VideoHomeSteps", "VideoHomeLora", "VideoHomeAutoQuality", "VideoHomeAutoDuration"} & controls.keys()
+            assert "VideoHomeDuration" in controls
+            c.set_value("VideoHomeDuration", "1" if seconds == 2 else "31")
+            assert not c.req("dialog-primary-enabled")["enabled"]
+            c.set_value("VideoHomeWidth", "1080")
+            c.set_value("VideoHomeHeight", "1920")
+            c.set_value("VideoHomeDuration", str(seconds))
+            c.req("check", "VideoHomeRandom", "toggle")
+            c.set_value("VideoHomeSeed", "301")
+            assert c.req("dialog-primary-enabled")["enabled"]
+            proof(c, out, "api-parameters")
+            dialog(c)
+            summary = read_field(c, "VideoHomeNext")
+            assert "1080P" in summary and "9:16" in summary and f"{seconds} 秒" in summary and "步" not in summary
+            assert active(data, "video")["id"] == before["id"] and not events
+            c.set_value("StudioHomePrompt", "a still camera on the river")
+            pressed(c, "BeginVideoStudio")
+            until(lambda: "StartVideoButton" in c.req("rects")["bounds"])
+            pressed(c, "VideoJobParametersExpander")
+            until(lambda: "CloseVideoJobParametersButton" in c.req("rects")["bounds"])
+            assert read_field(c, "VideoJobDurationSetting") == str(seconds)
+            assert read_field(c, "VideoJobHeightSetting") == "1920"
+            pressed(c, "CloseVideoJobParametersButton")
+            until(lambda: "CloseVideoJobParametersButton" not in c.req("rects")["bounds"])
+            pressed(c, "StartVideoButton")
+            until(lambda: c.req("dialog-surface", "count")["count"] == 1)
+            proof(c, out, "api-confirmation")
+            assert not events
+            dialog(c)
+            until(lambda: "query" in events or errors, 15)
+            assert not errors and events.count("video") == 1, (events, errors)
+            payload, = received
+            assert not {"steps", "workflow", "lora", "cfg"} & payload.keys()
+            assert payload["resolution"] == "1080P" and payload["ratio"] == "9:16"
+            assert payload["duration"] == seconds and payload["seed"] == 301, payload
+            pressed(c, "CancelVideoButton")
+            until(lambda: "CancelVideoButton" not in c.req("rects")["bounds"])
+            assert active(data, "video")["apiPending"]["taskId"] == TASK
+            run.put(out / "home-receipt.json", dict(summary=summary, received=received, exactlyOnce=True))
+        check_no_plaintext(data)
+
+
 if __name__=="__main__":
     args=argparse.ArgumentParser()
     args.add_argument("--exe",type=Path,required=True)
@@ -449,3 +611,8 @@ if __name__=="__main__":
                 verify_video_frames(exe,opts.out/case/("oriented" if rotate else "transparent"),rotate)
         else:
             verify(exe,opts.out/case,case)
+            if case in ("video", "image"):
+                verify_target_switch(exe, opts.out / case / "target-switch", case)
+            if case == "video":
+                for seconds in (2, 30):
+                    verify_home_parameters(exe, opts.out / case / f"home-{seconds}", seconds)

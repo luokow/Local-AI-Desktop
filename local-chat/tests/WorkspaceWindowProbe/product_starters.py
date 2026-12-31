@@ -46,6 +46,25 @@ def _capture(client, out, name):
         client.shot(out / name)
 
 
+def _open_shortcut_home(client, root):
+    # The history fixture opens a real draft. Clearing its editor leaves the
+    # user on the details page, where the home shortcuts do not belong.
+    client.click("ChatModeItem")
+    draft = client.req("selected", "SessionPicker")["id"]
+    text = client.req("value", "MessageInput")["value"]
+    assert draft == "chat-draft" and text == "保留的对话草稿"
+    before = client.req("rects")["bounds"]
+    assert "ChatDraftHeading" in before and not _direct(before)
+    client.click("NewSessionButton")
+    _wait(lambda: "NewHomeShortcut" in _frame(client))
+    current = client.req("selected", "SessionPicker")["id"]
+    assert current and current != draft and not client.req("value", "MessageInput")["value"]
+    sessions = run.get(root / "local-chat/data/sessions.json")
+    assert sessions["activeId"] == current
+    assert next(s for s in sessions["sessions"] if s["id"] == draft)["draftInput"] == text
+    return {"originalDraftPreserved": True, "newSession": current}
+
+
 def verify(client, root, out=None):
     """Prove compact home rows retain one direct shortcut and a recent chat.
 
@@ -55,8 +74,7 @@ def verify(client, root, out=None):
     continuation entry point in both windows.
     """
     root = Path(root)
-    client.click("ChatModeItem")
-    client.set_value("MessageInput", "")
+    opened = _open_shortcut_home(client, root)
     client.resize(1700, 900, allow_offscreen=True)
     initial = _frame(client)
     _capture(client, out, "1700x900-initial.png")
@@ -100,9 +118,8 @@ def verify(client, root, out=None):
     client.preserve_reading = True
     client.start(preserve_settings=True)
     wait_for_workspace(client)
+    reopened = _open_shortcut_home(client, root)
     client.resize(960, 740, allow_offscreen=True)
-    client.click("ChatModeItem")
-    client.set_value("MessageInput", "")
     restarted = _frame(client)
     _capture(client, out, "960x740-reopened.png")
     assert custom_button in _direct(restarted) and "ResumeRecentChat" in restarted
@@ -110,7 +127,8 @@ def verify(client, root, out=None):
     custom = next(item for item in saved["Custom"] if item["Id"] == custom_id)
     assert custom == {"Id": custom_id, "Name": custom_name, "Prompt": custom_prompt, "Pinned": True}
     return {"defaults": ["续写小说", "润色文稿", "写视频提示词"], "frames": frames,
-            "customId": custom_id, "restartPreserved": True, "initialDirect": _direct(initial)}
+            "customId": custom_id, "restartPreserved": True, "initialDirect": _direct(initial),
+            "opened": opened, "reopened": reopened}
 
 
 def inspect(exe, out):

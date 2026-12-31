@@ -347,7 +347,7 @@
                         <TextBlock x:Uid="VideoGenerationPanelStudioDescriptionLabel" x:Name="StudioDescriptionLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="画面描述" Style="{StaticResource ComposerHintTextStyle}" local:ReadingTypography.InterfaceSize="13" Foreground="{StaticResource TextSecondaryBrush}" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
                             <Button x:Uid="VideoGenerationPanelStudioTemplate" x:Name="StudioTemplate" Padding="6,0" HorizontalAlignment="Right" Content="＋  插入模板" AutomationProperties.AutomationId="StudioInsertTemplate" Click="InsertVideoPromptTemplateButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" />
-                            <Button x:Uid="VideoGenerationPanelStudioExpandPrompt" x:Name="StudioExpandPrompt" AutomationProperties.AutomationId="StudioExpandPrompt" AutomationProperties.Name="展开视频提示词" Click="ExpandVideoInputButton_Click" Style="{StaticResource QuietToolbarButtonStyle}" Width="32" Padding="0">
+                            <Button x:Uid="VideoGenerationPanelStudioExpandPrompt" x:Name="StudioExpandPrompt" AutomationProperties.AutomationId="StudioExpandPrompt" AutomationProperties.Name="展开视频提示词" Click="ExpandVideoInputButton_Click" Style="{StaticResource ComposerIconButtonStyle}">
                                 <FontIcon Glyph="&#xE740;" FontSize="13"/>
                             </Button>
                         </StackPanel>

@@ -16,7 +16,9 @@ export async function findChatHistoryEvidence(query, recent, { top = 5, findHist
   const evidence = recentUserEvidence(query, recent, { limit: top });
   if (unrelatedTimeline(query, recent)) return { evidence: null, traces: recent, noSubjectEvidence: true };
   const [anchor] = historySearchAnchors(query);
-  if (!anchor || !historicalLookupIntent(query, anchor) || (!historicalQuestion(query) && !/原文|原话/u.test(query) && evidence)) return { evidence, traces: recent, noSubjectEvidence: false };
+  if (!anchor || !historicalLookupIntent(query, anchor) || (!historicalQuestion(query) && !/原文|原话/u.test(query) && evidence)) {
+    return { evidence, traces: recent, noSubjectEvidence: false, skipRankedRecall: evidence?.filtered === true };
+  }
   let historical = [];
   try {
     const title = /《([^《》]{2,48})》/u.exec(query)?.[1];

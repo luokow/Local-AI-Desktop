@@ -188,27 +188,31 @@ public sealed partial class MainPage
         var api = ShowingChatApi;
         var managed = CurrentApiArea is { } area && CurrentApiScope(area) != null;
         var cloud = managed || api || IsCloudGameHanhua();
-        var command = CurrentModelCommand(CurrentModelKind);
-        var busy = !cloud && command.Busy;
-        var failed = !cloud && command.State == ModelLifecycleState.Failed;
-        var mark = !cloud && !busy && !failed && command.Ready && _reading.ShowStatusBadges;
+        // Image generation owns its progress. Never display a text service's state on an image draft.
+        var image = CurrentApiArea == WorkspaceKind.Image;
+        ModelCommand? command = image ? null : CurrentModelCommand(CurrentModelKind);
+        var busy = !cloud && command is { Busy: true };
+        var failed = !cloud && command is { State: ModelLifecycleState.Failed };
+        var mark = !cloud && !busy && !failed && command is { Ready: true } && _reading.ShowStatusBadges;
         var animate = busy && MotionEnabled;
         WorkspaceSignal.Visibility = mark ? Visibility.Visible : Visibility.Collapsed;
-        ModelStatusMark.Display(command.State, BrandIconImage.Source, mark);
+        ModelStatusMark.Display(command?.State ?? ModelLifecycleState.NotStarted, BrandIconImage.Source, mark);
         ComposerModelProgress.IsActive = animate;
         ComposerModelProgress.Visibility = animate ? Visibility.Visible : Visibility.Collapsed;
         ComposerModelIcon.Visibility = mark || animate ? Visibility.Collapsed : Visibility.Visible;
         ComposerModelIcon.Glyph = cloud ? "\uE753" : busy ? "\uE917" : failed ? "\uE72C" : "\uE950";
         ComposerModelIcon.Foreground = (Brush)Application.Current.Resources[failed ? "DangerBrush" : "TextSecondaryBrush"];
 
-        var summary = command.Kind == QuickModelKind.Video ? VideoModelSummaryText : TextModelSummaryText;
+        var summary = image ? ImageModel : command?.Kind == QuickModelKind.Video ? VideoModelSummaryText : TextModelSummaryText;
         if (summary is null) return;
-        var status = cloud ? "" : command.Status;
+        var status = cloud ? "" : command?.Status ?? "";
         var hint = managed ? summary.Text + "\n" + UiLanguage.Pick("点击管理 API 连接", "Click to manage API connections")
+            : image ? $"{AutomationProperties.GetHelpText(ImageModel)}\n{ModelPickerHelp}"
             : api ? ChatApiHelp : cloud ? CloudModelHelp : $"{summary.Text}\n{status}\n{ModelPickerHelp}";
-        if (failed) hint = $"{summary.Text}\n{status}\n" + UiLanguage.Pick($"右键{command.Label}", $"Right-click to {command.Label.ToLowerInvariant()}");
-        var picker = command.Kind switch
+        if (failed && command is { } failure) hint = $"{summary.Text}\n{status}\n" + UiLanguage.Pick($"右键{failure.Label}", $"Right-click to {failure.Label.ToLowerInvariant()}");
+        var picker = command?.Kind switch
         {
+            null => UiLanguage.Pick("切换生图模型", "Switch image model"),
             QuickModelKind.Video => UiLanguage.Pick("切换视频模型", "Switch video model"),
             QuickModelKind.HanhuaFill => UiLanguage.Pick("切换填字模型", "Switch fill model"),
             _ => UiLanguage.Pick("切换文本模型", "Switch text model")

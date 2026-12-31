@@ -101,6 +101,7 @@ public sealed class VideoSessionStore(string path)
 
     private static bool HasNewWork(VideoSession session)
         => WorkspaceHistoryPolicy.HasVideoWork(session) || session.JobOverrides != null ||
+            session.InactiveParameters?.Values != null || session.ApiScopeId != null ||
            session.StoryboardDraft != null || session.DraftChatSource != null || session.PreviousDraft != null ||
            session.PendingFilm != null || session.DeferredFilms.Count != 0 || session.Versions.Count != 0;
 
@@ -169,6 +170,7 @@ public sealed class VideoSessionStore(string path)
         UpdatedAt = session.UpdatedAt,
         DraftPrompt = session.DraftPrompt,
         ApiScopeId = session.ApiScopeId,
+        InactiveParameters = session.InactiveParameters,
         ApiPending = session.ApiPending,
         ConditioningMode = session.ConditioningMode,
         FirstFramePath = session.FirstFramePath,
@@ -254,6 +256,7 @@ public sealed class VideoSessionStore(string path)
             UpdatedAt = updated,
             DraftPrompt = dto.DraftPrompt ?? string.Empty,
             ApiScopeId = dto.ApiScopeId,
+            InactiveParameters = dto.InactiveParameters,
             ApiPending = dto.ApiPending,
             ConditioningMode = string.IsNullOrWhiteSpace(dto.ConditioningMode)
                 ? VideoMediaCapabilities.ToId(VideoConditioningMode.Text)
@@ -315,6 +318,7 @@ public sealed class VideoSessionStore(string path)
     {
         [JsonPropertyName("apiScopeId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? ApiScopeId { get; set; }
+        public VideoTargetParameters? InactiveParameters { get; set; }
         [JsonPropertyName("apiPending"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public VideoApiPending? ApiPending { get; set; }
 

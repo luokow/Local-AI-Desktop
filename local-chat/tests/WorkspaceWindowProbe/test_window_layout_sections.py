@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import window_layout
+from design_parity import model_group_errors
 
 
 class WindowLayoutSectionTests(unittest.TestCase):
@@ -81,6 +82,12 @@ class WindowLayoutSectionTests(unittest.TestCase):
                     if canvas >= 235:
                         bounds["ChapterTitle"]["y"] = 206
                 bounds[{"chat":"ChatComposerSurface", "image":"ImageComposerSurface"}.get(self.page,"StudioHomeCard")] = box(left, 280, card, 120)
+                name = {"image":"ImageModel", "video":"VideoModelSummaryText"}.get(self.page,"TextModelSummaryText")
+                bounds.update(ComposerModelButton=box(left, 408, 160, 32),
+                              WorkspaceModelMenu=box(left+160, 408, 32, 32))
+                bounds[name] = box(left+28, 416, 106, 16)
+                if self.page == "image":
+                    bounds["ImageCompactSettings"] = box(left+201, 408, 150, 32)
                 if self.page in ("chat", "image"):
                     bounds["MessageInput" if self.page == "chat" else "ImagePrompt"] = box(left+12, 284, card-24, 26)
                 tools = {"chat": ["ExpandChatInputButton", "MoreActionsButton", "ChatInputInfoButton", "SendButton"],
@@ -116,6 +123,24 @@ class WindowLayoutSectionTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(window_layout, "_add_independent_check", side_effect=independent))
             stack.enter_context(mock.patch.object(window_layout.time, "sleep"))
             yield events, client, desktop
+
+    def test_image_tool_row_requires_a_named_settings_target_and_attached_menu(self):
+        def rect(x, w, y=440):
+            return dict(x=x, y=y, w=w, h=32)
+        b = dict(ComposerModelButton=rect(350, 160), ImageModel=rect(378, 105),
+                 WorkspaceModelMenu=rect(510, 32), ImageParameters=rect(100, 198), ImageNext=rect(150, 140))
+        def check(**changes):
+            return model_group_errors("image", dict(width=812, height=648, bounds=dict(b, **changes)))
+        self.assertEqual([], check())
+        self.assertTrue(check(WorkspaceModelMenu=rect(706, 32)))
+        self.assertTrue(check(WorkspaceModelMenu=rect(510, 26)))
+        self.assertTrue(check(ImageModel=rect(184, 105)))
+        self.assertTrue(check(ImageCompactSettings=rect(550, 140)))
+        self.assertTrue(check(ImageParameters=rect(100, 40)))
+        b["ImageCompactSettings"] = b.pop("ImageNext")
+        self.assertEqual([], check())
+        del b["ComposerModelButton"], b["ImageModel"]
+        self.assertTrue(check())
 
     def test_unknown_section_fails_before_private_desktop(self):
         with tempfile.TemporaryDirectory() as temporary:

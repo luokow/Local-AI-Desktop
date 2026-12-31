@@ -281,6 +281,7 @@ def evidence_errors(data):
     groups, errors = compare(frames)
     errors.extend(overlay_errors(data.get('overlays', {})))
     errors.extend(hover_errors(data.get('hover', {})))
+    errors.extend(restored_chat_errors(data.get('restoredChat')))
     pages = data.get('workspace', {})
     if set(pages) != {'chat','video','hanhua'} or any(
             not page.get('workspace') or not page.get('action') or not page.get('composer')
@@ -346,6 +347,17 @@ def evidence_errors(data):
     return errors
 
 
+def restored_chat_errors(item):
+    if (not item or item.get('id') != 'chat-draft'
+            or not item.get('details') or not item.get('original')
+            or item.get('displayed') != item['original']
+            or item.get('retained') != item['original']
+            or not item.get('newId') or item['newId'] == item['id']
+            or item.get('input') != ''):
+        return ['restored conversation draft or newly opened empty conversation is missing']
+    return []
+
+
 def _observe(run, app, out, data):
     from operations import wait_for_workspace
     from footer_actions import enter_studio, prepare_fixture
@@ -358,6 +370,22 @@ def _observe(run, app, out, data):
     wait_for_workspace(app)
     app.resize(960,740,allow_offscreen=True)
     import design_parity
+    # This fixture restores a nonempty conversation. Verify it first, then
+    # explicitly open a blank workspace for the existing home comparison.
+    path = app.dir / 'local-chat/data/sessions.json'
+    def original():
+        return next(s['draftInput'] for s in run.get(path)['sessions'] if s['id'] == 'chat-draft')
+    restored = data['restoredChat'] = dict(
+        id=app.req('selected','SessionPicker')['id'], original=original(),
+        details=app.req('rects')['bounds'].get('ChatDraftDetails'),
+        displayed=app.req('value','ChatDraftBodyText')['value'])
+    app.shot(out / 'restored-chat.png')
+    app.click('NewSessionButton')
+    run.wait_value(app, 'MessageInput', '')
+    restored.update(newId=app.req('selected','SessionPicker')['id'], retained=original(),
+                    input=app.req('value','MessageInput')['value'])
+    if faults := restored_chat_errors(restored):
+        raise AssertionError(faults)
     data['workspace'] = {}
     homes = {}
     for mode, (tab, status, _, _, footer, _) in run.MODES.items():
@@ -441,6 +469,7 @@ def _observe(run, app, out, data):
 def _narrow(run, app, out, language):
     from footer_actions import enter_studio
     from operations import wait_for_workspace
+    from settings_layout import wait_for_settled_bounds
     def configure(root):
         data = root / 'local-chat/data'
         run.put(data/'reading-layout.json', dict(UiFontSize=15 if language == 'intermediate' else 22))
@@ -454,6 +483,10 @@ def _narrow(run, app, out, language):
         if language == 'en-US':
             app.click('NewSessionButton')
         enter_studio(run, app, mode)
+        if mode == 'chat':
+            # A new session can still be sliding into place before the first keystroke.
+            # Keep the typing and clearing samples at their original times.
+            wait_for_settled_bounds(app, card)
         b = app.req('rects')['bounds']
         content = run.COMPOSER_INNER[mode][0]
         pages[mode] = dict(composer=b[card],inner=dict(content=b[content],action=b[action],

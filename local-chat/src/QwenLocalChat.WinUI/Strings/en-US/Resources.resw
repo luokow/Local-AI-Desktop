@@ -104,7 +104,7 @@
   <data name="AppearanceSettingsViewWorkspaceArtworkWorkspacePicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose a workspace for this header image</value></data>
   <data name="CompactAppearanceSettingsSectionItem.Content" xml:space="preserve"><value>Appearance</value></data>
   <data name="CompactGeneralSettingsSectionItem.Content" xml:space="preserve"><value>General</value></data>
-  <data name="CompactHanhuaSettingsSectionItem.Content" xml:space="preserve"><value>Translation</value></data>
+  <data name="CompactHanhuaSettingsSectionItem.Content" xml:space="preserve"><value>Translation models</value></data>
   <data name="CompactReadingSettingsSectionItem.Content" xml:space="preserve"><value>Reading &amp; layout</value></data>
   <data name="CompactStarterSettingsSectionItem.Content" xml:space="preserve"><value>Shortcuts</value></data>
   <data name="CompactTextSettingsSectionItem.Content" xml:space="preserve"><value>Text models</value></data>
@@ -383,7 +383,7 @@
   <data name="RuntimeSettingsPanelHanhuaPythonExeBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Python executable</value></data>
   <data name="RuntimeSettingsPanelHanhuaPythonExePickButton.Content" xml:space="preserve"><value>Browse</value></data>
   <data name="RuntimeSettingsPanelHanhuaPythonExePickButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Browse Python executable</value></data>
-  <data name="RuntimeSettingsPanelHanhuaSettingsSectionItem.Text" xml:space="preserve"><value>Translation</value></data>
+  <data name="RuntimeSettingsPanelHanhuaSettingsSectionItem.Text" xml:space="preserve"><value>Translation models</value></data>
   <data name="RuntimeSettingsPanelJinjaToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelJinjaToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelJinjaToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Jinja template</value></data>
@@ -679,7 +679,7 @@
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.Header" xml:space="preserve"><value>Profile &amp; model actions</value></data>
   <data name="RuntimeSettingsPanelVideoModelDetailsExpander.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video model profiles and actions</value></data>
   <data name="RuntimeSettingsPanelVideoModelProfileBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Current video model</value></data>
-  <data name="RuntimeSettingsPanelVideoModelSettingsCardSummary.Text" xml:space="preserve"><value>Resolution, duration, steps, and seed are saved separately for the current video profile. Switching profiles changes the generation defaults to that profile's own saved values.</value></data>
+  <data name="RuntimeSettingsPanelVideoModelSettingsCardSummary.Text" xml:space="preserve"><value>Defaults are saved per video model. Adjust the frame, duration and seed for this draft on the Video home page.</value></data>
   <data name="RuntimeSettingsPanelVideoModelSettingsCardTitle.Text" xml:space="preserve"><value>Settings saved for this model</value></data>
   <data name="RuntimeSettingsPanelVideoOutputFormatBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Output format</value></data>
   <data name="RuntimeSettingsPanelVideoProfileAlignmentMultipleBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Frame alignment multiple</value></data>
@@ -1045,15 +1045,15 @@
   <data name="RuntimeSettingsPanelComboBoxItemImageLayout.Content" xml:space="preserve"><value>Images</value></data>
   <data name="AppearanceSettingsViewComboBoxItemImages.Content" xml:space="preserve"><value>Images</value></data>
   <data name="AppearanceSettingsViewComboBoxItemImages2.Content" xml:space="preserve"><value>Images</value></data>
-  <data name="RuntimeImageTab.Text" xml:space="preserve"><value>Images</value></data>
-  <data name="CompactImageTab.Content" xml:space="preserve"><value>Images</value></data>
+  <data name="RuntimeImageTab.Text" xml:space="preserve"><value>Image models</value></data>
+  <data name="CompactImageTab.Content" xml:space="preserve"><value>Image models</value></data>
   <data name="ImageSettingsModelTitle.Text" xml:space="preserve"><value>Current image model</value></data>
   <data name="ImageSettingsDefaultsTitle.Text" xml:space="preserve"><value>Generation parameters</value></data>
-  <data name="ImageSettingsHelp.Text" xml:space="preserve"><value>When editing this draft, select “Use for new drafts” to update the defaults too. Existing images keep their original settings.</value></data>
+  <data name="ImageSettingsHelp.Text" xml:space="preserve"><value>Existing images keep their original settings. You can also edit this draft on the Images home page.</value></data>
   <data name="ImageCurrentRunTitle.Text" xml:space="preserve"><value>Next run for this draft</value></data>
-  <data name="ImageBlankDraftTitle.Text" xml:space="preserve"><value>New blank drafts</value></data>
-  <data name="ImageBlankDraftHint.Text" xml:space="preserve"><value>Only affects future blank drafts. Each starts with one image.</value></data>
-  <data name="ImageBlankEdit.Content" xml:space="preserve"><value>Edit new draft defaults</value></data>
+  <data name="ImageBlankDraftTitle.Text" xml:space="preserve"><value>New draft defaults</value></data>
+  <data name="ImageBlankDraftHint.Text" xml:space="preserve"><value>Only applies to new blank drafts. Each starts with one image.</value></data>
+  <data name="ImageBlankEdit.Content" xml:space="preserve"><value>Save</value></data>
   <data name="ImageSettingsEdit.Content" xml:space="preserve"><value>Edit parameters</value></data>
   <data name="HanhuaDefaultKindCard.Header" xml:space="preserve"><value>Default translation type</value></data>
   <data name="HanhuaDefaultKindBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Default translation type</value></data>

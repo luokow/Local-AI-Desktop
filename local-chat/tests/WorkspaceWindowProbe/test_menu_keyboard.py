@@ -54,6 +54,10 @@ class ImageReturnMenuTests(unittest.TestCase):
         tooltip = dict(isOpen=True, childType="ToolTip", tooltipIsOpen=True)
         self.assertEqual(draft_menu_rows([tooltip, current], ""), rows)
         self.assertEqual(draft_menu_rows([current, dict(current, isOpen=False)], ""), rows)
+        compact = ["StudioHomeApi", "StudioOpenImage"]
+        self.assertEqual(draft_menu_rows([dict(current, menuItemIds=compact)], "", detail=True), compact)
+        with self.assertRaises(AssertionError):
+            draft_menu_rows([current], "", detail=True)
         for popups, diagnostics in [
                 ([], ""), ([current, current], ""), ([tooltip], ""),
                 ([dict(current, menuItemIds=rows + rows[:1])], ""),
@@ -62,6 +66,24 @@ class ImageReturnMenuTests(unittest.TestCase):
                 ([current], "0x80004005 at IFlyoutBaseMethods.ShowAt")]:
             with self.subTest(popups=popups, diagnostics=diagnostics), self.assertRaises(AssertionError):
                 draft_menu_rows(popups, diagnostics)
+
+    def test_selected_draft_requires_detail_and_visible_toolbar(self):
+        from image_generation import draft_detail_bounds
+        keys = ("ImageDraftDetails", "ImageDraftHeading", "ImageDraftSummary", "ImageHistory",
+                "WorkspaceModeToolbar", "DeleteImageSessionButton", "NewSessionButton", "ImageComposerSurface")
+        bounds = {key: dict(x=10, y=10, w=480, h=35) for key in keys}
+        bounds["NewSessionButton"] = dict(x=398, y=10, w=92, h=35)
+        draft_detail_bounds(bounds)
+        for key in keys:
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                draft_detail_bounds({k: v for k, v in bounds.items() if k != key})
+        for extra in ("ImageIntroduction", "RecentChatStrip", "ImageOpen", "ImageContinueShortcut"):
+            with self.subTest(extra=extra), self.assertRaises(AssertionError):
+                draft_detail_bounds({**bounds, extra: bounds["ImageHistory"]})
+        bounds["NewSessionButton"]["x"] = 10
+        with self.assertRaises(AssertionError):
+            draft_detail_bounds(bounds)
+        draft_detail_bounds(bounds, across=False)
 
 
 class Transport(run.Client):

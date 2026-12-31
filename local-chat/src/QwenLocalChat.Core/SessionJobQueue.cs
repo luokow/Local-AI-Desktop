@@ -110,4 +110,8 @@ public sealed record ChatQueuedTurn(
     public bool ReusesImage { get; init; }
     public ChatApiSubmission? Api { get; init; }
     public ManuscriptRequest? RequestedManuscript { get; init; }
+    public IReadOnlyList<AnswerSource> EvidenceSources { get; init; } = [];
+    public bool IgnoreMemory { get; init; }
+    public bool HasCreativeContext { get; init; }
+    public string? LocalClarification { get; init; }
 }

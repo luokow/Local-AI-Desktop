@@ -28,7 +28,7 @@ def verify(exe,out,language):
         ids=lambda:c.req("interactive-rects")["bounds"]
         def opened(kind, choose, width=1080, expected=()):
             c.resize(width,820)
-            button=("ImageCompactMenu" if width<680 else "ImageModelMenu") if kind=="image" else "WorkspaceModelMenu"
+            button="WorkspaceModelMenu"
             until(lambda:button in c.req("rects")["bounds"])
             pressed(c,button)
             rows=until(lambda:[p["menuItemIds"] for p in c.req("open-tooltips")["popups"]

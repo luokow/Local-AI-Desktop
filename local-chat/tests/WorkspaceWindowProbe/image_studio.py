@@ -9,9 +9,9 @@ import time
 import traceback
 
 from PIL import Image
-from image_generation import FIXTURE, pressed, run, until, wait_for_workspace
+from image_generation import FIXTURE, draft_detail_bounds, pressed, run, until, wait_for_workspace
 from window_layout import normal_close
-from design_parity import home_errors
+from design_parity import home_errors, model_group_errors
 
 
 # Only the runtime is substituted. A fixed seed also selects the colored test target.
@@ -151,6 +151,18 @@ def verify(exe, out, root, result, section):
                 result.update(dpi=c.dpi, landscape=[], opened=[], source=source['id'])
                 names = ('ResumeRecentChat','SecondRecentChat')
                 visible = lambda: c.req('rects')['bounds']
+                def check_opened(row):
+                    if row['state'] == 'Draft':
+                        settled('ImageDraftHeading')
+                        result.setdefault('draftViews', []).append(dict(
+                            id=row['id'], bounds=draft_detail_bounds(visible()),
+                            heading=text('ImageDraftHeading'), settings=text('ImageDraftSummary')))
+                        assert ('Draft' if ordered else '草稿') in text('ImageDraftHeading')
+                        if row['draft']:
+                            assert text('ImageDraftText') == row['draft']
+                    else:
+                        assert 'ImageDraftDetails' not in visible()
+                    assert c.req('selected','ImageHistory')['id'] == row['id']
                 def check_layout(width, both):
                     c.resize(width,810)
                     until(lambda:'ImageHomeMore' in visible())
@@ -222,6 +234,7 @@ def verify(exe, out, root, result, section):
                 pressed(c,names[0])
                 until(lambda:history()['activeId']==expected[0]['id'])
                 assert text('ImagePrompt')==expected[0]['draft']
+                check_opened(expected[0])
                 result['opened'].append(history()['activeId'])
                 pressed(c,'NewSessionButton')
                 until(lambda:history()['activeId']==blank['id'])
@@ -230,6 +243,7 @@ def verify(exe, out, root, result, section):
                 pressed(c,names[1])
                 until(lambda:history()['activeId']==expected[1]['id'])
                 assert text('ImagePrompt')==expected[1]['draft']
+                check_opened(expected[1])
                 result['opened'].append(history()['activeId'])
                 pressed(c,'NewSessionButton')
                 until(lambda:history()['activeId']==blank['id'])
@@ -250,6 +264,7 @@ def verify(exe, out, root, result, section):
                 c.click('BrowseImage_'+transfer['id'])
                 until(lambda:history()['activeId']==transfer['id'])
                 assert not text('ImagePrompt') and active()['fromWorkspace']
+                check_opened(transfer)
                 result['transfer']=history()['activeId']
                 settled('NewSessionButton')
                 pressed(c,'NewSessionButton')
@@ -302,6 +317,8 @@ def verify(exe, out, root, result, section):
                     width += goal-actual
                     if abs(actual-720) < 1 and goal>720: width += 96
                 assert abs(actual-goal) <= 1.5,(state,goal,actual,width)
+                errors = model_group_errors("image", view)
+                assert not errors, (state, goal, actual, errors)
                 shown = list({'ImageNext','ImageCompactSettings'} & bounds.keys())
                 expected = 'ImageNext' if actual >= (680 if only else 780) else 'ImageCompactSettings'
                 assert shown == [expected],(state,goal,actual,shown)
@@ -313,7 +330,7 @@ def verify(exe, out, root, result, section):
             def widths(state):
                 narrow, gap, wide = (659,676,708) if only else (710,754,805)
                 values = [width_sample(state,goal) for goal in (narrow,gap,wide,gap)]
-                assert len(set(values))==1,values
+                assert len({" ".join(value.split()) for value in values}) == 1, values
             widths('result')
             c.resize(470 if only else 1120,760)
             if only:
@@ -1589,6 +1606,8 @@ def verify(exe, out, root, result, section):
         if section == 'defaults':
             choices()
             pick('ImageAspectPreset','9:16')
+            assert not c.req('check','ImageRememberSettings')['isChecked']
+            assert c.req('check','ImageRememberSettings','toggle')['isChecked']
             apply()
             c.set_value('ImagePrompt','原始竖图')
             pressed(c,'ImageSubmit')
@@ -1598,6 +1617,7 @@ def verify(exe, out, root, result, section):
             pressed(c,'NewSessionButton')
             choices()
             pick('ImageAspectPreset','1:1')
+            assert c.req('check','ImageRememberSettings','toggle')['isChecked']
             apply()
             square=history()['preferences']
             assert square['width']==square['height']==1024
@@ -1710,6 +1730,7 @@ def verify(exe, out, root, result, section):
         assert (text('ImageSteps'),text('ImageCfg')) == ('8','1')
         c.req('check','ImageRandom','toggle')
         c.set_value('ImageSeed','2147483647')
+        assert c.req('check','ImageRememberSettings','toggle')['isChecked']
         dialog('batch')
         apply()
         assert '×3' in c.info('ImageSubmit')['label']

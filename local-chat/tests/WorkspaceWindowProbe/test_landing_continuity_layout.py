@@ -74,7 +74,8 @@ class UpgradeHistoryEvidenceTests(unittest.TestCase):
 
 
 class DraftNewTests(unittest.TestCase):
-    def video_draft(self, *, delayed=True, missing=False, obscured=False, move=0, sticky=False, stale=False):
+    def video_draft(self, *, delayed=True, missing=False, obscured=False, move=0, sticky=False, stale=False,
+                    button_left=708):
         from unittest.mock import Mock, patch
 
         client = Mock()
@@ -82,7 +83,7 @@ class DraftNewTests(unittest.TestCase):
         original = {"StudioHomePrompt": rect(116, 340, 650, 70),
                     "ExpandHomeVideoPrompt": rect(772, 340, 32, 32),
                     "BeginVideoStudio": rect(700, 425, 100, 36), "StudioHomeCard": card}
-        new = {"NewSessionButton": rect(100, 110, 112, 36)}
+        new = {"NewSessionButton": rect(button_left, 110, 112, 36)}
         empty = {"bounds": original, "scale": 1}
         selected = iter(("old", "fresh"))
         draft = False
@@ -128,8 +129,14 @@ class DraftNewTests(unittest.TestCase):
                 self.assertEqual(2 if delayed else 1, len(row["draftMeasurements"]))
                 self.assertEqual([False], row["clearedNewVisibility"])
                 hit, = row["pointerTargets"]["top-wide-video-draft"]
-                self.assertEqual(("NewSessionButton", 156, 128, 1, True),
+                self.assertEqual(("NewSessionButton", 764, 128, 1, True),
                                  tuple(hit[k] for k in ("target", "x", "y", "native", "ownsFirst")))
+
+    def test_clickable_but_left_aligned_new_button_is_not_a_pass(self):
+        row = self.video_draft(button_left=100)
+        self.assertTrue(row["pointerTargets"]["top-wide-video-draft"][0]["ownsFirst"])
+        self.assertIn("right edge", " ".join(row["errors"]))
+        self.assertFalse(self.video_draft(button_left=707.5)["errors"])
 
     def test_waiting_for_layout_keeps_first_movement_and_real_failures(self):
         for case, message in ((dict(missing=True), "missing pointer target"),
@@ -229,6 +236,12 @@ class OriginalDesignTests(unittest.TestCase):
         self.assertTrue(errors(SecondRecentChat=rect(700,600,410,60)))
         self.assertTrue(errors(SecondRecentChat=rect(732,604,404,60)))
         self.assertTrue(errors(SecondRecentChat=rect(732,600,408,80)))
+        self.assertFalse(errors(ImageContinueLabel=rect(932,563,90,22)))
+        self.assertTrue(errors(ImageContinueLabel=rect(932,563,115,22)))
+        for width, clipped in ((70, True), (104, True), (118, False)):
+            row = dict(WorkspaceContinueShortcut=rect(148,450,width,32),
+                       WorkspaceContinueLabel=rect(156,452,95,26))
+            self.assertEqual(bool(design.continuation_label_errors(row)), clipped)
         self.assertTrue(errors(ImageContinueShortcut=rect(933,560,132,32)))
         self.assertTrue(errors(ImageContinueShortcut=rect(900,573,132,32)))
         self.assertTrue(errors(ImageContinueShortcut=rect(240,560,132,32)))

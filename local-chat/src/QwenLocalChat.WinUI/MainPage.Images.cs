@@ -23,7 +23,17 @@ public sealed partial class MainPage
     private int _previewVersion;
     private bool _imageShowsIdle;
     private readonly InputHistoryNavigator _imagePromptHistory = new();
-    private bool IsImageHome => ShowingImages && _images?.Active.State == ImageState.Draft;
+    // A saved draft and a blank editor are both Draft. Change views only on
+    // navigation, never because autosave or typing made a draft non-empty.
+    private string? _imageDetailId;
+    private bool IsImageDraftDetails => ShowingImages && _images?.Active is { State: ImageState.Draft } draft
+        && draft.Id == _imageDetailId;
+    private bool IsImageHome => ShowingImages && _images?.Active.State == ImageState.Draft && !IsImageDraftDetails;
+    private void RestoreImageView()
+    {
+        var active = _images!.Active;
+        _imageDetailId = active.State == ImageState.Draft && HasImageWork(active) ? active.Id : null;
+    }
     private bool ShowingImages => ImageStudioOverlay?.Visibility == Visibility.Visible;
 
     private bool LoadImages(out string? problem)
@@ -35,6 +45,7 @@ public sealed partial class MainPage
         {
             _imageStore = new(_shared.Paths.LocalChatRoot);
             _images = _imageStore.Load();
+            RestoreImageView();
             return true;
         }
         catch (Exception error)
@@ -80,7 +91,11 @@ public sealed partial class MainPage
             if (problem != null) SetNotice(problem, ErrorText);
             return;
         }
-        if (id != null && !_images!.Select(id)) return;
+        if (id != null)
+        {
+            if (!_images!.Select(id)) return;
+            RestoreImageView();
+        }
         if (!ShowingImages) ModeSelector.SelectedItem = ImageDockButton;
         else BindImageTask();
         if (!ShowingImages) return;
@@ -196,7 +211,7 @@ public sealed partial class MainPage
         ImageThumbnails.Children.Clear();
         ImagePreview.Source = null;
         ImageBusy.IsActive = false;
-        ImageCompactMenu.Visibility = Visibility.Collapsed;
+        ImageCompactParameters.Visibility = Visibility.Collapsed;
         ImageStudioOverlay.Visibility = Visibility.Collapsed;
         return true;
     }
@@ -223,6 +238,7 @@ public sealed partial class MainPage
     {
         if (!ShowingImages || _images is null) return;
         _images.NewDraft();
+        _imageDetailId = null;
         BindImageTask();
         SaveImages();
         FocusImageComposer();
@@ -239,6 +255,7 @@ public sealed partial class MainPage
             UiLanguage.Pick("删除记录", "Delete record"))) return;
         if (_disposed || !ShowingImages || task != _images.Active || task == _runningImage) return;
         if (!_images.DeleteAndSave(task, () => SaveImages())) return;
+        RestoreImageView();
         var preferences = _reading.Workspaces;
         if (preferences.IsPinned("image", task.Id))
             ReadingLayoutChanged(_reading with { Workspaces = preferences.TogglePin("image", task.Id) });
@@ -249,6 +266,7 @@ public sealed partial class MainPage
     {
         if (_bindingImage || ImageHistory.SelectedItem is not SessionPickerItem<ImageSession> choice
             || !_images!.Select(choice.Id)) return;
+        RestoreImageView();
         BindImageTask();
         SaveImages();
     }
@@ -327,7 +345,7 @@ public sealed partial class MainPage
         if (!WorkspaceLayoutMetrics.StackComposerActions(width))
             available -= ImageSubmitActions.ActualWidth + ImageComposerGrid.ColumnSpacing;
         var back = ImageBack.Visibility == Visibility.Visible;
-        // 36 for Parameters, 32 per other icon, four 6-DIP gaps, plus DPI rounding.
+        // The readout and model have priority over optional tool captions.
         var icons = 36 + 32 * (back ? 3 : 2) + 4 * 6 + 4;
         var tight = available < icons;
         ImageComposerTools.ColumnSpacing = tight ? 2 : 6;
@@ -335,6 +353,13 @@ public sealed partial class MainPage
         ImageBack.Padding = ImageGuide.Padding = ImageMaterials.Padding = new Thickness(tight ? 4 : 7,0,tight ? 4 : 7,0);
         var room = available - icons;
         var extra = Math.Max(0, _reading.UiFontSize - 14);
+        if (ImageModelSlot.Visibility == Visibility.Visible)
+        {
+            // Reserve the model name and both actions before measuring optional captions.
+            room -= 180 + 6 * extra + 6;
+            ImageNext.Width = Math.Clamp(room, 120, 144 + 8 * extra);
+            room -= ImageNext.Width;
+        }
         bool AddLabel(TextBlock label,double threshold)
         {
             if (width < threshold || room <= 0) return false;
@@ -344,11 +369,9 @@ public sealed partial class MainPage
             return room >= 0;
         }
         bool parameters = AddLabel(ImageParametersLabel,(UiLanguage.IsEnglish ? 500 : 405) + extra * 15);
-        bool guide = parameters && AddLabel(ImageGuideLabel,(UiLanguage.IsEnglish ? 580 : 460) + extra * 16);
-        bool materials = guide && AddLabel(ImageMaterialsLabel,(UiLanguage.IsEnglish ? 650 : 535) + extra * 16);
+        bool captions = parameters && AddLabel(ImageGuideLabel, 0) && AddLabel(ImageMaterialsLabel, 0);
         ImageParametersLabel.Visibility = parameters ? Visibility.Visible : Visibility.Collapsed;
-        ImageGuideLabel.Visibility = guide ? Visibility.Visible : Visibility.Collapsed;
-        ImageMaterialsLabel.Visibility = materials ? Visibility.Visible : Visibility.Collapsed;
+        ImageGuideLabel.Visibility = ImageMaterialsLabel.Visibility = captions ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ArrangeImageComposer()
@@ -362,17 +385,11 @@ public sealed partial class MainPage
         ImageResize.Opacity = home && !SharedComposerHeight.HasValue ? .27 : 1;
         ImageComposer.Padding = WorkspaceLayoutMetrics.ComposerPadding(_reading.CompactDensity);
         var width = ImageComposer.ActualWidth;
-        var extra = Math.Max(0, _reading.UiFontSize - 14);
         FitImageTools();
-        ImageSummary.Visibility = width < (UiLanguage.IsEnglish ? 780 : 680) + extra * 16 ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceModelFooter.Visibility = ImageCompactMenu.Visibility =
-            ImageSummary.Visibility == Visibility.Collapsed ? Visibility.Visible : Visibility.Collapsed;
-        ImageProfileButton.Visibility = width >= 730 && extra == 0 ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceLayoutMetrics.ArrangeComposerActions(ImageComposer.ActualWidth, ImageComposerGrid, ImageComposerTools, ImageSubmitActions);
         ImageComposer.MinHeight = !_reading.CompactDensity && WorkspaceLayoutHost.ActualHeight >= 545
             && !SharedComposerHeight.HasValue ? 146 : 0;
         ImageResize.ShowReset(SharedComposerHeight.HasValue);
-        ImageHistory.MaxWidth = Math.Clamp(WorkspaceLayoutHost.ActualWidth - (Across ? NewSessionButton.Width : 0) - 155, 86, 380);
         if (SharedComposerHeight is { } height)
         {
             ImageComposer.Height = height;
@@ -453,7 +470,12 @@ public sealed partial class MainPage
         UpdateStudioRecents();
         UpdateChatLandingLayout();
         UpdateImageAction();
-        ImageIntroduction.Visibility = active == _runningImage ? Visibility.Collapsed : Visibility.Visible;
+        ImageIntroduction.Visibility = active == _runningImage || IsImageDraftDetails ? Visibility.Collapsed : Visibility.Visible;
+        if (ImageDraftDetails.Tag as string != active.Id)
+        {
+            ImageDraftDetails.Tag = active.Id;
+            ImageDraftDetails.ChangeView(null, 0, null, true);
+        }
         ImageBusy.IsActive = active == _runningImage;
         if (active.State == ImageState.Draft) ShowImageIdle();
         else SetImageStatus(ImageActivity(active).Text);
@@ -509,27 +531,35 @@ public sealed partial class MainPage
     {
         var active = _images!.Active;
         ImagePrompt.IsReadOnly = active == _runningImage;
-        ImageMaterials.IsEnabled = ImageParameters.IsEnabled = ImageGuide.IsEnabled = ExpandImagePrompt.IsEnabled = active != _runningImage;
+        ImageMaterials.IsEnabled = ImageCompactParameters.IsEnabled = ImageParameters.IsEnabled = ImageGuide.IsEnabled = ExpandImagePrompt.IsEnabled = active != _runningImage;
         DeleteImageSessionButton.IsEnabled = active != _runningImage && _images.Sessions.Count > 1;
         if (ShowingImages) PlaceNewCommand();
         var next = active.DraftSettings;
         ImageModel.Text = active.ApiScopeId is { } scope ? WorkspaceApiLabel(WorkspaceKind.Image,scope) : ImageModelName;
         var modelDetails = active.ApiScopeId != null ? ImageModel.Text : ImageModelName + " · " + ImageModelDetails(next);
-        ImageNext.Text = (active.State != ImageState.Draft && active.Settings != next
-            ? UiLanguage.Pick("下一张  ", "Next  ") : "") + NextImageSettings(active);
+        var nextLabel = active.State != ImageState.Draft && active.Settings != next
+            ? UiLanguage.Pick("下一张  ", "Next  ") : "";
+        ImageNext.Text = nextLabel + NextImageSettings(active);
+        ImageDraftDetails.Visibility = IsImageDraftDetails ? Visibility.Visible : Visibility.Collapsed;
+        if (IsImageDraftDetails)
+        {
+            ImageDraftHeading.Text = ArtText("生图草稿（未生成）", "Draft (not generated)");
+            ImageDraftSummary.Text = ImageModel.Text + "    " + ImageNext.Text;
+            ImageDraftText.Visibility = string.IsNullOrWhiteSpace(active.Draft)
+                && ImageDraftMaterials.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            ImageDraftText.Text = string.IsNullOrWhiteSpace(active.Draft)
+                ? ArtText("还没有画面描述，可在下方补充。", "Add a description in the editor below.")
+                : active.Draft;
+        }
         ToolTipService.SetToolTip(ImageModel, modelDetails);
-        AutomationProperties.SetName(ImageProfileButton, UiLanguage.Pick("生图模型设置", "Image model settings") + "  " + ImageModel.Text);
         AutomationProperties.SetHelpText(ImageModel, modelDetails);
         var details = modelDetails + Environment.NewLine + ImageNext.Text;
         AutomationProperties.SetHelpText(ImageParameters, details);
         ToolTipService.SetToolTip(ImageParameters, ImageParametersLabel.Text + Environment.NewLine + details);
-        ToolTipService.SetToolTip(ImageNext, ImageNext.Text);
-        ImageCompactSettings.Text = ImageModel.Text + "  " + ImageNext.Text;
-        var switchLabel = UiLanguage.Pick("切换生图模型", "Switch image model");
-        ToolTipService.SetToolTip(ImageCompactMenu, details);
-        ToolTipService.SetToolTip(ImageModelMenu, switchLabel);
-        AutomationProperties.SetName(ImageModelMenu, switchLabel);
-        AutomationProperties.SetName(ImageCompactMenu, switchLabel + "  " + ImageCompactSettings.Text);
+        ImageCompactSettings.Text = nextLabel + NextImageSettings(active, compact: true);
+        ToolTipService.SetToolTip(ImageCompactParameters, ImageNext.Text);
+        AutomationProperties.SetName(ImageCompactParameters, ImageParametersLabel.Text + "  " + ImageNext.Text);
+        if (ShowingImages) RefreshModelSignal();
         var changed = active.Local == null && active.State != ImageState.Draft && ImagePrompt.Text != active.Prompt;
         ImageOriginalHost.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
         ImageOriginalPrompt.Text = changed ? UiLanguage.Pick("原提示词　", "Original prompt  ") + active.Prompt : "";
@@ -538,6 +568,7 @@ public sealed partial class MainPage
             : active != _runningImage ? UiLanguage.Pick("返回生成", "View progress")
             : _imageStop!.IsCancellationRequested ? UiLanguage.Pick("正在取消", "Cancelling")
             : _runningImage.BatchSize > 1 ? UiLanguage.Pick("取消本组", "Cancel batch") : UiLanguage.Pick("取消生成", "Cancel");
+        AutomationProperties.SetName(ImageSubmit, (string)ImageSubmit.Content);
         ImageSubmit.IsEnabled = _runningImage == null ? !string.IsNullOrWhiteSpace(ImagePrompt.Text)
             : active != _runningImage || !_imageStop!.IsCancellationRequested;
         RefreshExpandedImageAction();

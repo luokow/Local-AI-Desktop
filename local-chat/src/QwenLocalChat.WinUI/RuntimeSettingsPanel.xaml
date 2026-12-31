@@ -89,17 +89,20 @@
                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,10,0" TextTrimming="CharacterEllipsis" MaxLines="1"
                                    Style="{StaticResource SettingsSectionHintStyle}" local:ReadingTypography.InterfaceSize="12" />
                         <Button x:Uid="RuntimeSettingsPanelHeaderSaveSettingsButton" x:Name="HeaderSaveSettingsButton" Grid.Column="2" MinHeight="32" MinWidth="0" Padding="12,0" AutomationProperties.AutomationId="HeaderSaveSettingsButton" AutomationProperties.Name="保存设置" Content="保存" Click="SaveButton_Click" Style="{StaticResource PrimaryButtonStyle}" ToolTipService.ToolTip="保存各页待提交的设置" VerticalAlignment="Top" />
+                        <Button x:Name="EditImageBlankDefaults" x:Uid="ImageBlankEdit" AutomationProperties.AutomationId="EditImageBlankDefaults"
+                                Grid.Column="2" MinHeight="32" MinWidth="0" Padding="12,0" Content="保存" VerticalAlignment="Top"
+                                Visibility="Collapsed" IsEnabled="False" Style="{StaticResource PrimaryButtonStyle}" Click="EditImageBlankDefaults_Click"/>
                         <Border x:Name="SettingsSelectorHost" Grid.Row="1" Grid.ColumnSpan="3" Padding="0,4,0,0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" SizeChanged="SectionWidthChanged">
                             <Grid>
                             <SelectorBar x:Name="SettingsSectionSelector" AutomationProperties.AutomationId="SettingsSectionSelector" SelectionChanged="SettingsSectionSelector_SelectionChanged">
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelGeneralSettingsSectionItem" x:Name="GeneralSettingsSectionItem" AutomationProperties.AutomationId="GeneralSettingsSectionItem" AutomationProperties.Name="通用" Text="通用" />
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelTextSettingsSectionItem" x:Name="TextSettingsSectionItem" Text="文本模型" />
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelVideoSettingsSectionItem" x:Name="VideoSettingsSectionItem" Text="视频模型" />
-                                    <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelHanhuaSettingsSectionItem" x:Name="HanhuaSettingsSectionItem" Text="汉化" />
+                                    <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelHanhuaSettingsSectionItem" x:Name="HanhuaSettingsSectionItem" Text="汉化模型" />
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelReadingSettingsSectionItem" x:Name="ReadingSettingsSectionItem" AutomationProperties.AutomationId="ReadingSettingsSectionItem" AutomationProperties.Name="阅读与布局" Text="阅读与布局" />
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelAppearanceSettingsSectionItem" x:Name="AppearanceSettingsSectionItem" AutomationProperties.AutomationId="AppearanceSettingsSectionItem" AutomationProperties.Name="外观" Text="外观" />
                                     <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Uid="RuntimeSettingsPanelStarterSettingsSectionItem" x:Name="StarterSettingsSectionItem" AutomationProperties.AutomationId="StarterSettingsSectionItem" AutomationProperties.Name="快捷模块" Text="快捷模块" />
-                                    <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Name="ImageSettingsSectionItem" x:Uid="RuntimeImageTab" AutomationProperties.AutomationId="ImageSettingsSectionItem" Text="生图" />
+                                    <SelectorBarItem local:ReadingTypography.InterfaceSize="14" x:Name="ImageSettingsSectionItem" x:Uid="RuntimeImageTab" AutomationProperties.AutomationId="ImageSettingsSectionItem" Text="生图模型" />
                             </SelectorBar>
                             <Border x:Name="SettingsSectionDropCue" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="6">
                                 <Border.RenderTransform>
@@ -112,11 +115,11 @@
                                 <ComboBoxItem x:Uid="CompactGeneralSettingsSectionItem" Tag="GeneralSettingsSectionItem" Content="通用" />
                                 <ComboBoxItem x:Uid="CompactTextSettingsSectionItem" Tag="TextSettingsSectionItem" Content="文本模型" />
                                 <ComboBoxItem x:Uid="CompactVideoSettingsSectionItem" Tag="VideoSettingsSectionItem" Content="视频模型" />
-                                <ComboBoxItem x:Uid="CompactHanhuaSettingsSectionItem" Tag="HanhuaSettingsSectionItem" Content="汉化" />
+                                <ComboBoxItem x:Uid="CompactHanhuaSettingsSectionItem" Tag="HanhuaSettingsSectionItem" Content="汉化模型" />
                                 <ComboBoxItem x:Uid="CompactReadingSettingsSectionItem" Tag="ReadingSettingsSectionItem" Content="阅读与布局" />
                                 <ComboBoxItem x:Uid="CompactAppearanceSettingsSectionItem" Tag="AppearanceSettingsSectionItem" Content="外观" />
                                 <ComboBoxItem x:Uid="CompactStarterSettingsSectionItem" Tag="StarterSettingsSectionItem" Content="快捷模块" />
-                                <ComboBoxItem x:Uid="CompactImageTab" Tag="ImageSettingsSectionItem" Content="生图" />
+                                <ComboBoxItem x:Uid="CompactImageTab" Tag="ImageSettingsSectionItem" Content="生图模型" />
                             </ComboBox>
                             </Grid>
                         </Border>
@@ -584,7 +587,7 @@
                                     <toolkit:SettingsCard x:Name="VideoSettingsRecordHost" ContentAlignment="Vertical" HorizontalContentAlignment="Left">
                                         <StackPanel Spacing="4">
                                             <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardTitle" x:Name="VideoModelSettingsCardTitle" Text="此模型的设置记录" FontFamily="Microsoft YaHei UI" local:ReadingTypography.InterfaceSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap" />
-                                            <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardSummary" x:Name="VideoModelSettingsCardSummary" AutomationProperties.AutomationId="VideoModelSettingsCardSummary" Text="分辨率、时长、步数和种子按当前视频档案单独保存。切换档案后，生成默认值换成该档案自己的记录。" Style="{StaticResource SettingsSectionHintStyle}" />
+                                            <TextBlock x:Uid="RuntimeSettingsPanelVideoModelSettingsCardSummary" x:Name="VideoModelSettingsCardSummary" AutomationProperties.AutomationId="VideoModelSettingsCardSummary" Text="每个视频模型单独保存默认值。在视频首页可单独调整本稿的画幅、时长和种子。" Style="{StaticResource SettingsSectionHintStyle}" />
                                         </StackPanel>
                                     </toolkit:SettingsCard>
                                     <toolkit:SettingsCard ContentAlignment="Vertical" HorizontalContentAlignment="Left">
@@ -934,22 +937,25 @@
                                           MinWidth="160" HorizontalAlignment="Left"/>
                             </toolkit:SettingsCard>
                             <TextBlock x:Uid="ImageSettingsDefaultsTitle" Text="生成参数" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2"/>
-                            <TextBlock x:Uid="ImageSettingsHelp" Text="编辑本稿时，勾选“新建时沿用参数”才会同步修改新稿默认值。已生成的图片保留原参数。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap"/>
                             <TextBlock x:Name="ImageSettingsNotice" AutomationProperties.AutomationId="ImageSettingsNotice"
                                        AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Visibility="Collapsed" Style="{StaticResource SettingsSectionHintStyle}"/>
-                            <StackPanel Style="{StaticResource SettingsGroup}" Padding="16" Spacing="8">
-                                <TextBlock x:Uid="ImageCurrentRunTitle" Text="当前稿的下一次生成" TextWrapping="Wrap" Style="{StaticResource SettingsSectionTitleStyle}"/>
-                                <TextBlock x:Name="ImageSettingsOwner" AutomationProperties.AutomationId="ImageSettingsOwner" TextWrapping="Wrap"
-                                           MaxLines="2" TextTrimming="CharacterEllipsis" Style="{StaticResource SettingsSectionHintStyle}"/>
+                            <StackPanel Style="{StaticResource SettingsGroup}" Padding="16,12" Spacing="5">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock x:Uid="ImageCurrentRunTitle" Text="当前稿的下一次生成" TextWrapping="Wrap" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                        <TextBlock x:Name="ImageSettingsOwner" AutomationProperties.AutomationId="ImageSettingsOwner" TextWrapping="Wrap"
+                                                   MaxLines="2" TextTrimming="CharacterEllipsis" Style="{StaticResource SettingsSectionHintStyle}"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" VerticalAlignment="Center" x:Name="EditImageDefaults" x:Uid="ImageSettingsEdit" AutomationProperties.AutomationId="EditImageDefaults" Content="编辑参数" Style="{StaticResource SecondaryButtonStyle}" Click="EditImageDefaults_Click"/>
+                                </Grid>
                                 <TextBlock x:Name="ImageDefaultsSummary" AutomationProperties.AutomationId="ImageDefaultsSummary" TextWrapping="Wrap" Style="{StaticResource BodyTextBlockStyle}"/>
-                                <Button x:Name="EditImageDefaults" x:Uid="ImageSettingsEdit" AutomationProperties.AutomationId="EditImageDefaults" Content="编辑参数" Style="{StaticResource SecondaryButtonStyle}" Click="EditImageDefaults_Click"/>
+                                <TextBlock x:Uid="ImageSettingsHelp" Text="已生成的图片保留原参数。本稿参数也可以在生图首页修改。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap"/>
                             </StackPanel>
                             <StackPanel Style="{StaticResource SettingsGroup}" Padding="16" Spacing="8">
-                                <TextBlock x:Uid="ImageBlankDraftTitle" Text="新建空白稿" TextWrapping="Wrap" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                <TextBlock x:Uid="ImageBlankDraftTitle" Text="新稿默认值" TextWrapping="Wrap" Style="{StaticResource SettingsSectionTitleStyle}"/>
                                 <TextBlock x:Uid="ImageBlankDraftHint" Text="只用于以后新建的空白稿，每次从 1 张开始。" TextWrapping="Wrap" Style="{StaticResource SettingsSectionHintStyle}"/>
-                                <TextBlock x:Name="ImageBlankSummary" AutomationProperties.AutomationId="ImageBlankSummary" TextWrapping="Wrap" Style="{StaticResource BodyTextBlockStyle}"/>
-                                <Button x:Name="EditImageBlankDefaults" x:Uid="ImageBlankEdit" AutomationProperties.AutomationId="EditImageBlankDefaults"
-                                        Content="编辑新稿默认值" Style="{StaticResource SecondaryButtonStyle}" Click="EditImageBlankDefaults_Click"/>
+                                <ContentControl x:Name="ImageDefaultsEditorHost" HorizontalContentAlignment="Stretch"/>
+                                <TextBlock x:Name="ImageBlankSummary" AutomationProperties.AutomationId="ImageBlankSummary" TextWrapping="Wrap" Style="{StaticResource SettingsSectionHintStyle}"/>
                             </StackPanel>
                         </StackPanel>
                         <local:StarterSettingsView x:Name="StarterSettingsSection" x:Load="False" Visibility="Collapsed" />

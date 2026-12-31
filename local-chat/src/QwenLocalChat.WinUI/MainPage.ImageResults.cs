@@ -31,8 +31,19 @@ public sealed partial class MainPage
     private async void ShowRecentImage(Button button, Image image, FontIcon icon, TextBlock detail)
     {
         var item = button.Tag as RailHistoryItem;
-        var session = item?.Workspace == WorkspaceKind.Image
-            ? _images?.Sessions.FirstOrDefault(s => s.Id == item.SessionId && s.State == ImageState.Completed) : null;
+        var record = item?.Workspace == WorkspaceKind.Image
+            ? _images?.Sessions.FirstOrDefault(s => s.Id == item.SessionId) : null;
+        var session = record?.State == ImageState.Completed ? record : null;
+        if (record != null && session == null)
+        {
+            var state = record.State == ImageState.Draft ? ArtText("草稿，尚未生成", "Draft (not generated)")
+                : ImageActivity(record).Text;
+            detail.Text = item!.Detail is { Length: > 0 } hint ? hint + "    " + state : state;
+            detail.Visibility = Visibility.Visible;
+            var label = item.Title + "  " + detail.Text;
+            AutomationProperties.SetName(button, label);
+            ToolTipService.SetToolTip(button, label);
+        }
         if (session != null)
         {
             var description = session.Local != null ? PictureDescription(session) :

@@ -171,12 +171,14 @@ public sealed partial class MainPage
             DraftNewSlot.Children.Contains(NewSessionButton) ? DraftNewSlot : RailLayout;
         old.Children.Remove(NewSessionButton);
         Grid.SetRow(NewSessionButton, slot == RailLayout ? 1 : 0);
+        Grid.SetColumn(NewSessionButton, slot == DraftNewSlot ? 1 : 0);
         slot.Children.Add(NewSessionButton);
     }
 
     private void ComposerModel_Click(object sender, RoutedEventArgs e)
     {
         if (CurrentApiArea is { } area && CurrentApiScope(area) != null) OpenWorkspaceApi(area);
+        else if (SelectedWorkspace == ImageDockButton) OpenSettings(SettingsSectionKind.Image);
         else OpenSettings(SettingsSectionKind.ForWorkspace(SelectedWorkspace == VideoModeItem, SelectedWorkspace == HanhuaModeItem), showChatApi: ShowingChatApi);
     }
 

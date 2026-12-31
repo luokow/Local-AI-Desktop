@@ -67,7 +67,8 @@ public sealed partial class MainPage
         var extra = Math.Max(0, _reading.UiFontSize - 14);
         var newWidth = Across && !double.IsNaN(NewSessionButton.Width) ? NewSessionButton.Width : 0;
         var sessionWidth = width - newWidth - (Across ? WorkspaceLayoutMetrics.SessionCommandGap : 0);
-        VideoSessionPicker.MaxWidth = HanhuaSessionPicker.MaxWidth = Math.Clamp(sessionWidth - 154, 105, 380);
+        ImageHistory.MaxWidth = VideoSessionPicker.MaxWidth = HanhuaSessionPicker.MaxWidth =
+            Math.Clamp(sessionWidth - 154, 105, 380);
         OpenClipsText.Visibility = sessionWidth >= 276 + 5 * extra ? Visibility.Visible : Visibility.Collapsed;
         WorkspaceCrumb.Visibility = Visibility.Collapsed;
         SessionGlyph.Glyph = SelectedWorkspace == VideoModeItem ? "\uE714"
@@ -366,7 +367,6 @@ public sealed partial class MainPage
         switch (item.Workspace)
         {
             case WorkspaceKind.Image:
-                ModeSelector.SelectedItem = ImageDockButton;
                 OpenImages(item.SessionId);
                 break;
             case WorkspaceKind.Video:
@@ -383,7 +383,8 @@ public sealed partial class MainPage
             default:
                 ModeSelector.SelectedItem = ChatModeItem;
                 var chat = _sessions.Find(item.SessionId);
-                if (chat is not null)
+                if (chat?.Id == _sessions.Active.Id) OpenCurrentChatDraft();
+                else if (chat is not null)
                     SessionPicker.SelectedItem = SessionPicker.Items.OfType<SessionPickerItem<ConversationSession>>()
                         .FirstOrDefault(candidate => candidate.Session.Id == chat.Id);
                 InputBox.Focus(FocusState.Keyboard);

@@ -6,6 +6,7 @@ TOLERANCE_DIP = 3
 CLEARANCE_DIP = 3.5
 HTCLIENT = 1
 COMPOSER_INSET_TOLERANCE_DIP = 2
+WIDE_SPLIT_MINIMUM = 860
 
 
 def right(rect): return rect['x'] + rect['w']
@@ -61,7 +62,7 @@ def state_errors(state):
         required = ['workspace','composer','action']
         if name != 'chat' or not panel.get('welcome',False):
             required.append('toolbar')
-            if not panel.get('split',False):required.append('footer')
+            if not panel.get('split') and not panel.get('stacked'):required.append('footer')
         if any(panel.get(key) is None for key in required):
             errors.append(f'{name} missing shared workspace geometry')
             continue
@@ -162,7 +163,20 @@ def directory_action_errors(directory):
         errors.append('directory source looks editable')
     if picker is None or picker.get('control') != 'Button' or not picker.get('enabled'):
         errors.append('directory picker is not an enabled button')
-    if start is None or start.get('enabled') is not False:
+    if 'homeBefore' in directory:
+        before = directory['homeBefore']
+        after = directory.get('homeAfterCancel')
+        for state in (before, after):
+            entry = (state or {}).get('entry') or {}
+            if (entry.get('control') != 'Button' or entry.get('enabled') is not True
+                    or state.get('hasStart') is not False or state.get('hasSource') is not False
+                    or not state.get('hint') or not state.get('session')):
+                errors.append('directory home must expose only a working picker before selection')
+        if before != after:
+            errors.append('directory home changed after initial cancel')
+        if not source or start is not None:
+            errors.append('directory home needs a selected source and no initial start button')
+    elif start is None or start.get('enabled') is not False:
         errors.append('directory start action is enabled before selection')
     if not native:
         return errors + ['directory picker interaction is missing']
@@ -296,6 +310,15 @@ def self_test():
         + shared_height_errors(passing_transition['height'], required_phases=transition_required, workspaces=legacy_pages))
     if passing_transition_errors:
         raise AssertionError(f'Known passing transitions were rejected: {passing_transition_errors}')
+    home = dict(entry=dict(control='Button',enabled=True), hint='选择目录', session='A',
+                hasSource=False, hasStart=False)
+    current_picker = dict(passing_transition['directory'], start=None, source=dict(control='TextBlock'),
+                          homeBefore=home, homeAfterCancel=home)
+    if directory_action_errors(current_picker):
+        raise AssertionError('Returning to the same picker home was rejected')
+    for bad in (dict(hasStart=True), dict(hasSource=True), dict(session='B'), dict(entry={})):
+        if not directory_action_errors(dict(current_picker,homeAfterCancel=dict(home,**bad))):
+            raise AssertionError(f'Broken picker cancellation accepted: {bad}')
     # A shared but wrong card height must not pass merely because the three
     # current pages agree.  This is the regression that phase-to-phase checks
     # are intended to reject.

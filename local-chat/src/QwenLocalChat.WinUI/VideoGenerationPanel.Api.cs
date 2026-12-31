@@ -52,18 +52,43 @@ public sealed partial class VideoGenerationPanel
             throw new InvalidOperationException(Pick("视频任务尚未结束。","A video task is still active."));
         var owner = ActiveSession;
         CaptureIntoSession(owner);
-        var previous = owner.ApiScopeId;
+        var previous = (owner.ApiScopeId, owner.JobOverrides, owner.InactiveParameters);
+        if ((owner.ApiScopeId == null) != (scope == null))
+        {
+            var next = owner.InactiveParameters is { } saved ? saved.Values : owner.JobOverrides;
+            owner.InactiveParameters = new(owner.JobOverrides);
+            owner.JobOverrides = RestoreTargetParameters(next, scope != null);
+        }
         owner.ApiScopeId = scope;
         if (!SaveCurrentHistory())
         {
-            owner.ApiScopeId = previous;
+            (owner.ApiScopeId, owner.JobOverrides, owner.InactiveParameters) = previous;
             throw new IOException(ApiHistoryWarning);
         }
-        UpdateJobParameterSummary();
-        RefreshVisualAspectCards();
+        RefreshPresetSummary();
         SessionsChanged?.Invoke(this,EventArgs.Empty);
         RefreshShotPreview();
         RefreshResumeUi();
+    }
+
+    private VideoGenerationOverrides? RestoreTargetParameters(VideoGenerationOverrides? saved, bool remote)
+    {
+        // A legacy API draft or a changed local profile can carry an unsupported
+        // frame. Fall back by field, before NumberBox clamps and hides the mismatch.
+        var limits = ParameterLimits(CurrentProfile.Capabilities, remote);
+        var defaults = CurrentSettings;
+        var values = saved ?? new VideoGenerationOverrides();
+        var applied = values.ApplyTo(defaults);
+        if (limits.Validate(applied).Count == 0) return saved;
+        if (limits.Validate(defaults with { Width = applied.Width, Height = applied.Height,
+            DurationSeconds = limits.MinimumDurationSeconds }).Count != 0)
+            values = values with { Width = null, Height = null };
+        if (applied.DurationSeconds < limits.MinimumDurationSeconds || applied.DurationSeconds > limits.MaximumDurationSeconds)
+            values = values with { DurationSeconds = remote
+                ? Math.Clamp(defaults.DurationSeconds, limits.MinimumDurationSeconds, limits.MaximumDurationSeconds) : null };
+        if (applied.Steps < limits.MinimumSteps || applied.Steps > limits.MaximumSteps)
+            values = values with { Steps = null };
+        return values;
     }
 
     private static string ApiPendingNotice(VideoApiPending pending) => pending.TaskId is { } id

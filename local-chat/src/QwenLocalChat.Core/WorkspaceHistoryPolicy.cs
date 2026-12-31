@@ -39,12 +39,14 @@ public static class WorkspaceHistoryPolicy
 
     // A parked blank with an older canvas or seed cannot be reached via NewDraft.
     public static bool HasImageWork(ImageSession session, ImageGenerationSettings preferences)
-        => HasImageWork(session) || (session.State == ImageState.Draft && session.DraftSettings != preferences);
+        => HasImageWork(session) || (session.State == ImageState.Draft && (session.DraftSettings != preferences
+            || session.InactiveParameters is { } other && other.Settings != preferences));
 
     public static bool HasImageWork(ImageSession session)
         => session.State == ImageState.Completed
             || !string.IsNullOrWhiteSpace(session.Prompt) || !string.IsNullOrWhiteSpace(session.Draft)
             || session.DraftCount > 1 || session.LocalSettings || session.ChatSource != null || session.FromWorkspace
+            || session.InactiveParameters is { LocalSettings: true } or { Count: > 1 }
             || session.DraftPlan.HasContent || session.ParentId != null
             || session.PreviousMaterials is { Materials.Length: > 0 } or { Following.Length: > 0 };
 

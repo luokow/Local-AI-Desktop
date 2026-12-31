@@ -142,6 +142,35 @@ def carry_choice(exe):
     return samples
 
 
+def guided_correction(exe):
+    history = ["Our label is green with white letters.", "Understood.",
+               "Correction: make it orange. Keep the white letters.", "OK.",
+               "List the camping supplies.", "x" * 5400, "It might rain tomorrow.", "Pack a raincoat."]
+    ask = "Use the revised plan. Which color is the background of the label? Answer with one lowercase word."
+
+    def configure(root):
+        (root / "chat-test-window").write_text("8192", encoding="ascii")
+        (root / "chat-test-pair-cost").write_text("0", encoding="ascii")
+        path = root / "local-chat/data/settings.json"
+        run.put(path, dict(run.get(path), max_output_tokens=4096, max_history_rounds=40))
+        return [session("A", history)]
+
+    with fixture(exe, configure) as (c, root, doc, req):
+        run.put(root / "private-advice-response.json",
+                dict(choices=[dict(message=dict(role="assistant", content="orange"), finish_reason="stop")]))
+        (root / "reply-to-chat").touch()
+        c.set_value("MessageInput", ask)
+        c.req("click", "SendButton")
+        sent = request(req)
+        saved = find(wait_json(doc, lambda d: len(find(d)["history"]) == len(history) + 2))
+        assert [m["content"] for m in saved["history"]] == history + [ask, "orange"]
+        body = [m for m in sent if m["role"] != "system"]
+        assert body[:-1] == session("A", history[:4] + history[-2:])["history"], sent
+        assert body[-1]["role"] == "user" and body[-1]["content"].startswith(ask + "\n\n")
+        assert "lowercase word" in body[-1]["content"][len(ask):]
+        return dict(messages=sent, savedMessages=len(saved["history"]))
+
+
 def decision_format(exe):
     history = ["周四在东湖见面。", "好。", "地点改到文华桥，日期不变。", "明白。",
                "想了想，还是去白杏园吧。", "行。", "列一份清单。", "x" * 4200, "查一下天气。", "看预报。"]
@@ -149,7 +178,7 @@ def decision_format(exe):
     sample, = observe(exe, history, [ask], pair_cost=0, decision=True)
     assert [m["content"] for m in sample["messages"][1:]] == history[:6] + history[-2:] + [ask]
     assert sample["countRequests"] == 2 and sample["savedMessages"] == 12
-    return sample
+    return [sample, guided_correction(exe)]
 
 
 def switch_topic(exe):
@@ -199,6 +228,23 @@ def waiting(exe):
     return sample
 
 
+def wait_elapsed_label(status):
+    # The label truncates elapsed seconds. A first dispatcher tick just
+    # before 1.000s can still render zero. Require a real, plausible update
+    # within the same two-tick budget as observe_wait, returning immediately.
+    start = time.monotonic()
+    first = current = status()
+    while True:
+        waited = time.monotonic() - start
+        match = re.match(r"Generating, (\d+)s elapsed\b", current)
+        if waited <= 2.35 and match and 1 <= int(match[1]) <= waited + 1:
+            return dict(first=first, current=current, waited=round(waited, 3))
+        if waited >= 2.35:
+            raise AssertionError(dict(first=first, current=current, waited=waited))
+        time.sleep(min(.08, 2.35 - waited))
+        current = status()
+
+
 def wait_stop(exe):
     def configure(root):
         (root / "local-chat/data/ui-language.txt").write_text("en-US", encoding="utf-8")
@@ -209,9 +255,7 @@ def wait_stop(exe):
         c.click("SendButton")
         request(req)
         status = lambda: c.req("value", "ChatWorkspaceStatus")["value"]
-        time.sleep(1.3)
-        current = status()
-        assert "Generating" in current and re.search(r"[1-9]\d*s", current), current
+        elapsed = wait_elapsed_label(status)
         c.select("SessionPicker", "B")
         run.wait_value(c, "MessageInput", "另一份草稿")
         away = status()
@@ -225,7 +269,7 @@ def wait_stop(exe):
         time.sleep(1.25)
         assert "stopped" in stopped.lower() and status() == stopped, (stopped, status())
         assert not find(run.get(doc))["history"]
-        return dict(current=current, away=away, stopped=stopped)
+        return dict(**elapsed, away=away, stopped=stopped)
 
 
 def first_fragment(exe):

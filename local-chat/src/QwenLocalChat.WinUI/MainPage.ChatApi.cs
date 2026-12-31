@@ -287,14 +287,16 @@ public sealed partial class MainPage
         if (string.IsNullOrWhiteSpace(question))
             return Refuse(UiLanguage.Pick("请先输入要发送的文字。", "Enter text to send first."));
         var settings = _shared.Settings;
+        var skipHistory = !continuing && rollback is null && _skipMemoryOnce.Contains(owner.Id);
         var turn = new ChatQueuedTurn(owner.Id, question, continuing ? ConversationExport.ContinueUserLabel : question,
             input, continuing, false, false, settings.SaveChatLogs, owner.MemosSessionId,
             (history ?? owner.History).ToList(), profile.Options.MaxTokens ?? settings.MaxOutputTokens, RestoreInputOnCancel: !continuing && rollback is null,
             RegenerationRollback: rollback, RegenerationDraftInput: editDraft, RegenerationTranscriptBase: transcript,
             PlainPrompt: question)
         {
+            IgnoreMemory = skipHistory,
             Api = new ChatApiSubmission(profile, profile.Options.Stream ?? settings.StreamResponses, TimeSpan.FromSeconds(settings.RequestTimeoutSeconds),
-                settings.MaxHistoryRounds) { EditedTurnIds = ChatApiHistory.CaptureEdits(owner) }
+                skipHistory ? 0 : settings.MaxHistoryRounds) { EditedTurnIds = ChatApiHistory.CaptureEdits(owner) }
         };
         return SubmitChatTurnAsync(turn, owner);
     }
@@ -351,6 +353,8 @@ public sealed partial class MainPage
             else live = AppendTurn(TranscriptPresentationPolicy.AssistantLabel, body, PrimaryText, turnId: gen.TurnId);
             gen.ReplyEntry = live;
         }
+        if (!gen.IsContinuation)
+            gen.Evidence = AnswerEvidence.ForApi(gen.RequestHistory, messages, api.Profile.ScopeId, gen.Submission.IgnoreMemory);
         CommitGenerationSuccess(gen, reply with { Content = body }, 0, null);
         gen.Settled = true;
     }

@@ -95,7 +95,7 @@ public sealed partial class VideoGenerationPanel
     private async Task UpdateAutomaticParametersAsync(bool forSubmission = false)
     {
         string Input() => forSubmission ? ComposerText : DraftComposerText;
-        if (_applyingSession || _detaching || _profileProvider == null || !SupportsH3Lora || _sessions.Sessions.Count == 0) return;
+        if (_applyingSession || _detaching || _profileProvider == null || !SupportsH3Lora || _sessions.Sessions.Count == 0 || IsApiVideoDraft) return;
         var session = ActiveSession;
         if (_automaticMedia)
         {
@@ -107,7 +107,7 @@ public sealed partial class VideoGenerationPanel
         }
         if (DescribeEdit(Input()) is not null) return;
         var signature = await InspectCreationMediaAsync();
-        if (_detaching || _applyingSession || !IsViewingSession(session.Id) || signature != _creationSignature
+        if (_detaching || _applyingSession || !IsViewingSession(session.Id) || IsApiVideoDraft || signature != _creationSignature
             || DescribeEdit(Input()) is not null) return;
         var current = ReadJobOverrides().ApplyTo(CurrentSettings);
         var proposed = CreationFor(Input())?.SuggestedSettings ?? current;

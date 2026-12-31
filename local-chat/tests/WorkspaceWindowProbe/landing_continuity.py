@@ -14,6 +14,7 @@ import time
 import traceback
 from pathlib import Path
 import design_parity
+from geometry import WIDE_SPLIT_MINIMUM
 
 
 DOCKS = ("Top", "Right", "Bottom", "Left")
@@ -27,7 +28,6 @@ WORKSPACES = {
 
 # Four welcome pages use the same geometry. The original split is still
 # required when a user opens a real video or translation workspace.
-WIDE_SPLIT_MINIMUM = 860
 WORKBENCH_STAGES = {
     "video": "VideoPreviewSurface",
     "hanhua": "HanhuaPrimarySurface",
@@ -400,7 +400,12 @@ def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_se
         samples = result["draftMeasurements"] = []
         for target_frame in _new_command_frames(client, target_frame, True):
             offsets = draft_alignment(restored, target_frame, design_parity.CARDS[workspace])
-            samples.append(dict(button=target_frame["bounds"].get("NewSessionButton"), offsets=offsets))
+            card = target_frame["bounds"][design_parity.CARDS[workspace]]
+            button = target_frame["bounds"].get("NewSessionButton")
+            samples.append(dict(button=button, card=card, offsets=offsets))
+            if (button and label.startswith(("top-", "bottom-"))
+                    and abs(button["x"] + button["w"] - card["x"] - card["w"]) > 2):
+                errors.append(f"{label}-{workspace}: New must align to the right edge of the input card")
             for key, movement in offsets.items():
                 if any(abs(delta) > 2 for delta in movement.values()):
                     errors.append(f"{label}-{workspace}: {key} moved while entering the draft: {movement}")

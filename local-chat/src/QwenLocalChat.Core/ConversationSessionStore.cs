@@ -241,6 +241,18 @@ public sealed class ConversationSessionStore(string path)
         return ToSession(snapshot);
     }
 
+
+    // Only keep receipts for answers that still belong to this saved branch.
+    // Progress, rules and other private inputs must never become history fields.
+    private static Dictionary<string, AnswerEvidence>? Receipts(ConversationSession session)
+    {
+        Dictionary<string, AnswerEvidence>? records = null;
+        foreach (var message in session.History)
+            if (message is { Role: "assistant", TurnId: { Length: >0 } id, Evidence: { } record })
+                (records ??= new(StringComparer.Ordinal))[id] = record;
+        return records;
+    }
+
     private static SessionDto ToDto(ConversationSession session) => new()
     {
         Id = session.Id,
@@ -274,6 +286,7 @@ public sealed class ConversationSessionStore(string path)
                 Reference = recovery.Reference,
             })
             .ToList(),
+        AnswerEvidenceByTurn = Receipts(session),
         History = session.History
             .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content, TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId })
             .ToList(),
@@ -302,7 +315,9 @@ public sealed class ConversationSessionStore(string path)
         var updated = dto.UpdatedAt == default ? created : dto.UpdatedAt;
         var history = (dto.History ?? [])
             .Where(m => !string.IsNullOrWhiteSpace(m.Role))
-            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty) { TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId })
+            .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty) { TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId,
+                Evidence = m.Role == "assistant" && m.TurnId is { Length: >0 } key
+                    ? AnswerEvidence.Restore(dto.AnswerEvidenceByTurn?.GetValueOrDefault(key)) : null })
             .ToList();
         var transcript = (dto.Transcript ?? [])
             .Where(t => !string.IsNullOrWhiteSpace(t.Label) && !string.IsNullOrWhiteSpace(t.Text))
@@ -524,6 +539,9 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("pendingRecoveries")]
         public List<DraftRecoveryDto>? PendingRecoveries { get; set; }
+
+        [JsonPropertyName("answerEvidence")]
+        public Dictionary<string, AnswerEvidence>? AnswerEvidenceByTurn { get; set; }
 
         [JsonPropertyName("history")]
         public List<HistoryMessageDto>? History { get; set; }

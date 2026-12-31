@@ -10,7 +10,7 @@ test("titled story retains the original facts and the immediately linked correct
   assert.ok(!recentUserEvidenceContext(q,[{...b,userText:"改一下，街角的灯罩现在用青铜顶针固定。其他设定保留。"},a]).includes("青铜顶针"));
 });
 import assert from "node:assert/strict";
-import { historicalRawEvidence, historySearchAnchors, recentUserEvidenceContext, unrelatedTimeline } from "./chat-user-evidence.mjs";
+import { evidenceRecords, historicalRawEvidence, historySearchAnchors, recentUserEvidence, recentUserEvidenceContext, quotedValue, unrelatedTimeline } from "./chat-user-evidence.mjs";
 
 const traces = [
   { id: "a", ts: 1, userText: "青岚项目的周报默认发 PDF 文件。", agentText: "PDF。" },
@@ -116,6 +116,242 @@ test("a week start date persists but a one-off never becomes the default", () =>
   assert.match(recentUserEvidenceContext(q,[lasting,once]),/Excel/);
   assert.equal(recentUserEvidenceContext(q,[once]),"");
   assert.equal(recentUserEvidenceContext(q,[{...once,ts:Date.now(),userText:"青岚项目本周的周报临时交 PDF 文件。"}]),"");
+});
+
+test("an unscoped temporary format blocks a stale direct answer but a named report can answer", () => {
+  const now = Date.parse("2026-12-24T12:00:00+08:00");
+  const rows = [
+    { id: "pdf", sessionId: "old", ts: now - 2_000, userText: "苔原项目的周报默认交 PDF。" },
+    { id: "word", sessionId: "old", ts: now - 1_999, userText: "苔原项目的月报默认交 Word。" },
+    { id: "temporary", sessionId: "later", ts: now - 1_000, userText: "苔原项目本周临时交纯文本。" },
+  ];
+  const weekly = "苔原项目本周的周报临时交什么格式？只答一个格式。";
+  const blocked = recentUserEvidence(weekly, rows, { now });
+  assert.deepEqual(blocked?.rows.map(row => row.id), ["temporary"]);
+  assert.match(blocked?.context ?? "", /确认适用范围/);
+  assert.equal(blocked?.filtered, true);
+  assert.equal(quotedValue(weekly, blocked, rows), null);
+  const named = { ...rows[2], id: "named", userText: "苔原项目的周报本周临时交纯文本。" };
+  const answer = recentUserEvidence(weekly, [...rows.slice(0, 2), named], { now });
+  assert.equal(quotedValue(weekly, answer, [...rows.slice(0, 2), named])?.value, "纯文本");
+});
+
+test("a project-only temporary update can answer when exactly one report object exists", () => {
+  const now = Date.parse("2026-12-24T12:00:00+08:00");
+  const q = "苔原项目本周的周报临时交什么格式？只答一个格式。";
+  const rows = [
+    { id: "default", ts: now - 1, userText: "苔原项目的周报默认交 PDF。" },
+    { id: "temporary", ts: now, userText: "苔原项目本周临时交纯文本。" },
+  ];
+  const evidence = recentUserEvidence(q, rows, { now });
+  assert.equal(evidence?.filtered, undefined);
+  assert.equal(evidence?.clarification, undefined);
+  assert.deepEqual(evidence?.rows.map(row => row.id), ["temporary"]);
+  assert.equal(quotedValue(q, evidence, rows, { now })?.value, "纯文本");
+});
+
+test("a future weekly change cannot answer early, but becomes current in its own week", () => {
+  const monday = Date.parse("2026-12-28T00:00:00+08:00");
+  const rows = [
+    { id: "old", ts: monday - 2 * 86400_000, userText: "澄川项目的周报默认交 PDF。" },
+    { id: "future", ts: monday - 86400_000, userText: "澄川项目下周起周报改交 XLSX。" },
+  ];
+  const q = "澄川项目本周的周报交什么格式？只答一个格式。";
+  const early = recentUserEvidence(q, rows, { now: monday - 1 });
+  assert.equal(quotedValue(q, early, rows, { now: monday - 1 })?.value, "PDF");
+  const current = recentUserEvidence(q, rows, { now: monday });
+  assert.equal(quotedValue(q, current, rows, { now: monday })?.value, "XLSX");
+});
+
+test("filtered is returned only when every explicit candidate is excluded", () => {
+  const now = Date.parse("2026-12-24T12:00:00+08:00");
+  const q = "孤帆项目本周的周报交什么格式？只答一个格式。";
+  const futureOnly = [{ id: "future", ts: now, userText: "孤帆项目从下周起周报改交 XLSX。" }];
+  assert.deepEqual(recentUserEvidence(q, futureOnly, { now }), { rows: [], context: "", filtered: true });
+  const withCurrent = [{ id: "current", ts: now - 1, userText: "孤帆项目的周报默认交 PDF。" }, ...futureOnly];
+  assert.equal(recentUserEvidence(q, withCurrent, { now })?.filtered, undefined);
+});
+
+test("a withdrawal keeps the original available only for an explicitly historical question", () => {
+  const rows = [
+    { id: "original", ts: 1, userText: "松涛项目的周报默认交 PDF。" },
+    { id: "withdraw", ts: 2, userText: "松涛项目撤回周报交 PDF 的约定，格式待定。" },
+  ];
+  const current = "松涛项目周报交什么格式？只答一个格式。";
+  const pending = recentUserEvidence(current, rows);
+  assert.equal(quotedValue(current, pending, rows), null);
+  assert.match(pending?.clarification ?? "", /撤回|待定/);
+  const original = "松涛项目最初的周报格式是什么？只答一个格式。";
+  assert.equal(quotedValue(original, recentUserEvidence(original, rows), rows)?.value, "PDF");
+});
+
+test("an immediate same-session cancellation restores the prior decision, but lookalikes do not", () => {
+  const q = "栖桥项目周报现在交什么格式？只答一个格式。";
+  const original = { id: "original", sessionId: "one", ts: 1, userText: "栖桥项目的周报默认交 PDF。" };
+  const correction = { id: "correction", sessionId: "one", ts: 2, userText: "更正一下，栖桥项目的周报改交 Word。" };
+  const cancelled = { id: "cancel", sessionId: "one", ts: 3, userText: "撤销刚才的更正。" };
+  const evidence = recentUserEvidence(q, [original, correction, cancelled], { now: 4 });
+  assert.equal(quotedValue(q, evidence, [original, correction, cancelled], { now: 4 })?.value, "PDF");
+  for (const invalid of [
+    { ...cancelled, sessionId: "two" },
+    { ...cancelled, userText: "他说撤销刚才的更正。" },
+    { ...cancelled, userText: "撤销刚才的更正吗？" },
+    { ...cancelled, userText: "不要撤销刚才的更正。" },
+  ]) {
+    const rows = [original, correction, invalid];
+    assert.equal(quotedValue(q, recentUserEvidence(q, rows, { now: 4 }), rows, { now: 4 })?.value, "Word");
+  }
+  const historical = "栖桥项目最初的周报格式是什么？只答一个格式。";
+  assert.equal(quotedValue(historical, recentUserEvidence(historical, [original, correction, cancelled], { now: 4 }), [original, correction, cancelled], { now: 4 })?.value, "PDF");
+});
+
+test("a new assigned value is not made uncertain by revoking the old value", () => {
+  const q = "澄川项目下周起的周报导出什么格式？只答一个格式。";
+  const rows = [
+    { id: "old", ts: 1, userText: "澄川项目的周报默认导出为 PDF。" },
+    { id: "new", ts: 2, userText: "澄川项目从下周起周报统一改为 DOCX，PDF 的旧约定作废。" },
+  ];
+  const evidence = recentUserEvidence(q, rows, { now: 3 });
+  assert.equal(evidence?.clarification, undefined);
+  assert.equal(quotedValue(q, evidence, rows, { now: 3 })?.value, "DOCX");
+});
+
+test("a later confirmed decision clears an older unresolved withdrawal", () => {
+  const q = "松涛项目周报交什么格式？只答一个格式。";
+  const rows = [
+    { id: "old", ts: 1, userText: "松涛项目的周报默认交 PDF。" },
+    { id: "withdraw", ts: 2, userText: "松涛项目撤回周报交 PDF 的约定，格式待定。" },
+    { id: "new", ts: 3, userText: "松涛项目的周报现正式定为 Word。" },
+  ];
+  const evidence = recentUserEvidence(q, rows, { now: 4 });
+  assert.equal(evidence?.clarification, undefined);
+  assert.equal(quotedValue(q, evidence, rows, { now: 4 })?.value, "Word");
+});
+
+test("a same-session title venue correction accepts bare and field-specific forms without binding lookalikes", () => {
+  const q = "《青陶》碰头地点在哪？只答地点。";
+  const original = { id:"C1", sessionId:"C", ts:1, userText:"《青陶》碰头地点固定在花房。" };
+  for (const text of ["更正，改在水亭。", "更正，碰头地点改在水亭。", "更正，改在水亭碰头。", "更正，《青陶》碰头地点改在水亭。"]) {
+    const update = { id:"C3", sessionId:"C", ts:3, userText:text };
+    const rows = [original, update];
+    assert.equal(quotedValue(q, recentUserEvidence(q, rows, {now:4}), rows, {now:4})?.value, "水亭", text);
+  }
+  for (const update of [
+    { id:"C3", sessionId:"D", ts:3, userText:"更正，改在水亭。" },
+    { id:"C3", sessionId:"C", ts:3, userText:"更正，改在水亭吗？" },
+    { id:"C3", sessionId:"C", ts:3, userText:"他说更正，改在水亭。" },
+    { id:"C3", sessionId:"C", ts:3, userText:"建议改在水亭。" },
+  ]) {
+    const rows = [original, update];
+    assert.equal(quotedValue(q, recentUserEvidence(q, rows, {now:4}), rows, {now:4})?.value, "花房", update.userText);
+  }
+});
+
+test("a same-session studio venue correction inherits a bare place change, unless actually cancelled", () => {
+  const q = "雨门工作室碰头地点在哪？只答地点。";
+  const original = { id:"old", sessionId:"K", ts:1, userText:"雨门工作室碰头地点固定在城楼。" };
+  const update = { id:"new", sessionId:"K", ts:2, userText:"更正，改到栗园。" };
+  const current = recentUserEvidence(q, [original, update], {now:3});
+  assert.equal(quotedValue(q, current, [original, update], {now:3})?.value, "栗园");
+  const cancelled = { id:"undo", sessionId:"K", ts:3, userText:"撤销刚才的更正。" };
+  assert.equal(quotedValue(q, recentUserEvidence(q, [original, update, cancelled], {now:4}), [original, update, cancelled], {now:4})?.value, "城楼");
+  const otherSession = { ...cancelled, sessionId:"Z" };
+  assert.equal(quotedValue(q, recentUserEvidence(q, [original, update, otherSession], {now:4}), [original, update, otherSession], {now:4})?.value, "栗园");
+});
+
+test("an inherited venue correction cannot answer a different report-format question", () => {
+  const formatQuery = "雨门工作室周报默认用什么格式？只答格式。";
+  const venueQuery = "雨门工作室碰头地点在哪？只答地点。";
+  const rows = [
+    { id:"report", sessionId:"K", ts:1, userText:"雨门工作室周报默认用 XLSX。" },
+    { id:"venue", sessionId:"K", ts:2, userText:"雨门工作室碰头地点固定在城楼。" },
+    { id:"update", sessionId:"K", ts:3, userText:"更正，改到栗园。" },
+  ];
+  assert.equal(quotedValue(formatQuery, recentUserEvidence(formatQuery, rows, {now:4}), rows, {now:4})?.value, "XLSX");
+  assert.equal(quotedValue(venueQuery, recentUserEvidence(venueQuery, rows, {now:4}), rows, {now:4})?.value, "栗园");
+});
+
+test("a future replacement does not clear a current withdrawal before its effective week", () => {
+  const q = "雾棠项目周报默认用什么格式？只答格式。";
+  const rows = [
+    { id:"old", ts:1, userText:"雾棠项目周报默认用 Markdown。" },
+    { id:"withdraw", ts:2, userText:"雾棠项目周报格式作废。" },
+    { id:"future", ts:3, userText:"雾棠项目周报下周起改用 TXT。" },
+  ];
+  const evidence = recentUserEvidence(q, rows, {now:4});
+  assert.equal(evidence?.rows[0]?.id, "withdraw");
+  assert.match(evidence?.clarification ?? "", /撤回|待定/);
+  assert.equal(quotedValue(q, evidence, rows, {now:4}), null);
+});
+
+test("a withdrawn old format is history once its later replacement is effective", () => {
+  const friday = Date.parse("2026-12-25T12:00:00+08:00");
+  const monday = Date.parse("2026-12-28T00:00:00+08:00");
+  const ordinary = "雾棠项目周报默认用什么格式？";
+  const short = ordinary + "只答格式。";
+  const rows = [
+    { id:"old", ts:friday - 2, userText:"雾棠项目周报默认用 Markdown。" },
+    { id:"withdraw", ts:friday - 1, userText:"雾棠项目周报格式作废。" },
+    { id:"future", ts:friday, userText:"雾棠项目周报下周起改用 TXT。" },
+  ];
+  const active = recentUserEvidence(ordinary, rows, {now:monday});
+  assert.deepEqual(evidenceRecords(ordinary, active).map(({id,reason}) => ({id,reason})), [
+    {id:"old",reason:"history"}, {id:"future",reason:"current"},
+  ]);
+  assert.equal(quotedValue(short, recentUserEvidence(short, rows, {now:monday}), rows, {now:monday})?.value, "TXT");
+  assert.equal(recentUserEvidence(ordinary, rows, {now:friday})?.rows[0]?.id, "withdraw");
+  assert.equal(quotedValue(ordinary.replace("默认", "最初") + "只答格式。", recentUserEvidence(ordinary.replace("默认", "最初") + "只答格式。", rows, {now:monday}), rows, {now:monday})?.value, "Markdown");
+});
+
+test("a short format correction and its same-session cancellation stay scoped to the prior report", () => {
+  const q = "栖霞项目周报默认用什么格式？只答格式。";
+  const original = { id:"a", sessionId:"s", ts:1, userText:"栖霞项目周报默认用 PDF。" };
+  const update = { id:"b", sessionId:"s", ts:2, userText:"更正，改交 Word。" };
+  const cancelled = { id:"c", sessionId:"s", ts:3, userText:"撤销刚才的更正。" };
+  assert.equal(quotedValue(q, recentUserEvidence(q,[original,update],{now:4}), [original,update], {now:4})?.value, "Word");
+  assert.equal(quotedValue(q, recentUserEvidence(q,[original,update,cancelled],{now:4}), [original,update,cancelled], {now:4})?.value, "PDF");
+});
+
+test("an unresolved named withdrawal blocks ranked fallback while historical questions retain the original", () => {
+  const q = "栖霞项目周报默认用什么格式？只答格式。";
+  const original = { id:"A1", sessionId:"A", ts:1, userText:"栖霞项目周报默认用 PDF。" };
+  for (const withdrawal of [
+    { id:"A3", sessionId:"A", ts:2, userText:"撤回栖霞项目周报原来的格式约定。" },
+    { id:"A3", sessionId:"A", ts:2, userText:"栖霞项目周报格式取消，待定。" },
+  ]) {
+    const rows = [original, withdrawal];
+    const evidence = recentUserEvidence(q, rows, {now:3});
+    assert.equal(evidence?.rows[0]?.id, "A3");
+    assert.match(evidence?.clarification ?? "", /撤回|待定/);
+    assert.equal(quotedValue(q,evidence,rows,{now:3}),null);
+    const historical = q.replace("默认", "最初");
+    assert.equal(quotedValue(historical,recentUserEvidence(historical,rows,{now:3}),rows,{now:3})?.value,"PDF");
+  }
+});
+
+test("a negated, quoted, or questioned withdrawal preserves the current format", () => {
+  const q = "栖霞项目周报默认用什么格式？只答格式。";
+  const original = { id:"A1", sessionId:"A", ts:1, userText:"栖霞项目周报默认用 PDF。" };
+  for (const text of [
+    "不要取消栖霞项目周报的格式约定。",
+    "请翻译：撤回栖霞项目周报原来的格式约定。",
+    "要取消栖霞项目周报的格式约定吗？",
+  ]) {
+    const rows = [original, { id:"A3", sessionId:"A", ts:2, userText:text }];
+    const evidence = recentUserEvidence(q, rows, {now:3});
+    assert.equal(quotedValue(q, evidence, rows, {now:3})?.value, "PDF", text);
+  }
+});
+
+test("evidence records name only the user literal selected for this context", () => {
+  const temporary = { id: "t", ts: 1700000000000, userText: "苔原项目本周临时交纯文本。" };
+  const q = "苔原项目本周的周报交什么格式？";
+  const evidence = recentUserEvidence(q, [
+    { id: "p", ts: temporary.ts - 1, userText: "苔原项目的周报默认交 PDF。" }, temporary,
+  ], { now: temporary.ts });
+  assert.deepEqual(evidenceRecords(q, evidence), [{
+    id: "t", text: temporary.userText, ts: temporary.ts, reason: "temporary",
+  }]);
 });
 
 test("separate clauses stay with each named project, including similar names", () => {

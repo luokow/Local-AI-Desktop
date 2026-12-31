@@ -47,6 +47,9 @@ PRESERVATION_SOURCES = {
     "WinUI/VideoGenerationPanel.StudioLayout.cs": "    internal bool HasStudioWork => AlreadyEditing();",
     "WinUI/HanhuaPanel.xaml.cs": "    internal bool HasStudioWork => HasCurrentTask();",
     "Core/WorkspaceHistoryPolicy.cs": "    public static bool HasHanhuaWork() => HasTerms();",
+    "WinUI/MainPage.Dock.cs": "    private void PlaceNewCommand() { Position(); }",
+    "WinUI/MainPage.Images.cs": "    private void RestoreImageView() { Restore(); }",
+    "WinUI/MainPage.xaml.cs": "    private void UpdateChatEmptyState() { Restore(); }",
 }
 
 PROBE = r'''
@@ -236,12 +239,18 @@ if action != "missing":
                             card = {"chat": "ChatComposerSurface", "video": "StudioHomeCard", "image": "ImageComposerSurface"}[page]
                             hidden = action == "hidden-draft" and page == "chat"
                             pages[page]["draftCommand"] = dict(present=not hidden, IsEnabled=True, name="New")
+                            left = action == "wrong-side" and page == "image" and direction == "Top" and size == "medium"
+                            if action != "no-draft-position" or page != "video":
+                                pages[page]["draftMeasurements"] = [dict(
+                                    button=dict(x=100 if left else 708, y=110, w=112, h=36),
+                                    card=dict(x=100, y=330, w=720, h=146))]
                             shift = 36 if action == "shift-title" and page == "video" else 0
                             pages[page]["draftAlignment"] = {
                                 card: dict(x=0,y=0,w=0,h=0), "ChapterTitle": dict(x=0,y=shift,w=0,h=0)}
                             fallback = action == "menu-only" and page == "image" and direction == "Bottom" and size == "narrow"
                             pages[page]["pointerTargets"][f"{direction.lower()}-{size}-{page}-draft"] = [
-                                dict(target="StudioHomeNew" if fallback else "NewSessionButton", native=1, ownsFirst=True)]
+                                dict(target="StudioHomeNew" if fallback else "NewSessionButton", native=1,
+                                     x=156 if left else 764, y=128, ownsFirst=True)]
             if action == "point-miss":
                 hits[0]["ownsFirst"] = False
             if action == "point-missing":
@@ -271,6 +280,17 @@ if action != "missing":
         if action == "missing-state":
             evidence["observed"].pop()
         evidence["chat"] = dict(typingStayedHome=True, receivedByLoopback=True, committed=True)
+        evidence["savedDrafts"] = {
+            kind: dict(id=kind, blank=kind+"-blank", **{
+                stage: dict(id=kind, visible=controls.split(), new=dict(x=400,w=100), toolbar=dict(x=0,w=500))
+                for stage in ("recent", "reopen")})
+            for kind,controls in [("chat","SessionPicker ChatDraftHeading ChatDraftBodyText MessageInput"),
+                                  ("image","ImageHistory ImageDraftHeading ImageDraftText ImagePrompt"),
+                                  ("video","VideoSessionPicker VideoPromptInput")]}
+        if action == "draft-still-home":
+            evidence["savedDrafts"]["image"]["recent"]["visible"] = ["ImageIntroduction","ImagePrompt"]
+        if action == "wrong-draft":
+            evidence["savedDrafts"]["chat"]["reopen"]["id"] = "other"
         home = "MessageInput AttachChatFileButton ChatInstructionButton ComposerModelButton ChatInputInfoButton ExpandChatInputButton MoreActionsButton SendButton chat-lower-body"
         targets = {"chat": home, "chat-return": home, "chat-history": "MessageInput SendButton chat-lower-body",
                    "video": "StudioHomePrompt ExpandHomeVideoPrompt ImportFirstFrame StudioHomeMore BeginVideoStudio",
@@ -798,6 +818,8 @@ $parameters = @{}
                              ("window-layout.landing", "menu-only"),
                              ("window-layout.landing", "shift-title"),
                              ("window-layout.landing", "hidden-draft"),
+                             ("window-layout.landing", "wrong-side"),
+                             ("window-layout.landing", "no-draft-position"),
                              ("window-layout.landing", "missing-image-home"),
                              ("window-layout.landing", "point-miss"),
                              ("window-layout", "point-miss"),
@@ -876,7 +898,8 @@ $parameters = @{}
 
     def test_interaction_incomplete_or_misattributed_evidence_fails(self):
         for key, fault in (("", "missing-build"), ("","no-return"), ("video","wrong-return"), ("video","return-frozen"), ("hanhua","return-jump"), ("settings","missing-state"), ("large","wrong-build"),
-                           ("home","missing-keyboard"), ("history","point-miss"), ("video","missing-state"),
+                           ("home","missing-keyboard"), ("history","point-miss"), ("history","draft-still-home"),
+                           ("history","wrong-draft"), ("video","missing-state"),
                            ("hanhua","only-final-frames"), ("chat","interrupted-card"), ("model","no-model-wait")):
             name = "prototype_acceptance" + ("."+key if key else "")
             with self.subTest(fault=fault, name=name):
@@ -1173,7 +1196,8 @@ $parameters = @{}
                                                {"draft-transfer"}, {"draft-transfer"},
                                                {"offline_preservation.history-identity"},
                                                {"offline_preservation.history-glossary"},
-                                               {"offline_preservation.history-glossary"}], strict=True):
+                                               {"offline_preservation.history-glossary"}, {"window-layout.landing"},
+                                               {"prototype_acceptance.history"}, {"prototype_acceptance.history"}], strict=True):
                 with self.subTest(part=part):
                     file = src / ("QwenLocalChat." + part)
                     write(file, members[part].replace("true;", "false;").replace("();", "(changed);"))

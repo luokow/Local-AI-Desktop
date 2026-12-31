@@ -1,5 +1,9 @@
 namespace QwenLocalChat.Core;
 
+// A saved null means this target inherits its defaults. A missing record means
+// this draft has never switched between the local model and an API.
+public sealed record VideoTargetParameters(VideoGenerationOverrides? Values);
+
 public sealed record VideoSessionSnapshot(
     string DraftPrompt,
     string ConditioningMode,
@@ -68,6 +72,7 @@ public sealed partial class VideoSession
     public List<string> ReferenceVideoPaths { get; set; } = [];
     public List<string> ReferenceAudioPaths { get; set; } = [];
     public VideoGenerationOverrides? JobOverrides { get; set; }
+    public VideoTargetParameters? InactiveParameters { get; set; }
     public string? LastOutputPath { get; set; }
     public string? LastStatus { get; set; }
     public string? LastError { get; set; }
@@ -223,6 +228,7 @@ public sealed partial class VideoSession
         ReferenceVideoPaths = [];
         ReferenceAudioPaths = [];
         JobOverrides = null;
+        InactiveParameters = null;
         LastOutputPath = null;
         _versions.Clear();
         SelectedVersionId = null;

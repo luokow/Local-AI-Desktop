@@ -696,6 +696,43 @@ public static class StartupHook
                             switchKnobOn = Part("SwitchKnobOn")
                         });
                     }
+                    else if (action == "entry-label") {
+                        var button = FindInteractive(visible, root, target) as Button
+                            ?? throw new InvalidOperationException($"{target} is not a visible button.");
+                        var text = Enumerate(button).OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .FirstOrDefault(t => t.Text == button.Content?.ToString() && t.ActualWidth > 0);
+                        var arrow = Enumerate(button).OfType<FontIcon>().FirstOrDefault(i => i.Glyph == "\uE72A");
+                        var left = arrow?.TransformToVisual(button).TransformPoint(new Point(0, 0)).X ?? -1;
+                        // Plain text content can be clipped by the presenter even when
+                        // IsTextTrimmed is false. Compare against its unbounded width too.
+                        bool fits = false;
+                        if (text != null)
+                        {
+                            var natural = new Microsoft.UI.Xaml.Controls.TextBlock {
+                                Text = text.Text, FontFamily = text.FontFamily, FontWeight = text.FontWeight,
+                                FontSize = text.FontSize, CharacterSpacing = text.CharacterSpacing
+                            };
+                            natural.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                            var room = button.ActualWidth - button.Padding.Left - button.Padding.Right;
+                            fits = !text.IsTextTrimmed && natural.DesiredSize.Width <= Math.Min(text.ActualWidth, room) + 1;
+                        }
+                        var glyph = arrow is { ActualWidth: > 0, ActualHeight: > 0 }
+                            && left >= 0 && left + arrow.ActualWidth <= button.ActualWidth + 1;
+                        reply.SetResult(new {
+                            text = text?.Text, trimmed = !fits,
+                            arrowVisible = glyph || (fits && text?.Text.EndsWith("→", StringComparison.Ordinal) == true)
+                        });
+                    }
+                    else if (action == "select-readout") {
+                        // Exercise the native selection without replacing the user's clipboard.
+                        var text = visible.OfType<Microsoft.UI.Xaml.Controls.TextBlock>()
+                            .Single(element => Id(element) == target);
+                        var enabled = text.IsTextSelectionEnabled;
+                        if (enabled) text.SelectAll();
+                        var selected = text.SelectedText;
+                        if (enabled) text.Select(text.ContentStart, text.ContentStart);
+                        reply.SetResult(new { enabled, selected, text = text.Text });
+                    }
                     else if (action == "text-selection-colors") {
                         var textBox = visible.OfType<Microsoft.UI.Xaml.Controls.TextBox>()
                             .FirstOrDefault(element => Id(element) == target)

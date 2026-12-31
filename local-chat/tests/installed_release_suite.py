@@ -8,6 +8,7 @@ import ctypes
 import hashlib
 from importlib import metadata, util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -262,6 +263,8 @@ def probe_inputs(names=GROUPS):
                     refs = refs - {"model_start_feedback", "chat_continuity"}
                 if section not in ("chat", "video", "hanhua"):
                     refs = refs - {"navigation_motion"}
+                if section != "history":
+                    refs = refs - {"image_generation", "window_layout"}
             if name == "window_layout" and group != "window-layout":
                 # Other modules import normal_close only. The two walkthroughs
                 # are imported on demand by _add_independent_check.
@@ -375,6 +378,9 @@ def validate_selection(names, choices=PROBES):
 # owner can be compared as a file. For mixed files compare only the relevant
 # members so e.g. a new welcome title cannot schedule chat or model startup.
 SOURCE_OWNERS = {
+    "WinUI/MainPage.Dock.cs": ("window-layout.landing", ("bool HasLandingDraft(", "void PlaceNewCommand(")),
+    "WinUI/MainPage.Images.cs": ("prototype_acceptance.history", ("IsImageDraftDetails", "RestoreImageView(", "void BindImageTask(")),
+    "WinUI/MainPage.xaml.cs": ("prototype_acceptance.history", ("IsChatDraftDetails", "void ApplySessionToUi(", "void UpdateChatEmptyState(")),
     "WinUI/MainPage.Welcome.cs": ("shared-return", ("AnimateScene", "SceneLayoutUpdated")),
     "WinUI/StarterController.cs": ("shortcut-save", ()),
     "Core/ConversationSession.cs": ("history-edit", ("QuestionDraft", "PruneQuestionEdits", "KeepPreviousBranch")),
@@ -641,6 +647,19 @@ def check_landing_evidence(result):
                     if (command.get("present") is not True or command.get("IsEnabled") is not True
                             or not (command.get("name") or "").strip() or card not in offsets):
                         raise ValueError(f"Missing usable draft command or card: {draft}")
+                    if dock["direction"] in ("Top", "Bottom"):
+                        measurements = state.get("draftMeasurements") or []
+                        sample = measurements[-1] if measurements else {}
+                        button, surface = sample.get("button") or {}, sample.get("card") or {}
+                        hit = next(h for h in direct if h["target"] == "NewSessionButton")
+                        if (not all(type(r.get(k)) in (int, float) and math.isfinite(r[k])
+                                    for r, keys in ((surface, ("x", "w")), (button, "xywh"), (hit, "xy"))
+                                    for k in keys)
+                                or not 0 < button["w"] < surface["w"] or button["h"] <= 0
+                                or abs(button["x"] + button["w"] - surface["x"] - surface["w"]) > 2
+                                or not button["x"] <= hit["x"] <= button["x"] + button["w"]
+                                or not button["y"] <= hit["y"] <= button["y"] + button["h"]):
+                            raise ValueError(f"Missing right-aligned New or mismatched hit: {draft}")
                     for key, movement in offsets.items():
                         if (set(movement) != set("xywh")
                                 or not all(type(n) in (int, float) and abs(n) <= 2 for n in movement.values())):
@@ -678,6 +697,24 @@ def check_interaction(data, section):
             raise ValueError("Missing typing or folder cancellation evidence")
     if "history" in selected:
         check_targets("chat-history", targets.get("chat-history", []), {"MessageInput", "SendButton", "chat-lower-body"})
+        for area, controls in {
+            "chat": "SessionPicker ChatDraftHeading ChatDraftBodyText MessageInput",
+            "image": "ImageHistory ImageDraftHeading ImageDraftText ImagePrompt",
+            "video": "VideoSessionPicker VideoPromptInput",
+        }.items():
+            draft = data.get("savedDrafts", {}).get(area, {})
+            if not draft.get("id") or not draft.get("blank") or draft["id"] == draft["blank"]:
+                raise ValueError(f"Missing separate {area} draft and new session")
+            for stage in ("recent", "reopen"):
+                state = draft.get(stage, {})
+                visible = set(state.get("visible", []))
+                new, toolbar = state.get("new", {}), state.get("toolbar", {})
+                if (state.get("id") != draft["id"] or not set(controls.split()) <= visible
+                        or visible & {"ChatEmptyState", "ImageIntroduction", "StudioIntroduction", "RecentChatStrip"}
+                        or not all(type(r.get(k)) in (int,float) and math.isfinite(r[k]) for r in (new,toolbar) for k in ("x","w"))
+                        or not 0 < new["w"] < toolbar["w"]
+                        or abs(new["x"] + new["w"] - toolbar["x"] - toolbar["w"]) > 2):
+                    raise ValueError(f"Missing matching {area} draft details at {stage}")
     if "model" in selected:
         model = data.get("modelStart", {})
         if (model.get("status") != "PASS" or not model.get("home", {}).get("history")

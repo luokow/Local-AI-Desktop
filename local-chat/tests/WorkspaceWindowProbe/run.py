@@ -667,7 +667,32 @@ def settings_snapshot(client,r):
     hits=[client.hit(close['x']+close['w']/2,close['y']+y,r['scale']) for y in [2,close['h']/2]]
     return dict(close=close,titleBar=title,clearanceDip=close['y']-title['safe'],hitTest=hits)
 
+def inspect_directory_entry(client, out):
+    """Cancel on the empty home first, then select and cancel a replacement."""
+    def home_state():
+        bounds = client.req('rects')['bounds']
+        return dict(entry=client.info('BeginHanhuaStudio'),
+                    hint=client.req('value','SourceHint')['value'],
+                    session=client.req('selected','HanhuaSessionPicker')['id'],
+                    hasStart='HanhuaComposerStartButton' in bounds,
+                    hasSource='HanhuaSourcePath' in bounds)
+
+    before = home_state()
+    client.shot(out/'ordinary-hanhua-home.png')
+    client.click('BeginHanhuaStudio')
+    cancelled = drive_native_folder_picker(client)
+    after = home_state()
+    folder = picker_root(client.dir)/'汉化目录选择验收'
+    folder.mkdir(exist_ok=True)
+    selected = choose_and_cancel_again(client, 'HanhuaSourcePath', folder)
+    return dict(homeBefore=before, homeAfterCancel=after,
+                nativePicker=dict(initialCancel=cancelled, before=before['hint'],
+                                  afterInitialCancel=after['hint'], **selected))
+
+
 def inspect(client,out,record,label,dense,baseline=False):
+    from footer_actions import enter_studio
+    import sys
     label=('dense-' if dense else '')+label
     state=dict(label=label,pages={})
     record['states'].append(state)
@@ -677,8 +702,14 @@ def inspect(client,out,record,label,dense,baseline=False):
         r=client.req('rects')
         put(out/'last-bounds.json',r)
         return r
+    ordinary = label=='ordinary' and not dense and not baseline
     for mode,(mid,*ids) in MODES.items():
         client.click(mid)
+        directory = {}
+        if mode=='hanhua' and ordinary:
+            directory = inspect_directory_entry(client, out)
+        elif mode in ('video','hanhua') and 'StudioHomeCard' in client.req('rects')['bounds']:
+            enter_studio(sys.modules[__name__], client, mode)
         r=read()
         b=r['bounds']
         state.update(width=r['width'],height=r['height'],dpi=client.dpi)
@@ -691,12 +722,14 @@ def inspect(client,out,record,label,dense,baseline=False):
             panel[k]=b.get(id)
         state['pages'][mode]=panel
         home=mode=='chat' and 'ChatEmptyState' in b
-        split=mode!='chat' and ('VideoStudioHeader' in b or 'HanhuaInspectorHeader' in b or
+        studio = 'VideoStudioHeader' in b or 'HanhuaInspectorHeader' in b
+        stacked = studio and panel['workspace'] and panel['workspace']['w'] < geometry.WIDE_SPLIT_MINIMUM
+        split = mode!='chat' and not stacked and (studio or
             (panel['primary'] and panel['composer'] and right(panel['primary']) <= panel['composer']['x']+1))
-        panel.update(welcome=home,split=bool(split))
+        panel.update(welcome=home,split=bool(split),stacked=bool(stacked))
         required=['workspace','composer','action','primary','rail']
         if not home: required+=['toolbar']
-        if not home and not split and mode!='video':
+        if not home and not split and not stacked and mode!='video':
             if mode=='hanhua' and not panel['footer']:
                 check(any(k in b for k in COMPOSER_TOOL_ITEMS[mode]),'hanhua lost task controls with the footer hidden')
             else: required+=['footer']
@@ -710,6 +743,9 @@ def inspect(client,out,record,label,dense,baseline=False):
         client.shot(out/f'{label}-{mode}.png')
         if any(not panel[k] for k in required):continue
         workspace,card,foot,action=[panel[k] for k in ('workspace','composer','footer','action')]
+        if stacked:
+            check(contains(workspace,panel['primary']) and bottom(panel['primary'])<=card['y']+1,
+                  mode+' compact preview is clipped or overlaps settings')
         if split:
             check(right(panel['primary'])<=card['x']+1 and bottom(panel['primary'])>card['y']+48,mode+' should have its own left work area and right settings')
             if mode=='video':
@@ -746,28 +782,16 @@ def inspect(client,out,record,label,dense,baseline=False):
                 picker=client.info('HanhuaPickFolderSurface')
                 source=client.info('HanhuaSourcePath') if 'HanhuaSourcePath' in b else None
                 start=client.info('HanhuaComposerStartButton')
-                panel['directoryPicker']=dict(source=source,picker=picker,start=start)
-                if source is not None:
-                    check(source.get('control')=='TextBlock',
-                          'hanhua source looks like a text editor instead of a directory action')
+                directory.update(source=source,picker=picker)
+                panel['directoryPicker']=directory
+                check(source is not None and source.get('control')=='TextBlock',
+                      'hanhua selected source is missing or looks editable')
                 check(picker.get('control')=='Button' and picker.get('enabled') is True,
                       'hanhua directory action is not an enabled button')
-                check(start.get('enabled') is False,
-                      'hanhua start action is enabled before a directory is selected')
-            if label=='ordinary' and not dense and not baseline and 'HanhuaPickFolderSurface' in b:
-                before=client.req('value','HanhuaSourcePath').get('value') if 'HanhuaSourcePath' in b else ''
-                client.click('HanhuaPickFolderSurface')
-                cancelled=drive_native_folder_picker(client)
-                time.sleep(.2)
-                after_bounds=read()['bounds']
-                after_cancel=client.req('value','HanhuaSourcePath').get('value') if 'HanhuaSourcePath' in after_bounds else ''
-                check(after_cancel==before,'hanhua directory changed after native picker cancellation')
-                folder=picker_root(client.dir)/'汉化目录选择验收'
-                folder.mkdir(exist_ok=True)
-                selected=choose_and_cancel_again(client,'HanhuaSourcePath',folder)
-                start_after_select=client.info('HanhuaComposerStartButton')
-                check(start_after_select.get('enabled') is True,
+                check(start.get('enabled') is True,
                       'hanhua start action did not enable after a directory was selected')
+            if ordinary and 'HanhuaPickFolderSurface' in b:
+                native=directory['nativePicker']
                 selected_session=client.req('selected','HanhuaSessionPicker')
                 client.click('NewSessionButton')
                 new_session=client.req('selected','HanhuaSessionPicker')
@@ -777,19 +801,19 @@ def inspect(client,out,record,label,dense,baseline=False):
                 client.click('VideoModeItem')
                 client.click('HanhuaModeItem')
                 client.select('HanhuaSessionPicker',selected_session.get('id'))
-                restored_after_switch=wait_value(client,'HanhuaSourcePath',str(folder))
+                restored_after_switch=wait_value(client,'HanhuaSourcePath',native['selectedPath'])
                 client.select('HanhuaSessionPicker',new_session.get('id'))
-                panel['directoryPicker']['nativePicker']=dict(
-                    initialCancel=cancelled,before=before,afterInitialCancel=after_cancel,
-                    priorSession=selected_session, newSession=new_session,
-                    restoredAfterWorkspaceSwitch=restored_after_switch,
-                    startAfterSelect=start_after_select, **selected)
-    if label=='ordinary' and not dense and not baseline:
+                native.update(priorSession=selected_session, newSession=new_session,
+                              restoredAfterWorkspaceSwitch=restored_after_switch,
+                              startAfterSelect=start)
+    if ordinary:
         chat_text='第一段在聊天编辑框内。\n第二段用于检查长文本切换后仍可继续编辑。'
         video_text='镜头从雨后的石阶缓慢推近。\n保留环境声与停顿，检查视频提示词切换后仍可输入。'
         client.click('ChatModeItem')
         client.set_value('MessageInput',chat_text)
         client.click('VideoModeItem')
+        if 'BeginVideoStudio' in client.req('rects')['bounds']:
+            enter_studio(sys.modules[__name__], client, 'video')
         client.set_value('VideoPromptInput',video_text)
         client.click('ChatModeItem')
         restored_chat=client.req('value','MessageInput').get('value')
@@ -878,10 +902,8 @@ def inspect(client,out,record,label,dense,baseline=False):
     for error in geometry.composer_errors(state['pages'],common_vertical=True):
         check(False,error)
     directory = state['pages'].get('hanhua', {}).get('directoryPicker')
-    # Only the ordinary profile drives the native picker.  Re-use the same
-    # pure predicate that validates its receipt fixture rather than retaining
-    # an independent, weaker set of assertions here.
-    if label == 'ordinary' and not dense and not baseline:
+    # The ordinary profile also checks cancellation and session recovery.
+    if ordinary:
         for error in geometry.directory_action_errors(directory or {}):
             check(False,error)
 

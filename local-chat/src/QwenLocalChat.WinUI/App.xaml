@@ -445,6 +445,14 @@
                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
+            <Style x:Key="ImageParameterReadoutStyle" TargetType="TextBlock" BasedOn="{StaticResource StatusTextStyle}">
+                <Setter Property="IsTextSelectionEnabled" Value="True" />
+                <Setter Property="SelectionHighlightColor" Value="{StaticResource SelectionHighlightBrush}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="MaxLines" Value="2" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
             <Style x:Key="RoleLabelTextStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
                 <Setter Property="local:ReadingTypography.InterfaceSize" Value="12" />
@@ -594,6 +602,17 @@
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            </Style>
+            <!-- Keep icon targets stationary when the adjacent label or menu changes. -->
+            <Style x:Key="ComposerIconButtonStyle" TargetType="Button" BasedOn="{StaticResource QuietToolbarButtonStyle}">
+                <Setter Property="Width" Value="32" />
+                <Setter Property="Padding" Value="0" />
+            </Style>
+            <Style x:Key="ComposerSourceButtonStyle" TargetType="Button" BasedOn="{StaticResource QuietToolbarButtonStyle}">
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="9,0" />
             </Style>
             <Style x:Key="ComposerSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
                 <Setter Property="CornerRadius" Value="10" />
