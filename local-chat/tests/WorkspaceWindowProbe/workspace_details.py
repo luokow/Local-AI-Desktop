@@ -19,6 +19,60 @@ def until(test):
     raise AssertionError("The expected control or operation did not become ready")
 
 
+def check_preview_scroll(client, out, result, tag, direction, pinned=True):
+    """Measure the preview on every rendered frame, including a controlled stop if needed."""
+    evidence = result.setdefault("scrollEvidence", {})[tag] = []
+    offset = 'leftY' if pinned else 'relativeY'
+
+    def require(condition, message):
+        if not condition:
+            result['errors'].append(f"{tag}: {message}")
+            raise AssertionError(result['errors'][-1])
+
+    def measure(target):
+        state = client.req('sample-scroll', target, 'animated')
+        evidence.append(state)
+        if len(evidence) == 1:
+            run.put(out / (tag + '.json'), state)
+        rows = state['samples']
+        frames = [s for s in rows if s['stage'] == 'render']
+        require(frames and rows[0]['stage'] == 'before' and rows[-1]['stage'] == 'after',
+                f"incomplete {target} scroll samples")
+        require(abs(rows[-1]['scroll'] - state['requested']) <= 1, f"{target} missed its destination")
+        anchor = evidence[0]['samples'][0][offset]
+        peak = max(abs(s[offset] - anchor) for s in [rows[0], *frames, rows[-1]])
+        require(peak <= 1, f"preview moved {peak:.2f} DIP")
+        return frames, peak, rows[-1]['rightY']
+
+    frames, peak, finish = measure(direction)
+    start = evidence[0]['samples'][0]['rightY']
+    travel = abs(finish - start)
+    require(travel > 50 and (finish < start if direction == 'down' else finish > start),
+            f"wrong scroll direction or distance ({start} to {finish})")
+    lo, hi = sorted((start, finish))
+
+    def interior(observed):
+        return sum(lo + 2 < s['rightY'] < hi - 2 for s in observed)
+
+    native = interior(frames)
+    controlled = 0
+    if not native:
+        # A native ChangeView can show only the ends. Keep those samples
+        # and test an actual rendered interior stop, then restore the end.
+        # This checks preview anchoring, not native animation smoothness.
+        stop, stop_peak, middle = measure('short')
+        back, back_peak, restored = measure(direction)
+        require(lo + 2 < middle < hi - 2 and abs(restored - finish) <= 1,
+                "controlled scroll did not reach an interior stop and restore the original end")
+        controlled = interior(stop + back)
+        require(controlled and any(abs(s['rightY'] - middle) <= 1 for s in stop + back),
+                "no rendered interior stop")
+        peak = max(peak, stop_peak, back_peak)
+        frames += stop + back
+    result[tag] = dict(samples=len(frames), peak=peak, travel=travel,
+                       nativeInterior=native, controlledInterior=controlled)
+
+
 def check(c, out, result, mode):
     def fixture(root):
         model_files(root)
@@ -40,19 +94,7 @@ def check(c, out, result, mode):
             result['errors'].append(description)
 
     def movement(tag, direction, pinned=True):
-        state = c.req('sample-scroll', direction, 'animated')
-        run.put(out / (tag + '.json'), state)
-        rows = state['samples']
-        start = rows[0]
-        frames = [r for r in rows if r['stage'] == 'render']
-        travel = abs(rows[-1]['rightY'] - start['rightY'])
-        assert travel > 50 and frames, (tag, travel, len(frames))
-        assert any(2 < abs(f['rightY'] - start['rightY']) < travel - 2 for f in frames), tag
-        def offset(r):
-            return r['leftY'] if pinned else r['relativeY']
-        peak = max(abs(offset(r) - offset(start)) for r in frames + [rows[-1]])
-        result[tag] = dict(samples=len(frames), peak=peak, travel=travel)
-        expect(peak <= 1, f"{tag} preview moved {peak:.2f} DIP")
+        check_preview_scroll(c, out, result, tag, direction, pinned)
 
     c.start(fixture)
     wait_for_workspace(c)
