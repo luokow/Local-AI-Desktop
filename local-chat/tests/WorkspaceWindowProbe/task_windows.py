@@ -61,7 +61,15 @@ def exercise(exe, folder, evidence):
         operations.wait_for_workspace(c)
         c.set_value("MessageInput", "重复启动时保留的未发送草稿")
         c.click("MoreActionsButton")
-        assert c.info("ClipsFromComposer")["enabled"]
+        # A restored draft has Clips on the session bar. Home puts the
+        # same command inside More. Prove the flyout really opened before
+        # checking that it offers no second window.
+        visible = c.req("interactive-rects")["bounds"]
+        assert "ReferenceHistoryButton" in visible
+        clips = {"OpenClipsButton", "ClipsFromComposer"}.intersection(visible)
+        assert len(clips) == 1, clips
+        route = next(iter(clips))
+        assert c.info(route)["enabled"]
         try:
             c.info("NewWindowFromComposer")
         except RuntimeError as error:
@@ -90,7 +98,7 @@ def exercise(exe, folder, evidence):
         active = next(s for s in saved["sessions"] if s["id"] == saved["activeId"])
         assert active["draftInput"] == "唤回后继续修改"
         evidence.update(originalWindow=hwnd, nativeWindowCount=1, minimizedRestored=True, videoKept=True,
-                        noWindowMenu=True, closeCancelledAndRecalled=True, lastDraftSaved=True)
+                        noWindowMenu=True, clipsControl=route, closeCancelledAndRecalled=True, lastDraftSaved=True)
     finally:
         if c.process is not None:
             c.stop()
