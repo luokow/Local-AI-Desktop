@@ -74,6 +74,12 @@ class WindowLayoutSectionTests(unittest.TestCase):
                 stage = {"chat": "ChatEmptyState", "image": "ImageIntroduction"}.get(self.page, "StudioWelcome")
                 bounds[stage] = (box(0, top, host, 240 - top) if stage == "StudioWelcome"
                                  else box(left, top + 12, card, 218 - top))
+                if width == "maximize" and hasattr(self, "maximized_intro"):
+                    canvas, art = self.maximized_intro
+                    bounds[stage]["h"] = canvas
+                    bounds["ChapterArtwork"] = box(host/2-art, 12, 2*art, art)
+                    if canvas >= 235:
+                        bounds["ChapterTitle"]["y"] = 206
                 bounds[{"chat":"ChatComposerSurface", "image":"ImageComposerSurface"}.get(self.page,"StudioHomeCard")] = box(left, 280, card, 120)
                 if self.page in ("chat", "image"):
                     bounds["MessageInput" if self.page == "chat" else "ImagePrompt"] = box(left+12, 284, card-24, 26)
@@ -171,6 +177,19 @@ class WindowLayoutSectionTests(unittest.TestCase):
         self.assertEqual("maximized-chat.png", events["shot"])
         self.assertEqual(0, events["closes"])
         self.assertEqual(1, len(client.starts))
+
+    def test_maximized_art_accounts_for_short_canvas_without_accepting_compact_art(self):
+        # A 1024 x 720 desktop produced a 231 DIP introduction with 142 DIP artwork.
+        for canvas, art, valid in ((207, 130, True), (231, 142, True), (231, 138, False), (231, 130, False),
+                                   (239, 148, True), (254, 142, False), (254, 151, True)):
+            with (self.subTest(canvas=canvas, art=art), tempfile.TemporaryDirectory() as temporary,
+                  self.isolated_window_chain() as (_, client, _desktop)):
+                client.maximized_intro = (canvas, art)
+                if valid:
+                    window_layout.measure(Path("candidate.exe"), Path(temporary), "responsive")
+                else:
+                    with self.assertRaisesRegex(SystemExit, "maximized/chat uses the compact illustration"):
+                        window_layout.measure(Path("candidate.exe"), Path(temporary), "responsive")
 
     def test_empty_command_row_does_not_steal_the_top_of_any_landing_page(self):
         for page in ("chat", "video", "hanhua", "image"):

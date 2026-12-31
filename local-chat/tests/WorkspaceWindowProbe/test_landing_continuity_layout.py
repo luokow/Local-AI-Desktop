@@ -73,6 +73,73 @@ class UpgradeHistoryEvidenceTests(unittest.TestCase):
         client.stop.assert_called_once()
 
 
+class DraftNewTests(unittest.TestCase):
+    def video_draft(self, *, delayed=True, missing=False, obscured=False, move=0, sticky=False, stale=False):
+        from unittest.mock import Mock, patch
+
+        client = Mock()
+        card = rect(100, 330, 720, 146)
+        original = {"StudioHomePrompt": rect(116, 340, 650, 70),
+                    "ExpandHomeVideoPrompt": rect(772, 340, 32, 32),
+                    "BeginVideoStudio": rect(700, 425, 100, 36), "StudioHomeCard": card}
+        new = {"NewSessionButton": rect(100, 110, 112, 36)}
+        empty = {"bounds": original, "scale": 1}
+        selected = iter(("old", "fresh"))
+        draft = False
+        reads = 0
+
+        def enter(_, text):
+            nonlocal draft
+            draft = bool(text)
+
+        def reply(action, key="", *_):
+            nonlocal reads
+            if action == "selected":
+                return {"id": next(selected)}
+            if action == "new-command":
+                return dict(present=True, IsEnabled=True, name="New", hasDraft=draft and not stale)
+            if action == "rects":
+                if not draft:
+                    return {"bounds": {**original, **new}, "scale": 1} if sticky else empty
+                reads += 1
+                measured = not missing and (not delayed or reads > 1)
+                bounds = {**original, **(new if measured else {})}
+                if reads == 1:
+                    bounds["StudioHomeCard"] = dict(card, y=card["y"] + move)
+                return {"bounds": bounds, "scale": 1}
+            if action == "hit-test-point":
+                return {"ownsFirst": not (key == "NewSessionButton" and obscured), "hits": []}
+            raise AssertionError(action)
+
+        client.req.side_effect = reply
+        client.set_value.side_effect = enter
+        client.hit.return_value = 1
+        with (patch.object(landing, "_save", return_value=empty),
+              patch.object(landing, "_landing_errors", return_value=[])):
+            result = landing._new_landing(None, client, Path("."), "top-wide", "video", False)
+        self.assertEqual(2, client.set_value.call_count)
+        return result
+
+    def test_button_measured_after_text_changed_still_requires_a_real_hit(self):
+        for delayed in (True, False):
+            with self.subTest(delayed=delayed):
+                row = self.video_draft(delayed=delayed)
+                self.assertFalse(row["errors"])
+                self.assertEqual(2 if delayed else 1, len(row["draftMeasurements"]))
+                self.assertEqual([False], row["clearedNewVisibility"])
+                hit, = row["pointerTargets"]["top-wide-video-draft"]
+                self.assertEqual(("NewSessionButton", 156, 128, 1, True),
+                                 tuple(hit[k] for k in ("target", "x", "y", "native", "ownsFirst")))
+
+    def test_waiting_for_layout_keeps_first_movement_and_real_failures(self):
+        for case, message in ((dict(missing=True), "missing pointer target"),
+                              (dict(sticky=True), "after clearing"),
+                              (dict(stale=True), "draft has no visible"),
+                              (dict(obscured=True), "missed at"), (dict(move=5), "moved while entering")):
+            with self.subTest(case=case):
+                self.assertIn(message, " ".join(self.video_draft(**case)["errors"]))
+
+
 class OriginalDesignTests(unittest.TestCase):
     def test_single_image_on_home_uses_card_or_menu_once(self):
         base = {"StudioHomeCard", "StudioHomeNew", "StudioHomeHistory"}

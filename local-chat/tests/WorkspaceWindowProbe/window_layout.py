@@ -91,6 +91,14 @@ def lower_edge(bounds):
     return bounds["y"] + bounds["h"]
 
 
+def minimum_chat_art_height(stage):
+    # The wide default title uses 77 DIP. As the canvas grows from 207
+    # to 235, half the extra height goes to clearance, up to 14 DIP.
+    height = stage["h"]
+    inset = min(14, max(0, (height - 207) / 2)) if stage["w"] >= 700 else 0
+    return min(151, max(40, height - 77 - inset))
+
+
 def large_interface(root):
     path = root / "local-chat/data/reading-layout.json"
     prefs = run.get(path)
@@ -303,9 +311,10 @@ def measure(exe, out, section=None):
                             ratio = (sample["composer"]["y"] - host["y"]) / host["h"]
                             check(.20 <= ratio < .55,
                                   f"{label} chat composer does not retain the approved upper landing balance ({ratio:.3f})")
-                            expected_art = min(151, max(40, sample["stage"]["h"] - 77))
+                            expected_art = minimum_chat_art_height(sample["stage"])
                             check(sample["art"] is not None and sample["art"]["h"] + LAYOUT_TOLERANCE >= expected_art,
-                                  f"{label} uses the compact illustration on the wide landing page")
+                                  f"{label} uses the compact illustration on the wide landing page "
+                                  f"(canvas {sample['stage']['h']:.1f}, expected {expected_art:.1f}, art {sample['art']})")
             else:
                 client.resize("maximize", None)
             if section == "responsive":

@@ -337,6 +337,18 @@ def draft_alignment(before, after, composer):
     return movement
 
 
+def _new_command_frames(client, frame, visible):
+    # TextChanged moves the shared button to another parent. The first
+    # rects reply can precede its measure pass. Never retry a missed hit.
+    deadline = time.monotonic() + 1
+    while True:
+        yield frame
+        if ("NewSessionButton" in frame["bounds"]) == visible or time.monotonic() >= deadline:
+            return
+        time.sleep(.04)
+        frame = client.req("rects")
+
+
 def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_settle: bool) -> dict:
     mode_id, picker, _, _, _ = WORKSPACES[workspace]
     client.click(mode_id)
@@ -385,18 +397,25 @@ def _new_landing(run, client, out: Path, label: str, workspace: str, wait_for_se
         if workspace != "image":
             client.set_value(controls[0], "保留未发的草稿")
             target_frame = client.req("rects")
-        result["draftAlignment"] = draft_alignment(restored, target_frame, design_parity.CARDS[workspace])
-        for key, movement in result["draftAlignment"].items():
-            if any(abs(delta) > 2 for delta in movement.values()):
-                errors.append(f"{label}-{workspace}: {key} moved while entering the draft: {movement}")
+        samples = result["draftMeasurements"] = []
+        for target_frame in _new_command_frames(client, target_frame, True):
+            offsets = draft_alignment(restored, target_frame, design_parity.CARDS[workspace])
+            samples.append(dict(button=target_frame["bounds"].get("NewSessionButton"), offsets=offsets))
+            for key, movement in offsets.items():
+                if any(abs(delta) > 2 for delta in movement.values()):
+                    errors.append(f"{label}-{workspace}: {key} moved while entering the draft: {movement}")
+        result["draftAlignment"] = samples[0]["offsets"]
         command = result["draftCommand"] = client.req("new-command")
-        if not command["present"] or not command["IsEnabled"] or not command["name"]:
+        if not command["present"] or not command["IsEnabled"] or not command["name"] or not command["hasDraft"]:
             errors.append(f"{label}-{workspace}: draft has no visible, enabled New command: {command}")
         errors.extend(check_pointer_targets(client, target_frame, ("NewSessionButton",),
                                             f"{label}-{workspace}-draft", result))
         client.set_value(controls[0], "")
-        visible = "NewSessionButton" in client.req("rects")["bounds"]
-        if visible != label.startswith(("left-", "right-")):
+        in_rail = label.startswith(("left-", "right-"))
+        cleared = result["clearedNewVisibility"] = [
+            "NewSessionButton" in sample["bounds"]
+            for sample in _new_command_frames(client, client.req("rects"), in_rail)]
+        if cleared[-1] != in_rail:
             errors.append(f"{label}-{workspace}: duplicate or missing New after clearing a draft")
     return result
 
