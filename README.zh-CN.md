@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong> &nbsp;|&nbsp;
-  <a href="https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md">文档</a> ·
+  <a href="docs/workflows.zh-CN.md">图文教程</a> ·
   <a href="https://github.com/luokow/Local-AI-Desktop/releases">版本</a> ·
   <a href="https://github.com/luokow/Local-AI-Desktop/issues">反馈</a>
 </p>
@@ -17,16 +17,30 @@
 
 # Local AI
 
-Local AI 是一款开源的 Windows 创作工具。用本机模型写作、阅读文档、生成短片，或汉化游戏和漫画。
+在 Windows 上写稿、画图、做视频，或给游戏、漫画和字幕配上中文。四个工作区可以分别选择本机模型或 API 服务。
 
-**[下载 Windows 版][version]** · **[快速开始](#快速开始)** · [功能对比](#为什么选择-local-ai)<br>
-<sub>安装版 1.0.12 · 截图来自本机预览版 1.0.14.81 · <a href="#开发版与源码">版本区别</a></sub>
+**[下载正式版 1.0.12][version]** · [安装与入门](#快速开始) · **[开发版图文教程](docs/workflows.zh-CN.md)** · [获取源码](#开发版与源码)
+
+> 下方红帆船示例使用开发版 **1.0.14.193**。公开安装包 1.0.12 尚未包含生图工作区、分工作区的 API 连接和全库备份。
+
+## 把回答里的一句话画成水彩
+
+1. [选中描写灯塔和红帆船的那一句](docs/workflows.zh-CN.md#image)，点 **转为生图草稿**。其余回答和还没发出去的话留在原对话里。
+2. 检查提示词、画幅和模型，点 **生成图片**。下图是 Qwen Image 2.1 在本机画出的水彩。
+
+[![生图工作区显示落日下的灯塔与红帆船，右侧可圈选修正、画下一张或将成图用作视频首帧](docs/showcase/lighthouse-watercolor-zh.png)](docs/showcase/lighthouse-watercolor-zh.png)
+
+3. 想改帆的颜色，点 [**圈选修正**](docs/workflows.zh-CN.md#edit)。想让船动起来，点 [**视频首帧**](docs/workflows.zh-CN.md#video)，在新稿里写动作和运镜。要接着写原来的故事，点 [**更多 → 回原对话**](docs/workflows.zh-CN.md#drafts)。
+
+[配置模型与 API](docs/workflows.zh-CN.md#setup) · [组稿与查资料](docs/workflows.zh-CN.md#writing) · [校对译文与字幕](docs/workflows.zh-CN.md#translation) · [打包作品与恢复备份](docs/workflows.zh-CN.md#backup)
 
 <a id="视频创作"></a>
 
 ## <img src="docs/showcase/cinema.png" width="25" alt=""> 视频创作
 
-选一张图作为首帧，预览构图，再写下角色的动作和镜头的移动方式。
+选一张图作为首帧，预览构图，再写下角色的动作和镜头的移动方式。[从画组排分镜，或只重拍一镜](docs/workflows.zh-CN.md#video)
+
+<sub>下方小猫视频稿、资料问答、三套首页主题和漫画复核窗口均截自预览版 1.0.14.81。</sub>
 
 <p align="center">
   <a href="docs/showcase/shot-zh.png"><img src="docs/showcase/shot-zh.png" width="960" alt="放映主题下的视频工作区，左侧预览海边的小猫，右侧设置首帧图生视频并编辑跟拍草稿"></a>
@@ -69,7 +83,7 @@ Local AI 是一款开源的 Windows 创作工具。用本机模型写作、阅�
   <a href="docs/showcase/reading-zh.png"><img src="docs/showcase/reading-zh.png" width="780" alt="纸墨主题下的两轮 PDF 问答。晴天 17:40 在柳桥东侧集合，雨天 18:00 在玻璃温室北门集合，18:10 拍红纸船和灯光倒影"></a>
 </p>
 
-写同一场戏时，可以给两段对话附上相同的人物设定，用 **对话 → 指令** 分别指定守桥人和船客的视角。每段对话单独保存写作要求。
+写同一场戏时，可以给两段对话附上相同的人物设定，用 **对话 → 指令** 分别指定守桥人和船客的视角。每段对话单独保存写作要求。[挑选段落、编排章节和导出稿件](docs/workflows.zh-CN.md#writing)
 
 <a id="自定义工作区"></a>
 
@@ -94,7 +108,7 @@ Local AI 是一款开源的 Windows 创作工具。用本机模型写作、阅�
 
 ## <img src="docs/showcase/orbit.png" width="25" alt=""> 游戏与漫画汉化
 
-**漫画嵌字**　识别对白、擦除原字，把译文排进气泡。预览版支持点选画面中的文字框，对照原文修改译文，再检查整页效果。
+**漫画嵌字**　识别对白、擦除原字，把译文排进气泡。预览版支持点选画面中的文字框，对照原文修改译文，再检查整页效果。[查看逐句校对、文档翻译和整轨字幕操作](docs/workflows.zh-CN.md#translation)
 
 <p align="center">
   <a href="docs/showcase/comic-review.png"><img src="docs/showcase/comic-review.png" width="960" alt="星夜主题的图片复核窗口，左侧漫画中选中第三处对白，右侧显示原文「帰りも明るい」和译文「归途也亮」"></a>
@@ -138,7 +152,7 @@ Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源
 
 ## 快速开始
 
-**Windows 11 24H2 或更高版本 · x64**
+**正式版 1.0.12 · Windows 11 24H2 或更高版本 · x64**
 
 运行 [Local AI 1.0.12 安装程序][setup]，从开始菜单打开应用。模型需另行下载，按需配置以下工作区。
 
@@ -146,7 +160,7 @@ Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源
 - **视频创作**　安装包包含 MiniMax H3 工作流。另行安装 ComfyUI、所需节点和视频模型。可以从文字开始，也可以指定首尾帧。
 - **汉化**　配置 Python，选择本机翻译模型或云端服务。图片另需 [manga-image-translator][mitool]。Unity 首次使用可能需要下载插件，请选择游戏副本。
 
-**数据与隐私**　对话在本机处理。新安装默认把会话和设置保存在 `%LOCALAPPDATA%\Local AI`，长期记忆和额外聊天日志默认关闭。**使用云端汉化时，待译文本和任务术语会发送给所选服务。**
+**数据与隐私**　1.0.12 的对话在本机处理。新安装默认把会话和设置保存在 `%LOCALAPPDATA%\Local AI`，长期记忆和额外聊天日志默认关闭。**使用云端汉化时，待译文本和任务术语会发送给所选服务。**
 
 <a id="在笔记本上使用"></a>
 <details>
@@ -163,13 +177,19 @@ Unity 实时取词依赖 [XUnity.AutoTranslator][xunity]。插件和部分资源
 
 ## 开发版与源码
 
-[开发分支][dev]已支持[从多轮回复整理当前稿][draft]、[重拍短片中的单个镜头][frames]和[逐条复核游戏与漫画译文][review]。**1.0.12 安装包尚未包含这三项功能。**
-
-构建正式版请使用 [v1.0.12 源码][tag]和[构建说明][build]。默认分支的客户端代码早于正式版。参与开发时，用以下命令克隆开发分支，再从[部署指南第 3 节][guide]的 `cd Local-AI-Desktop` 继续。
+新版客户端在[开发分支][dev]。下列命令获取该分支的最新源码。构建文中版本时，准备项目指定的 .NET 10 SDK、Windows SDK 10.0.26100 和 Inno Setup 6.7 或更高的 6.x 版本。[构建步骤与依赖][devbuild]
 
 ```powershell
 git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-AI-Desktop.git
+cd Local-AI-Desktop
+.\local-chat\tools\build-release-installer.ps1
 ```
+
+安装后按[图文教程](docs/workflows.zh-CN.md#setup)配置所需模型。使用外部服务前，先看[各工作区会发送哪些文字、图片和参考素材][api]。使用本机模型时可以先查看历史，发起生成时再加载模型。
+
+复现正式版请使用 [v1.0.12 源码][tag]和[当时的构建说明][build]。默认分支 `main` 的客户端代码早于该正式版。
+
+[多轮回答组稿][draft] · [单镜头重拍][frames] · [译文复核][review]
 
 [测试与维护][sop] · [反馈问题](https://github.com/luokow/Local-AI-Desktop/issues)
 
@@ -189,7 +209,8 @@ git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-
 [formats]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/game-text-formats-20261211.md
 [tag]: https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12
 [build]: https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包
-[guide]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/docs/deploy-local-ai.md#3-克隆并生成配置
+[devbuild]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/windows-installer.md#从源码生成安装包
+[api]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/chat-api.md
 [sop]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/local-ai-maintenance-sop.md
 [jan]: https://github.com/janhq/jan#features
 [comfy]: https://github.com/Comfy-Org/ComfyUI

@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> &nbsp;|&nbsp;
-  <a href="https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/README.md">Docs</a> ·
+  <a href="docs/workflows.md">Illustrated guide</a> ·
   <a href="https://github.com/luokow/Local-AI-Desktop/releases">Releases</a> ·
   <a href="https://github.com/luokow/Local-AI-Desktop/issues">Issues</a>
 </p>
@@ -17,17 +17,31 @@
 
 # Local AI
 
-Local AI is an open-source Windows app. Use local models to write, read documents, make short films and translate games and comics into Simplified Chinese.
+Write, illustrate and film a story on Windows, or translate games, comics and subtitles into Simplified Chinese. Choose a local model or an API service separately for each workspace.
 
-**[Download][version]** · **[Quick start](#quick-start)** · [Why Local AI](#why-local-ai)<br>
-<sub>Installer v1.0.12 · <a href="#development">Preview screenshots v1.0.14.81</a></sub>
+**[Download v1.0.12][version]** · [Quick start](#quick-start) · **[Illustrated guide](docs/workflows.md)** · [Get the source](#development)
+
+> The sailboat walkthrough uses development build **1.0.14.193**. The public 1.0.12 installer predates the Images workspace, per-workspace API connections and library backups.
+
+## Turn a sentence into a watercolor
+
+1. [Select the sentence about the lighthouse and red sailboat](docs/workflows.md#image). Choose **Image** or **Start image draft**. The rest of the reply and your unsent text stay in the chat.
+2. Check the prompt, dimensions and model. Choose **Generate**. Qwen Image 2.1 painted this scene locally.
+
+[![The lighthouse and sailboat watercolor in Images, with actions to edit a region, start another image or use it in a video](docs/showcase/lighthouse-watercolor-en.png)](docs/showcase/lighthouse-watercolor-en.png)
+
+3. To change the sail color, use [**Local edit**](docs/workflows.md#edit). To set the boat in motion, choose [**To video**](docs/workflows.md#video) and describe the action and camera movement. To keep writing, choose [**More → Open source chat**](docs/workflows.md#drafts).
+
+[Set up models and APIs](docs/workflows.md#setup) · [Assemble a manuscript](docs/workflows.md#writing) · [Review translations and subtitles](docs/workflows.md#translation) · [Back up your work](docs/workflows.md#backup)
 
 <a id="视频创作"></a>
 <a id="video-creation"></a>
 
 ## <img src="docs/showcase/cinema.png" width="25" alt=""> Video creation
 
-Pick a first frame, then describe the action and camera movement.
+Pick a first frame, then describe the action and camera movement. [Plan a storyboard or retake one shot](docs/workflows.md#video)
+
+<sub>The cat video draft, PDF chat, home themes and comic review window below are from preview build 1.0.14.81.</sub>
 
 <p align="center">
   <a href="docs/showcase/shot-en.png"><img src="docs/showcase/shot-en.png" width="960" alt="Video workspace in English showing a cat at sunset as the first frame, with a new tracking shot drafted alongside it"></a>
@@ -75,7 +89,7 @@ Attach [Blue Hour](docs/showcase/Blue-Hour.pdf) and ask where to meet on Saturda
   <a href="docs/showcase/reading-en.png"><img src="docs/showcase/reading-en.png" width="780" alt="Two questions about the same PDF. The first answer distinguishes the original and rainy-day plans. The follow-up identifies the red paper boat."></a>
 </p>
 
-To write the same scene from two perspectives, attach the character notes to two chats. Set **Instructions** for the bridge keeper in one and the passenger in the other. Each chat keeps its own instructions.
+To write the same scene from two perspectives, attach the character notes to two chats. Set **Instructions** for the bridge keeper in one and the passenger in the other. Each chat keeps its own instructions. [Select passages, arrange chapters and export](docs/workflows.md#writing)
 
 <a id="自定义工作区"></a>
 <a id="customize-your-workspaces"></a>
@@ -104,7 +118,7 @@ Choose a title, illustration and background for each workspace. Save prompts und
 
 ## <img src="docs/showcase/orbit.png" width="25" alt=""> Game & comic translation
 
-**Comic lettering.** Detect dialogue, erase the original text and fit translations into speech bubbles. In the preview build, select a bubble to check the original line and edit its translation in context.
+**Comic lettering.** Detect dialogue, erase the original text and fit translations into speech bubbles. In the preview build, select a bubble to check the original line and edit its translation in context. [Review dialogue, documents and subtitles](docs/workflows.md#translation)
 
 <p align="center">
   <a href="docs/showcase/comic-review.png"><img src="docs/showcase/comic-review.png" width="960" alt="Image review in Chinese. The third bubble in Moonlit Post is selected, with its Japanese text and Chinese translation shown side by side."></a>
@@ -153,7 +167,7 @@ Unity text capture uses [XUnity.AutoTranslator][xunity]. Work on a copy of the g
 
 ## Quick start
 
-**Windows 11 24H2 or later · x64**
+**Release v1.0.12 · Windows 11 24H2 or later · x64**
 
 Run the [Local AI 1.0.12 installer][setup] and open the app from the Start menu. The installer is in Simplified Chinese. For English, open **设置 → 通用 → 界面语言**, choose **English** and restart the app. Some labels and the image review window still appear in Chinese.
 
@@ -163,7 +177,7 @@ Download models separately for the workspaces you need.
 - **Video creation.** The MiniMax H3 workflow is included. Install ComfyUI, the required nodes and a compatible video model separately. Start with text or specify the first and last frames.
 - **Localization.** Configure Python and choose a local translation model or cloud provider. Images require [manga-image-translator][mitool]. Unity jobs may download plugins on first use. Select a copy of the game.
 
-**Data and privacy.** Chat runs on your PC. A fresh installation stores conversations and settings in `%LOCALAPPDATA%\Local AI`. Long-term memory and additional chat logs are off by default. **Cloud translation sends the source text and task glossary to the provider you select.**
+**Data and privacy.** In 1.0.12, chat runs on your PC. A fresh installation stores conversations and settings in `%LOCALAPPDATA%\Local AI`. Long-term memory and additional chat logs are off by default. **Cloud translation sends the source text and task glossary to the provider you select.**
 
 <a id="在笔记本上使用"></a>
 <a id="using-local-ai-on-a-laptop"></a>
@@ -185,13 +199,19 @@ Under **Settings → Text models**, expand **Profiles, model files & service** a
 
 ## Development
 
-On the [development branch][dev], you can [assemble a draft from multiple replies][draft], [retake one shot of a film][frames] or [review game and comic translations line by line][review]. **The 1.0.12 installer does not include these features.** The linked guides are in Chinese.
-
-To build the public release, use the [v1.0.12 source][tag] and [build instructions][build]. The default branch contains older client code. For development, clone the branch below, then continue from `cd Local-AI-Desktop` in [section 3 of the setup guide][guide].
+The latest client lives on the [development branch][dev]. The commands below fetch that branch and build its installer. For the version in this guide, use the pinned .NET 10 SDK, Windows SDK 10.0.26100 and Inno Setup 6.7 or a later 6.x release. [Build instructions in Chinese][devbuild]
 
 ```powershell
 git clone --branch feat/settings-gallery-column https://github.com/luokow/Local-AI-Desktop.git
+cd Local-AI-Desktop
+.\local-chat\tools\build-release-installer.ps1
 ```
+
+After installation, [set up your models](docs/workflows.md#setup). Before using a provider, check [which text, images and references each workspace can send][api]. You can browse history before loading a local model.
+
+To reproduce the public release, use the [v1.0.12 source][tag] and its [build instructions][build]. The default branch `main` contains older client code.
+
+Further reading in Chinese · [Assemble a draft][draft] · [Retake a shot][frames] · [Review translations][review]
 
 [Testing and maintenance][sop] · [Report an issue](https://github.com/luokow/Local-AI-Desktop/issues)
 
@@ -211,7 +231,8 @@ The source code is available under the [MIT license](LICENSE). Models and third-
 [formats]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/game-text-formats-20261211.md
 [tag]: https://github.com/luokow/Local-AI-Desktop/tree/v1.0.12
 [build]: https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md#从源码生成安装包
-[guide]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/docs/deploy-local-ai.md#3-克隆并生成配置
+[devbuild]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/windows-installer.md#从源码生成安装包
+[api]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/chat-api.md
 [sop]: https://github.com/luokow/Local-AI-Desktop/blob/feat/settings-gallery-column/local-chat/docs/local-ai-maintenance-sop.md
 [jan]: https://github.com/janhq/jan#features
 [comfy]: https://github.com/Comfy-Org/ComfyUI
