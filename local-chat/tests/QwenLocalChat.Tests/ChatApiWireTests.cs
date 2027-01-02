@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using QwenLocalChat.Core;
 
-internal static class ChatApiWireTests
+internal static partial class ChatApiWireTests
 {
     private const string KeyA = "synthetic-wire-alpha-109";
     private const string KeyB = "synthetic-wire-bravo-482";
@@ -33,6 +33,18 @@ internal static class ChatApiWireTests
             Check(result.Answer is { Content: "江面", FinishReason: "stop", PromptTokens: 7, CompletionTokens: 2 }
                 && result.Deltas.Count == 0, "A Chat protocol lost its one-shot answer or unexpectedly streamed.");
         }
+    }
+
+    public static void StreamedAccounting()
+    {
+        const string usage = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"cost\":0.002}}\n\n";
+        var charged = Exchange(true, "text/event-stream", First + Last + usage + Done, ChatApiProtocol.OpenAIChat,
+            extra: ""","stream_options":{"include_usage":true}""");
+        Check(charged.Answer is { PromptTokens: 7, CompletionTokens: 3, ApiCost: 0.002m },
+            "The service's final usage frame was not reflected in the answer.");
+        var missing = Exchange(true, "text/event-stream", First + Last + Done, ChatApiProtocol.ChatCompletions);
+        Check(missing.Answer is { PromptTokens: null, CompletionTokens: null },
+            "A legacy gateway must not receive an unsupported option or invent usage.");
     }
 
     public static void JsonFallback()
@@ -108,6 +120,87 @@ internal static class ChatApiWireTests
 
     public static void IndependentRequests() => InterleaveAsync().GetAwaiter().GetResult();
 
+    public static void PrivateAccounting() => PrivateAccountingAsync().GetAwaiter().GetResult();
+
+    private static async Task PrivateAccountingAsync()
+    {
+        using var endpoint = Listen();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var root = Directory.CreateTempSubdirectory("local-ai-private-usage-");
+        try
+        {
+            var store = new ChatApiStore(root.FullName);
+            var profile = store.SaveModel(null, false, "A", ChatApiProtocol.OpenAIChat, Address(endpoint), "shared", KeyA, new());
+            var workspace = new ConversationSessionWorkspace();
+            var ordinary = workspace.EnsureBootstrap();
+            ordinary.ApiScopeId = profile.ScopeId;
+            var temp = workspace.OpenTemporary(_ => { });
+            temp.ApiScopeId = profile.ScopeId;
+            async Task Send(ConversationSession owner)
+            {
+                var job = ChatApiClient.CompleteAsync(store.OpenForChat(profile, owner),
+                    [new("user", "A1")], false, Deadline, null, limit.Token);
+                using var peer = await Receive(endpoint, job, "Authorization", KeyA,
+                    """{"model":"shared","stream":false,"messages":[{"role":"user","content":"A1"}]}""", limit.Token);
+                await Respond(peer, "application/json", Json, limit.Token);
+                Check((await job).Content == "江面" && !endpoint.Pending(), "Private usage changed provider delivery.");
+            }
+            await Send(temp);
+            Check(!Directory.Exists(Path.Combine(root.FullName, "data", "api-usage")), "Temporary submission left a usage record.");
+            await Send(ordinary);
+            Check(workspace.SaveTemporary(temp, true, () => true), "Could not convert temporary chat.");
+            await Send(temp);
+            var rows = ApiUsageSnapshot.Load(root.FullName).Entries;
+            Check(rows.Count == 2 && rows.Count(x => x.SessionId == ordinary.Id && x.Received == 1) == 1
+                && rows.Count(x => x.SessionId == temp.Id && x.Received == 1) == 1, "Converted chat backfilled usage or lost ordinary records.");
+        }
+        finally { root.Delete(true); }
+    }
+
+    public static void StorageBoundaries() => StorageBoundariesAsync().GetAwaiter().GetResult();
+
+    private static async Task StorageBoundariesAsync()
+    {
+        using var endpoint = Listen();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var root = Directory.CreateTempSubdirectory("local-ai-ledger-");
+        try
+        {
+            var store = new ChatApiStore(root.FullName);
+            var profile = store.SaveModel(null, false, "A", ChatApiProtocol.OpenAIChat, Address(endpoint), "shared", KeyA, new());
+            var journal = Path.Combine(root.FullName, "data", "api-usage");
+            File.WriteAllText(journal, "directory not available");
+            Task<ChatCompletionResult> Start() => ChatApiClient.CompleteAsync(store.Open(profile, "ab12ab12ab12"),
+                [new("user", "A1")], false, Deadline, null, limit.Token);
+            var blocked = Start();
+            try
+            {
+                await blocked.WaitAsync(TimeSpan.FromSeconds(2));
+                throw new InvalidOperationException("Request was sent while accounting was unavailable.");
+            }
+            catch (IOException e)
+            {
+                Check(!e.ToString().Contains(KeyA) && !e.Message.Contains(root.FullName), "Ledger failure exposed a local path or key.");
+            }
+            Check(!endpoint.Pending(), "An untracked request reached the provider.");
+            File.Delete(journal);
+            var sent = Start();
+            using var peer = await Receive(endpoint, sent, "Authorization", KeyA,
+                """{"model":"shared","stream":false,"messages":[{"role":"user","content":"A1"}]}""", limit.Token);
+            var pre = ApiUsageSnapshot.Load(root.FullName).Entries.Single();
+            Check(pre.SessionId == "ab12ab12ab12" && pre.Unknown == 1 && pre.Received == 0, "A reserved request looks complete.");
+            using (var held = File.Open(Directory.GetFiles(journal, "*.json").Single(), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                await Respond(peer, "application/json", Json, limit.Token);
+                Check((await sent).Content == "江面" && !endpoint.Pending(), "A failed receipt write lost or resent a paid answer.");
+            }
+            var post = ApiUsageSnapshot.Load(root.FullName).Entries.Single();
+            if (OperatingSystem.IsWindows()) Check(post == pre, "A failed account update corrupted the original reservation.");
+            Check(!Directory.EnumerateFiles(journal, "*.tmp").Any(), "Unfinished ledger temp file.");
+        }
+        finally { limit.Cancel(); root.Delete(recursive: true); }
+    }
+
     private static async Task InterleaveAsync()
     {
         using var a = Listen();
@@ -125,7 +218,7 @@ internal static class ChatApiWireTests
             var jobA = ChatApiClient.CompleteAsync(store.Open(a1), [new("user", "A1")], true, Deadline,
                 t => seenA.TrySetResult(t), stopA.Token);
             using var peerA = await Receive(a, jobA, "Authorization", KeyA,
-                """{"model":"shared","stream":true,"messages":[{"role":"user","content":"A1"}]}""", limit.Token);
+                """{"model":"shared","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"A1"}]}""", limit.Token);
             await OpenEvents(peerA, First + "\n", limit.Token);
             Check(await seenA.Task.WaitAsync(Deadline, limit.Token) == "江", "A did not deliver the initial partial.");
 
@@ -141,6 +234,20 @@ internal static class ChatApiWireTests
             var reply = await jobB.WaitAsync(TimeSpan.FromSeconds(4), limit.Token);
             Check(reply is { Content: "面", FinishReason: "length", PromptTokens: 4, CompletionTokens: 1 } && seenB is ["面"],
                 "Cancelling A changed B, or B stopped before its final usage and [DONE].");
+
+            var journal = Path.Combine(root.FullName, "data", "api-usage");
+            Check(Directory.Exists(journal), "The two provider attempts left no recoverable usage record.");
+            var recorded = Directory.GetFiles(journal, "*.json").Select(File.ReadAllText).ToArray();
+            Check(recorded.Length == 2 && recorded.All(r => !new[] { KeyA, KeyB, "private-service-error", "127.0.0.1",
+                "\"A1\"", "\"B1\"", "江面", "Authorization" }.Any(r.Contains)), "Sensitive content or missing accounting.");
+            var items = recorded.Select(text => JsonSerializer.Deserialize<JsonElement>(text)).ToArray();
+            var interrupted = items.Single(item => item.GetProperty("ScopeId").GetString() == a1.ScopeId);
+            var completed = items.Single(item => item.GetProperty("ScopeId").GetString() == b1.ScopeId);
+            Check(interrupted.GetProperty("Unknown").GetInt32() == 1 &&
+                interrupted.GetProperty("PromptTokens").ValueKind == JsonValueKind.Null &&
+                completed.GetProperty("Received").GetInt32() == 1 && completed.GetProperty("Unknown").GetInt32() == 0 &&
+                completed.GetProperty("PromptTokens").GetInt32() == 4 && completed.GetProperty("CompletionTokens").GetInt32() == 1,
+                "A cancelled request was billed as zero or its counters were mixed with another service.");
 
             var jobA2 = ChatApiClient.CompleteAsync(store.Open(a2), [new("user", "A2")], false, Deadline, null, limit.Token);
             using var peerA2 = await Receive(a, jobA2, "Authorization", KeyA,
@@ -199,7 +306,7 @@ internal static class ChatApiWireTests
     private static string Address(TcpListener server) => $"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}/openai/v1/chat/completions";
 
     private static async Task<TcpClient> Receive(TcpListener server, Task<ChatCompletionResult> call, string auth,
-        string key, string expected, CancellationToken token)
+        string key, string expected, CancellationToken token, string route = "/openai/v1/chat/completions")
     {
         var incoming = server.AcceptTcpClientAsync(token).AsTask();
         if (await Task.WhenAny(incoming, call) == call)
@@ -212,7 +319,7 @@ internal static class ChatApiWireTests
         {
             using var reader = new StreamReader(peer.GetStream(), Encoding.Latin1, false, 1024, leaveOpen: true);
             async Task<string> Line() => await reader.ReadLineAsync(token) ?? throw new EndOfStreamException();
-            Check((await Line()).StartsWith("POST /openai/v1/chat/completions HTTP/"), "Incorrect Chat route.");
+            Check((await Line()).StartsWith($"POST {route} HTTP/"), "Incorrect Chat route.");
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             while (await Line() is { Length: > 0 } text)
             {

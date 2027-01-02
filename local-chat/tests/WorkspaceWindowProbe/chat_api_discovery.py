@@ -53,6 +53,11 @@ class Directory:
 class Trial(catalog.Request):
     code: int = 200
 
+    @classmethod
+    def for_model(cls, profile, *, denied):
+        test = replace(profile, max_tokens=min(profile.max_tokens, 128))
+        return cls(test, (TEST_TEXT,), TEST_REPLY, code=403 if denied else 200)
+
 
 def verify_get(expected, site, authority, method, path, headers, keys, forbidden):
     """The first page is query-free. Subsequent GETs send only the escaped cursor."""
@@ -472,8 +477,7 @@ class Journey(catalog.Journey):
             self.c.click(BACK)
             self.wait(lambda: {CONFIRM, BACK}.isdisjoint(self.ids()), "trial_cancel_failed")
         else:
-            test = replace(profile, max_tokens=min(profile.max_tokens, 128))
-            self.request(CONFIRM, Trial(test, (TEST_TEXT,), TEST_REPLY, 403 if denied else 200))
+            self.request(CONFIRM, Trial.for_model(profile, denied=denied))
             message = self.feedback()
             require({CONFIRM, BACK}.isdisjoint(self.ids()), "trial_confirmation_not_closed")
             if denied:

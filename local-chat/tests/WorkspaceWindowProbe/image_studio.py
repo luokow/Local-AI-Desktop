@@ -215,13 +215,33 @@ def verify(exe, out, root, result, section):
                     assert not result['leaks'],result['leaks']
                     settled('ImageStoryIdea')
                     assert '末班渡船' in result['hiddenTitle'],result['hiddenTitle']
+                    # Hidden actions remain in the input-card menu at each width.
+                    for width in (1120, 420):
+                        c.resize(width,780)
+                        settled('ImageHomeMore')
+                        bounds = visible()
+                        pressed(c,'ImageHomeMore')
+                        menus = [p['menuItemIds'] for p in c.req('open-tooltips')['popups']
+                                 if p['isOpen'] and p['childType']=='MenuFlyoutPresenter']
+                        assert len(menus) == 1, menus
+                        for button, item in (('ImageViewIdea','ArtHomeAngle'),
+                                             ('ImageWorldIdea','ArtHomeWorld'),
+                                             ('ImageSceneIdea','ArtHomeScene')):
+                            assert (item in menus[0]) == (button not in bounds), (width, button, menus, bounds)
+                        c.window_key(run.con.VK_ESCAPE)
+                        until(lambda:not any(p['isOpen'] and p['childType']=='MenuFlyoutPresenter'
+                                             for p in c.req('open-tooltips')['popups']))
                     c.resize(420,780)
                     settled('ImageMoreIdeas')
                     pressed(c,'ImageMoreIdeas')
-                    rows = [p['menuItemIds'] for p in c.req('open-tooltips')['popups']
+                    idea_menus = [p['menuItemIds'] for p in c.req('open-tooltips')['popups']
                             if p['isOpen'] and p['childType']=='MenuFlyoutPresenter']
-                    assert rows == [['ArtMoreViewIdea','ArtMoreWorldIdea','ArtMoreSceneIdea']],rows
-                    result['compactIdeas'] = rows[0]
+                    direct = visible()
+                    expected_ideas = [menu for button, menu in (
+                        ('ImageViewIdea','ArtMoreViewIdea'), ('ImageWorldIdea','ArtMoreWorldIdea'),
+                        ('ImageSceneIdea','ArtMoreSceneIdea')) if button not in direct]
+                    assert idea_menus == [expected_ideas], (idea_menus, direct)
+                    result['compactIdeas'] = idea_menus[0]
                     c.window_key(run.con.VK_ESCAPE)
                     until(lambda:not any(p['isOpen'] and p['childType']=='MenuFlyoutPresenter'
                                          for p in c.req('open-tooltips')['popups']))
@@ -1786,6 +1806,16 @@ def verify(exe, out, root, result, section):
                 assert len(jobs())==3 and hashlib.sha256(Path(jobs()[1]['output']).read_bytes()).hexdigest()==middle['result']['sha256']
                 return
             c.set_value('ImagePrompt','原图上还没提交的下一稿')
+            # Primary result actions precede borrowing and local repair.
+            result_bounds = c.req('rects')['bounds']
+            assert max(result_bounds[k]['y'] for k in ('ImageRevise','ImageContinue','ImageCompare','ImageExport')) < min(
+                result_bounds[k]['y'] for k in ('ImageBorrow','ImageRepair')), result_bounds
+            compact_actions = ('CompactImageRevise','CompactImageContinue','ImageCompactCompare','ImageCompactExport')
+            pressed(c,'ImageActions')
+            until(lambda:'ImageImportFile' in c.req('interactive-rects')['bounds'])
+            assert not set(compact_actions).intersection(c.req('interactive-rects')['bounds'])
+            c.window_key(run.con.VK_ESCAPE)
+            until(lambda:'ImageImportFile' not in c.req('interactive-rects')['bounds'])
             pressed(c,'ImageCompare')
             pick('ImageCompareChoice',last['id'])
             until(lambda:'种子 1' in text('ImageCompareCaption'))
@@ -1852,8 +1882,9 @@ def verify(exe, out, root, result, section):
             c.shot(out/'narrow.png')
             assert not visible('ImageInspector')
             pressed(c,'ImageActions')
-            for key in ['ImageCompactFork','ImageCompactExport','ImageCompactCompare','ImageCompactVideo','ImageCopyPrompt']:
+            for key in [*compact_actions,'ImageCompactFork','ImageCompactVideo','ImageCopyPrompt']:
                 assert c.info(key)['enabled']
+            result['narrowActions'] = list(compact_actions)
             c.click('ImageCompactVideo')
             videos = lambda:run.get(data/'video-sessions.json')
             until(lambda:(data/'video-sessions.json').exists() and any(s.get('firstFramePath')==str(src) for s in videos()['sessions']))

@@ -40,6 +40,10 @@ class TextEntryTests(unittest.TestCase):
         self.assertEqual((0, "translated", 1), (code, event["outcome"], event["done"]))
         self.assertEqual(original.replace(b"Start now", "开始".encode()), (out / self.scene.relative_to(self.game)).read_bytes())
         self.assertEqual(original, self.scene.read_bytes())
+        coverage = json.loads((out / "LocalAI-翻译结果.json").read_text(encoding="utf-8"))["coverage"]
+        self.assertEqual((1, 1, 1), (coverage["extracted"], coverage["translated"], coverage["written_keys"]))
+        self.assertIsNone(coverage["display_checked"])
+        self.assertIn("未走过的分支", coverage["unknown"])
 
     def test_auto_translation_keeps_a_user_readable_quality_list_in_copy(self):
         self.scene.write_bytes(

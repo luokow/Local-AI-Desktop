@@ -122,8 +122,42 @@ internal static class ChatProgressTests
             "Only a status request with an active checkpoint may be rewritten");
     }
 
+    private static void SelectionDoesNotBecomeProgress()
+    {
+        const string next="让阿榆带着手表走进山谷";
+        const string request="把南厅改成北厅，其余不变。下一步："+next+"。";
+        foreach (var kind in new[] { "current", "receipt-only", "ordinary" })
+        {
+            var workspace=new ConversationSessionWorkspace();
+            var session=workspace.EnsureBootstrap();
+            session.ApiScopeId="A";
+            var marked=kind=="current";
+            session.History=[
+                new("user",request) { TurnId="one",ApiScopeId="A",ChapterSelection=marked },
+                new("assistant","好。") { TurnId="one",ApiScopeId="A",ChapterSelection=marked,
+                    Evidence=kind=="receipt-only" ? new("explicit",[new("book","a/third","只发这段。")]) : null }];
+            session.Transcript=[new("你",request){TurnId="one"},new("AI","好。"){TurnId="one"}];
+            var local=workspace.CreateContinuation(session.Id,"另开本机分支",_=>{},()=>{});
+            var ordinary=kind=="ordinary";
+            var view=ChatProgress.ResumeContext(local,"继续");
+            Check(local.ApiScopeId==null && (ordinary ? view?.Next==next :
+                ChapterHistory.Recent(local.History).Count==0 && view==null && ChatProgress.Suggest(local).IsEmpty),
+                "Unexpected automatic progress after branching from "+kind+": "+view?.Next);
+            var saved=new ChatProgress(Confirmed:"周五在南厅开会，带清单。",Next:"去渡口");
+            local.TaskProgress=saved;
+            var confirmed=ordinary ? "周五在北厅开会，带清单。" : saved.Confirmed;
+            Check(ChatProgress.ResumeContext(local,"继续") is { Next:"去渡口" } applied
+                && applied.Confirmed==confirmed && local.TaskProgress==saved
+                && (ordinary || saved.Updates(local).IsEmpty),
+                "Wrong correction or saved progress after "+kind);
+            local.Transcript.Add(new("你","下一步：渡船靠岸。"){TurnId="two"});
+            Check(ChatProgress.Suggest(local).Next=="渡船靠岸","Normal follow-up lost after "+kind);
+        }
+    }
+
     public static void Suggestions()
     {
+        SelectionDoesNotBecomeProgress();
         const string complete = "《潮线以下》定稿设定：守闸人的本名叶迢，左耳失聪。她只用一枚青铜顶针开闸。警报是三短一长，闸门一开城里所有钟会倒走一分钟。";
         var story = ConversationSession.Create();
         var pinned = new ChatProgress(Confirmed:complete, Next:"写开闸场景").Seal(story);

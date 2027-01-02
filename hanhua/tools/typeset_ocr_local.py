@@ -13,11 +13,11 @@ from pathlib import Path
 
 import local_qwen
 
-CONFIG_CANDIDATES = (
-    Path(__file__).resolve().parent.parent / "mit_config.json",
-    Path(r"D:\grok\c108_work\config.json"),
-    Path(r"D:\grok\hana_work\config.json"),
-)
+CONFIG_CANDIDATES = (local_qwen.pack_root() / "mit_config.json",)
+
+
+def typeset_config() -> Path | None:
+    return local_qwen.mit_resource(*CONFIG_CANDIDATES)
 
 
 def mit_paths() -> tuple[Path, Path, Path]:
@@ -161,7 +161,7 @@ def run_mit_folder(
     if not trans.is_file():
         print(f"missing {trans}", file=sys.stderr)
         return 1
-    cfg = config_file or next((p for p in CONFIG_CANDIDATES if p.is_file()), None)
+    cfg = config_file or typeset_config()
     if cfg is None or not Path(cfg).is_file():
         print("missing manga-image-translator config.json", file=sys.stderr)
         return 1
@@ -228,7 +228,8 @@ def run_mit_folder(
     )
     with tempfile.TemporaryDirectory(dir=root, prefix="render-lookup-") as temp:
         if review_regions is None and not crop_queue and trans.resolve() == (root/"translations.json").resolve():
-            if config_file is None and cfg == CONFIG_CANDIDATES[0]:
+            # The pack's own mit_config.json is the automatic profile too.
+            if config_file is None:
                 render = json.loads(cfg.read_text("utf-8-sig")).get("render", {})
                 if (render.get("direction", "auto") == "auto" and not render.get("line_spacing")
                         and not render.get("disable_font_border")):

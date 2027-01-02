@@ -109,9 +109,18 @@ public sealed record ChatQueuedTurn(
     public long ImageVersion { get; init; }
     public bool ReusesImage { get; init; }
     public ChatApiSubmission? Api { get; init; }
+
+    public ConversationDraftRecovery? RecoverDraft() =>
+        Api?.Chapter is { } selection ? selection.RequestDraft() :
+        RestoreInputOnCancel && !IsContinuation && RegenerationRollback is null
+            ? ConversationDraftRecovery.FromSubmission(SubmittedInput, SubmittedAttachmentPaths,
+                reference: Api is null ? Reference : Api.DraftReference)
+            : null;
+
     public ManuscriptRequest? RequestedManuscript { get; init; }
     public IReadOnlyList<AnswerSource> EvidenceSources { get; init; } = [];
     public bool IgnoreMemory { get; init; }
     public bool HasCreativeContext { get; init; }
+    public bool IsBookRequest { get; init; }
     public string? LocalClarification { get; init; }
 }

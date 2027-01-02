@@ -28,6 +28,7 @@ public static class AssistantContinuation
         CancellationToken cancellationToken = default,
         string? systemInstruction = null)
     {
+        committedHistory = ChapterHistory.Recent(committedHistory);
         if (committedHistory.Count == 0 || committedHistory[^1].Role is not "assistant")
             throw new InvalidOperationException("没有可继续的助手回复");
         if (string.IsNullOrWhiteSpace(committedHistory[^1].Content))
@@ -83,22 +84,23 @@ public static class ConversationExport
 
     public static bool CanContinue(IReadOnlyList<ChatMessage> history, string? lastFinishReason)
     {
-        if (history.Count == 0) return false;
+        if (history.Count == 0 || ChapterHistory.Start(history) == history.Count) return false;
         if (history[^1].Role is not "assistant") return false;
         if (string.IsNullOrWhiteSpace(history[^1].Content)) return false;
         return string.Equals(lastFinishReason, "length", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(lastFinishReason, "cancelled", StringComparison.OrdinalIgnoreCase);
+               || string.Equals(lastFinishReason, "cancelled", StringComparison.OrdinalIgnoreCase)
+               || (history[^1].ApiInterrupted && string.Equals(lastFinishReason, "interrupted", StringComparison.OrdinalIgnoreCase));
     }
 
     public static string SuggestFileName(DateTimeOffset now)
         => $"local-ai-chat-{now:yyyyMMdd-HHmmss}.md";
 
-    public static async Task SaveMarkdownAsync(string path, string markdown)
+    public static async Task SaveMarkdownAsync(string path, string markdown, bool allowOverwrite = true, DateTime? pickerOpenedUtc = null)
     {
         path = Path.GetFullPath(path);
         // Preserve the picker's replacement choice and the original write-sharing
         // rules without truncating a previous draft while encoding the new one.
-        var replace = File.Exists(path);
+        var replace = allowOverwrite && File.Exists(path);
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
         var owned = false;
         try
@@ -110,8 +112,13 @@ public static class ConversationExport
                 await using var writer = new StreamWriter(output, new UTF8Encoding(false, true));
                 await writer.WriteAsync(markdown).ConfigureAwait(false);
             }
-            File.Move(temporary, path, overwrite: replace);
-            owned = false;
+            if (!allowOverwrite && pickerOpenedUtc is { } opened)
+                await PickedFile.PublishNewAsync(temporary, path, opened).ConfigureAwait(false);
+            else
+            {
+                File.Move(temporary, path, overwrite: replace);
+                owned = false;
+            }
         }
         finally { if (owned) File.Delete(temporary); }
     }

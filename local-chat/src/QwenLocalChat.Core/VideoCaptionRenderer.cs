@@ -125,6 +125,19 @@ public sealed class VideoCaptionRenderer(TrustedCaptionRenderSettings settings)
         token.ThrowIfCancellationRequested();
         var content = string.Join("\r\n",cues.Select((cue,i) =>
             $"{i+1}\r\n{SrtTime(cue.Start)} --> {SrtTime(cue.End)}\r\n{SrtText(cue.Text)}\r\n"));
+        return await PublishSrtAsync(destination, Encoding.UTF8.GetBytes(content), token).ConfigureAwait(false);
+    }
+
+    public Task<string> WriteTrackSrtAsync(SubtitleReview review, string outputPath, CancellationToken token = default,
+        DateTime? pickerOpenedUtc = null)
+    {
+        var destination = EnsureOutput(outputPath, ".srt", pickerOpenedUtc);
+        token.ThrowIfCancellationRequested();
+        return PublishSrtAsync(destination, review.Export(), token, pickerOpenedUtc);
+    }
+
+    private static async Task<string> PublishSrtAsync(string destination, byte[] bytes, CancellationToken token, DateTime? pickerOpenedUtc = null)
+    {
         var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".caption-{Guid.NewGuid():N}.tmp");
         // Only clean up a file this attempt created. Publish after the last buffered write has succeeded.
         var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
@@ -132,10 +145,15 @@ public sealed class VideoCaptionRenderer(TrustedCaptionRenderSettings settings)
         {
             await using (stream)
             {
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(content), token).ConfigureAwait(false);
+                await stream.WriteAsync(bytes, token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
-            File.Move(temporary, destination, overwrite: false);
+            if (pickerOpenedUtc is { } opened)
+            {
+                await PickedFile.PublishNewAsync(temporary, destination, opened, token).ConfigureAwait(false);
+                File.Delete(temporary);
+            }
+            else File.Move(temporary, destination, overwrite: false);
             return destination;
         }
         catch
@@ -177,12 +195,12 @@ public sealed class VideoCaptionRenderer(TrustedCaptionRenderSettings settings)
         return EnsureOutput(Path.Combine(_outputs, fileName), ".mp4");
     }
 
-    private string EnsureOutput(string candidate, string extension)
+    private string EnsureOutput(string candidate, string extension, DateTime? pickerOpenedUtc = null)
     {
         var full = Path.GetFullPath(candidate);
         var root = _outputs.EndsWith(Path.DirectorySeparatorChar) ? _outputs : _outputs + Path.DirectorySeparatorChar;
         if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !string.Equals(Path.GetExtension(full), extension, StringComparison.OrdinalIgnoreCase)
-            || File.Exists(full)) throw new InvalidDataException("bad-output");
+            || pickerOpenedUtc == null && File.Exists(full)) throw new InvalidDataException("bad-output");
         return full;
     }
 

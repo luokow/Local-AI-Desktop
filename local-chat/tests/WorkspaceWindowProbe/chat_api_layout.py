@@ -396,6 +396,7 @@ class Editor:
         self.change(ID, "temporary-draft")
         self.change(LIMIT, "112")
         self.choose(STREAM, "1")
+        require(c.info(RESET)["label"] == ("Reset form" if english else "重置表单"), "wrong_new_model_reset_label")
         self.press(RESET)
         require(not text(c, ID) and not text(c, LIMIT) and selected(c, STREAM) == "0", "options_reset_failed")
         self.press("ChatApiNewService")

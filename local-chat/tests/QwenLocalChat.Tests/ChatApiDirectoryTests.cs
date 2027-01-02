@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using QwenLocalChat.Core;
 
-internal static class ChatApiDirectoryTests
+internal static partial class ChatApiDirectoryTests
 {
     private const string Key = "synthetic-directory-alpha-109";
     private const string OtherKey = "synthetic-directory-bravo-109";
@@ -438,7 +438,13 @@ internal static class ChatApiDirectoryTests
             catch { _listener.Dispose(); throw; }
         }
 
-        internal ChatApiStore Store() => new(_root.FullName);
+        internal ChatApiStore Store(ChatApiProtocol protocol = ChatApiProtocol.ChatCompletions) =>
+            new(_root.FullName, protocol switch
+            {
+                ChatApiProtocol.DashScopeVideo => WorkspaceKind.Video,
+                ChatApiProtocol.QwenMt or ChatApiProtocol.TranslationChat => WorkspaceKind.Hanhua,
+                _ => WorkspaceKind.Chat
+            });
         internal byte[] Ciphertext() => File.ReadAllBytes(Path.Combine(_root.FullName, "data", "chat-api.bin"));
         internal void Unchanged() => Check(!_root.EnumerateFiles("*", SearchOption.AllDirectories).Any(),
             "An unsaved directory check wrote files to the isolated workspace.");
@@ -447,7 +453,7 @@ internal static class ChatApiDirectoryTests
 
         internal ChatApiConnection Preview(Route route, ChatApiProfile? saved = null)
         {
-            var connection = Store().OpenPreview(saved, route.Protocol, Origin + route.Endpoint, saved is null ? route.Secret : "");
+            var connection = Store(route.Protocol).OpenPreview(saved, route.Protocol, Origin + route.Endpoint, saved is null ? route.Secret : "");
             Check(connection.Profile.Protocol == route.Protocol && connection.Profile.Endpoint.AbsoluteUri == Origin + route.Endpoint
                 && connection.Profile.Model == "", "Incorrect or non-empty directory preview. Request withheld.");
             return connection;

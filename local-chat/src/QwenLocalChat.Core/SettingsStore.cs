@@ -423,6 +423,10 @@ public sealed record LocalChatSettings
     [JsonPropertyName("hanhua_pack_root")]
     public string HanhuaPackRoot { get; init; } = "";
 
+    // Keep the original JSON key. The choice now covers every local game and image script.
+    [JsonPropertyName("hanhua_use_bundled_editors")]
+    public bool HanhuaUseBundledEditors { get; init; }
+
     [JsonPropertyName("hanhua_python_exe")]
     public string HanhuaPythonExe { get; init; } = "";
 
@@ -442,6 +446,8 @@ public sealed record LocalChatSettings
     public string? HanhuaApiScope { get; init; }
     [JsonIgnore]
     public string? HanhuaApiPack { get; init; }
+    [JsonIgnore]
+    public HanhuaApiPolicy? HanhuaApiPolicy { get; init; }
 
     /// <summary><c>local</c> or <c>aliyun</c>. Unknown values normalize to local.</summary>
     [JsonPropertyName("hanhua_engine")]
@@ -546,6 +552,7 @@ public sealed record LocalChatSettings
 
     private static bool SameHanhuaFields(LocalChatSettings left, LocalChatSettings right)
         => string.Equals(left.HanhuaPackRoot, right.HanhuaPackRoot, StringComparison.OrdinalIgnoreCase)
+           && left.HanhuaUseBundledEditors == right.HanhuaUseBundledEditors
            && string.Equals(left.HanhuaPythonExe, right.HanhuaPythonExe, StringComparison.OrdinalIgnoreCase)
            && string.Equals(left.HanhuaMitRoot, right.HanhuaMitRoot, StringComparison.OrdinalIgnoreCase)
            && string.Equals(left.HanhuaFillProfileId, right.HanhuaFillProfileId, StringComparison.Ordinal)

@@ -65,6 +65,9 @@ def exercise(exe, folder, evidence):
         # same command inside More. Prove the flyout really opened before
         # checking that it offers no second window.
         visible = c.req("interactive-rects")["bounds"]
+        if "ChatReferencesGroup" in visible:
+            c.expand("ChatReferencesGroup")
+            visible.update(c.req("interactive-rects")["bounds"])
         assert "ReferenceHistoryButton" in visible
         clips = {"OpenClipsButton", "ClipsFromComposer"}.intersection(visible)
         assert len(clips) == 1, clips

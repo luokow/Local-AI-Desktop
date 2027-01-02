@@ -393,6 +393,7 @@ def editor(client, via_settings=False):
         click(client, "ChatApiOpen")
     else:
         click(client, "MoreActionsButton")
+        client.expose_chat_menu_item("ChatApiMenu")
         click(client, "ChatApiMenu")
     fields = {"ChatApiAddress", "ChatApiModel", "ChatApiKey", "ChatApiApply", "ChatApiCancel"}
     wait(lambda: fields <= bounds(client).keys(), "api_editor_incomplete")

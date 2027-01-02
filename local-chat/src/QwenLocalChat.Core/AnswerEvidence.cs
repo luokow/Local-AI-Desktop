@@ -2,11 +2,17 @@ using System.Text.RegularExpressions;
 
 namespace QwenLocalChat.Core;
 
-// Persist only bounded, verified excerpts. The original prompt, references and
-// attachments already belong to the user half of the same immutable turn.
+// Bounded local receipts. A comparison keeps the bare question on the user
+// turn, so the answer records the reviewed web selection separately.
 public sealed record AnswerSource(string Kind, string Id, string Text, string? Reason = null,
     long? Timestamp = null, string? Origin = null)
 {
+    public static AnswerSource WebSelection(ChatReference part)
+        => new(part.WebPastedAt is null ? "webRead" : "webPasted", "", Excerpt(part.Evidence),
+            part.WebOriginalExcerpt is null ? null : "edited",
+            (part.WebPastedAt ?? part.WebRetrievedAt)?.ToUnixTimeMilliseconds(),
+            part.WebModelAddress is { } address ? Excerpt(address, 619) : null);
+
     public static string Excerpt(string value, int length = 420)
         => value.Length <= length ? value : value[..(char.IsHighSurrogate(value[length - 1]) ? length - 1 : length)] + "…";
 }

@@ -125,6 +125,22 @@ def scenario_sources(data: bytes) -> list[str]:
     return [span.source for span in _spans(data.decode("utf-8-sig"))]
 
 
+def validate_target(span: Span, target: str) -> None:
+    if (not isinstance(target, str) or not target.strip() or target == span.source
+            or any(c in target for c in "\n\r[]\x00") or target.lstrip().startswith(("@", "#", "*", ";", "//", "/*"))
+            or (span.quote and (target.startswith(("&", "%")) or "\\" in target))
+            or (span.quote in ("'", '"') and span.quote in target)
+            or (span.quote == "bare" and re.search(r"""[\s'"=]""", target))):
+        raise ValueError("译文为空、未变化或含有可改变 TyranoScript 指令的字符。")
+
+
+def validate_saved(path: Path, mapping: dict[str, str]) -> None:
+    for script in _files(path):
+        for span in _spans(script.read_bytes().decode("utf-8-sig")):
+            if span.source in mapping:
+                validate_target(span, mapping[span.source])
+
+
 def translated_scenario(raw: bytes, mapping: dict[str, str]) -> tuple[bytes, set[str]]:
     written = set()
     content = raw.decode("utf-8-sig")
@@ -134,12 +150,7 @@ def translated_scenario(raw: bytes, mapping: dict[str, str]) -> tuple[bytes, set
         if span.source not in mapping:
             continue
         target = mapping[span.source]
-        if (not isinstance(target, str) or not target.strip() or target == span.source
-                or any(c in target for c in "\n\r[]\x00") or target.lstrip().startswith(("@", "#", "*", ";", "//", "/*"))
-                or (span.quote and (target.startswith(("&", "%")) or "\\" in target))
-                or (span.quote in ("'", '"') and span.quote in target)
-                or (span.quote == "bare" and re.search(r"""[\s'"=]""", target))):
-            raise ValueError("译文为空、未变化或含有可改变 TyranoScript 指令的字符。")
+        validate_target(span, target)
         pieces.extend((content[cursor:span.start], target))
         cursor = span.end
         written.add(span.source)

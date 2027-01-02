@@ -28,6 +28,18 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
 
     internal string? TurnId { get; init; }
     public string Label { get; set; }
+    private bool _apiInterrupted;
+    public string DisplayLabel => _apiInterrupted && !_isStreaming
+        ? Label + UiLanguage.Pick("  生成已停止（未完成）", "  Stopped (partial)")
+        : Label;
+
+    internal void SetApiInterrupted(bool interrupted)
+    {
+        if (_apiInterrupted == interrupted) return;
+        _apiInterrupted = interrupted;
+        OnPropertyChanged(nameof(DisplayLabel));
+    }
+
     public string Text
     {
         get => _text;
@@ -145,6 +157,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(VideoDraftVisibility));
         OnPropertyChanged(nameof(ImageDraftVisibility));
         OnPropertyChanged(nameof(IsStreaming));
+        if (_apiInterrupted) OnPropertyChanged(nameof(DisplayLabel));
         OnPropertyChanged(nameof(StreamingVisibility));
         OnPropertyChanged(nameof(FormattedVisibility));
     }
@@ -158,6 +171,7 @@ public sealed class TranscriptEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(VideoDraftVisibility));
         OnPropertyChanged(nameof(ImageDraftVisibility));
         OnPropertyChanged(nameof(IsStreaming));
+        if (_apiInterrupted) OnPropertyChanged(nameof(DisplayLabel));
         // Visibility props stay constant (always Markdown); still notify for any binding that watches them.
         OnPropertyChanged(nameof(StreamingVisibility));
         OnPropertyChanged(nameof(FormattedVisibility));

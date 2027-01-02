@@ -17,10 +17,18 @@ public sealed partial class ChatApiStore
             settings = options ?? settings;
             ChatApiProtocolInfo.ValidateOptions(settings, protocol);
         }
-        key = ResolveServiceKey(previous, endpoint, protocol, key, out _);
+        key = ResolveServiceKey(previous, endpoint, protocol, key, out var sameRoute);
+
+        ChatApiProfile? owner = null;
+        if (sameRoute && previous is not null && previous.ApiKey == key && expected is not null
+            && id == expected.Model && settings == expected.Options)
+            owner = previous.Profile(previous.Models.Single(m => m.ScopeId == expected.ScopeId));
 
         // Never use a saved service identity or conversation scope for a trial request.
         var profile = new ChatApiProfile(endpoint, id, NewId()) { Protocol = protocol, Options = settings };
-        return new ChatApiConnection(profile, key);
+        return new ChatApiConnection(profile, key)
+        {
+            Usage = new(Path.GetDirectoryName(_path)!, _workspace, null, Trial: true) { TrialOwner = owner }
+        };
     }
 }

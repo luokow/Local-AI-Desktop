@@ -12,11 +12,15 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 
-TOOLS = Path(__file__).resolve().parent
-MANAGE = TOOLS / "unity_manage.py"
-sys.path.insert(0, str(TOOLS))
+# Test sources can be separate from the selected release or original launcher.
+sys.path.append(str(Path(__file__).resolve().parent))
+import local_qwen  # noqa: E402
 import unity_xuat  # noqa: E402
 import one_click_unity  # noqa: E402
+
+
+TOOLS = Path(unity_xuat.__file__).resolve().parent
+MANAGE = local_qwen.launcher_path(TOOLS / "unity_manage.py")
 
 
 def command(*args: str, glossary: str | None = None) -> tuple[int, dict]:
@@ -212,7 +216,8 @@ class UnityManageCliTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             root = self.make_game(temp)
 
-            def partial(_root: Path):
+            def partial(_root: Path, *, created_runtime):
+                self.assertEqual(created_runtime, set())
                 (_root / "winhttp.dll").write_bytes(b"partial")
                 raise PermissionError("locked config")
 

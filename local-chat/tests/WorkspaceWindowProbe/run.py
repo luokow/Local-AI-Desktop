@@ -428,6 +428,29 @@ class Client:
         site = self._input_site()
         for char in text:
             gui.PostMessage(site, con.WM_CHAR, ord(char), 1)
+    def expose_chat_menu_item(self, item):
+        """Follow the visible grouped route, or the direct route on an older build.
+
+        The caller has already opened More. Never reopen it or suppress a failed
+        expansion; a missing/disabled target remains a failure at the caller.
+        """
+        groups = {
+            "ChatReferencesGroup": {"ReferenceHistoryButton", "ChatDocumentLibrary", "ChatWebReadMenu", "ClipsFromComposer"},
+            "ChatWritingGroup": {"ChatProgressMenuButton", "ChatRuleMenuButton", "MemorySourcesMenu"},
+            "ChatSessionGroup": {"TemporaryChatMenu", "NewChatFromComposer", "ChatHistoryMenu", "DeleteChatFromComposer", "ApiReviewPreviousParametersItem", "ApiContextPreviewItem", "ChatApiMenu", "SaveLatestReplyButton", "ExportConversationButton", "ClearConversationButton"},
+            "ChatVoiceGroup": {"VoiceDictate", "VoiceUndo", "VoiceReadInput"},
+        }
+        bounds = self.req('interactive-rects')['bounds']
+        if item in bounds:
+            return 'direct'
+        group = next((key for key, members in groups.items() if item in members), None)
+        if group and group in bounds:
+            self.expand(group)
+            if item not in self.req('interactive-rects')['bounds']:
+                raise AssertionError(f"{item} was not exposed by {group}")
+            return group
+        raise AssertionError(f"Neither direct {item} nor its group is visible")
+
     def click(self,id):
         home_actions={'NewSessionButton':'NewChatFromComposer','DeleteSessionButton':'DeleteChatFromComposer',
                       'OpenClipsButton':'ClipsFromComposer'}
@@ -451,6 +474,7 @@ class Client:
             if id not in bounds and 'ChatEmptyState' in bounds and 'MoreActionsButton' in bounds:
                 self.click('MoreActionsButton')
                 id=home_actions[id]
+                self.expose_chat_menu_item(id)
         result=self.req('click',id);time.sleep(.28);return result
     def edit_video_draft(self, seconds=15):
         """Enter the editor only for checks that actually operate on the draft."""
@@ -573,6 +597,7 @@ class Client:
                     self.click('BrowseRecentChats')
                 else:
                     self.click('MoreActionsButton')
+                    self.expose_chat_menu_item('ChatHistoryMenu')
                     self.click('ChatHistoryMenu')
                 self.click('BrowseChat_'+value)
                 selected=self.req('selected',id)

@@ -45,6 +45,9 @@ public enum HanhuaGpuNeed
     Story,
 }
 
+public sealed record HanhuaApiExample(string Source, string Target);
+public sealed record HanhuaApiPolicy(int Limit, string Domain, IReadOnlyList<HanhuaApiExample> Examples);
+
 public static class HanhuaEngineCodec
 {
     public const string Local = "local";
@@ -88,9 +91,24 @@ public sealed record HanhuaJob(
     [JsonPropertyName("api_scope_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ApiScopeId { get; init; }
 
+    [JsonPropertyName("api_policy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HanhuaApiPolicy? ApiPolicy { get; init; }
+
+    [JsonPropertyName("coverage_run_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CoverageRunId { get; init; }
+
     public bool IsActive => Status is HanhuaJobStatus.Queued or HanhuaJobStatus.Running or HanhuaJobStatus.Cancelling;
 
-    public bool CanResume => Status is HanhuaJobStatus.Running or HanhuaJobStatus.Interrupted or HanhuaJobStatus.Cancelling;
+    // An imported receipt documents progress only. Even identical source paths
+    // cannot identify a local work directory or the original billing ledger.
+    [JsonPropertyName("history_only"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HistoryOnly { get; init; }
+
+    public bool CanResume => !HistoryOnly && Status is (HanhuaJobStatus.Running or HanhuaJobStatus.Interrupted or HanhuaJobStatus.Cancelling);
+
+    public bool CanRestartInPlace(string? scope) => !HistoryOnly &&
+        (CanResume && (scope is null || ApiScopeId == scope)
+         || scope is not null && ApiScopeId == scope && Status is (HanhuaJobStatus.Failed or HanhuaJobStatus.Cancelled));
 }
 
 public sealed record HanhuaLaunch(

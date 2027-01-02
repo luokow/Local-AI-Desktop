@@ -57,7 +57,9 @@ def _paths():
             if Path(workspace).is_absolute():
                 settings = json.loads((Path(workspace)/"data/settings.json").read_text("utf-8-sig"))
                 pack = Path(settings["hanhua_pack_root"])
-                if pack.is_absolute() and pack.resolve() == Path(__file__).resolve().parents[1]:
+                from local_qwen import selected_pack_root
+                active = selected_pack_root() or Path(__file__).resolve().parents[1]
+                if pack.is_absolute() and pack.resolve() == active:
                     mit = settings["hanhua_mit_root"]
         except (ValueError, TypeError, OSError, KeyError):
             pass
@@ -357,8 +359,9 @@ def _run_detector():
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["--hayai"]:
+    from bubble_recall_local import pack_root
     from manga_assist import HAYAI, load_hayai
-    read_crop = load_hayai(Path(__file__).resolve().parents[1] / "models" / HAYAI)
+    read_crop = load_hayai(pack_root() / "models" / HAYAI)
     while len(header := sys.stdin.buffer.read(8)) == 8:
         data = sys.stdin.buffer.read(int.from_bytes(header, "big"))
         with Image.open(io.BytesIO(data), formats=("PNG",)) as crop:

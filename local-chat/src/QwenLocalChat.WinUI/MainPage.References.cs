@@ -50,6 +50,11 @@ public sealed partial class MainPage
             DefaultButton = ContentDialogButton.None,
         };
 
+    private static string WebReferenceDetails(ChatReference part)
+        => part.WebPastedAt is { } added
+            ? UiLanguage.Pick($"手动摘录，来源未联网核验。\n{part.WebUrl}\n粘贴时间 {added:O}", $"Pasted excerpt. Source not verified online.\n{part.WebUrl}\nPasted {added:O}")
+            : UiLanguage.Pick($"来源：{part.WebUrl}　读取时间：{part.WebRetrievedAt:O}", $"Source: {part.WebUrl}  Retrieved: {part.WebRetrievedAt:O}");
+
     private static string ReferencePurposeLabel(string purpose) => purpose switch
     {
         "method" => UiLanguage.Pick("只借思路", "Use method only"),
@@ -197,6 +202,8 @@ public sealed partial class MainPage
         {
             var q=sources[i];
             panel.Children.Add(ChatNote($"《{q.Title}》  {q.Speaker}  {ReferencePurposeLabel(q.Purpose)}"));
+            if (q.IsWeb) panel.Children.Add(ChatNote(WebReferenceDetails(q)));
+            if (q.WebOriginalExcerpt is { } original) panel.Children.Add(ChatNote(UiLanguage.Pick("原选段：", "Original selection:") + "\n" + original));
             panel.Children.Add(Identify(ChatNote(q.Evidence), i==0 ? "SentChatExcerpt" : $"SentChatExcerpt_{i}"));
             if (q.Changed(_sessions.Sessions)) panel.Children.Add(ChatNote(UiLanguage.Pick(
                 "原消息已变化或不可用，以上是当时实际引用的内容。",
@@ -214,6 +221,13 @@ public sealed partial class MainPage
         else if (result == ContentDialogResult.Secondary)
         {
             quote = sources[location?.SelectedIndex ?? 0];
+            if (quote.IsWeb)
+            {
+                SetNotice(quote.WebPastedAt is not null
+                    ? UiLanguage.Pick("当前显示你粘贴的资料和填写的来源，未联网核验。", "This is the text and source you supplied. It was not verified online.")
+                    : UiLanguage.Pick("网页来源和读取时间已显示。当前是保存的摘录，未重新联网。", "The source and retrieval time are shown. This is the saved excerpt. The page was not fetched again."), MutedText);
+                return;
+            }
             if (quote.Resolve(_sessions.Sessions) is not { } source)
             {
                 SetNotice(UiLanguage.Pick("原消息已变化，仍可查看引用副本。","Source changed. You can still review the saved excerpt."), WarningText);
@@ -360,13 +374,17 @@ public sealed partial class MainPage
         string? restrictTo = null, TranscriptEntry? editing = null, string? step = null, bool projectOnly = false, bool manuscript = false)
     {
         var owner = _sessions.Active;
-        var sessions = _sessions.Sessions.Where(s => restrictTo is not null ? s.Id == restrictTo
+        var candidates = _sessions.ReferenceSources(manuscript || newChat ? restrictTo ?? initial?.SessionId : null);
+        var sessions = candidates.Where(s => restrictTo is not null ? s.Id == restrictTo
             : (!sending && !projectOnly) || intent is null
                 || (s.Id != owner.Id && string.Equals(s.Project,owner.Project,StringComparison.OrdinalIgnoreCase))).ToArray();
         var source = initial?.Resolve(sessions);
-        var missing = initial is not null && source is null;
+        var missing = initial is not null && source is null && !initial.IsWeb;
         var canReselect = missing && sessions.Any(s => s.Id == initial!.SessionId && s.Transcript.Count > 0);
         var body = new StackPanel { Spacing = 9 };
+        if (initial is { IsWeb: true }) body.Children.Add(ChatNote(WebReferenceDetails(initial)
+            + UiLanguage.Pick("\n这是保存在本机的摘录，未重新联网。", "\nThis is a saved excerpt. No new request was made.")));
+        if (initial?.WebOriginalExcerpt is { } webOriginal) body.Children.Add(ChatNote(UiLanguage.Pick("原选段：", "Original selection:") + "\n" + webOriginal));
         var query = Identify(new TextBox
         {
             Header = UiLanguage.Pick("搜索本机对话", "Search local chats"),
@@ -546,7 +564,7 @@ public sealed partial class MainPage
             }
         }
         var choice = (result==ContentDialogResult.Primary || addToDraft) && current is not null && !string.IsNullOrWhiteSpace(chosen)
-            ? current with { Excerpt = chosen, Purpose = ChoiceKey(purpose),
+            ? current.WithExcerpt(chosen) with { Purpose = ChoiceKey(purpose),
                 InferPurpose=false, Retained=ChoiceKey(purpose)=="decision" && QuoteText(current.Excerpt)==QuoteText(chosen) ? current.Retained : null,
                 MatchedQuery = (sending || projectOnly) && intent is { Query.Length: > 0 } ? intent.Query : initial?.MatchedQuery } : null;
         return (result,choice);

@@ -191,7 +191,9 @@ public sealed class QwenServiceManager(
         }
     }
 
-    /// <summary>Checks llama-server slots before stopping a reused listener.</summary>
+    public bool HasLocalListener => !LocalServicePort.HasNoListener(options.Port);
+
+    /// <summary>Unknown and unreadable slot states are treated as busy.</summary>
     public async Task<bool> HasBusySlotsAsync(CancellationToken cancellationToken = default)
     {
         if (LocalServicePort.HasNoListener(options.Port)) return false;
@@ -295,22 +297,37 @@ public sealed class QwenServiceManager(
         }
     }
 
-    public async Task StopOwnedAsync(string reason = "qwen_local_stop", CancellationToken cancellationToken = default)
+    // Profile selection and cross-workspace handoff must never stop an
+    // externally started server, or a replacement that arrived during a probe.
+    public async Task<bool> TryStopOwnedIdleAsync(int expectedPid, string reason, CancellationToken cancellationToken = default)
     {
         await _startGate.WaitAsync(cancellationToken);
         try
         {
-            if (_ownedProcess is null) return;
-            var stoppedPid = _ownedProcess.Id;
-            await _ownedProcess.StopAsync(cancellationToken);
-            await _ownedProcess.DisposeAsync();
-            _ownedProcess = null;
-            await ModelServiceLifecycleLog.AppendAsync(options, "stop", reason, "success", stoppedPid, cancellationToken: cancellationToken);
+            if (OwnedProcessId != expectedPid || !await IsHealthyAsync(cancellationToken)
+                || await HasBusySlotsAsync(cancellationToken) || OwnedProcessId != expectedPid) return false;
+            cancellationToken.ThrowIfCancellationRequested();
+            await StopOwnedCoreAsync(reason, CancellationToken.None);
+            return !OwnsModel && await LocalServicePort.WaitForReleaseAsync(options.Port, CancellationToken.None);
         }
-        finally
-        {
-            _startGate.Release();
-        }
+        finally { _startGate.Release(); }
+    }
+
+    public async Task StopOwnedAsync(string reason = "qwen_local_stop", CancellationToken cancellationToken = default)
+    {
+        await _startGate.WaitAsync(cancellationToken);
+        try { await StopOwnedCoreAsync(reason, cancellationToken); }
+        finally { _startGate.Release(); }
+    }
+
+    private async Task StopOwnedCoreAsync(string reason, CancellationToken cancellationToken)
+    {
+        if (_ownedProcess is null) return;
+        var stoppedPid = _ownedProcess.Id;
+        await _ownedProcess.StopAsync(cancellationToken);
+        await _ownedProcess.DisposeAsync();
+        _ownedProcess = null;
+        await ModelServiceLifecycleLog.AppendAsync(options, "stop", reason, "success", stoppedPid, cancellationToken: cancellationToken);
     }
 
     /// <summary>

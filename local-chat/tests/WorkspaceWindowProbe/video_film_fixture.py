@@ -140,11 +140,12 @@ def paths(root):
     return data/'video-sessions.json',data/'video-job-runtime.json'
 
 
-def configure(root,page='video'):
+def configure(root,page='video', *, service_home=None):
     file=root/'runtime/video-model-profiles.json'
     doc=run.get(file)
-    port=int((root/'port').read_text())
-    stub=root/'stub'
+    service_home=service_home or root
+    port=int((service_home/'port').read_text())
+    stub=service_home/'stub'
     doc['profiles'][0]['Service'].update(bindHost='127.0.0.1',port=port,comfyUiRoot=str(stub),
         outputDirectory=str(stub/'output'),BaseUri=f'http://127.0.0.1:{port}/')
     run.put(file,doc)

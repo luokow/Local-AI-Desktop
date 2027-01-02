@@ -397,7 +397,7 @@ public sealed partial class ConversationSessionWorkspace
     private List<(string Id,string Before,string After,string[] Reasons)> PrepareThreadEdits(ConversationSession session,
         IReadOnlyList<ChatThreadEdit> selected,string? except=null)
     {
-        if (!_sessions.Contains(session)) throw new InvalidOperationException("该会话已不在列表中。");
+        if (!OwnsRevision(session)) throw new InvalidOperationException("该会话已不在列表中。");
         var result=new List<(string,string,string,string[])>();
         foreach (var group in selected.GroupBy(c=>c.TurnId))
         {

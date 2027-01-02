@@ -18,6 +18,7 @@ internal static class ImageCreationTests
         try
         {
             SavedMarker(new ImageSessionStore(Path.Combine(root,"marker")));
+            SavedFacing(new ImageSessionStore(Path.Combine(root,"facing")));
             var data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
             var store = new ImageSessionStore(root);
             var id = Guid.NewGuid().ToString("N");
@@ -167,6 +168,34 @@ internal static class ImageCreationTests
             Check(File.ReadAllText(savedPath)==broken,"replaced damaged history before recovery");
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void SavedFacing(ImageSessionStore store)
+    {
+        // The author may have named the prop in the manuscript already. The
+        // direction editor uses Describe to decide whether there is anything to keep.
+        var facing = new ImageDirection("","","封口朝向读信人","","",[]);
+        var map = facing with { Camera = "肩后俯拍", Facing = "地名朝向拿地图的人" };
+        var work = new ImageWorkspace();
+        var letter = work.NewDraft();
+        letter.Draft = "只改第二幕，保留信封。";
+        letter.DraftPlan = new() { Direction = facing };
+        var other = work.NewDraft();
+        other.Draft = "展开地图。";
+        other.DraftPlan = new() { Direction = map };
+        store.Save(work);
+        work = store.Load();
+        var preview = work.Active.DraftPlan.Prepare(work.Active.Draft);
+        Check(work.Select(letter.Id), "missing letter draft");
+        var run = work.Begin(work.Active.Draft);
+        var sent = run.Plan.Prepare(run.Prompt);
+        Check(facing.Describe([]).Length > 0 && sent.Prompt.Split(facing.Facing).Length == 2 &&
+            sent.Prompt.EndsWith(letter.Draft) && sent.Input == null && run.SubmittedDescription == sent.Prompt &&
+            preview.Prompt.Contains(map.Camera) && preview.Prompt.Split(map.Facing).Length == 2 &&
+            preview.Prompt.EndsWith(other.Draft) && !preview.Prompt.Contains(facing.Facing),
+            $"lost independent facing: editor=[{facing.Describe([])}], letter=[{sent.Prompt}], map=[{preview.Prompt}]");
+        Check((facing with { Prop = "信封", Facing = "读信人" }).Describe([]) == "道具：信封，朝向读信人" &&
+            (facing with { Facing = "" }).Describe([]) == "", "changed a paired or cleared direction");
     }
 
     private static void SavedMarker(ImageSessionStore store)

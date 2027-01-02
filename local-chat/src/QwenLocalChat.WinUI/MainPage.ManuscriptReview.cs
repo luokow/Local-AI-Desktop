@@ -10,21 +10,22 @@ public sealed partial class MainPage
     private static string ShowDifference(string text) => text.Length==0 ? UiLanguage.Pick("空","Empty")
         : text.ReplaceLineEndings("↵").Replace("\t","⇥");
 
-    private async Task<ChatManuscript> EditManuscriptPartAsync(ConversationSession owner,ChatManuscript book,int index)
+    private async Task<ChatManuscript> EditManuscriptPartAsync(ConversationSession owner,ChatManuscript book,int index,bool chapter=false)
     {
         var original=book.Parts[index].Text;
         var edited=original;
-        bool Active()=>!_disposed && ReferenceEquals(owner,_sessions.Active) && ReferenceEquals(owner.Manuscript,book);
+        bool Active()=>!_disposed && ReferenceEquals(owner,_sessions.Active) && (chapter || ReferenceEquals(owner.Manuscript,book));
         while (Active())
         {
             var panel=new StackPanel {Spacing=9};
-            panel.Children.Add(ChatNote(UiLanguage.Pick("只改当前稿。原回答和输入框保持不变。","Only the draft will change. The original reply and input stay intact.")));
+            panel.Children.Add(ChatNote(chapter ? ArtText("修改另存为试稿，原版保留。","Changes become a new trial. The original is kept.") : UiLanguage.Pick("只改当前稿。原回答和输入框保持不变。","Only the draft will change. The original reply and input stay intact.")));
             var box=ChatField("ManuscriptEdit",UiLanguage.Pick($"第 {index+1} 段",$"Section {index+1}"),edited,multiline:true);
             box.MinHeight=140;
             box.MaxHeight=315;
             panel.Children.Add(box);
-            var dialog=ChatDialog(UiLanguage.Pick("修改当前稿","Edit draft"),panel,UiLanguage.Pick("保存","Save"),
+            var dialog=ChatDialog(chapter ? ArtText("另存章节试稿","New chapter trial") : UiLanguage.Pick("修改当前稿","Edit draft"),panel,UiLanguage.Pick("保存","Save"),
                 UiLanguage.Pick("逐处核对","Review changes"));
+            AddManuscriptVoice(panel, dialog, box, owner, Active);
             void Validate()=>dialog.IsPrimaryButtonEnabled=!string.IsNullOrWhiteSpace(box.Text) && QuoteText(box.Text)!=QuoteText(original);
             box.TextChanged+=(_,_)=>Validate();
             Validate();
@@ -52,16 +53,18 @@ public sealed partial class MainPage
                 view.Text=after;
                 confirm.IsPrimaryButtonEnabled=!string.IsNullOrWhiteSpace(after) && after!=original;
                 var comparisons=ChatFactReview.Compare(original,after,true).Select(FactNotice).ToList();
-                if (owner.TaskProgress is {InUse:true} progress)
+                if (!chapter && owner.TaskProgress is {InUse:true} progress)
                     comparisons.AddRange(ChatFactReview.Compare(progress.Value("confirmed"),after).Select(FactNotice));
                 facts.Text=string.Join("\n",comparisons.Distinct());
                 facts.Visibility=facts.Text.Length==0 ? Visibility.Collapsed : Visibility.Visible;
                 linked.Clear();
                 additional.Children.Clear();
-                if (confirm.IsPrimaryButtonEnabled) ThreadChoices(additional,book.Related(owner,index,after),linked,manuscript:true);
+                if (!chapter && confirm.IsPrimaryButtonEnabled) ThreadChoices(additional,book.Related(owner,index,after),linked,manuscript:true);
             }
-            review.Children.Add(ChatNote(UiLanguage.Pick("取消勾选可保留对应原文。每一处修改都能单独撤销。",
-                "Uncheck to keep an original passage. Each accepted change can be undone separately.")));
+            review.Children.Add(ChatNote(chapter
+                ? ArtText("取消勾选保留对应原文。采用后另存试稿，原版保留。","Uncheck to keep a passage. Save the selection as a new trial and keep the original.")
+                : UiLanguage.Pick("取消勾选可保留对应原文。每一处修改都能单独撤销。",
+                    "Uncheck to keep an original passage. Each accepted change can be undone separately.")));
             for (var i=0;i<diff.Count;i++)
             {
                 var item=diff[i];

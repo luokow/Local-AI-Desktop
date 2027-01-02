@@ -58,6 +58,7 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
     private DateTime? _ownedStartTimeUtc;
     public bool OwnsModel => _owned is { HasExited: false };
     public int? OwnedProcessId => OwnsModel ? _owned!.Id : null;
+    public bool HasLocalListener => !LocalServicePort.HasNoListener(configuration.Port);
 
     public async Task<bool> IsHealthyAsync(CancellationToken cancellationToken = default)
     {
@@ -208,16 +209,16 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
     /// its own queue has no running or pending work. It never falls back to
     /// stopping or unloading a reused listener.
     /// </summary>
-    public async Task<bool> TryStopOwnedIdleAsync(CancellationToken cancellationToken = default)
+    public async Task<bool> TryStopOwnedIdleAsync(CancellationToken cancellationToken = default, int? expectedPid = null)
     {
         await _startGate.WaitAsync(cancellationToken);
         try
         {
-            if (!OwnsModel || await HasRunningOrQueuedWorkAsync(cancellationToken)
+            if (!OwnsModel || expectedPid.HasValue && expectedPid != OwnedProcessId || await HasRunningOrQueuedWorkAsync(cancellationToken)
                 || !await IsHealthyAsync(cancellationToken))
                 return false;
             await StopOwnedCoreAsync(cancellationToken);
-            return !OwnsModel && !await IsHealthyAsync(cancellationToken);
+            return !OwnsModel && await LocalServicePort.WaitForReleaseAsync(configuration.Port, cancellationToken);
         }
         finally
         {
@@ -241,16 +242,12 @@ public sealed class ComfyUiServiceManager(VideoServiceConfiguration configuratio
         {
             var wasOwned = OwnsModel;
             await StopOwnedCoreAsync(cancellationToken);
-            if (LocalServicePort.HasNoListener(configuration.Port)) return;
             if (wasOwned)
             {
-                for (var retry = 0; retry < 20; retry++)
-                {
-                    await Task.Delay(100, cancellationToken);
-                    if (LocalServicePort.HasNoListener(configuration.Port)) return;
-                }
+                if (await LocalServicePort.WaitForReleaseAsync(configuration.Port, cancellationToken)) return;
                 throw new InvalidOperationException($"视频进程已退出，但端口 {configuration.Port} 仍被占用，未关闭其他服务。");
             }
+            if (LocalServicePort.HasNoListener(configuration.Port)) return;
         }
         finally { _startGate.Release(); }
         if (!await IsHealthyAsync(cancellationToken))

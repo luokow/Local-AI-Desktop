@@ -3,25 +3,47 @@
 param(
     [switch]$Source,
     [string]$PythonExe,
+    [string]$EntryTools,
+    [string]$ExpectedTools,
     [string]$ValidationScript='D:\codex\scripts\Invoke-GameValidation.ps1'
 )
 $ErrorActionPreference='Stop'
 $deliveryTests=Join-Path $PSScriptRoot 'tools\test_hanhua_delivery.py'
-if (!$Source -or !$PythonExe) {
+if ($Source -and ($EntryTools -or $ExpectedTools)) { throw 'Use either -Source or explicit paths.' }
+if ([bool]$EntryTools -ne [bool]$ExpectedTools) { throw 'Supply both -EntryTools and -ExpectedTools.' }
+if ((!$Source -and !$EntryTools) -or !$PythonExe) {
     $workspaceFile=Join-Path $env:LOCALAPPDATA 'Local AI\workspace.txt'
     $workspace=[IO.File]::ReadAllText($workspaceFile).Trim()
     $deliverySettings=Get-Content (Join-Path $workspace 'data\settings.json') -Raw -Encoding utf8 | ConvertFrom-Json
     if (!$PythonExe) { $PythonExe=$deliverySettings.hanhua_python_exe }
 }
-if ($Source) { $deliveryTools=Join-Path $PSScriptRoot 'tools' }
-else { $deliveryTools=Join-Path $deliverySettings.hanhua_pack_root 'tools' }
+if ($EntryTools) {
+    $deliveryTools=$EntryTools
+} elseif ($Source) {
+    $deliveryTools=Join-Path $PSScriptRoot 'tools'
+    $ExpectedTools=$deliveryTools
+} else {
+    $deliveryTools=Join-Path $deliverySettings.hanhua_pack_root 'tools'
+    $entry=Join-Path $deliveryTools 'one_click_rm.py'
+    $linked=(Test-Path -LiteralPath $entry -PathType Leaf) -and
+        ((Get-Content -LiteralPath $entry -Encoding utf8 -TotalCount 1) -eq '# Local AI standalone entry')
+    if ($deliverySettings.hanhua_use_bundled_editors -or $linked) {
+        . (Join-Path $PSScriptRoot '../local-chat/tools/get-installed-release.ps1')
+        $release=Get-LocalAiInstalledRelease
+        if (!$release) { throw 'Cannot verify the installed Local AI release.' }
+        $ExpectedTools=Join-Path $release.InstallLocation 'Resources/hanhua/tools'
+        if (!$linked) { $deliveryTools=$ExpectedTools }
+    } else {
+        $ExpectedTools=$deliveryTools
+    }
+}
 foreach ($file in @($deliveryTests,$PythonExe,$ValidationScript,(Join-Path $deliveryTools 'review_quality.py'))) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing test prerequisite: $file" }
 }
 $deliveryCode=@'
-import importlib.util, os, sys, tempfile, unittest
+import hashlib, importlib.util, os, sys, tempfile, unittest
 from pathlib import Path
-suite_file, tools, scratch = [Path(arg).resolve(strict=True) for arg in sys.argv[1:]]
+suite_file, tools, expected, scratch = [Path(arg).resolve(strict=True) for arg in sys.argv[1:]]
 if Path(tempfile.gettempdir()).resolve() != scratch or scratch.drive.lower() != 'd:':
     raise RuntimeError("Unexpected validation temp directory")
 def offline(event, args):
@@ -46,7 +68,8 @@ print("Tests:",suite_file,"\nTools:",tools,flush=True)
 result=unittest.TextTestRunner(verbosity=1).run(suite)
 for name in ("one_click_rm", "unity_xuat", "review_quality", "image_text_review", "typeset_ocr_local"):
     loaded=Path(sys.modules[name].__file__).resolve()
-    if loaded != tools/(name+".py"):
+    print(name, loaded, hashlib.sha256(loaded.read_bytes()).hexdigest(), flush=True)
+    if loaded != expected/(name+".py"):
         raise RuntimeError("Wrong module: "+str(loaded))
 if not result.testsRun or not result.wasSuccessful() or result.skipped:
     raise SystemExit(1)
@@ -55,7 +78,7 @@ if not result.testsRun or not result.wasSuccessful() or result.skipped:
     param($paths)
     Push-Location -LiteralPath $paths.Runtime
     try {
-        & $PythonExe -B -I -X utf8 -c $deliveryCode $deliveryTests $deliveryTools $paths.Temp
+        & $PythonExe -B -I -X utf8 -c $deliveryCode $deliveryTests $deliveryTools $ExpectedTools $paths.Temp
         if ($LASTEXITCODE -ne 0) { throw "Hanhua delivery check failed with exit code $LASTEXITCODE" }
     } finally { Pop-Location }
 }

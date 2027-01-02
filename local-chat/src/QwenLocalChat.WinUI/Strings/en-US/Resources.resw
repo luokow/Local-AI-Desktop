@@ -148,6 +148,13 @@
   <data name="HanhuaPanelHanhuaMoreButton.Content" xml:space="preserve"><value>Task actions</value></data>
   <data name="HanhuaPanelHanhuaMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Task actions</value></data>
   <data name="HanhuaPanelHanhuaMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>View task guidance and available actions</value></data>
+  <data name="HanhuaPanelHanhuaApiReconcileItem.Text" xml:space="preserve"><value>Review API entries</value></data>
+  <data name="HanhuaPanelHanhuaCoverageItem.Text" xml:space="preserve"><value>View translation coverage</value></data>
+  <data name="HanhuaPanelHanhuaContextTermHint.Text" xml:space="preserve"><value>Speaker and scene apply only to exact lines in compatible local RPG tools.</value></data>
+  <data name="HanhuaPanelHanhuaContextSpeaker.Header" xml:space="preserve"><value>Speaker (optional)</value></data>
+  <data name="HanhuaPanelHanhuaContextScene.Header" xml:space="preserve"><value>Scene file or event ID (optional)</value></data>
+  <data name="HanhuaPanelHanhuaContextNote.Header" xml:space="preserve"><value>Note (optional)</value></data>
+  <data name="HanhuaPanelHanhuaContextKeep.Content" xml:space="preserve"><value>Keep source in this context</value></data>
   <data name="HanhuaPanelHanhuaMoreGlossaryItem.Text" xml:space="preserve"><value>Edit this task's glossary</value></data>
   <data name="HanhuaPanelHanhuaMoreInfoItem.Text" xml:space="preserve"><value>Translation folder guidance</value></data>
   <data name="HanhuaPanelHanhuaMoreLogItem.Text" xml:space="preserve"><value>View task log</value></data>
@@ -171,7 +178,7 @@
   <data name="HanhuaPanelOpenHanhuaOutputButton.Content" xml:space="preserve"><value>Open result</value></data>
   <data name="HanhuaPanelOpenHanhuaOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open translation result</value></data>
   <data name="HanhuaPanelSourcePathText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Translation source folder</value></data>
-  <data name="HanhuaPanelTextBlockOneEntryPerLineSourceFixed.Text" xml:space="preserve"><value>One entry per line: source = fixed translation. It is saved only with this translation task and sent to the local or cloud translator.</value></data>
+  <data name="HanhuaPanelTextBlockOneEntryPerLineSourceFixed.Text" xml:space="preserve"><value>Enter one general term per line as source = translation. Local and cloud translation can use general terms.</value></data>
   <data name="HanhuaPanelTextBlockThisTaskSGlossary.Text" xml:space="preserve"><value>This task's glossary</value></data>
   <data name="InterfaceLanguage.Description" xml:space="preserve"><value>Saved automatically. Takes effect the next time you open Local AI.</value></data>
   <data name="InterfaceLanguage.Header" xml:space="preserve"><value>Interface language</value></data>
@@ -228,6 +235,7 @@
   <data name="MainPageExpandedEditorTitle.Text" xml:space="preserve"><value>Expand editor</value></data>
   <data name="MainPageExpandedInsertTemplateButton.Content" xml:space="preserve"><value>Insert template</value></data>
   <data name="MainPageExpandedMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Insert reference tag</value></data>
+  <data name="ChatDocumentLibrary.Text" xml:space="preserve"><value>Local documents…</value></data>
   <data name="MainPageChatManuscriptMenuButton.Text" xml:space="preserve"><value>Current draft…</value></data>
   <data name="MainPageChatProgressMenuButton.Text" xml:space="preserve"><value>Chat progress…</value></data>
   <data name="MainPageChatRuleMenuButton.Text" xml:space="preserve"><value>Projects and rules…</value></data>
@@ -244,7 +252,7 @@
   <data name="MainPageInputBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message input</value></data>
   <data name="MainPageModeToolbar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Workspace mode toolbar</value></data>
   <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Chat actions</value></data>
-  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Draft, progress, rules and chat actions</value></data>
+  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Manuscript, references, writing and memory, voice and chat actions</value></data>
   <data name="MainPageNewChatRailLabel.Text" xml:space="preserve"><value>New chat</value></data>
   <data name="MainPageNewSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>New chat</value></data>
   <data name="MainPageNewSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>New chat</value></data>
@@ -586,6 +594,11 @@
   <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Description" xml:space="preserve"><value>The same profile shares one file. Choose another profile for a separate file.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Header" xml:space="preserve"><value>Text rendering model profile</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextToVideo.Header" xml:space="preserve"><value>Text-to-video</value></data>
+  <data name="HanhuaEditorSourceCard.Header" xml:space="preserve"><value>Script source</value></data>
+  <data name="HanhuaEditorSourceCard.Description" xml:space="preserve"><value>Applies to games and images. Working folders stay the same. Managed APIs use bundled scripts.</value></data>
+  <data name="HanhuaEditorSourceBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Script source for game and image translation</value></data>
+  <data name="HanhuaEditorFromDirectory.Content" xml:space="preserve"><value>Tool folder</value></data>
+  <data name="HanhuaEditorBundled.Content" xml:space="preserve"><value>Bundled</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTranslationToolkitRoot.Header" xml:space="preserve"><value>Translation toolkit root</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput.Description" xml:space="preserve"><value>Off by default. False positives can shorten long text.</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput.Header" xml:space="preserve"><value>Trim repeated output</value></data>
@@ -612,7 +625,7 @@
   <data name="RuntimeSettingsPanelStarterSettingsSectionItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Shortcuts</value></data>
   <data name="RuntimeSettingsPanelStartupModelBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Model started when the app opens</value></data>
   <data name="RuntimeSettingsPanelStartupPageBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Page shown when the app opens</value></data>
-  <data name="RuntimeSettingsPanelStartupSettingsExpander.Description" xml:space="preserve"><value>Choose which workspace opens, which model starts, and whether models can share GPU memory.</value></data>
+  <data name="RuntimeSettingsPanelStartupSettingsExpander.Description" xml:space="preserve"><value>GPU exclusivity applies when you save. The startup page and model apply next launch.</value></data>
   <data name="RuntimeSettingsPanelStartupSettingsExpander.Header" xml:space="preserve"><value>Startup and model loading</value></data>
   <data name="RuntimeSettingsPanelStartupTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Startup wait (seconds)</value></data>
   <data name="RuntimeSettingsPanelStreamResponsesToggle.OffContent" xml:space="preserve"><value>Off</value></data>
@@ -624,7 +637,7 @@
   <data name="RuntimeSettingsPanelHistoryLimitsHint.Text" xml:space="preserve"><value>Save changes to use the new history and recall limits in subsequent chats.</value></data>
   <data name="RuntimeSettingsPanelTextBlockChatAttachments.Text" xml:space="preserve"><value>Chat attachments</value></data>
   <data name="RuntimeSettingsPanelTextBlockChatReading.Text" xml:space="preserve"><value>Chat reading</value></data>
-  <data name="RuntimeSettingsPanelTextBlockCloudTranslation.Text" xml:space="preserve"><value>Cloud translation</value></data>
+  <data name="RuntimeSettingsPanelTextBlockCloudTranslation.Text" xml:space="preserve"><value>Legacy cloud translation settings</value></data>
   <data name="RuntimeSettingsPanelTextBlockContextMemory.Text" xml:space="preserve"><value>Context &amp; memory</value></data>
   <data name="RuntimeSettingsPanelTextBlockCurrentTextModel.Text" xml:space="preserve"><value>Current text model</value></data>
   <data name="RuntimeSettingsPanelTextBlockCurrentVideoModel.Text" xml:space="preserve"><value>Current video model</value></data>
@@ -633,7 +646,7 @@
   <data name="RuntimeSettingsPanelTextBlockGeneration.Text" xml:space="preserve"><value>Generation</value></data>
   <data name="RuntimeSettingsPanelTextBlockGenerationDefaults.Text" xml:space="preserve"><value>Generation defaults</value></data>
   <data name="RuntimeSettingsPanelTextBlockGlobalReadingDisplay.Text" xml:space="preserve"><value>Global reading display</value></data>
-  <data name="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files.Text" xml:space="preserve"><value>Immediate. Default: up to 4 files, 256 KB each, reading 12,000 characters per file. The current text model reads only text and text extracted from PDFs.</value></data>
+  <data name="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files.Text" xml:space="preserve"><value>Immediate. Default: up to 4 files, 256 KB each, reading 12,000 characters per file. Text includes PDF, DOCX, XLSX and PPTX extracts. Use More in chat to select passages from long documents.</value></data>
   <data name="RuntimeSettingsPanelTextBlockInferenceBackendStartup.Text" xml:space="preserve"><value>Inference backend &amp; startup</value></data>
   <data name="RuntimeSettingsPanelTextBlockLocalService.Text" xml:space="preserve"><value>Local service</value></data>
   <data name="RuntimeSettingsPanelTextBlockLocalTranslationEnvironment.Text" xml:space="preserve"><value>Local translation environment</value></data>
@@ -641,7 +654,7 @@
   <data name="RuntimeSettingsPanelTextBlockNamesForTheFourCellsOn.Text" xml:space="preserve"><value>Names for the four cells on the generation page. For routine prompt edits, fill in the four cells on the Video page or select View text.</value></data>
   <data name="RuntimeSettingsPanelTextBlockNewTaskDefaults.Text" xml:space="preserve"><value>New task defaults</value></data>
   <data name="RuntimeSettingsPanelTextBlockOfficialSkeletonTextInsertedIntoTemplates.Text" xml:space="preserve"><value>Official skeleton text inserted into templates. Placeholders: {id} {pic} {vid} {clauses}. Leave blank to use the default.</value></data>
-  <data name="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration.Text" xml:space="preserve"><value>Cloud translation is configured separately from chat. Its JSON file must include baseUrl, apiKey, and model.</value></data>
+  <data name="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration.Text" xml:space="preserve"><value>For new tasks, choose a translation connection in the draft’s API menu and confirm what to send. This legacy JSON path is kept for compatibility. Files require baseUrl, apiKey, and model. New tasks do not use it automatically.</value></data>
   <data name="RuntimeSettingsPanelTextBlockOnlyPreselectsFutureNewTasksThe.Text" xml:space="preserve"><value>New tasks start with this type and engine. Existing tasks keep their choices.</value></data>
   <data name="RuntimeSettingsPanelTextBlockRestoreByPage.Text" xml:space="preserve"><value>Restore by page</value></data>
   <data name="RuntimeSettingsPanelTextBlockSharedLayoutForThreeWorkspaces.Text" xml:space="preserve"><value>Shared workspace layout</value></data>
@@ -667,7 +680,7 @@
   <data name="RuntimeSettingsPanelUseMemosToggle.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="RuntimeSettingsPanelUseMemosToggle.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="RuntimeSettingsPanelUseMemosToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Use MemOS long-term memory</value></data>
-  <data name="RuntimeSettingsPanelVideoCapabilityHint.Text" xml:space="preserve"><value>Used for the next video generation after saving; the current model profile determines the exact range.</value></data>
+  <data name="RuntimeSettingsPanelVideoCapabilityHint.Text" xml:space="preserve"><value>Save as video defaults. Settings for this draft take priority. The current model profile determines the range.</value></data>
   <data name="RuntimeSettingsPanelVideoCodecBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video encoding</value></data>
   <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OffContent" xml:space="preserve"><value>Enter generates</value></data>
   <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OnContent" xml:space="preserve"><value>Ctrl+Enter generates</value></data>
@@ -907,7 +920,7 @@
   <data name="WorkspaceRecoveryCancel.Content" xml:space="preserve"><value>Cancel</value></data>
   <data name="HanhuaPanelResultPreviewButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Enlarge source and translated images</value></data>
   <data name="HanhuaPanelResultPreviewButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Compare the source and translation or open image review</value></data>
-  <data name="HanhuaPanelHanhuaGlossarySearchBox.PlaceholderText" xml:space="preserve"><value>Search source or translation</value></data>
+  <data name="HanhuaPanelHanhuaGlossarySearchBox.PlaceholderText" xml:space="preserve"><value>Search source, translation, speaker or scene</value></data>
   <data name="HanhuaPanelHanhuaGlossarySearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search this task’s glossary</value></data>
   <data name="HanhuaPanelHanhuaGlossaryList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Glossary entries</value></data>
   <data name="HanhuaPanelHanhuaGlossarySourceBox.Header" xml:space="preserve"><value>Source</value></data>
@@ -931,7 +944,6 @@
   <data name="HanhuaPanelHanhuaGlossaryCloseButton.Content" xml:space="preserve"><value>Close</value></data>
   <data name="VideoGenerationPanelCompareVideoVersionsButton.Content" xml:space="preserve"><value>Compare frames</value></data>
   <data name="VideoGenerationPanelCompareVideoVersionsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Compare footage from the selected and previous versions side by side</value></data>
-  <data name="HanhuaGlossaryDuplicate.Text" xml:space="preserve"><value>Duplicate</value></data>
   <data name="VideoLoraEdit.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Choose a LoRA or edit its display name</value></data>
   <data name="VideoLoraEdit.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Choose a LoRA or edit its display name</value></data>
   <data name="VideoLoraFiles.Header" xml:space="preserve"><value>Local LoRA</value></data>
@@ -980,7 +992,7 @@
   <data name="HanhuaPanelSourcePreviewLabel.Text" xml:space="preserve"><value>Source image</value></data>
   <data name="HanhuaPanelResultPreviewLabel.Text" xml:space="preserve"><value>Translated image</value></data>
   <data name="HanhuaPanelHanhuaCompareButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Compare the source and translated images</value></data>
-  <data name="HanhuaPanelHanhuaCompareButton.Content" xml:space="preserve"><value>Compare source and translation</value></data>
+  <data name="HanhuaPanelHanhuaCompareButton.Content" xml:space="preserve"><value>Compare</value></data>
   <data name="HanhuaPanelHanhuaCompareButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>View the source and translated images side by side; select a translated-image bubble to edit it directly</value></data>
   <data name="VideoGenerationPanelVideoPreviewTimeline.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Video preview progress</value></data>
   <data name="MainPageSendReplyToVideoButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Start a video draft from this text</value></data>
@@ -1015,7 +1027,7 @@
   <data name="MainPageChatHistoryItem.Text" xml:space="preserve"><value>All chats</value></data>
   <data name="MainPageChatDeleteItem.Text" xml:space="preserve"><value>Delete chat</value></data>
   <data name="MainPageRecentChatCaption.Text" xml:space="preserve"><value>Recent chats</value></data>
-  <data name="MainPageBrowseChatsLabel.Text" xml:space="preserve"><value>View all</value></data>
+  <data name="MainPageBrowseChatsLabel.Text" xml:space="preserve"><value>History</value></data>
   <data name="VideoGenerationPanelStudioHint.Text" xml:space="preserve"><value>Artwork preview · Drag the timeline to check the duration</value></data>
   <data name="VideoGenerationPanelStudioSettingsLabel.Text" xml:space="preserve"><value>Shot settings</value></data>
   <data name="VideoGenerationPanelVideoStudioTextModeButton.Content" xml:space="preserve"><value>Text to video</value></data>
@@ -1062,7 +1074,7 @@
   <data name="ChatApiMenu.Text" xml:space="preserve"><value>API connection…</value></data>
   <data name="ChatApiOpen.Content" xml:space="preserve"><value>API connection…</value></data>
   <data name="ChatApiHeading.Text" xml:space="preserve"><value>Chat API for this conversation</value></data>
-  <data name="ChatApiDisclosure.Text" xml:space="preserve"><value>Listing models sends no chat. Chat sends only your text and recent exchanges on this connection. Local memory, attachments and manuscripts stay here. New chats start locally.</value></data>
+  <data name="ChatApiDisclosure.Text" xml:space="preserve"><value>Checking API format sends nothing. Listing models uses the key but sends no chat. Tests use fixed samples. New chats start locally.</value></data>
   <data name="ChatApiServicePicker.Header" xml:space="preserve"><value>Saved service</value></data>
   <data name="ChatApiServicePicker.PlaceholderText" xml:space="preserve"><value>Select a service</value></data>
   <data name="ChatApiModelPicker.Header" xml:space="preserve"><value>Saved model</value></data>
@@ -1083,6 +1095,9 @@
   <data name="ChatApiStreamFollow.Content" xml:space="preserve"><value>Follow settings</value></data>
   <data name="ChatApiStreamOn.Content" xml:space="preserve"><value>On</value></data>
   <data name="ChatApiStreamOff.Content" xml:space="preserve"><value>Off</value></data>
+  <data name="ChatApiTryImage.Content" xml:space="preserve"><value>Test with image…</value></data>
+  <data name="ChatApiEvidence.Header" xml:space="preserve"><value>Service capabilities and test details</value></data>
+  <data name="ChatApiPreflight.Content" xml:space="preserve"><value>Check API format</value></data>
   <data name="ChatApiFetchButton.Content" xml:space="preserve"><value>Test connection &amp; list models</value></data>
   <data name="ChatApiTryButton.Content" xml:space="preserve"><value>Test model…</value></data>
   <data name="ChatApiStopTestButton.Content" xml:space="preserve"><value>Stop test</value></data>
@@ -1096,8 +1111,10 @@
   <data name="ChatApiForget.Content" xml:space="preserve"><value>Delete service…</value></data>
   <data name="ChatApiRemoveModel.Content" xml:space="preserve"><value>Delete model…</value></data>
   <data name="ChatApiCancel.Content" xml:space="preserve"><value>Cancel</value></data>
-  <data name="ChatApiResetDraft.Content" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="ChatApiResetDraft.Content" xml:space="preserve"><value>Restore saved values</value></data>
   <data name="ChatApiConfirmText.Text" xml:space="preserve"><value>Check the selected item before deleting. Your chats will be kept.</value></data>
   <data name="ChatApiConfirmForget.Content" xml:space="preserve"><value>Confirm deletion</value></data>
   <data name="ChatApiKeep.Content" xml:space="preserve"><value>Keep</value></data>
+  <data name="LocalSetupCheck.Content" xml:space="preserve"><value>Check model environment</value></data>
+  <data name="LocalSetupEstimate.Content" xml:space="preserve"><value>Estimate memory</value></data>
 </root>

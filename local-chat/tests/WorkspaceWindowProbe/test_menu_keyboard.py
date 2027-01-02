@@ -49,12 +49,12 @@ class ImageReturnMenuTests(unittest.TestCase):
 
     def test_open_after_selecting_image_draft(self):
         from image_generation import draft_menu_rows
-        rows = ["StudioHomeDelete", "StudioOpenImage", "StudioHomeWork", "StudioHomeApi", "StudioHomeHistory"]
+        rows = ["StudioHomeDelete", "StudioOpenImage", "StudioHomeWork", "StudioHomeApi", "StudioHomeHistory", "HomePromptFields"]
         current = dict(isOpen=True, childType="MenuFlyoutPresenter", menuItemIds=rows)
         tooltip = dict(isOpen=True, childType="ToolTip", tooltipIsOpen=True)
         self.assertEqual(draft_menu_rows([tooltip, current], ""), rows)
         self.assertEqual(draft_menu_rows([current, dict(current, isOpen=False)], ""), rows)
-        compact = ["StudioHomeApi", "StudioOpenImage"]
+        compact = ["StudioHomeApi", "StudioOpenImage", "HomePromptFields"]
         self.assertEqual(draft_menu_rows([dict(current, menuItemIds=compact)], "", detail=True), compact)
         with self.assertRaises(AssertionError):
             draft_menu_rows([current], "", detail=True)
@@ -63,6 +63,7 @@ class ImageReturnMenuTests(unittest.TestCase):
                 ([dict(current, menuItemIds=rows + rows[:1])], ""),
                 ([dict(current, menuItemIds=rows[:-1] + ["BrowseVideo_old"])], ""),
                 ([dict(current, menuItemIds=rows[1:])], ""),
+                ([dict(current, menuItemIds=rows[:-1])], ""),
                 ([current], "0x80004005 at IFlyoutBaseMethods.ShowAt")]:
             with self.subTest(popups=popups, diagnostics=diagnostics), self.assertRaises(AssertionError):
                 draft_menu_rows(popups, diagnostics)

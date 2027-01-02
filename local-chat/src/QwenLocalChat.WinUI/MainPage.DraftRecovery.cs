@@ -60,14 +60,15 @@ public sealed partial class MainPage
             return;
         }
 
-        var action = recovery.IsFailedSubmission
+        var action = recovery.ChapterSource != null ? UiLanguage.Pick("取回选段要求", "Recover request") : recovery.IsFailedSubmission
             ? UiLanguage.Pick("取回原提问", "Restore original prompt")
             : UiLanguage.Pick("切回草稿", "Switch back to draft");
         var preview = ConversationSession.ShortTitle(recovery.Input);
         ChatDraftRecoveryPreview.Text = string.IsNullOrWhiteSpace(preview) ? action : preview;
         var files = recovery.AttachmentPaths.Where(path => !string.IsNullOrWhiteSpace(path))
             .Select(Path.GetFileName).Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
-        ChatDraftRecoveryDetails.Text = files.Count == 0
+        ChatDraftRecoveryDetails.Text = recovery.ChapterSource != null
+            ? UiLanguage.Pick("请重新选段并核对，当前草稿不变", "Select the text again. Your draft stays intact.") : files.Count == 0
             ? UiLanguage.Pick("取回后仍可切回当前草稿", "The current draft can be restored again")
             : string.Join(" · ", files);
         AutomationProperties.SetName(ChatDraftRecoverySurface,
@@ -77,16 +78,21 @@ public sealed partial class MainPage
         ChatDraftRecoverySurface.Visibility = Visibility.Visible;
     }
 
-    private void ChatDraftRecoveryButton_Click(object sender, RoutedEventArgs e)
+    private async void ChatDraftRecoveryButton_Click(object sender, RoutedEventArgs e)
     {
         var recovery = _sessions.Active.PendingRecoveries.LastOrDefault(item => item.HasContent);
-        if (recovery is not null) RestorePendingSubmission(recovery);
+        if (recovery is not null) await RestorePendingSubmissionAsync(recovery);
     }
 
-    private void RestorePendingSubmission(ConversationDraftRecovery recovery)
+    private async Task RestorePendingSubmissionAsync(ConversationDraftRecovery recovery)
     {
         CaptureActiveSession();
         var session = _sessions.Active;
+        if (recovery.ChapterSource != null)
+        {
+            await RecoverChapterRequestAsync(session, recovery);
+            return;
+        }
         if (!session.TryRestorePendingSubmission(recovery, out var exchangedDraft, out var restoredFailedSubmission))
         {
             RefreshDraftRecoverySurface();

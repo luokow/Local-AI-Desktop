@@ -115,6 +115,11 @@ public sealed partial class VideoGenerationPanel : UserControl
     public VideoSession ActiveSession => _sessions.Sessions.Count == 0 ? _sessions.EnsureBootstrap() : _sessions.Active;
     public event EventHandler? SessionsChanged;
     public bool OwnsModel => _serviceManager?.OwnsModel == true;
+    internal int? OwnedProcessId => _serviceManager?.OwnedProcessId;
+    internal bool HasLocalListener => _serviceManager?.HasLocalListener == true;
+    internal async Task<bool> CanReleaseOwnedModelAsync(CancellationToken token)
+        => !IsGenerating && !HasPendingWork && _serviceManager is { OwnsModel: true } manager
+            && !await manager.HasRunningOrQueuedWorkAsync(token);
     public bool HasInitializedRuntime => _serviceManager is not null || _client is not null;
     public bool HasInterruptedWork { get; private set; }
     public string? InterruptedWorkSummary { get; private set; }
@@ -306,13 +311,7 @@ public sealed partial class VideoGenerationPanel : UserControl
             && !await CancelJobForSessionAsync(sessionId))
             return false;
         if (!IsViewingSession(sessionId)) return false;
-        if (!_sessions.TryDeleteActive(CaptureIntoSession, out var next))
-            return false;
-        _studioEntrySessions.Remove(sessionId);
-        await ApplySessionToUiAsync(next);
-        PersistSessions();
-        SessionsChanged?.Invoke(this, EventArgs.Empty);
-        return true;
+        return await ChangeHistoryAsync(sessionId, restore: false, deleted: true);
     }
 
     public bool TryActivateSession(string id)
@@ -2082,35 +2081,17 @@ public sealed partial class VideoGenerationPanel : UserControl
     public async Task<bool> IsServiceRunningAsync(CancellationToken cancellationToken = default)
         => _serviceManager is not null && (OwnsModel || await _serviceManager.IsHealthyAsync(cancellationToken));
 
-    public async Task ReleaseModelAsync(CancellationToken cancellationToken = default)
+    // Automatic replacement must never unload a reused listener. The service
+    // also checks its remote queue while holding the ownership gate.
+    internal async Task<bool> ReleaseOwnedIdleModelAsync(int expectedPid, CancellationToken cancellationToken = default)
     {
-        if (IsGenerating) throw new InvalidOperationException(UiLanguage.Pick("视频仍在生成，不能启动聊天模型。", "Video is still generating, so the chat model cannot start."));
-        if (_serviceManager is null)
-        {
-            ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
-            return;
-        }
-        if (_serviceManager.OwnsModel) await _serviceManager.StopOwnedAsync(cancellationToken);
-        else await _serviceManager.UnloadReusedAsync(cancellationToken);
-        ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
-    }
-
-    // Unlike ReleaseModelAsync, profile selection may never unload a reused
-    // listener. The manager also checks ComfyUI's remote queue while holding its
-    // ownership gate, so a local empty queue alone is not sufficient.
-    public async Task<bool> ReleaseOwnedModelForQuickSwitchAsync(CancellationToken cancellationToken = default)
-    {
-        if (IsGenerating || HasPendingWork || _serviceManager is not { OwnsModel: true }) return false;
-        if (!await _serviceManager.TryStopOwnedIdleAsync(cancellationToken)) return false;
+        if (IsGenerating || HasPendingWork || _serviceManager is null || OwnedProcessId != expectedPid) return false;
+        if (!await _serviceManager.TryStopOwnedIdleAsync(cancellationToken, expectedPid)) return false;
         ModelStatusChanged?.Invoke(new(ModelLifecycleState.Released));
         return true;
     }
 
-    /// <summary>
-    /// Stops the service for an explicit user close action. This deliberately
-    /// differs from <see cref="ReleaseModelAsync"/>, which is GPU arbitration
-    /// and may only unload a reused ComfyUI model.
-    /// </summary>
+    /// <summary>Explicit manual close can also stop a verified reused service.</summary>
     public async Task StopModelServiceAsync(CancellationToken cancellationToken = default)
     {
         if (HasPendingWork) throw new InvalidOperationException(UiLanguage.Pick("视频任务正在生成或排队，不能关闭模型。", "Video work is generating or queued, so the model cannot close."));

@@ -24,7 +24,7 @@ internal sealed class AnthropicChatApiAdapter : IChatApiAdapter
         {
             model = profile.Model,
             messages = turns,
-            max_tokens = profile.Options.MaxTokens ?? 4096,
+            max_tokens = profile.RequestedOutputLimit,
             temperature = profile.Options.Temperature,
             stream
         });
@@ -65,7 +65,11 @@ internal sealed class AnthropicChatApiAdapter : IChatApiAdapter
             text.Append(frame.Text);
             hidden += frame.ReasoningChars;
         }
-        return Usage(message) with { Text = text.ToString(), FinishReason = reason, ReasoningChars = hidden };
+        return Usage(message) with
+        {
+            Text = text.ToString(), FinishReason = reason, ReasoningChars = hidden,
+            ContextFull = reason == ChatApiHistory.ContextLimitReason
+        };
     }
 
     private ChatApiFrame ReadEvent(JsonElement root)
@@ -87,7 +91,7 @@ internal sealed class AnthropicChatApiAdapter : IChatApiAdapter
         if (_phase is Phase.Initial or Phase.Complete) throw Invalid();
         if (isBlock) return ReadBlockEvent(root, type);
 
-        if (_blockType is not null || _index == 0) throw Invalid();
+        if (_blockType is not null) throw Invalid();
         if (type == "message_delta") return ReadMessageDelta(root);
         if (type == "message_stop" && _phase == Phase.MessageDelta && _pendingReason is not null)
         {
@@ -152,9 +156,15 @@ internal sealed class AnthropicChatApiAdapter : IChatApiAdapter
             _pendingReason = Finish(delta);
         }
         else if (!root.TryGetProperty("usage", out _)) throw Invalid();
+        // A full context can stop a continuation before the first block. It still has no usable answer.
+        if (_index == 0 && _pendingReason != ChatApiHistory.ContextLimitReason) throw Invalid();
         _phase = Phase.MessageDelta;
         // Usage counters are cumulative. A final reason alone does not prove delivery.
-        return Usage(root);
+        return Usage(root) with
+        {
+            UsageTrailer = true,
+            ContextFull = _pendingReason == ChatApiHistory.ContextLimitReason && reason.ValueKind == JsonValueKind.String
+        };
     }
 
     private static ChatApiFrame ReadBlock(JsonElement block, out string type)
@@ -184,6 +194,7 @@ internal sealed class AnthropicChatApiAdapter : IChatApiAdapter
     {
         "end_turn" or "stop_sequence" => "stop",
         "max_tokens" => "length",
+        ChatApiHistory.ContextLimitReason => ChatApiHistory.ContextLimitReason,
         _ => throw Invalid()
     };
 

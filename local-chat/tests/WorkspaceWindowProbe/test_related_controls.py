@@ -64,6 +64,59 @@ class RelatedControlTests(unittest.TestCase):
         b['icons'] = a['icons']
         self.assertEqual(compare(frames)[1], [])
 
+    def test_image_editor_pair_is_required_and_checks_icon(self):
+        from related_controls import evidence_errors
+        normal = dict(id='ImageSubmit', region='composer', label='画一张', icons=['draw'],
+                      layers={'Sheen': 1, 'Inset': 0})
+        expanded = dict(id='ExpandedEditorActionButton', region='expanded', label='画一张',
+                        icons=['draw'], layers={'Sheen': 1, 'Inset': 0}, y=200, h=40)
+        close = dict(id='ExpandedEditorCloseButton', region='expanded', label='收起',
+                     icons=[], layers={}, y=200, h=40)
+        frames = {'image': [*self.rows, normal], 'image-expanded': [*self.rows, close, expanded]}
+        def errors(sample):
+            groups, _ = compare(sample)
+            return evidence_errors(dict(frames=sample, groups=groups))
+        self.assertFalse(any('image: no matching primary' in e for e in errors(frames)))
+        missing = {k: v for k, v in frames.items() if not k.startswith('image')}
+        missing['chat'] = self.rows
+        self.assertTrue(any('image: no matching primary' in e for e in errors(missing)))
+        expanded['icons'] = ['wrong']
+        self.assertTrue(any('editor/画一张' in e and 'mismatch' in e for e in errors(frames)))
+        expanded['icons'] = ['draw']
+        self.assertFalse(any('editor/画一张' in e for e in errors(frames)))
+        self.assertTrue(any('image: incomplete or inconsistent button feedback' in e for e in errors(frames)))
+
+    def test_unrelated_command_cannot_stand_in_for_image_submit(self):
+        from related_controls import evidence_errors
+        other = dict(id='OtherCommand', region='composer', label='画一张', icons=[],
+                     layers={'Sheen': 1, 'Inset': 0})
+        expanded = dict(id='ExpandedEditorActionButton', region='expanded', label='画一张', icons=[],
+                        layers={'Sheen': 1, 'Inset': 0}, y=200, h=40)
+        close = dict(id='ExpandedEditorCloseButton', region='expanded', label='收起', icons=[],
+                     layers={}, y=200, h=40)
+        frames = {'image': [*self.rows, other], 'image-expanded': [*self.rows, close, expanded]}
+        groups, _ = compare(frames)
+        errors = evidence_errors(dict(frames=frames, groups=groups))
+        self.assertTrue(any('image: no matching primary' in e for e in errors))
+
+    def test_image_running_command_is_an_independent_state(self):
+        idle = dict(id='ImageSubmit', region='composer', label='画一张', icons=['draw'], layers={'Sheen': 1})
+        expanded = dict(id='ExpandedEditorActionButton', region='expanded', label='画一张',
+                        icons=['draw'], layers={'Sheen': 1}, y=200, h=40)
+        close = dict(id='ExpandedEditorCloseButton', region='expanded', label='收起', icons=[],
+                     layers={}, y=200, h=40)
+        running = dict(id='ImageSubmit', region='composer', label='返回生成', icons=['return'], layers={})
+        frames = {'image': [*self.rows, idle], 'image-expanded': [*self.rows, close, expanded],
+                  'image-running': [*self.rows, running]}
+        self.assertEqual([], compare(frames)[1])
+        # Both controls keep their normal IDs and visual style in this state.
+        from related_controls import evidence_errors
+        for label in ('返回生成', 'View progress'):
+            idle['label'] = expanded['label'] = label
+            groups, _ = compare(frames)
+            errors = evidence_errors(dict(frames=frames, groups=groups))
+            self.assertTrue(any('image: no matching primary' in e for e in errors), label)
+
     def test_horizontal_navigation_is_grouped_and_misalignment_fails(self):
         horizontal = [dict(id=name, region='rail', x=100 + index * 120, w=120,
                            y=12, h=36, iconX=120 + index * 120, textX=138 + index * 120,

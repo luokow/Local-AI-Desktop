@@ -113,11 +113,13 @@ public sealed partial class ConversationSessionWorkspace
         return (h,t);
     }
 
+    private bool OwnsRevision(ConversationSession session) => session == Temporary || _sessions.Contains(session);
+
     public ChatRevision Revise(ConversationSession session, string turnId, string before, string after, string reason,
         string scope, string project, string trigger, string instruction, IReadOnlyList<string>? changes = null)
     {
         var (h,t) = Locate(session,turnId,before);
-        if (h < 0 || !_sessions.Contains(session)) throw new InvalidOperationException("这条回答已变化，无法安全替换。请回到原消息重新选择。");
+        if (h < 0 || !OwnsRevision(session) || (session.IsTemporary && scope != "once")) throw new InvalidOperationException("这条回答已变化，无法安全替换。请回到原消息重新选择。");
         if (after == before || string.IsNullOrWhiteSpace(after)) throw new InvalidOperationException("请先修改回答。");
         if (scope is not ("global" or "project" or "once")) throw new InvalidOperationException("请选择适用范围。");
         var now = DateTimeOffset.Now;
@@ -151,7 +153,7 @@ public sealed partial class ConversationSessionWorkspace
     // touching the first row, including changes made in another editor.
     public bool UndoRevisions(ConversationSession session, IReadOnlyList<string> ids)
     {
-        if (ids.Count == 0 || !_sessions.Contains(session)) return false;
+        if (ids.Count == 0 || !OwnsRevision(session)) return false;
         var turns = new HashSet<string>();
         var ready = new List<(ChatRevision Edit, int History, int Transcript)>();
         foreach (var id in ids)

@@ -35,8 +35,20 @@ internal sealed class VideoReviewDialog : ContentDialog
             body.Children.Add(text);
         }
         var audio = result.HasAudio ? Pick("有音轨","Audio track") : Pick("无音轨","No audio track");
+        if (result.AudioCheckPending) audio += Pick(" · 音量未复查", " · Audio level not rechecked");
         Info($"{result.Width}×{result.Height} · {result.Fps:0.##} fps · {result.DurationSeconds:0.###} s\n" +
             Pick($"已逐帧检查 {result.Frames} 帧 · {audio}", $"Checked {result.Frames} frames · {audio}"),"VideoReviewSummary");
+        if (result.HasAudio && result.AudioPeakSeconds is { } peakAt && double.IsFinite(peakAt))
+        {
+            var value = Math.Max(0, result.Peak);
+            var db = value > 0 ? (20 * Math.Log10(value)).ToString("0.0") + " dBFS" : Pick("静音", "silence");
+            var peak = new Button { Content = Pick($"音频采样峰值 {db}  {peakAt:0.###} 秒，点此回听", $"Sample peak {db}  {peakAt:0.###} s  listen"),
+                Style = (Style)Application.Current.Resources["ToolbarButtonStyle"], HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetAutomationId(peak, "VideoReviewAudioPeak");
+            peak.Click += (_, _) => { Position = Math.Clamp(peakAt, 0, Math.Max(0,result.DurationSeconds-1/Math.Max(1,result.Fps))); Hide(); };
+            body.Children.Add(peak);
+            Info(Pick("采样峰值不能判断听感、语音内容或声画是否对应。", "Sample peak does not judge loudness, speech or audio sync."), "VideoReviewAudioPeakNote");
+        }
         if (result.SubjectChecks > 0)
         {
             var subject = result.Subject switch
@@ -57,7 +69,10 @@ internal sealed class VideoReviewDialog : ContentDialog
         if (result.FaceFrames > 0)
             Info(Pick($"抽查 {result.FaceFrames} 帧，最多识别到 {result.MaximumFaces} 张脸。侧脸可能漏检。",
                 $"Up to {result.MaximumFaces} faces detected in {result.FaceFrames} samples. Profiles and occlusions can be missed."),"VideoReviewFaces");
-        if (result.Issues.All(f=>f.Code=="cut"))
+        if (result.AudioCheckPending)
+            Info(Pick("保留了上次的画面检查。请检查本机视频组件，再打开这里复查音量。",
+                "Showing earlier picture checks. Check your local video tools and reopen to recheck the audio level."), "VideoReviewRetryAudio");
+        else if (result.Issues.All(f=>f.Code=="cut"))
             Info(Pick("暂未发现明显的画面或音轨异常。请再看一遍动作和细节是否符合要求。",
                 "No obvious picture or audio issues detected. Check that the action and details match your request."),"VideoReviewNormal");
         if (film is { Scenes.Length: > 1 })

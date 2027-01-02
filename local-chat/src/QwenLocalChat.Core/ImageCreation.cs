@@ -254,6 +254,7 @@ public sealed record ImageDirection(string Camera, string Prop, string Facing, s
             instructions.Add($"{ImagePlan.PersonLabel(person, materials)}在画面{p.Place}" + (p.Gaze.Length == 0 ? "" : "，看向" + p.Gaze));
         }
         if (Prop.Length > 0) instructions.Add("道具：" + Prop + (Facing.Length == 0 ? "" : "，朝向" + Facing));
+        else if (Facing.Length > 0) instructions.Add("朝向：" + Facing);
         if (Interaction.Length > 0) instructions.Add("动作和递接：" + Interaction);
         if (Occlusion.Length > 0) instructions.Add("前后遮挡：" + Occlusion);
         return string.Join("。", instructions);

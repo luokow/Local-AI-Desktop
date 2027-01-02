@@ -1,5 +1,9 @@
 """Fresh comic tasks. Keep model outputs independent of the expected ledger."""
 import json
+import io
+import os
+import runpy
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +15,30 @@ import bubble_recall_local as recall
 import manga_detail
 import manga_assist
 import vision_ocr
+
+
+class LocalReaders(unittest.TestCase):
+    def test_workers_share_original_models_outside_the_scripts(self):
+        with tempfile.TemporaryDirectory(prefix="离线 模型 ") as name:
+            root = Path(name).resolve()
+            detector = root / "models" / "detection" / recall.MODEL_NAME
+            hayai = root / "models" / manga_assist.HAYAI
+            hayai.mkdir(parents=True)
+            (hayai / "model.safetensors").touch()
+            with patch.dict(os.environ, {"HANHUA_PACK_ROOT": str(root), "HANHUA_RTDETR_ONNX": ""}):
+                with self.subTest("bubble detector"):
+                    self.assertEqual(recall.default_model_path(), detector)
+                    self.assertTrue(manga_assist.HayaiReader(recall.pack_root()).enabled)
+                with self.subTest("offline reader subprocess"), patch.object(manga_assist, "load_hayai") as load, \
+                        patch.object(sys, "argv", [vision_ocr.__file__, "--hayai"]), \
+                        patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO())):
+                    runpy.run_path(vision_ocr.__file__, run_name="__main__")
+                    load.assert_called_once_with(hayai)
+                override = root / "explicit.onnx"
+                os.environ["HANHUA_RTDETR_ONNX"] = str(override)
+                self.assertEqual(recall.default_model_path(), override)
+            with patch.dict(os.environ, {"HANHUA_PACK_ROOT": "", "HANHUA_RTDETR_ONNX": ""}):
+                self.assertEqual(recall.pack_root(), Path(recall.__file__).resolve().parents[1])
 
 
 class SupplementalReading(unittest.TestCase):

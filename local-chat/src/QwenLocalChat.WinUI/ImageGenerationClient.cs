@@ -37,8 +37,21 @@ internal static class ImageGenerationClient
         return Path.Combine(probe, "generate.py");
     }
 
+    private static string ResolveLauncher()
+    {
+        var launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Python", "Launcher", "py.exe");
+        if (!File.Exists(launcher)) launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "py.exe");
+        return launcher;
+    }
+
+    internal static SetupImagePaths SetupFiles(string root) =>
+        new(ResolveLauncher(), ResolveScript(root), ReferenceEntry);
+
+    private static string ReferenceEntry => Path.Combine(AppContext.BaseDirectory, "ImageHost", "reference.py");
+
     public static async Task<ImageResult> RunAsync(string root, PreparedImage prepared, string output, ImageGenerationSettings settings,
-        IProgress<string> progress, CancellationToken token)
+        IProgress<string> progress, CancellationToken token, Func<CancellationToken, Task> prepareLocalModel)
     {
         var script = ResolveScript(root);
         if (!File.Exists(script)) throw new FileNotFoundException(UiLanguage.Pick(
@@ -54,11 +67,10 @@ internal static class ImageGenerationClient
         };
         if (input != null) payload["conditioning"] = input;
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web);
-        var launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs", "Python", "Launcher", "py.exe");
-        if (!File.Exists(launcher)) launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "py.exe");
+        var launcher = ResolveLauncher();
+        if (!File.Exists(launcher)) throw new FileNotFoundException(UiLanguage.Pick("未找到本机 Python 启动器。", "Python launcher not found."));
         var useVision = input != null && Environment.GetEnvironmentVariable("LOCAL_AI_IMAGE_FIXTURE") != "1";
-        var entry = useVision ? Path.Combine(AppContext.BaseDirectory, "ImageHost", "reference.py") : script;
+        var entry = useVision ? ReferenceEntry : script;
         if (!File.Exists(entry)) throw new FileNotFoundException(UiLanguage.Pick("缺少图像参考组件。", "Image reference component missing."));
         var start = new ProcessStartInfo(launcher)
         {
@@ -81,6 +93,8 @@ internal static class ImageGenerationClient
         try
         {
             await File.WriteAllBytesAsync(request, bytes, token);
+            // Only hand off the GPU after validating the local request and launch files.
+            await prepareLocalModel(token);
             token.ThrowIfCancellationRequested();
             process.Start();
             // py.exe can take its immediate Python child down before Process.Kill

@@ -23,7 +23,10 @@ public sealed partial class MainPage
 
     private ChatApiStore ApiStore(WorkspaceKind area) => new(_shared.Paths!.LocalChatRoot, area);
 
-    private string? ApiBlocked(WorkspaceKind area, string? service = null)
+    private string? ChoiceScope(WorkspaceKind area) => area == WorkspaceKind.Hanhua
+        ? HanhuaPanel?.DraftApiScope : CurrentApiScope(area);
+
+    private string? ApiBlocked(WorkspaceKind area, string? service = null, bool choosingExisting = false)
     {
         if (_disposed || _shared.ApplyingSettings || _shared.Paths == null) return Pick("请稍后重试。","Try again shortly.");
         if (area == WorkspaceKind.Video && VideoPanel != null && (service is not null
@@ -35,6 +38,7 @@ public sealed partial class MainPage
         {
             WorkspaceKind.Image => _runningImage != null || _reviewingImage,
             WorkspaceKind.Video => VideoPanel?.HasPendingWork == true || VideoPanel?.IsGenerating == true,
+            WorkspaceKind.Hanhua when choosingExisting => HanhuaPanel?.CanChooseDraftConnection != true,
             WorkspaceKind.Hanhua => HanhuaPanel?.IsBusy == true || HanhuaPanel?.HasQueuedWork == true,
             _ => true,
         };
@@ -67,7 +71,7 @@ public sealed partial class MainPage
     {
         if (area != CurrentApiArea || owner != MenuSessionId) throw new InvalidOperationException(
             Pick("稿件已切换，请重新选择。", "The draft changed. Select the connection again."));
-        if (ApiBlocked(area) is { } reason) throw new InvalidOperationException(reason);
+        if (ApiBlocked(area, choosingExisting: true) is { } reason) throw new InvalidOperationException(reason);
         if (profile != null) _ = ApiStore(area).Open(profile);
         var scope = profile?.ScopeId;
         switch (area)
@@ -106,7 +110,7 @@ public sealed partial class MainPage
     {
         if (CurrentApiArea is not { } area || _shared.Paths is null || MenuSessionId is not string owner) return false;
         _workspaceApiLabels.Remove(area);
-        var scope = CurrentApiScope(area);
+        var scope = ChoiceScope(area);
         IReadOnlyList<ChatApiProfile> all;
         try { all = ApiStore(area).LoadAll(); }
         catch (Exception error) when (error is InvalidOperationException or IOException)
@@ -117,7 +121,7 @@ public sealed partial class MainPage
         void Choice(string id, string title, ChatApiProfile? profile)
         {
             bool selected = profile != null && scope == profile.ScopeId;
-            var blocked = ApiBlocked(area);
+            var blocked = ApiBlocked(area, choosingExisting: true);
             var entry = new MenuFlyoutItem { Text = title, IsEnabled = !selected && blocked == null, MaxWidth = 420 };
             AutomationProperties.SetAutomationId(entry, "QuickWorkspaceApi_" + id);
             if (selected) entry.Icon = new FontIcon { Glyph = "\uE73E" };
@@ -127,7 +131,7 @@ public sealed partial class MainPage
             ToolTipService.SetToolTip(entry, hint);
             entry.Click += (_, _) =>
             {
-                if (_disposed || CurrentApiArea != area || owner != MenuSessionId || scope != CurrentApiScope(area)) return;
+                if (_disposed || CurrentApiArea != area || owner != MenuSessionId || scope != ChoiceScope(area)) return;
                 try { SelectWorkspaceApi(area, owner, profile); }
                 catch (Exception error) { ShowQuickModelError(error.Message); }
             };
@@ -144,6 +148,7 @@ public sealed partial class MainPage
             if (!_disposed && CurrentApiArea == area && owner == MenuSessionId) OpenWorkspaceApi(area);
         });
         menu.Items.Add(manage);
+        AppendApiUsage(menu, area, owner);
         if (scope != null) return true;
         if (area == WorkspaceKind.Image)
         {

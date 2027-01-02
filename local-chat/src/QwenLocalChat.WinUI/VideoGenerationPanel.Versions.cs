@@ -70,7 +70,7 @@ public sealed partial class VideoGenerationPanel
         ReuseVideoVersionButton.IsEnabled = !busy && version is not null && (version.Request?.Origin is not null
             || File.Exists(version.OutputPath));
         CompareVideoVersionsButton.IsEnabled = !busy && version is not null
-            && session.PreviousVersion(version) is { } prior && File.Exists(version.OutputPath) && File.Exists(prior.OutputPath);
+            && File.Exists(version.OutputPath) && ComparisonChoices(session,version).Any(v => File.Exists(v.OutputPath));
         RestoreVideoDraftButton.Visibility = session.PreviousDraft is null ? Visibility.Collapsed : Visibility.Visible;
         RestoreVideoDraftButton.IsEnabled = !busy;
         ToolTipService.SetToolTip(VideoPreviewOpenOutputButton,
@@ -106,6 +106,14 @@ public sealed partial class VideoGenerationPanel
                 (UiLanguage.IsEnglish ? "  From " : "  来自") + TakeLabel(parent + 1));
             var note = $"{edit.Width} × {edit.Height}  {edit.DurationSeconds:0.###} " + UiLanguage.Pick("秒", "s")
                 + (edit.HasAudio ? "" : UiLanguage.Pick("  无声", "  Silent"));
+            if (VideoVoiceMix.SourceVersionId(_sessions.Active, selected) is { } voiceId)
+            {
+                var voice = versions.ToList().FindIndex(v => v.Id == voiceId);
+                var source = voice >= 0
+                    ? UiLanguage.Pick($"独立朗读来自{TakeLabel(voice + 1)}", $"Separate voice from {TakeLabel(voice + 1)}")
+                    : UiLanguage.Pick("独立朗读来源版缺失", "Separate voice source missing");
+                note = source + "  " + note;
+            }
             if (!IsActiveSessionGenerating && !IsActiveSessionQueued) VideoResultDetailText.Text = note;
             ToolTipService.SetToolTip(VideoResultDetailText, note);
         }
@@ -267,6 +275,11 @@ public sealed partial class VideoGenerationPanel
                     : $"请先切回原视频模型 {origin.ProfileId} 再沿用。");
                 return;
             }
+            if (request.ApiOrigin?.ScopeId is { } oldScope && session.ApiScopeId != oldScope)
+            {
+                ShowVersionMessage(UiLanguage.Pick("请先切回原云端连接，再沿用这一版。", "Select the original cloud connection before reusing this take."));
+                return;
+            }
             var hashes = await VideoVersionFiles.InputsAsync(request.Media);
             if (_detaching || !StillSelected(session, version) || IsActiveSessionGenerating || IsActiveSessionQueued
                 || priorText != ComposerText) return;
@@ -279,14 +292,22 @@ public sealed partial class VideoGenerationPanel
                 && !string.Equals(recorded, VideoGenerationCheckpointStore.ComputeWorkflowSha256(WorkflowFile(CurrentProfile)),
                     StringComparison.OrdinalIgnoreCase);
             FlushActiveDraft();
+            var cloudOrigin = request.ApiOrigin;
             if (!session.ReuseVersion(generated.Id, revision, out var unchanged, CurrentPhrases()))
             {
                 ShowVersionMessage(UiLanguage.Pick("这版的参数不完整，已保留草稿。", "Some settings are missing. Draft kept."));
                 return;
             }
+            if (cloudOrigin?.ScopeId is { } scope && !_apiVideoOptions.ContainsKey((session.Id, scope)))
+                _apiVideoOptions[(session.Id, scope)] = new(session.Id, scope, null, null, null, null, cloudOrigin.AdaptiveRatio, cloudOrigin.SmartDuration);
+            var currentCloud = cloudOrigin?.ScopeId is { } targetScope ? _apiVideoOptions.GetValueOrDefault((session.Id, targetScope)) : null;
+            var missingCloudReferences = cloudOrigin?.HadVideoReference == true && currentCloud?.Url == null ||
+                cloudOrigin?.HadAudioReference == true && currentCloud?.AudioUrl == null;
             if (unchanged)
             {
-                ShowVersionMessage(UiLanguage.Pick("草稿已沿用这一版，可以直接修改。", "The draft already uses this version. Edit it directly."));
+                ShowVersionMessage(missingCloudReferences
+                    ? UiLanguage.Pick("草稿已沿用这一版；公开视频或音频链接未保存，生成前请核对并重新填写。", "This draft already uses the take; public reference URLs were not saved. Check and enter them again before generating.")
+                    : UiLanguage.Pick("草稿已沿用这一版，可以直接修改。", "The draft already uses this version. Edit it directly."));
                 return;
             }
             MarkChoice(session,version,revision == null ? "used" : "revised");
@@ -309,7 +330,9 @@ public sealed partial class VideoGenerationPanel
             RefreshShotPreview();
             var index = session.Versions.ToList().FindIndex(v => v.Id == generated.Id);
             var note = revision is not null ? UiLanguage.Pick("已更新拍摄要求。重拍会重新生成画面，请核对后点生成。", "Shot updated. Review the new draft before generating.")
-                : request.ApiReceipt != null ? UiLanguage.Pick("沿用原指令和素材，连接保持不变。生成前请核对模型。", "Reused the prompt and media. Check the current connection before generating.")
+                : request.ApiReceipt != null && missingCloudReferences
+                    ? UiLanguage.Pick("已沿用原指令；公开视频或音频链接未保存，生成前请重新填写。", "Prompt restored; public video or audio URLs were not saved. Enter them again before generating.")
+                : request.ApiReceipt != null ? UiLanguage.Pick("已沿用原指令和已保存素材，生成前请核对模型与云端选项。", "Prompt and saved media restored. Review the model and cloud options before generating.")
                 : origin?.Recovered == true ? UiLanguage.Pick("已从原片读取指令，请核对后再生成。", "Recovered the embedded prompt. Review it before generating.")
                 : workflowChanged ? UiLanguage.Pick("工作流有变化，请核对拍摄要求。", "The workflow changed. Check the shot plan.")
                 : UiLanguage.Pick("只改需要调整的地方，再点「生成视频」。", "Edit what you want, then choose Generate.");

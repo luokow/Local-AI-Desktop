@@ -390,7 +390,8 @@ public sealed partial class MainPage
                     {
                         // The composer still holds the previous chat, not the staged transfer.
                         _sessions.TryDeleteActive(static _ => { },out _);
-                        _sessions.TryActivate(previousChat,static _ => { },out _);
+                        if (_sessions.Temporary?.Id == previousChat) _sessions.OpenTemporary(static _ => { });
+                        else _sessions.TryActivate(previousChat,static _ => { },out _);
                         if (previousArea != null) ModeSelector.SelectedItem = previousArea;
                         throw;
                     }

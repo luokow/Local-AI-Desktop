@@ -19,8 +19,22 @@ public sealed partial class VideoGenerationPanel
     private bool _showingReview;
 
     private static string ReviewKey(VideoSession owner, VideoClipVersion clip)
+        => ReviewCacheKey(owner, clip, "review6");
+
+    private static string ReviewCacheKey(VideoSession owner, VideoClipVersion clip, string revision)
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"review5\n{owner.Id}\n{clip.Id}\n{clip.OutputSha256 ?? TrackStamp(clip.OutputPath)}")));
+            $"{revision}\n{owner.Id}\n{clip.Id}\n{clip.OutputSha256 ?? TrackStamp(clip.OutputPath)}")));
+
+    private static async Task<VideoReview?> ReadReviewAsync(string path, CancellationToken token)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var saved = JsonSerializer.Deserialize<VideoReview>(await File.ReadAllTextAsync(path,token));
+            return saved is { Frames: > 0, Issues: not null, DurationSeconds: > 0 } ? saved : null;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return null; }
+    }
 
     private static VideoReviewRequest ReviewRequest(VideoSession owner, VideoClipVersion clip)
     {
@@ -38,7 +52,9 @@ public sealed partial class VideoGenerationPanel
         var key = ReviewKey(owner,clip);
         if (_reviewWork.ContainsKey(key)) return;
         var request = ReviewRequest(owner,clip);
-        var path = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!,"video-reviews",key+".json");
+        var reviews = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!,"video-reviews");
+        var path = Path.Combine(reviews,key+".json");
+        var previous = Path.Combine(reviews,ReviewCacheKey(owner,clip,"review5")+".json");
         // Never export a new version when the user merely reopens a clip.
         var destination = fresh && request.Subject is ("person" or "dog" or "cat") && !request.SkipMotionBreak
             ? Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!,"video-clips",$"motion-{Guid.NewGuid():N}.mp4")
@@ -52,17 +68,35 @@ public sealed partial class VideoGenerationPanel
                 await _reviewSlot.WaitAsync(token);
                 try
                 {
-                    if (File.Exists(path))
+                    if (await ReadReviewAsync(path,token) is { } current) return current;
+                    var prior = await ReadReviewAsync(previous,token);
+                    if (prior is { HasAudio: false }) return prior;
+                    VideoReview report;
+                    try { report = await studio.ReviewAsync(clip,request,token,destination); }
+                    catch (Exception error) when (prior != null && !token.IsCancellationRequested &&
+                        error is not (OperationCanceledException or OutOfMemoryException))
                     {
-                        try
-                        {
-                            if (JsonSerializer.Deserialize<VideoReview>(await File.ReadAllTextAsync(path,token)) is
-                                { Frames: > 0, Issues: not null, DurationSeconds: > 0 } cached) return cached;
-                        }
-                        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { }
+                        // Keep verified picture notes if the audio check cannot run.
+                        // Never cache this partial result or trust the old peak.
+                        using var original = await VideoSessionOutputRelocation.OpenOriginalAsync(clip);
+                        return prior with { AudioCheckPending=true, Peak=0, AudioPeakSeconds=null,
+                            Issues=prior.Issues.Where(x=>x.Code!="quiet").ToArray(), VerifiedRepair=null };
                     }
-                    var report = await studio.ReviewAsync(clip,request,token,destination);
-                    report = await AddReviewHintsAsync(report, request, token);
+                    // Only the audio analysis changed. An optional picture detector may
+                    // no longer be installed, even for the same byte-identical clip.
+                    if (prior != null && report.HasAudio && prior.Width == report.Width &&
+                        prior.Height == report.Height && prior.Frames == report.Frames && prior.Fps == report.Fps)
+                    {
+                        static bool AudioFlag(VideoFlag flag) => flag.Code is "quiet" or "audio-timing";
+                        report = prior with
+                        {
+                            Peak = report.Peak, AudioPeakSeconds = report.AudioPeakSeconds,
+                            AudioStart = report.AudioStart, AudioEnd = report.AudioEnd,
+                            Issues = prior.Issues.Where(f => !AudioFlag(f)).Concat(report.Issues.Where(AudioFlag))
+                                .OrderBy(f => f.Seconds).ToArray(), VerifiedRepair = null
+                        };
+                    }
+                    else report = await AddReviewHintsAsync(report, request, token);
                     if (report.VerifiedRepair is { } repaired)
                         report = report with { VerifiedRepair = await AddReviewHintsAsync(repaired, request, token) };
                     await CacheReviewAsync(path,report,token);
@@ -97,7 +131,9 @@ public sealed partial class VideoGenerationPanel
             var result = await task;
             bool Attached() => !_detaching && !_reviewStop.IsCancellationRequested && _sessions.Find(owner.Id)==owner;
             if (!Attached()) return;
-            if (result != null) _filmHistory?.Mark(clip.Id, hints: result.Issues.Count(f => f.Code != "cut"));
+            // A partial fallback is for display only. Keep the last completed review in run history.
+            if (result is { AudioCheckPending: false })
+                _filmHistory?.Mark(clip.Id, hints: result.Issues.Count(f => f.Code != "cut"));
             if (IsViewingSession(owner.Id) && owner.SelectedVersion is { } current && ReviewKey(owner,current)==key)
                 SetReviewCaption(result);
             if (destination==null || result is not { RepairedFrames: >0, VerifiedRepair: { } verified }
@@ -106,7 +142,7 @@ public sealed partial class VideoGenerationPanel
             if (!Attached()) return;
             // Don't steal focus from playback, a selected older take, a dialog or a new job.
             var select = IsViewingSession(owner.Id) && owner.SelectedVersion==clip && !HasPendingWork
-                && _clipOperation==null && !_showingReview && _previewOutputPath==clip.OutputPath
+                && _clipOperation==null && !_showingReview && !_comparingVersions && _previewOutputPath==clip.OutputPath
                 && VideoPreview.MediaPlayer?.PlaybackSession.PlaybackState!=Windows.Media.Playback.MediaPlaybackState.Playing;
             var edit = new VideoClipEdit(clip.Id,new() { MotionRepair=true },verified.Width,verified.Height,
                 verified.DurationSeconds,verified.HasAudio,clip.Edit?.Film);
@@ -204,7 +240,7 @@ public sealed partial class VideoGenerationPanel
         try
         {
             VideoPreview.MediaPlayer?.Pause();
-            if (_reviewWork.GetValueOrDefault(key) is { IsCompletedSuccessfully: true, Result: null })
+            if (_reviewWork.GetValueOrDefault(key) is { IsCompletedSuccessfully: true, Result: null or { AudioCheckPending: true } })
                 _reviewWork.Remove(key);
             BeginReview(owner,clip);
             if (!_reviewWork.TryGetValue(key,out var task)) return;

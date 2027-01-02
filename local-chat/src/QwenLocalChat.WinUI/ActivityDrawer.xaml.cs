@@ -52,6 +52,8 @@ public sealed partial class ActivityDrawer : UserControl
     private int _closeAnimationVersion;
     private ActivityDrawerView _view;
 
+    public event EventHandler? HistoryRequested;
+    private void HistoryManagerButton_Click(object sender, RoutedEventArgs e) => HistoryRequested?.Invoke(this,EventArgs.Empty);
     public event EventHandler? CloseRequested;
     public event EventHandler<string>? SearchChanged;
     public event EventHandler<ActivityDrawerItem>? ItemInvoked;
@@ -90,6 +92,8 @@ public sealed partial class ActivityDrawer : UserControl
 
     public void UpdateLocalizedText()
     {
+        HistoryManagerButton.Content = UiLanguage.Pick("归档与找回…", "Archive and restore…");
+        HistoryManagerButton.Visibility = _view == ActivityDrawerView.Search ? Visibility.Visible : Visibility.Collapsed;
         DrawerTitle.Text = _view switch
         {
             ActivityDrawerView.Tasks => UiLanguage.Pick("任务中心", "Task center"),

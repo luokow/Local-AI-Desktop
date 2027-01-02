@@ -7,9 +7,12 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -132,12 +135,39 @@ class RuntimeEndpoint:
         if text not in self.confirmed_table_keys and not unity_xuat.unmatched_has_kana(text):
             return text
         unity_xuat.record_runtime_unmatched(self.root, text)
+        positions = None
+        if "HANHUA_API_BATCH" in os.environ:
+            from workspace_api import ApiFailure, positions_for
+            try:
+                positions = positions_for(self.folder, os.environ.get("HANHUA_API_SCOPE", ""), "Japanese", shared_unity=True)
+            except ApiFailure:
+                session_log(self.root, "汉化 API 请求或连接待核，本句未发送。")
+                return text
+            if not positions.pending([text]):
+                session_log(self.root, "此句的 API 结果已记录或待核，不再自动发送。")
+                return text
+            from unity_api_evidence import capture_many
+            evidence = capture_many(self.root, [text])
+            if text in evidence:
+                import json
+                evidence[text]["job"] = json.loads(os.environ["HANHUA_API_BATCH"])["job_id"]
+            positions.change([text], "unknown", evidence=evidence)
         try:
             values = self.translate([text])
         except Exception as exc:  # Keep the ledger entry when the service is unavailable.
+            if positions:
+                positions.failed([text], exc)
             session_log(self.root, f"新句已保留，翻译服务暂不可用：{type(exc).__name__}")
             return text
         result = unity_xuat.record_runtime_translation(self.root, text, values[0] if values else "")
+        if "HANHUA_API_BATCH" in os.environ:
+            from workspace_api import saved_batch
+            try:
+                saved_batch(result is not None)
+                positions.change([text], "saved")
+            except RuntimeError:
+                session_log(self.root, "汉化 API 结果或落盘状态待核，已暂停新请求。")
+                return text
         if result is None:
             session_log(self.root, "新句已保留，译文尚未通过校验。")
             return text
@@ -170,13 +200,32 @@ def ini_value(path: Path, section: str, key: str) -> str:
     return ""
 
 
-def configure_runtime_endpoint(root: Path, url: str) -> tuple[Path, tuple[str, str, str]]:
+@dataclass(frozen=True)
+class RuntimeConfig:
+    original: bytes | None
+    temporary: bytes
+    values: tuple[str, str, str]
+
+
+def configure_runtime_endpoint(root: Path, url: str) -> tuple[Path, RuntimeConfig]:
     config = root / "BepInEx" / "config" / "AutoTranslatorConfig.ini"
-    previous = (ini_value(config, "Service", "Endpoint"), ini_value(config, "Service", "FallbackEndpoint"), ini_value(config, "Custom", "Url"))
-    unity_xuat.set_ini_key(config, "Service", "Endpoint", "CustomTranslate")
-    unity_xuat.set_ini_key(config, "Service", "FallbackEndpoint", "")
-    unity_xuat.set_ini_key(config, "Custom", "Url", url)
-    return config, previous
+    original = config.read_bytes() if config.is_file() else None
+    config.parent.mkdir(parents=True, exist_ok=True)
+    handle, filename = tempfile.mkstemp(dir=config.parent, suffix=".tmp")
+    staged = Path(filename)
+    try:
+        with os.fdopen(handle, "wb") as output:
+            output.write(original or b"")
+        previous = (ini_value(staged, "Service", "Endpoint"), ini_value(staged, "Service", "FallbackEndpoint"),
+                    ini_value(staged, "Custom", "Url"))
+        unity_xuat.set_ini_key(staged, "Service", "Endpoint", "CustomTranslate")
+        unity_xuat.set_ini_key(staged, "Service", "FallbackEndpoint", "")
+        unity_xuat.set_ini_key(staged, "Custom", "Url", url)
+        state = RuntimeConfig(original, staged.read_bytes(), previous)
+        staged.replace(config)
+        return config, state
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def ensure_runtime_output(root: Path) -> None:
@@ -187,12 +236,23 @@ def ensure_runtime_output(root: Path) -> None:
         path.write_text("\ufeff\n", encoding="utf-8")
 
 
-def restore_runtime_endpoint(config: Path, url: str, previous: tuple[str, str, str]) -> None:
+def restore_runtime_endpoint(config: Path, url: str, previous: RuntimeConfig) -> None:
+    if not config.is_file():
+        return
+    # Adding an empty [Custom] section would invalidate the recorded install
+    # hash. Restore the exact file only if nothing else changed during play.
+    if config.read_bytes() == previous.temporary:
+        if previous.original is None:
+            config.unlink()
+        else:
+            config.write_bytes(previous.original)
+        return
     if ini_value(config, "Service", "Endpoint") != "CustomTranslate" or ini_value(config, "Custom", "Url") != url:
         return
-    unity_xuat.set_ini_key(config, "Service", "Endpoint", previous[0])
-    unity_xuat.set_ini_key(config, "Service", "FallbackEndpoint", previous[1])
-    unity_xuat.set_ini_key(config, "Custom", "Url", previous[2])
+    unity_xuat.set_ini_key(config, "Service", "Endpoint", previous.values[0])
+    if not ini_value(config, "Service", "FallbackEndpoint"):
+        unity_xuat.set_ini_key(config, "Service", "FallbackEndpoint", previous.values[1])
+    unity_xuat.set_ini_key(config, "Custom", "Url", previous.values[2])
 
 
 class RunningGame(Protocol):
@@ -329,7 +389,7 @@ def auto_fill_while_playing(
             # A fill rewrites dictionaries/variants. Acknowledge that output so it
             # cannot masquerade as a fresh plugin source on the next poll.
             previous = capture_stamp(root)
-            if "HANHUA_API_SCOPE" in os.environ and (rc in {2,3} or rc == 0 and remaining):
+            if one_click_unity.cloud_translation() and (rc in {2,3} or rc == 0 and remaining):
                 session_log(root, "API 补译未完成，已暂停自动补译。请先核对服务记录。")
                 return
             if rc == 0 and not remaining:
@@ -353,10 +413,10 @@ def auto_fill_while_playing(
 
 
 def game_env() -> dict[str, str]:
-    env = os.environ.copy()
-    for key in ("HANHUA_API_SCOPE", "HANHUA_CLOUD_CONFIG", "HANHUA_GLOSSARY", "HANHUA_UNITY_ENGINE"):
-        env.pop(key, None)
-    return env
+    # The Python watcher owns service settings. Neither game launch path needs them.
+    return {key: value for key, value in os.environ.items()
+            if not key.startswith("HANHUA_") and not key.endswith("_API_KEY")
+            and key not in {"API_KEY", "LOCAL_AI_HANHUA_WORK_ROOT"}}
 
 
 def community_game_env(root: Path) -> dict[str, str]:
@@ -416,7 +476,7 @@ def play_community(root: Path, exe: Path, args: list[str], community) -> int:
             session_log(root, "待补剧本已写入原生语言文件，游戏下次读取剧本时生效。")
             acknowledged = True
             continue
-        if "HANHUA_API_SCOPE" in os.environ:
+        if one_click_unity.cloud_translation():
             session_log(root, "API 补译未完成，已保留待译原文。请先核对服务记录。")
             return game.wait()
         if rc not in {0, 2, 3} or (rc == 0 and set(remaining) == set(pending)):
@@ -453,16 +513,13 @@ def _start_game(root: Path, exe: Path, game_args: list[str] | None) -> int:
     if community.prepared_community(root).get("ready"):
         return play_community(root, exe, game_args or [], community)
     endpoint = RuntimeEndpoint(root, one_click_unity.make_translate(root, automatic=True))
-    endpoint.start()
-    ensure_runtime_output(root)
-    config, previous = configure_runtime_endpoint(root, endpoint.url)
-    try:
+    with ExitStack() as cleanup:
+        endpoint.start()
+        cleanup.callback(endpoint.close)
+        ensure_runtime_output(root)
+        config, previous = configure_runtime_endpoint(root, endpoint.url)
+        cleanup.callback(restore_runtime_endpoint, config, endpoint.url, previous)
         game = subprocess.Popen([str(exe), *(game_args or [])], cwd=root, env=game_env())
-    except OSError:
-        restore_runtime_endpoint(config, endpoint.url, previous)
-        endpoint.close()
-        raise
-    try:
         auto_fill_while_playing(root, game)
         result = game.wait()
         manifest = native_assets.read_manifest(root)
@@ -472,9 +529,6 @@ def _start_game(root: Path, exe: Path, game_args: list[str] | None) -> int:
             if message:
                 session_log(root, message)
         return result
-    finally:
-        endpoint.close()
-        restore_runtime_endpoint(config, endpoint.url, previous)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -485,7 +539,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.launch:
         parser.error("需要 --launch")
-    return launch_and_watch(args.root, args.exe_name)
+    # Only the desktop app's --play path opts into a cloud engine. Older
+    # standalone launchers call --launch directly, without a generated bridge.
+    private = {k: v for k, v in os.environ.items()
+               if k.startswith("HANHUA_API_") or k.endswith("_API_KEY")
+               or k in {"API_KEY", "HANHUA_CLOUD_CONFIG", "HANHUA_UNITY_ENGINE"}}
+    try:
+        for name in private:
+            os.environ.pop(name)
+        return launch_and_watch(args.root, args.exe_name)
+    finally:
+        os.environ.update(private)
 
 
 if __name__ == "__main__":

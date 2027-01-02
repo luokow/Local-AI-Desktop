@@ -230,6 +230,10 @@ public sealed partial class MainPage
     private async Task<ContentDialogResult> PrepareQuotesAsync(ConversationSession owner, string text,
         TranscriptEntry? editing=null, bool skipMissing=false)
     {
+        // An API edit, like an initial API submission, uses only explicit selections.
+        // SendChatApiAsync validates the saved selections and asks for approval.
+        if (editing is not null && owner.ApiScopeId is not null) return ContentDialogResult.Primary;
+        if (owner.IsTemporary && owner.DraftReference is null && editing?.EditQuote is null) return ContentDialogResult.Primary;
         var intents=ChatReferenceSearch.ParseFor(text,owner,_sessions.Sessions);
         var original=editing is null ? owner.DraftReference : editing.EditQuote;
         var saved=original;
@@ -315,7 +319,7 @@ public sealed partial class MainPage
             return ContentDialogResult.Secondary;
         }
         var reviewed=editing?.ReviewedSavedQuote==true && selected.SequenceEqual(original?.Parts() ?? []);
-        if (!reviewed && ready is { Count:1, Retained:null } && ready.Resolve(_sessions.Sessions) is null)
+        if (!reviewed && ready is { Count:1, Retained:null } && ready.Resolve(_sessions.Sessions) is null && !ready.IsWeb)
             return await EditReferenceAsync(ready,false,sending:true,editing:editing);
         if (!reviewed || ready.Count>1)
         {

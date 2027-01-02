@@ -57,7 +57,8 @@ public sealed partial class MainPage
     private async Task EditWorkspaceApiAsync(WorkspaceKind area, ChatApiStore store, IReadOnlyList<ChatApiProfile> all)
     {
         string? owner = area == CurrentApiArea ? MenuSessionId : null;
-        var scope = CurrentApiScope(area);
+        // Manage the draft selected in the menu. A queued translation keeps its own header and recipient.
+        var scope = ChoiceScope(area);
         var (title, mode, placeholder, sample) = area switch
         {
             WorkspaceKind.Image => (Pick("生图 API", "Image API"), ChatApiProtocol.OpenAIImages,
@@ -70,11 +71,12 @@ public sealed partial class MainPage
         var options = area == WorkspaceKind.Hanhua
             ? new[] { (mode.ToString(), "Qwen-MT"), (nameof(ChatApiProtocol.TranslationChat), "Chat Completions") }
             : [(mode.ToString(), area == WorkspaceKind.Video ? "DashScope  Wan 3.0" : "OpenAI Images  PNG")];
+        string RowLabel(ChatApiProfile p) => $"{ApiNumber(all, p)}. {ApiLabel(p)}";
         var picker = ChatChoice(Pick("已存服务和模型", "Saved services and models"), "WorkspaceApiSaved",
-            all.Select(p => (p.ScopeId, $"{ApiNumber(all, p)}. {ApiLabel(p)}")), scope ?? "");
+            all.Select(p => (p.ScopeId, RowLabel(p))), scope ?? "");
         var create = WorkspaceApiButton("New", Pick("添加服务", "Add service"));
         var add = WorkspaceApiButton("AddModel", Pick("添加模型", "Add model"));
-        var reset = WorkspaceApiButton("Reset", Pick("放弃更改", "Discard edits"));
+        var reset = WorkspaceApiButton("DiscardEdits", Pick("恢复已存内容", "Restore saved values"));
         var local = WorkspaceApiButton("Local", Pick("切回本机", "Use local"));
         var name = ChatField("WorkspaceApiName", Pick("服务名称（选填）", "Service name (optional)"), "");
         var protocol = ChatChoice(Pick("协议", "Protocol"), "WorkspaceApiProtocol", options, mode.ToString());
@@ -99,6 +101,7 @@ public sealed partial class MainPage
             ? Pick("仅保存连接。回到对应稿件后，从模型菜单选用。", "Save here, then choose the connection in the draft’s model menu.")
             : Pick("仅此稿选用。发送前会列出外发内容和服务地址。", "Applies to this draft. Review the data and destination before sending."));
         var form = new StackPanel { Spacing = 9 };
+        help.Text += Pick(" 密钥由当前 Windows 帐户加密保存。", " Keys are encrypted for this Windows account.");
         form.Children.Add(help);
         form.Children.Add(picker);
         form.Children.Add(new ChipWrapPanel { Children = { create, add, reset, local } });
@@ -107,21 +110,97 @@ public sealed partial class MainPage
         form.Children.Add(address);
         form.Children.Add(key);
         form.Children.Add(model);
-        form.Children.Add(fetch);
-        form.Children.Add(directory);
-        form.Children.Add(new ChipWrapPanel { Children = { remove, delete } });
-        form.Children.Add(message);
+        var view = new ApiEvidenceView();
+        var details = Identify(ChatNote(""), "WorkspaceApiFacts");
+        var scopeNote = Identify(ChatNote(""), "WorkspaceApiScope");
+        var evidence = Identify(new Expander
+        {
+            Header = Pick("服务能力与试发详情", "Service capabilities and test details"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = details
+        }, "WorkspaceApiEvidence");
         var dialog = Identify(ChatDialog(title, form, owner == null ? Pick("保存","Save") :
             Pick("保存并选用","Save and use"), owner == null ? null : Pick("仅保存","Save only")), "WorkspaceApiEditor");
+        Identify((ScrollViewer)dialog.Content, "WorkspaceApiForm");
         ChatApiProfile? edit = null;
-        bool adding = false, filling = false, alive = true, saved = false;
+        bool adding = false, filling = false, alive = true;
         CancellationTokenSource? lookup = null;
 
         void Show(string text)
         {
             message.Text = text;
             message.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
-            if (message.IsLoaded && text != "") message.StartBringIntoView();
+            if (!message.IsLoaded || text.Length == 0) return;
+            // Fill can replace a short note with a wrapped error in the same click.
+            // Wait for the final layout before WinUI reads the target's render bounds.
+            message.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (!message.IsLoaded || message.Text != text) return;
+                message.UpdateLayout();
+                message.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+            });
+        }
+        ChatApiProtocol Protocol() => Enum.Parse<ChatApiProtocol>(ChoiceKey(protocol));
+        ChatApiProfile? SavedTarget() => edit != null && !adding && key.Password.Length == 0 &&
+            edit.Protocol == Protocol() && edit.Endpoint.AbsoluteUri == address.Text && edit.Model == model.Text ? edit : null;
+        ApiModelEvidence CurrentFacts() => view.For(adding ? null : edit, Protocol(), address.Text, model.Text, key.Password.Length == 0);
+
+        WorkspaceApiTrials trials = null!;
+        trials = new WorkspaceApiTrials(area, store, fetch, form,
+            () => store.OpenPreview(edit, Protocol(), address.Text, key.Password, model.Text),
+            SavedTarget,
+            () => (edit == null ? Pick("新服务", "New service") : Pick($"服务 {ApiNumber(all, edit)}", $"Service {ApiNumber(all, edit)}")) +
+                (key.Password.Length == 0 ? Pick("  已保存的密钥", "  saved key") : Pick("  新填写的密钥", "  new key")),
+            Show, Receive, ClearList);
+        form.Children.Add(directory);
+        form.Children.Add(scopeNote);
+        form.Children.Add(evidence);
+        form.Children.Add(new ChipWrapPanel { Children = { remove, delete } });
+        form.Children.Add(message);
+
+        void Receive(ApiTrialReceipt receipt)
+        {
+            if (!alive) return;
+            if (receipt != ApiTrialReceipt.None) view.Received(receipt);
+            if (area == WorkspaceKind.Video && SavedTarget() is { } target)
+            {
+                try
+                {
+                    var current = store.Open(target).Profile;
+                    edit = current;
+                    all = all.Select(row => row.ScopeId == current.ScopeId ? current : row).ToArray();
+                }
+                catch (Exception) { Show(Pick("已存连接已变化，请重新打开。", "Saved connection changed. Reopen this editor.")); }
+            }
+            Refresh();
+        }
+        bool Dirty() => key.Password.Length != 0 || address.Text != (edit?.Endpoint.AbsoluteUri ?? "") ||
+            model.Text != (adding ? "" : edit?.Model ?? "") || name.Text != (edit?.ServiceName ?? "") ||
+            Protocol() != (edit?.Protocol ?? mode);
+        void Refresh()
+        {
+            var dirty = Dirty();
+            dialog.CloseButtonText = dirty ? Pick("放弃并关闭", "Discard and close") : Pick("取消", "Cancel");
+            reset.Visibility = dirty || adding || edit == null && all.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            reset.Content = adding ? Pick("返回已存模型", "Return to saved model")
+                : edit == null && all.Count > 0 ? Pick("返回已存连接", "Return to saved connection")
+                : edit == null ? Pick("重置表单", "Reset form")
+                : Pick("恢复已存内容", "Restore saved values");
+            details.Text = ApiEvidenceView.Describe(Protocol(), CurrentFacts());
+            scopeNote.Text = ApiEvidenceView.Scope(edit, all, LinkedDraftScopes(area), scope) + trials.Refresh();
+            key.PlaceholderText = edit == null || address.Text != edit.Endpoint.AbsoluteUri || Protocol() != edit.Protocol
+                ? Pick("输入此地址的密钥", "Enter the key for this URL") : Pick("留空沿用原密钥", "Leave blank to keep the saved key");
+        }
+        bool CanLeave()
+        {
+            if (!Dirty() && !trials.Running) return true;
+            filling = true;
+            try { picker.SelectedIndex = edit == null ? -1 : all.ToList().FindIndex(p => p.ScopeId == edit.ScopeId); }
+            finally { filling = false; }
+            Show(trials.Running ? Pick("请先停止等待再切换。", "Stop waiting before switching.") :
+                Pick("已保留当前修改。切换前请先保存或放弃更改。", "Edits kept. Save or discard them before switching."));
+            return false;
         }
         void ClearList()
         {
@@ -129,7 +208,8 @@ public sealed partial class MainPage
             lookup = null;
             directory.Items.Clear();
             directory.Visibility = Visibility.Collapsed;
-            fetch.IsEnabled = true;
+            view.Directory = null;
+            trials.Listing(false);
         }
         void Hint()
         {
@@ -140,6 +220,8 @@ public sealed partial class MainPage
         void Fill(ChatApiProfile? profile, bool newModel = false)
         {
             filling = true;
+            trials.Invalidate();
+            view.Reset(true);
             ClearList();
             edit = profile;
             adding = newModel;
@@ -152,105 +234,142 @@ public sealed partial class MainPage
             name.Text = profile?.ServiceName ?? "";
             address.Text = profile?.Endpoint.AbsoluteUri ?? "";
             key.Password = "";
-            key.PlaceholderText = profile == null ? Pick("仅在此 Windows 帐户加密保存", "Encrypted for this Windows account")
-                : Pick("留空沿用原密钥", "Leave blank to keep the saved key");
             name.IsEnabled = address.IsEnabled = key.IsEnabled = !adding;
             model.Text = adding ? "" : profile?.Model ?? "";
             delete.Visibility = add.Visibility;
             remove.Visibility = profile != null && !adding && all.Count(p => p.ServiceId == profile.ServiceId) > 1
                 ? Visibility.Visible : Visibility.Collapsed;
-            fetch.Visibility = area == WorkspaceKind.Video ? Visibility.Collapsed : Visibility.Visible;
-            reset.Visibility = newModel ? Visibility.Visible : Visibility.Collapsed;
             Hint();
+            Refresh();
             filling = false;
             Show(adding ? Pick("新模型沿用此服务的地址、协议和密钥。", "The new model uses this service’s URL, protocol and key.")
                 : profile != null && all.Count(p => p.ServiceId == profile.ServiceId) > 1
                     ? Pick("更改地址、协议或密钥会影响此服务的全部模型，旧稿需要重新选择。",
                         "URL, protocol and key changes affect every model on this service. Select the connection again in older drafts.") : "");
         }
-        void Changed(bool route = false, bool secret = false)
+        void Changed(bool route = false, bool secret = false, bool rename = false)
         {
-            if (filling) return;
+            if (filling || !alive) return;
+            trials.Invalidate();
+            if (!rename) view.Reset(route || secret);
             if (route || secret) ClearList();
+            if (directory.SelectedItem is string chosen && chosen != model.Text) directory.SelectedIndex = -1;
             bool cleared = route && key.Password.Length > 0;
             if (route) { Hint(); key.Password = ""; }
-            reset.Visibility = Visibility.Visible;
+            Refresh();
             Show(cleared ? Pick("地址或协议更改，请为新地址重新输入密钥。", "The route changed. Enter a key for this destination.") : "");
         }
         Fill(all.FirstOrDefault(p => p.ScopeId == scope) ?? all.FirstOrDefault());
         picker.SelectionChanged += (_, _) =>
         {
-            if (!filling && picker.SelectedIndex >= 0) Fill(all[picker.SelectedIndex]);
+            if (!filling && picker.SelectedIndex >= 0 && CanLeave()) Fill(all[picker.SelectedIndex]);
         };
-        create.Click += (_, _) => Fill(null);
-        add.Click += (_, _) => { if (edit != null) Fill(edit, true); };
+        create.Click += (_, _) => { if (CanLeave()) Fill(null); };
+        add.Click += (_, _) => { if (edit != null && CanLeave()) Fill(edit, true); };
         reset.Click += (_, _) => Fill(edit ?? all.FirstOrDefault(p => p.ScopeId == scope) ?? all.FirstOrDefault());
-        name.TextChanged += (_, _) => Changed();
+        name.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => Changed(rename: true));
         protocol.SelectionChanged += (_, _) => Changed(route: true);
-        address.TextChanged += (_, _) => Changed(route: true);
-        key.PasswordChanged += (_, _) => Changed(secret: true);
-        model.TextChanged += (_, _) => Changed();
+        address.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => Changed(route: true));
+        // PasswordChanged can arrive after Fill and erase a selection failure.
+        // Handle the change while programmatic edits are still marked as such.
+        key.PasswordChanging += (_, _) => Changed(secret: true);
+        model.RegisterPropertyChangedCallback(TextBox.TextProperty, (_, _) => Changed());
         directory.SelectionChanged += (_, _) => { if (directory.SelectedItem is string id) model.Text = id; };
 
-        ChatApiProtocol Protocol() => Enum.Parse<ChatApiProtocol>(ChoiceKey(protocol));
         fetch.Click += async (_, _) =>
         {
+            if (trials.Running || lookup != null) return;
             ClearList();
+            Refresh();
             using var request = new CancellationTokenSource();
             lookup = request;
-            fetch.IsEnabled = false;
+            trials.Listing(true);
             try
             {
                 var connection = store.OpenPreview(edit, Protocol(), address.Text, key.Password);
                 Show(Pick("正在读取模型列表…", "Loading models…"));
                 var result = await ChatApiClient.ListModelsAsync(connection, TimeSpan.FromSeconds(15), request.Token);
                 if (request.IsCancellationRequested || !alive) return;
+                view.Directory = result;
+                Refresh();
                 foreach (var id in result.Models) directory.Items.Add(id);
                 directory.Visibility = result.Models.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 Show(Pick($"读到 {result.Models.Count} 个模型。请核对模型是否支持所选协议，也可以手填 ID。",
                     $"Found {result.Models.Count} models. Check protocol support or enter the ID manually.") +
                     (result.Incomplete ? Pick(" 列表不完整。"," Partial list.") : ""));
             }
+            catch (ChatApiRequestException error)
+            {
+                if (alive && !request.IsCancellationRequested) Show(Pick(error.Message, error.EnglishMessage));
+            }
             catch (Exception error) { if (alive && !request.IsCancellationRequested) Show(error.Message); }
             finally
             {
-                if (lookup == request) { lookup = null; fetch.IsEnabled = true; }
+                if (alive && lookup == request) { lookup = null; trials.Listing(false); }
             }
         };
 
         bool Save(bool select)
         {
+            ChatApiProfile? saved = null;
             try
             {
+                if (trials.Running) throw new InvalidOperationException(Pick("请先停止等待。", "Stop waiting first."));
                 if (ApiBlocked(area, edit?.ServiceId) is { } reason) throw new InvalidOperationException(reason);
-                if (select && (owner == null || CurrentApiArea != area || owner != MenuSessionId || CurrentApiScope(area) != scope))
+                if (select && (owner == null || CurrentApiArea != area || owner != MenuSessionId || ChoiceScope(area) != scope))
                     throw new InvalidOperationException(Pick("稿件已切换，请重新打开连接。","The draft changed. Reopen connections."));
                 var serviceName = edit != null && edit.ServiceName == edit.Endpoint.Authority && name.Text == edit.ServiceName
                     ? "" : name.Text;
-                var profile = store.SaveModel(edit, adding, serviceName, Protocol(), address.Text, model.Text, key.Password, new());
-                saved = true;
+                saved = store.SaveModel(edit, adding, serviceName, Protocol(), address.Text, model.Text, key.Password, new(), CurrentFacts());
                 _workspaceApiLabels.Remove(area);
-                if (select) SelectWorkspaceApi(area, owner!, profile);
+                if (select) SelectWorkspaceApi(area, owner!, saved);
                 return true;
             }
             catch (Exception error)
             {
-                Show((saved ? Pick("已保存连接，未能选用。", "Saved, but could not apply. ") : "") + error.Message);
+                if (saved == null) { Show(error.Message); return false; }
+                // The catalog committed, but the draft did not. Retry from the saved row,
+                // never from Add service / Add model or an obsolete service revision.
+                ChatApiProfile current;
+                try
+                {
+                    all = store.LoadAll();
+                    current = all.Single(p => p.ScopeId == saved.ScopeId);
+                }
+                catch (Exception reload) when (reload is IOException or InvalidOperationException)
+                {
+                    alive = false;
+                    ClearList();
+                    key.Password = "";
+                    dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
+                    form.Children.Clear();
+                    form.Children.Add(message);
+                    Show(Pick("已保存连接，未能选用。无法重新读取，请关闭后重新打开。",
+                        "Saved, but could not apply or reload. Close and reopen connections."));
+                    return false;
+                }
+                filling = true;
+                picker.Items.Clear();
+                foreach (var p in all)
+                    picker.Items.Add(new ComboBoxItem { Tag = p.ScopeId, Content = RowLabel(p) });
+                Fill(current);
+                Show(Pick("已保存连接，未能选用。", "Saved, but could not apply. ") + error.Message);
                 return false;
             }
         }
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = !Save(owner != null);
         dialog.SecondaryButtonClick += (_, args) => args.Cancel = !Save(false);
         bool? deleteService = null;
-        delete.Click += (_, _) => { deleteService = true; dialog.Hide(); };
-        remove.Click += (_, _) => { deleteService = false; dialog.Hide(); };
+        delete.Click += (_, _) => { if (!CanLeave()) return; deleteService = true; dialog.Hide(); };
+        remove.Click += (_, _) => { if (!CanLeave()) return; deleteService = false; dialog.Hide(); };
         local.Click += (_, _) =>
         {
+            if (!CanLeave()) return;
             try { SelectWorkspaceApi(area,owner!,null); dialog.Hide(); }
             catch (Exception error) { Show(error.Message); }
         };
         try { await dialog.ShowAsync(); }
-        finally { alive = false; lookup?.Cancel(); key.Password = ""; }
+        finally { alive = false; trials.Invalidate(); lookup?.Cancel(); key.Password = ""; }
         if (deleteService is not { } whole || edit == null || _disposed) return;
         var target = whole ? $"{edit.ServiceName}  {edit.Endpoint.Authority} ({all.Count(p => p.ServiceId == edit.ServiceId)})" : ApiLabel(edit);
         var selecting = owner != null && (edit.ScopeId == scope || whole &&
@@ -266,7 +385,7 @@ public sealed partial class MainPage
             Pick("删除", "Delete"))) return;
         if (ApiBlocked(area, edit.ServiceId) is { } problem) throw new InvalidOperationException(problem);
         if (whole) store.RemoveService(edit); else store.RemoveModel(edit);
-        if (selecting && CurrentApiArea == area && MenuSessionId == owner && CurrentApiScope(area) == scope)
+        if (selecting && CurrentApiArea == area && MenuSessionId == owner && ChoiceScope(area) == scope)
         {
             try { SelectWorkspaceApi(area, owner!, null); }
             catch (Exception error)

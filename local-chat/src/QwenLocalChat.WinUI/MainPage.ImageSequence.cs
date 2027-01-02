@@ -26,8 +26,11 @@ public sealed partial class MainPage
 
     private async Task ShowEditProofAsync(ImageSession task)
     {
-        if (task.Result?.Conditioning is not { MaskSha256: string mask, RawSha256: string raw } proof ||
-            task.Plan.Canvas is not { } source || task.PictureHash == null) return;
+        var local = task.Result?.Conditioning;
+        var cloud = task.Result?.ApiEditProof;
+        var mask = cloud?.MaskSha256 ?? local?.MaskSha256;
+        var raw = cloud?.RawSha256 ?? local?.RawSha256;
+        if (mask == null || raw == null || task.Plan.Canvas is not { } source || task.PictureHash == null) return;
         var output = _imageStore!.Output(task.Id);
         var original = _imageStore.Output(source.Id);
         var maskFile = Path.ChangeExtension(output,".mask.png");
@@ -39,9 +42,12 @@ public sealed partial class MainPage
             before.Width != area.Width || before.Height != area.Height) throw new InvalidDataException();
         var diff = await Task.Run(() => ImageProof.Inspect(before.Pixels,after.Pixels,area.Pixels,before.Width,before.Height));
         if (!OwnsImage(task)) return;
-        var counters = ArtNote(ArtText($"保护区 {diff.Protected:N0} 像素，模型直出改了 {proof.RawOutside:N0}，合成后改了 {diff.OutsideChanged:N0}。允许区有 {diff.InsideChanged:N0} 像素变化。",
-            $"Protected {diff.Protected:N0} pixels. Raw changed {proof.RawOutside:N0}, final changed {diff.OutsideChanged:N0}. {diff.InsideChanged:N0} changed inside."),"ArtCounters");
-        if (diff.OutsideChanged != 0 || diff.InsideChanged != proof.Changed || diff.Protected != proof.Protected)
+        var rawOutside = cloud?.RawOutside ?? local?.RawOutside;
+        var changed = cloud?.Changed ?? local?.Changed;
+        var protectedCount = cloud?.Protected ?? local?.Protected;
+        var counters = ArtNote(ArtText($"保护区 {diff.Protected:N0} 像素，模型直出改了 {rawOutside:N0}，合成后改了 {diff.OutsideChanged:N0}。允许区有 {diff.InsideChanged:N0} 像素变化。",
+            $"Protected {diff.Protected:N0} pixels. Raw changed {rawOutside:N0}, final changed {diff.OutsideChanged:N0}. {diff.InsideChanged:N0} changed inside."),"ArtCounters");
+        if (diff.OutsideChanged != 0 || diff.InsideChanged != changed || diff.Protected != protectedCount)
             counters.Text = ArtText("实际像素与记录不一致，请先核对原件。","Pixels differ from the saved counts. Check originals. ") + counters.Text;
         var sources = new List<(string Key,string Name,string Path,string Hash)>
         {

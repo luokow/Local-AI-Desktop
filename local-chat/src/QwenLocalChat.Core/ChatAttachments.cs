@@ -122,7 +122,7 @@ public static class ChatAttachmentCatalog
     [
         ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".yaml", ".yml",
         ".log", ".ini", ".cfg", ".toml", ".html", ".htm", ".css", ".js", ".ts", ".cs", ".py",
-        ".ps1", ".bat", ".cmd", ".sh", ".pdf",
+        ".ps1", ".bat", ".cmd", ".sh", ".pdf", ".docx", ".xlsx", ".pptx",
     ];
 
     public static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".bmp"];
@@ -187,7 +187,7 @@ public static class ChatAttachmentComposer
     private static readonly Encoding Utf16Le = new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
     private static readonly Encoding Utf16Be = new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
 
-    private static string DecodeText(ReadOnlySpan<byte> bytes)
+    internal static string DecodeText(ReadOnlySpan<byte> bytes)
     {
         var encoding = bytes.StartsWith(Utf16Le.Preamble) ? Utf16Le
             : bytes.StartsWith(Utf16Be.Preamble) ? Utf16Be : Utf8;
@@ -327,6 +327,25 @@ public static class ChatAttachmentComposer
             errors.Add(message);
             return new(fullPath, name, kind, Error: message);
         }
+        if (LocalDocumentFiles.SelectionVersion(fullPath) is { } version)
+        {
+            try
+            {
+                var bytes = LocalDocumentFiles.Read(fullPath,policy.MaxBytesPerFile);
+                if (LocalDocumentFiles.Hash(bytes) != version) throw new InvalidDataException();
+                var value = DecodeText(bytes);
+                if (value.Length > policy.MaxCharsPerFile) throw new InvalidDataException();
+                return new(fullPath,name,ChatAttachmentKind.Text,value);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                var error = $"资料副本已变化、缺失或超过限制，请重新选取：{name}";
+                errors.Add(error);
+                return new(fullPath,name,ChatAttachmentKind.Text,Error:error);
+            }
+        }
+        if (OfficeDocumentText.Supports(fullPath))
+            return ReadOffice(fullPath, name, policy, errors);
         if (!File.Exists(fullPath))
         {
             var message = $"附件不存在：{name}";
@@ -392,6 +411,31 @@ public static class ChatAttachmentComposer
             truncated = true;
         }
         return new(fullPath, name, kind, text, truncated);
+    }
+
+    private static ChatAttachment ReadOffice(string path, string name, ChatAttachmentPolicy policy, List<string> errors)
+    {
+        try
+        {
+            using var stream = new MemoryStream(LocalDocumentFiles.Read(path, policy.MaxBytesPerFile), writable: false);
+            var text = new StringBuilder();
+            foreach (var part in OfficeDocumentText.Read(stream, Path.GetExtension(path).ToLowerInvariant()))
+            {
+                if (text.Length > 0) text.AppendLine();
+                text.Append(part.Render());
+                if (text.Length > policy.MaxCharsPerFile) break;
+            }
+            if (text.Length == 0) throw new InvalidDataException();
+            var result = text.ToString();
+            return new(path, name, ChatAttachmentKind.Text, result[..PrefixLength(result,policy.MaxCharsPerFile)],
+                result.Length > policy.MaxCharsPerFile);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            var error = $"无法提取 {name}。请检查本机原件、格式和附件大小限制（{policy.MaxBytesPerFile / 1024} KB）。";
+            errors.Add(error);
+            return new(path,name,ChatAttachmentKind.Text,Error:error);
+        }
     }
 
     private static ChatAttachment ReadImage(string path, string name, ChatAttachmentPolicy policy, List<string> errors)

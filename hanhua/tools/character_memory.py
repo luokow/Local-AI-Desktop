@@ -13,6 +13,7 @@ import os
 import re
 from uuid import uuid4
 
+import context_terms
 import local_qwen
 import translation_memory as tm
 
@@ -108,13 +109,15 @@ def _contains(text, word, *, name=False):
     return False
 
 
-def _protected(r):
+def _protected(review, r):
     if r.get("ambiguous") or r.get("ocr_record") or r.get("action_key") == "outdated":
         return "位置待核"
     if r["status"] == "kept":
         return "保留原文"
     if r["locked"] or r.get("global_locked") or r.get("pinned"):
         return "已有确认译文"
+    if context_terms.applied(review, r):
+        return "任务词表优先"
     return ""
 
 
@@ -316,7 +319,7 @@ class Book:
             if not match:
                 continue
             voice, terms, why = match
-            reason = _protected(r)
+            reason = _protected(self.review, r)
             missing = [t for t in terms if _missing(r, t)]
             proposal = ""
             if not reason and missing:
@@ -347,7 +350,7 @@ class Book:
         return result
 
     def context(self, key, base):
-        if key not in self.rows or _protected(self.rows[key]):
+        if key not in self.rows or _protected(self.review, self.rows[key]):
             return base
         context = {}
         mapping, conflicting = {}, set()
@@ -451,6 +454,8 @@ class Book:
         edits = {}
         for key in keys:
             item = candidates[key]
+            if item.get("voice"):
+                item = dict(item, character_id=pid, character_name=p["target"], character_label=p["label"])
             edit = self.review.make_edit(item, item["proposal"], note=item["note"])
             edit["character_id"] = pid
             edits[key] = edit
@@ -489,7 +494,7 @@ def annotate(state, rows, terms=None):
                 row["character_name"] = p["target"]
             missing = [t for t in terms if _missing(row, t)]
             accepted = state.state["overrides"].get(key, {}).get("character_id")
-            if missing and (not _protected(row) or (accepted and row["status"] != "kept")):
+            if missing and (not _protected(state, row) or (accepted and row["status"] != "kept")):
                 expected = "、".join(t[1] for t in missing)
                 msg = ("角色译名" if any(t[0] == p["source"] for t in missing) else "角色称呼")
                 row.setdefault("character_issues", []).append((msg + "待核", f"{p['source']} · 建议核对「{expected}」"))

@@ -10,8 +10,15 @@ from tkinter import messagebox, ttk
 
 import local_qwen
 from review_quality import row_missing_terms, glossary
-from memory_window import MemoryWindow, place, configure_style
+from memory_window import MemoryWindow, ReviewFilter, place, configure_style, memory_text, tr
 from rm_ui_appearance import read_theme
+
+
+MODE_LABELS = [
+    ("全部", "All"), ("待复核", "Needs review"), ("称呼待确认", "Check names"),
+    ("选项动作", "Choice actions"), ("同句多处", "Repeated lines"), ("已锁定", "Locked"),
+    ("保留原文", "Source kept"), ("术语不一致", "Term mismatch"), ("已有候选", "Has candidate"),
+]
 
 
 def one_line(text):
@@ -29,7 +36,7 @@ class ReviewWindow:
         self.note_drafts = {}
         self.note = tk.StringVar()
         self.editing = None
-        self.mode, self.search = tk.StringVar(value="全部"), tk.StringVar()
+        self.mode, self.search = ReviewFilter(root, MODE_LABELS), tk.StringVar()
         self.status, self.info, self.count = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.terms = glossary()
         self.quality = {}
@@ -43,7 +50,7 @@ class ReviewWindow:
                     self.quality[item["source"]] = item.get("reason", "")
             except (OSError, KeyError, TypeError, ValueError):
                 self.quality.clear()
-        root.title("正文复核  ·  " + state.dest.name)
+        root.title(tr("正文复核", "Text review") + "  ·  " + state.dest.name)
         self.theme = c = read_theme()
         configure_style(root, c)
         root.minsize(790, 530)
@@ -55,18 +62,18 @@ class ReviewWindow:
         page.rowconfigure(1, weight=1)
         top = ttk.Frame(page)
         top.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        ttk.Label(top, text="正文复核", font=(font[0], 15, "bold")).pack(side="left")
+        ttk.Label(top, text=tr("正文复核", "Text review"), font=(font[0], 15, "bold")).pack(side="left")
         ttk.Label(top, textvariable=self.count, foreground=c["muted"]).pack(side="left", padx=12)
-        ttk.Button(top, text="对比旧版", command=self.inherit).pack(side="right")
-        modes = ["全部", "待复核", "称呼待确认", "选项动作", "同句多处", "已锁定", "保留原文", "术语不一致", "已有候选"]
-        ttk.Combobox(top, width=10, textvariable=self.mode, values=modes, state="readonly").pack(side="right", padx=8)
+        ttk.Button(top, text=tr("对比旧版", "Compare versions"), command=self.inherit).pack(side="right")
+        ttk.Combobox(top, width=max(10, max(map(len, self.mode.values))), textvariable=self.mode.display,
+                     values=self.mode.values, state="readonly").pack(side="right", padx=8)
         self.find = ttk.Entry(top, width=24, textvariable=self.search)
         self.find.pack(side="right")
-        ttk.Label(top, text="查找").pack(side="right", padx=6)
+        ttk.Label(top, text=tr("查找", "Search")).pack(side="right", padx=6)
         self.tree = tree = ttk.Treeview(page, columns=("source", "text", "speaker", "place", "status"),
                                         show="headings", selectmode="extended", height=5)
-        for key, label, width in (("source","原文",250),("text","当前译文",250),("speaker","人物",100),
-                                  ("place","位置或下一步",165),("status","状态",115)):
+        for key, label, width in (("source",tr("原文", "Source"),250),("text",tr("当前译文", "Translation"),250),("speaker",tr("人物", "Speaker"),100),
+                                  ("place",tr("位置或下一步", "Location / next"),165),("status",tr("状态", "Status"),115)):
             tree.heading(key, text=label, anchor="w")
             tree.column(key, width=width, minwidth=74, stretch=True, anchor="w")
         tree.grid(row=1, column=0, sticky="nsew")
@@ -75,14 +82,14 @@ class ReviewWindow:
         tree.configure(yscrollcommand=scroll.set)
         details = ttk.Frame(page)
         details.grid(row=2, column=0, sticky="ew", pady=(8, 6))
-        self.same_button = ttk.Button(details, text="下一处同句", command=self.next_occurrence)
-        self.control_button = ttk.Button(details, text="重译控制符异常", command=self.retry_controls)
+        self.same_button = ttk.Button(details, text=tr("下一处同句", "Next occurrence"), command=self.next_occurrence)
+        self.control_button = ttk.Button(details, text=tr("重译控制符异常", "Retry control codes"), command=self.retry_controls)
         ttk.Label(details, textvariable=self.info, width=1, foreground=c["muted"], anchor="w").pack(
             side="left", fill="x", expand=True)
         fields = ttk.Frame(page)
         fields.grid(row=3, column=0, sticky="ew")
         fields.columnconfigure((0, 1), weight=1, uniform="text")
-        for i, label in enumerate(("原文与相邻对白", "编辑译文")):
+        for i, label in enumerate((tr("原文与相邻对白", "Source and context"), tr("编辑译文", "Edit translation"))):
             ttk.Label(fields, text=label).grid(row=0,column=i,sticky="w",pady=(0,5))
         widgets = []
         for i in range(2):
@@ -97,41 +104,41 @@ class ReviewWindow:
         self.context.tag_configure("active",foreground=c["accent_ink"],font=(font[0],10,"bold"))
         memory = ttk.Frame(page)
         memory.grid(row=4, column=0, sticky="ew", pady=(8,0))
-        ttk.Button(memory, text="本作记忆", command=self.memory).pack(side="left")
-        self.character_button = ttk.Button(memory, text="角色记忆", command=lambda: self.memory("角色记忆"))
+        ttk.Button(memory, text=memory_text("本作记忆"), command=self.memory).pack(side="left")
+        self.character_button = ttk.Button(memory, text=tr("角色记忆", "Character memory"), command=lambda: self.memory("角色记忆"))
         self.character_button.pack(side="left", padx=(5, 0))
-        self.player_button = ttk.Button(memory, text="教它改称呼", command=self.player)
+        self.player_button = ttk.Button(memory, text=tr("教它改称呼", "Edit forms of address"), command=self.player)
         self.player_button.pack(side="left", padx=(5, 0))
-        ttk.Button(memory, text="建议同类", command=lambda:self.memory("建议同类")).pack(side="left",padx=5)
-        self.action_button=ttk.Button(memory, text="填入动作", command=self.suggest_action)
+        ttk.Button(memory, text=memory_text("建议同类"), command=lambda:self.memory("建议同类")).pack(side="left",padx=5)
+        self.action_button=ttk.Button(memory, text=tr("填入动作", "Fill action"), command=self.suggest_action)
         self.action_button.pack(side="left")
-        ttk.Button(memory,text="保留现译",command=lambda:self.change("pin")).pack(side="left",padx=(5,0))
-        ttk.Label(memory, text="理由（选填）",foreground=c["muted"]).pack(side="left",padx=(8,5))
+        ttk.Button(memory,text=tr("保留现译", "Keep translation"),command=lambda:self.change("pin")).pack(side="left",padx=(5,0))
+        ttk.Label(memory, text=tr("理由（选填）", "Note (optional)"),foreground=c["muted"]).pack(side="left",padx=(8,5))
         ttk.Entry(memory, textvariable=self.note,width=8).pack(side="left",fill="x",expand=True)
         local = ttk.Frame(page)
         local.grid(row=5, column=0, sticky="ew", pady=(8, 5))
-        for label, command in (("只改此处", "local"), ("改同原文", "all"), ("此处留原文", "keep"),
-                               ("撤回此处", "undo"), ("撤回整句", "reset"), ("解锁", "unlock")):
+        for label, command in ((tr("只改此处", "Save here"), "local"), (tr("改同原文", "Edit matching lines"), "all"), (tr("此处留原文", "Keep source here"), "keep"),
+                               (tr("撤回此处", "Undo here"), "undo"), (tr("撤回整句", "Undo all matches"), "reset"), (tr("解锁", "Unlock"), "unlock")):
             ttk.Button(local, text=label, command=lambda cmd=command: self.change(cmd)).pack(side="left", padx=(0,5))
-        ttk.Button(local, text="写回中文副本", style="Save.TButton",command=self.apply).pack(side="right")
+        ttk.Button(local, text=tr("写回中文副本", "Write to Chinese copy"), style="Save.TButton",command=self.apply).pack(side="right")
         footer = ttk.Frame(page)
         footer.grid(row=6, column=0, sticky="ew")
-        self.retry_button = ttk.Button(footer,text="重译所选" if engine=="local" else "云端重译所选",command=self.retry)
+        self.retry_button = ttk.Button(footer,text=tr("重译所选", "Retranslate selected") if engine=="local" else tr("云端重译所选", "Cloud retranslate"),command=self.retry)
         self.retry_button.pack(side="left")
-        ttk.Button(footer,text="采用候选",command=self.accept).pack(side="left", padx=5)
-        ttk.Button(footer,text="整句留原文",command=lambda:self.change("keep_all")).pack(side="left")
-        self.vision_button=ttk.Button(footer,text="截图查漏译",command=self.vision)
+        ttk.Button(footer,text=tr("采用候选", "Accept candidates"),command=self.accept).pack(side="left", padx=5)
+        ttk.Button(footer,text=tr("整句留原文", "Keep all originals"),command=lambda:self.change("keep_all")).pack(side="left")
+        self.vision_button=ttk.Button(footer,text=tr("截图查漏译", "Check screenshot"),command=self.vision)
         self.vision_button.pack(side="left",padx=(5,0))
-        self.quality_button = ttk.Button(footer, text="批量质检", command=self.inspect_quality)
+        self.quality_button = ttk.Button(footer, text=tr("批量质检", "Batch quality check"), command=self.inspect_quality)
         self.quality_button.pack(side="left", padx=(5, 0))
-        self.advisor_button = ttk.Button(footer, text="本作词表与核译", command=self.advisor)
+        self.advisor_button = ttk.Button(footer, text=tr("本作词表与核译", "Glossary and review"), command=self.advisor)
         self.advisor_button.pack(side="left", padx=(5,0))
-        self.story_button=ttk.Button(footer,text="剧情审校",command=self.story)
+        self.story_button=ttk.Button(footer,text=tr("剧情审校", "Story review"),command=self.story)
         self.story_button.pack(side="left",padx=(5,0))
         ttk.Label(page, textvariable=self.status, width=1, foreground=c["muted"]).grid(row=7,column=0,sticky="ew",pady=(3,0))
-        self.status.set("修改会存到复核记录。点“写回中文副本”后才会在游戏中生效。")
+        self.status.set(tr("修改会存到复核记录。点“写回中文副本”后才会在游戏中生效。", "Edits are saved in the review record. Write to the Chinese copy to apply them in game."))
         self.filter_after = None
-        self.mode.trace_add("write", lambda *_: self.refresh())
+        self.mode.display.trace_add("write", lambda *_: self.refresh())
         self.search.trace_add("write", self.schedule_filter)
         tree.bind("<<TreeviewSelect>>", self.select)
         root.bind("<Control-f>",lambda _:self.find.focus_set())
@@ -147,7 +154,7 @@ class ReviewWindow:
         self.keep_draft()
         self.select()
         if self.busy or self.drafts or self.note_drafts:
-            self.status.set("请先完成重译或保存正在编辑的内容。")
+            self.status.set(tr("请先完成重译或保存正在编辑的内容。", "Finish retranslating or save your edits first."))
             return
         from player_window import PlayerWindow
         self.player_window = PlayerWindow(self)
@@ -181,7 +188,7 @@ class ReviewWindow:
                 self.memory("角色记忆")
             else:
                 self.search.set("Actors.json")
-                self.status.set("请选中对应的人物，再点“角色记忆”。")
+                self.status.set(tr("请选中对应的人物，再点“角色记忆”。", "Select the character, then choose Character memory."))
         elif action in ("review_catalog","translate"):
             self.advisor(request)
 
@@ -256,11 +263,11 @@ class ReviewWindow:
             if key in self.candidates: label = "有候选"
             if row.get("pinned"): label = "保留现译"
             if key in self.drafts: label = "编辑中"
-            self.tree.insert("", "end", iid=key, values=(one_line(source),one_line(text), row["speaker"] or "",where,label))
+            self.tree.insert("", "end", iid=key, values=(one_line(source),one_line(text), row["speaker"] or "",where,memory_text(label)))
             self.displayed[key]=row
             if len(self.state.locations[source]) > 1:
                 self.visible_occurrences.setdefault(source, []).append(key)
-        self.count.set(f"显示 {len(self.displayed)}/{len(rows)} 处  ·  全作待复核 {issues}")
+        self.count.set(tr(f"显示 {len(self.displayed)}/{len(rows)} 处  ·  全作待复核 {issues}", f"Showing {len(self.displayed)}/{len(rows)} · To review {issues}"))
         restore = [x for x in selected if x in self.displayed] or list(self.displayed)[:1]
         if restore:
             self.tree.selection_set(restore)
@@ -292,42 +299,42 @@ class ReviewWindow:
         self.editor.delete("1.0","end")
         self.note.set("")
         self.action_button.state(["disabled"])
-        self.info.set("未找到匹配的正文。")
+        self.info.set(tr("未找到匹配的正文。", "No matching text found."))
         self.same_button.pack_forget()
         if selected:
             row=selected[0]
             key=row["id"]
-            summary = [place(row), row["speaker"] or "无说话人", f"已选 {len(selected)} 处"]
+            summary = [place(row), row["speaker"] or tr("无说话人", "No speaker"), tr(f"已选 {len(selected)} 处", f"{len(selected)} selected")]
             siblings = self.visible_occurrences.get(row["source"], ())
             occurrences = len(self.state.locations[row["source"]])
             if len(selected) == 1 and occurrences > 1:
-                summary.insert(0, f"同原文 {occurrences} 处 · 当前列表 {len(siblings)} 处")
+                summary.insert(0, tr(f"同原文 {occurrences} 处 · 当前列表 {len(siblings)} 处", f"{occurrences} matching · {len(siblings)} shown"))
                 if len(siblings) > 1:
                     self.same_button.pack(side="right", padx=(6, 0))
             if row["action"]:
                 summary.extend([row["action_label"], row["action_reason"]])
                 if row.get("action_term"):
-                    summary.append("本作术语  " + " → ".join(row["action_term"]))
+                    summary.append(tr("本作术语  ", "Work term  ") + " → ".join(row["action_term"]))
                 if len(selected)==1 and not row["locked"] and row["status"]!="kept" and not row["global_locked"]:
                     self.action_button.state(["!disabled"])
-            summary += row["warnings"]
+            summary.extend(memory_text(issue) for issue in row["warnings"])
             self.info.set("   ·   ".join(summary))
-            if row["before"]: self.context.insert("end", "上文  " + " / ".join(map(str,row["before"])) + "\n", "near")
+            if row["before"]: self.context.insert("end", tr("上文  ", "Before  ") + " / ".join(map(str,row["before"])) + "\n", "near")
             self.context.insert("end",row["source"],"active")
             if row.get("object_context"):
                 self.context.insert("end", "\n"+row["object_context"],"near")
-            if row.get("following"): self.context.insert("end", "\n下文  " + " / ".join(map(str,row["following"])), "near")
-            if row["after"]: self.context.insert("end", "\n选项  " + " / ".join(map(str,row["after"])), "near")
+            if row.get("following"): self.context.insert("end", tr("\n下文  ", "\nAfter  ") + " / ".join(map(str,row["following"])), "near")
+            if row["after"]: self.context.insert("end", tr("\n选项  ", "\nChoices  ") + " / ".join(map(str,row["after"])), "near")
             if row["source"] in self.unmatched:
-                self.context.insert("end", "\n旧版改译，位置待确认  " + " / ".join(self.unmatched[row["source"]]), "near")
+                self.context.insert("end", tr("\n旧版改译，位置待确认  ", "\nPrevious edit, location unverified  ") + " / ".join(self.unmatched[row["source"]]), "near")
             if len(selected) == 1 and len(siblings) > 1:
                 other = self.displayed[siblings[(siblings.index(key) + 1) % len(siblings)]]
                 who = other["speaker"] or place(other)
                 text = one_line(self.drafts.get(other["id"], other["translation"]))
-                suffix = "（编辑中）" if other["id"] in self.drafts else ""
-                self.context.insert("end", f"\n另一处 · {who}{suffix}  {text[:80]}", "near")
+                suffix = tr("（编辑中）", " (editing)") if other["id"] in self.drafts else ""
+                self.context.insert("end", tr(f"\n另一处 · {who}{suffix}  {text[:80]}", f"\nAnother occurrence · {who}{suffix}  {text[:80]}"), "near")
             if key in self.candidates:
-                self.context.insert("end", "\n候选  " + self.candidates[key])
+                self.context.insert("end", tr("\n候选  ", "\nCandidate  ") + self.candidates[key])
                 self.context.see("end")
             self.editor.insert("end", self.drafts.get(key,row["translation"]))
             self.note.set(self.note_drafts.get(key,row["note"]))
@@ -338,12 +345,13 @@ class ReviewWindow:
     def memory(self, mode="查看译例"):
         selected=self.selected()
         if len(selected)!=1 or self.busy:
-            self.status.set("请在重译结束后只选一处查看。")
+            self.status.set(tr("请在重译结束后只选一处查看。", "After translation finishes, select just one line."))
             return
         self.keep_draft()
         self.select()
         if self.drafts or self.note_drafts:
-            self.status.set("请先确认编辑中的译文和理由，再查看记忆。")
+            self.status.set(tr("请先确认编辑中的译文和理由，再查看记忆。",
+                               "Confirm your draft and note before opening Work memory."))
             return
         if mode == "角色记忆":
             from character_window import CharacterWindow
@@ -354,7 +362,7 @@ class ReviewWindow:
     def fill_example(self,text):
         self.editor.delete("1.0","end")
         self.editor.insert("1.0",text)
-        self.status.set("已填入编辑框。核对后点“只改此处”。")
+        self.status.set(tr("已填入编辑框。核对后点“只改此处”。", "Draft filled. Check it before saving this line."))
 
     def memory_changed(self,message):
         self.refresh()
@@ -368,7 +376,7 @@ class ReviewWindow:
     def change(self, action):
         selected=self.selected()
         if len(selected)!=1:
-            self.status.set("请只选一处来编辑。")
+            self.status.set(tr("请只选一处来编辑。", "Select one occurrence to edit."))
             return
         row=selected[0]
         src, n = row["source"],row["ordinal"]
@@ -376,45 +384,45 @@ class ReviewWindow:
             if action in ("local","all"):
                 text=self.editor.get("1.0","end-1c")
                 issues=self.state.checks(row,text)
-                if issues and not messagebox.askyesno("核对译文","、".join(issues)+"。确认仍要保存吗？",parent=self.root):return
+                if issues and not messagebox.askyesno(tr("核对译文", "Check translation"),tr("、", ", ").join(memory_text(issue) for issue in issues)+tr("。确认仍要保存吗？", ". Save anyway?"),parent=self.root):return
                 if action=="all" and len(self.state.locations[src])>1:
-                    if not messagebox.askyesno("改同原文",f"本作共 {len(self.state.locations[src])} 处同原文，可能属于不同角色或操作。仍要修改共用译文吗？单独改过的位置不变。",parent=self.root):return
+                    if not messagebox.askyesno(tr("改同原文", "Edit matching lines"),tr(f"本作共 {len(self.state.locations[src])} 处同原文，可能属于不同角色或操作。仍要修改共用译文吗？单独改过的位置不变。", f"There are {len(self.state.locations[src])} matching occurrences, possibly for different characters or actions. Change the shared translation? Individual edits remain unchanged."),parent=self.root):return
                 self.state.set_translation(src,text,scope="location" if action=="local" else "all", location=n, note=self.note.get())
             elif action=="keep": self.state.keep_here(src,location=n)
             elif action=="pin":
                 if self.editor.get("1.0","end-1c")!=row["translation"]:
-                    self.status.set("请先确认编辑。保留现译会锁定已保存的译文，不作为推荐。")
+                    self.status.set(tr("请先确认编辑。保留现译会锁定已保存的译文，不作为推荐。", "Confirm the edit first. Keeping the translation locks the saved version without recommending it."))
                     return
                 self.state.protect_here(row["id"])
             elif action=="keep_all":
-                if not messagebox.askyesno("整句留原文","这句的全部位置将显示原文，包括已锁定的位置。继续吗？",parent=self.root):return
+                if not messagebox.askyesno(tr("整句留原文", "Keep all originals"),tr("这句的全部位置将显示原文，包括已锁定的位置。继续吗？", "All occurrences will show the source, including locked ones. Continue?"),parent=self.root):return
                 self.state.keep(src)
             elif action=="unlock":
                 if row["locked"]: self.state.unlock(src, location=n)
                 else: self.state.unlock_global(src)
             elif action=="undo": self.state.revert(src,scope="location",location=n)
             elif action=="reset":
-                if not messagebox.askyesno("撤回整句","撤回这句原文的全局修改和各处单独改译？",parent=self.root): return
+                if not messagebox.askyesno(tr("撤回整句", "Undo all matches"),tr("撤回这句原文的全局修改和各处单独改译？", "Undo the shared edit and individual edits for this source?"),parent=self.root): return
                 self.state.revert(src,scope="all")
             self.editing=None
             self.drafts.pop(row["id"],None)
             self.note_drafts.pop(row["id"],None)
             self.refresh()
-            self.status.set("已保存复核记录。写回前，游戏里的文字保持不变。")
-        except (OSError,ValueError) as exc: messagebox.showerror("未保存",str(exc),parent=self.root)
+            self.status.set(tr("已保存复核记录。写回前，游戏里的文字保持不变。", "Review record saved. Game text remains unchanged until written back."))
+        except (OSError,ValueError,RuntimeError) as exc: messagebox.showerror(tr("未保存", "Not saved"),memory_text(str(exc)),parent=self.root)
 
     def apply(self):
         self.keep_draft()
         if self.drafts or self.note_drafts:
-            self.status.set("还有未确认的编辑，请先选择“只改此处”或“改同原文”。")
+            self.status.set(tr("还有未确认的编辑，请先选择“只改此处”或“改同原文”。", "Unconfirmed edits remain. Choose Save here or Save all matching first."))
             self.select()
             return
         try:
             result=self.state.apply()
-            self.status.set(f"已写回中文副本。全作译文覆盖 {result['changed_locations']} 处。重新进入场景即可查看。")
+            self.status.set(tr(f"已写回中文副本。全作译文覆盖 {result['changed_locations']} 处。重新进入场景即可查看。", f"Written to the Chinese copy: {result['changed_locations']} locations covered. Re-enter the scene to view."))
             self.refresh()
         except (OSError,ValueError,RuntimeError) as exc:
-            messagebox.showerror("未能写回",str(exc),parent=self.root)
+            messagebox.showerror(tr("未能写回", "Write failed"),memory_text(str(exc)),parent=self.root)
 
     def control_rows(self, rows=None):
         return [row for row in (self.displayed.values() if rows is None else rows)
@@ -434,7 +442,7 @@ class ReviewWindow:
         selected = self.control_rows()
         if not selected:
             self.select()
-            self.status.set("当前列表没有可重译的控制符异常。已有候选、编辑或锁定的内容会跳过。")
+            self.status.set(tr("当前列表没有可重译的控制符异常。已有候选、编辑或锁定的内容会跳过。", "No eligible control errors in this list. Candidates, edits and locked lines are skipped."))
             return
         self.tree.selection_set([row["id"] for row in selected])
         self.select()
@@ -445,9 +453,9 @@ class ReviewWindow:
         if self.busy or not selected:
             return
         if len({row["source"] for row in selected}) != len(selected):
-            self.status.set("同一句有多个位置。请一次选择其中一处，按该处上下文重译。")
+            self.status.set(tr("同一句有多个位置。请一次选择其中一处，按该处上下文重译。", "Select one occurrence of a repeated line to retranslate in context."))
             return
-        if self.engine=="mt" and not messagebox.askyesno("云端重译",f"将选中的 {len(selected)} 句和任务术语交给已配置的云端翻译服务？",parent=self.root):
+        if self.engine=="mt" and not messagebox.askyesno(tr("云端重译", "Cloud retranslation"),tr(f"将选中的 {len(selected)} 句和任务术语交给已配置的云端翻译服务？", f"Send {len(selected)} selected lines and task terms to the configured cloud translation service?"),parent=self.root):
             return
         self._start_retry(selected, controls=False)
 
@@ -455,7 +463,7 @@ class ReviewWindow:
         self.busy = True
         self.retry_button.state(["disabled"])
         self.control_button.state(["disabled"])
-        self.status.set(f"正在准备模型并重译 {len(selected)} 处文字…")
+        self.status.set(tr(f"正在准备模型并重译 {len(selected)} 处文字…", f"Preparing the model and retranslating {len(selected)} occurrences…"))
 
         def work():
             try:
@@ -481,8 +489,8 @@ class ReviewWindow:
         self.retry_button.state(["!disabled"])
         self.control_button.state(["!disabled"])
         if isinstance(result, str):
-            self.status.set("重译未完成，原有译文和质检记录已保留。")
-            messagebox.showerror("未完成重译",result,parent=self.root)
+            self.status.set(tr("重译未完成，原有译文和质检记录已保留。", "Retranslation did not finish. Existing translations and quality records were kept."))
+            messagebox.showerror(tr("未完成重译", "Retranslation failed"),result,parent=self.root)
             return
         if controls:
             self.keep_draft()
@@ -490,13 +498,13 @@ class ReviewWindow:
             result = {k:v for k,v in result.items() if k in eligible}
         self.candidates.update(result)
         self.refresh()
-        self.status.set(f"重译 {count} 处，收到 {len(result)} 条候选，{count-len(result)} 处未更新。核对后点“采用候选”，再写回中文副本。")
+        self.status.set(tr(f"重译 {count} 处，收到 {len(result)} 条候选，{count-len(result)} 处未更新。核对后点“采用候选”，再写回中文副本。", f"Retranslated {count}: {len(result)} candidates, {count-len(result)} unchanged. Check and accept candidates, then write to the Chinese copy."))
 
     def accept(self):
         self.keep_draft()
         selected=[r for r in self.selected() if r["id"] in self.candidates]
         if not selected:
-            self.status.set("请先选择有候选译文的行。")
+            self.status.set(tr("请先选择有候选译文的行。", "Select rows with candidates first."))
             return
         try:
             count=0
@@ -507,24 +515,24 @@ class ReviewWindow:
                 self.candidates.pop(row["id"])
                 count+=1
             self.refresh()
-            self.status.set(f"采用 {count} 处。已锁定、保留原文或编辑中的文字不会被覆盖。")
-        except (OSError,ValueError) as exc: messagebox.showerror("未采用",str(exc),parent=self.root)
+            self.status.set(tr(f"采用 {count} 处。已锁定、保留原文或编辑中的文字不会被覆盖。", f"Accepted {count}. Locked, source-kept or edited lines were not overwritten."))
+        except (OSError,ValueError) as exc: messagebox.showerror(tr("未采用", "Could not accept"),str(exc),parent=self.root)
 
     def close(self):
         self.keep_draft()
         if self.busy:
-            self.status.set("请等本轮重译结束再关闭。")
+            self.status.set(tr("请等本轮重译结束再关闭。", "Wait for retranslation to finish before closing."))
             return
-        if not (self.drafts or self.note_drafts) or messagebox.askyesno("关闭复核","有尚未确认的编辑，放弃这些编辑并关闭？",parent=self.root):
+        if not (self.drafts or self.note_drafts) or messagebox.askyesno(tr("关闭复核", "Close review"),tr("有尚未确认的编辑，放弃这些编辑并关闭？", "Discard unconfirmed edits and close?"),parent=self.root):
             self.root.destroy()
 
     def inherit(self,previous=""):
         if self.busy:
-            self.status.set("等当前任务结束再对比旧版。")
+            self.status.set(tr("等当前任务结束再对比旧版。", "Wait for the current task before comparing versions."))
             return
         self.keep_draft()
         if self.drafts or self.note_drafts:
-            self.status.set("请先保存编辑中的文字和理由。")
+            self.status.set(tr("请先保存编辑中的文字和理由。", "Save the edited text and note first."))
             return
         from rm_version_window import open_window
         self.version_dialog=open_window(self,previous)

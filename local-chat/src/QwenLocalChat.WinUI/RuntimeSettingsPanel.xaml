@@ -136,7 +136,7 @@
                                 </ComboBox>
                             </toolkit:SettingsCard>
                             <toolkit:SettingsExpander x:Uid="RuntimeSettingsPanelStartupSettingsExpander" x:Name="StartupSettingsExpander" AutomationProperties.AutomationId="StartupSettingsExpander"
-                                                      Header="启动与驻留" Description="选择启动页面、自动启动的模型和显存互斥策略，点「保存」生效。" IsExpanded="False">
+                                                      Header="启动与驻留" Description="显存互斥在保存后生效。启动页面和预启动模型在下次启动时生效。" IsExpanded="False">
                                 <toolkit:SettingsExpander.Items>
                                     <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardOpenTo" Header="打开后显示" Description="未完成的汉化或视频只提示，不改页面。">
                                         <ComboBox x:Uid="RuntimeSettingsPanelStartupPageBox" x:Name="StartupPageBox" AutomationProperties.AutomationId="StartupPageSetting" AutomationProperties.Name="打开应用后显示的页面" MinWidth="160">
@@ -193,12 +193,15 @@
 
                         <StackPanel x:Name="TextSettingsSection" x:Load="False" Spacing="6">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCurrentTextModel" Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,4,0,2" VerticalAlignment="Center" />
+                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                    <TextBlock TextWrapping="Wrap" x:Uid="RuntimeSettingsPanelTextBlockCurrentTextModel" Text="当前文本模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="0,4,0,2" VerticalAlignment="Center" />
+                                    <Button x:Uid="LocalSetupCheck" AutomationProperties.AutomationId="TextLocalSetup" Content="检查模型环境" Tag="Text" Style="{StaticResource ToolbarButtonStyle}" Click="LocalSetup_Click" />
+                                </local:ChipWrapPanel>
                                 <Button x:Uid="ChatApiOpen" x:Name="ChatApiOpen" AutomationProperties.AutomationId="ChatApiOpen" Content="API 连接…" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiOpen_Click" Grid.Column="1" />
                             </Grid>
                             <StackPanel x:Name="ChatApiEditor" Visibility="Collapsed" Padding="16,12" Spacing="8" Style="{StaticResource SettingsGroup}">
                                 <TextBlock x:Uid="ChatApiHeading" Text="此对话使用的 API" Style="{StaticResource SettingsSectionTitleStyle}" TextWrapping="Wrap" />
-                                <TextBlock x:Uid="ChatApiDisclosure" Text="获取模型列表时不发送对话。聊天只发送输入的文字和同一连接的近期问答。本机记忆、附件和当前稿留在本机。新对话默认使用本机。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Uid="ChatApiDisclosure" Text="API 格式检查不联网。获取模型列表会使用密钥，不发送对话。试发只用固定样本。新对话默认使用本机。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition MaxWidth="732" />
@@ -211,7 +214,7 @@
                                         <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="6" x:Name="ChatApiActions">
                                             <Button x:Uid="ChatApiNewService" x:Name="ChatApiNewService" AutomationProperties.AutomationId="ChatApiNewService" Content="添加服务" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiNewService_Click" />
                                             <Button x:Uid="ChatApiAddModel" x:Name="ChatApiAddModel" AutomationProperties.AutomationId="ChatApiAddModel" Content="添加模型" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiAddModel_Click" />
-                                            <Button x:Uid="ChatApiResetDraft" x:Name="ChatApiResetDraft" AutomationProperties.AutomationId="ChatApiResetDraft" Content="放弃更改" Style="{StaticResource QuietToolbarButtonStyle}" Click="ChatApiResetDraft_Click" Visibility="Collapsed" />
+                                            <Button x:Uid="ChatApiResetDraft" x:Name="ChatApiResetDraft" AutomationProperties.AutomationId="ChatApiResetDraft" Content="恢复已存内容" Style="{StaticResource QuietToolbarButtonStyle}" Click="ChatApiResetDraft_Click" Visibility="Collapsed" />
                                         </local:ChipWrapPanel>
                                         <StackPanel x:Name="ChatApiFields" Spacing="8">
                                             <StackPanel.Resources>
@@ -238,8 +241,10 @@
                                                 <PasswordBox x:Name="ChatApiKey" Grid.Column="1" AutomationProperties.AutomationId="ChatApiKey" AutomationProperties.Name="API Key" Header="API Key" CornerRadius="6" BorderThickness="1" BorderBrush="{StaticResource StrongBorderBrush}" Background="{StaticResource SurfaceBrush}" MaxWidth="360" local:ReadingTypography.InterfaceSize="14" HorizontalAlignment="Left" PasswordRevealMode="Hidden" PasswordChanged="ChatApiKey_PasswordChanged" />
                                             </Grid>
                                             <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                                <Button x:Uid="ChatApiPreflight" x:Name="ChatApiPreflight" AutomationProperties.AutomationId="ChatApiPreflight" Content="检查 API 格式" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiPreflight_Click" />
                                                 <Button x:Uid="ChatApiFetchButton" x:Name="ChatApiFetchButton" AutomationProperties.AutomationId="ChatApiFetchButton" Content="测试连接并获取模型" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiFetch_Click" />
                                                 <Button x:Uid="ChatApiTryButton" x:Name="ChatApiTryButton" AutomationProperties.AutomationId="ChatApiTryButton" Content="测试模型…" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiTry_Click" />
+                                                <Button x:Uid="ChatApiTryImage" x:Name="ChatApiTryImage" AutomationProperties.AutomationId="ChatApiTryImage" Visibility="Collapsed" Content="带图试发…" Style="{StaticResource ToolbarButtonStyle}" Click="ChatApiTry_Click" />
                                                 <Button x:Uid="ChatApiStopTestButton" x:Name="ChatApiStopTestButton" AutomationProperties.AutomationId="ChatApiStopTestButton" Content="停止测试" Style="{StaticResource QuietToolbarButtonStyle}" Visibility="Collapsed" Click="ChatApiStopTest_Click" />
                                             </local:ChipWrapPanel>
                                             <TextBlock x:Name="ChatApiDiscoveryStatus" AutomationProperties.AutomationId="ChatApiDiscoveryStatus" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
@@ -254,6 +259,10 @@
                                                 <TextBox x:Uid="ChatApiSearchBox" x:Name="ChatApiSearchBox" AutomationProperties.AutomationId="ChatApiSearchBox" Grid.Column="0" Header="筛选模型" PlaceholderText="输入模型 ID 的一部分" Style="{StaticResource CompactSettingsTextBoxStyle}" CornerRadius="6" BorderThickness="1" BorderBrush="{StaticResource StrongBorderBrush}" Background="{StaticResource SurfaceBrush}" HorizontalAlignment="Left" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" TextChanged="ChatApiSearch_TextChanged" />
                                                 <ComboBox x:Uid="ChatApiDiscoveredBox" x:Name="ChatApiDiscoveredBox" AutomationProperties.AutomationId="ChatApiDiscoveredBox" Grid.Column="1" Header="服务商模型列表" MinWidth="148" MaxWidth="360" HorizontalAlignment="Left" SelectionChanged="ChatApiDiscovered_SelectionChanged" />
                                             </Grid>
+                                            <TextBlock x:Name="ChatApiScope" AutomationProperties.AutomationId="ChatApiScope" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                            <Expander x:Uid="ChatApiEvidence" x:Name="ChatApiEvidence" AutomationProperties.AutomationId="ChatApiEvidence" Header="服务能力与试发详情" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                                <TextBlock x:Name="ChatApiFacts" AutomationProperties.AutomationId="ChatApiFacts" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                                            </Expander>
                                             <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" SizeChanged="ChatApiFields_SizeChanged">
                                                 <TextBox x:Uid="ChatApiMaxTokens" x:Name="ChatApiMaxTokens" AutomationProperties.AutomationId="ChatApiMaxTokens" Grid.Column="0" Header="最大输出词元" PlaceholderText="默认" Style="{StaticResource CompactSettingsTextBoxStyle}" CornerRadius="6" BorderThickness="1" BorderBrush="{StaticResource StrongBorderBrush}" Background="{StaticResource SurfaceBrush}" HorizontalAlignment="Left" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
                                                 <TextBox x:Uid="ChatApiTemperature" x:Name="ChatApiTemperature" AutomationProperties.AutomationId="ChatApiTemperature" Grid.Column="1" Header="温度" PlaceholderText="默认" Style="{StaticResource CompactSettingsTextBoxStyle}" CornerRadius="6" BorderThickness="1" BorderBrush="{StaticResource StrongBorderBrush}" Background="{StaticResource SurfaceBrush}" HorizontalAlignment="Left" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
@@ -419,7 +428,10 @@
                             </StackPanel>
 
                             <StackPanel x:Name="BackendControls" x:Load="False" Spacing="4">
-                                <TextBlock x:Uid="RuntimeSettingsPanelTextBlockInferenceBackendStartup" Text="推理后端与启动" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
+                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="4" Margin="1,16,0,2">
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockInferenceBackendStartup" Text="推理后端与启动" Style="{StaticResource SettingsSectionTitleStyle}" VerticalAlignment="Center" />
+                                    <Button x:Uid="LocalSetupEstimate" AutomationProperties.AutomationId="LocalSetupEstimate" Content="估算占用" Tag="Estimate" Style="{StaticResource ToolbarButtonStyle}" Click="LocalSetup_Click" />
+                                </local:ChipWrapPanel>
                                 <TextBlock x:Uid="RuntimeSettingsPanelTextBlockStopAndReopenTheModelAfter" Text="需停止模型后重开。并发大于 1 时用共享上下文池。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
                                 <StackPanel Style="{StaticResource SettingsGroup}">
                                     <toolkit:SettingsCard Style="{StaticResource GroupedSettingsRow}" x:Uid="RuntimeSettingsPanelSettingsCardGpuLayers" Header="GPU 层">
@@ -465,7 +477,7 @@
 
                             <StackPanel x:Name="AttachmentTypes" x:Load="False" Spacing="4">
                                 <TextBlock x:Uid="RuntimeSettingsPanelTextBlockChatAttachments" Text="聊天附件" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
-                                <TextBlock x:Uid="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files" Text="即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。当前文本模型只读文本和 PDF 抽出的文字。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                                <TextBlock x:Uid="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files" Text="即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。文本包括 PDF、DOCX、XLSX、PPTX 提取的文字。长文可在对话「更多」里按段选取。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
                                 <StackPanel Style="{StaticResource SettingsGroup}">
                                     <toolkit:SettingsCard Style="{StaticResource GroupedSettingsRow}" x:Uid="RuntimeSettingsPanelSettingsCardText" Header="文本">
                                         <ToggleSwitch x:Uid="RuntimeSettingsPanelChatAttachTextToggle" x:Name="ChatAttachTextToggle" AutomationProperties.AutomationId="ChatAttachTextSetting" AutomationProperties.Name="文本" OnContent="允许" OffContent="关闭" />
@@ -501,7 +513,10 @@
 
                         <StackPanel x:Name="VideoSettingsSection" x:Load="False" Visibility="Collapsed" Spacing="4">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCurrentVideoModel" Text="当前视频模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" TextWrapping="Wrap"/>
+                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCurrentVideoModel" Text="当前视频模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" TextWrapping="Wrap"/>
+                                    <Button x:Uid="LocalSetupCheck" AutomationProperties.AutomationId="VideoLocalSetup" Content="检查模型环境" Tag="Video" Style="{StaticResource ToolbarButtonStyle}" Click="LocalSetup_Click" />
+                                </local:ChipWrapPanel>
                                 <Button x:Name="VideoApiOpen" x:Uid="ChatApiOpen" AutomationProperties.AutomationId="VideoApiOpen" Grid.Column="1" Content="API 连接…" Tag="video" Style="{StaticResource ToolbarButtonStyle}" Click="WorkspaceApiOpen_Click"/>
                             </Grid>
                             <StackPanel Style="{StaticResource SettingsGroup}">
@@ -535,7 +550,7 @@
                                 </toolkit:SettingsCard>
                             </StackPanel>
                             <TextBlock x:Uid="RuntimeSettingsPanelTextBlockGenerationDefaults" Text="生成默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
-                            <TextBlock x:Uid="RuntimeSettingsPanelVideoCapabilityHint" x:Name="VideoCapabilityHint" Text="保存后用于下一次视频生成；具体范围由当前模型档案决定。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelVideoCapabilityHint" x:Name="VideoCapabilityHint" Text="保存为视频默认值。本稿已单独设置的参数优先。范围由当前模型档案决定。" Style="{StaticResource SettingsSectionHintStyle}" TextWrapping="Wrap" />
                             <StackPanel Style="{StaticResource SettingsGroup}">
                                 <Grid SizeChanged="SettingPair_SizeChanged" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" BorderThickness="0,0,0,1" BorderBrush="{StaticResource WorkspaceRuleBrush}">
                                     <toolkit:SettingsCard Style="{StaticResource GroupedSettingsRow}" BorderThickness="0,0,1,0" x:Uid="RuntimeSettingsPanelSettingsCardWidth" Header="宽度">
@@ -757,7 +772,10 @@
 
                         <StackPanel x:Name="HanhuaSettingsSection" x:Load="False" Visibility="Collapsed" Spacing="6">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBlock x:Uid="RuntimeSettingsPanelTextBlockNewTaskDefaults" Text="新任务默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" TextWrapping="Wrap"/>
+                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                    <TextBlock x:Uid="RuntimeSettingsPanelTextBlockNewTaskDefaults" Text="新任务默认值" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" TextWrapping="Wrap"/>
+                                    <Button x:Uid="LocalSetupCheck" AutomationProperties.AutomationId="HanhuaLocalSetup" Content="检查模型环境" Tag="Hanhua" Style="{StaticResource ToolbarButtonStyle}" Click="LocalSetup_Click" />
+                                </local:ChipWrapPanel>
                                 <Button x:Name="HanhuaApiOpen" x:Uid="ChatApiOpen" AutomationProperties.AutomationId="HanhuaApiOpen" Grid.Column="1" Content="API 连接…" Tag="hanhua" Style="{StaticResource ToolbarButtonStyle}" Click="WorkspaceApiOpen_Click"/>
                             </Grid>
                             <TextBlock x:Uid="RuntimeSettingsPanelTextBlockOnlyPreselectsFutureNewTasksThe" Text="新建时预选以下类型和引擎，已有任务保留原选择。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,6" />
@@ -776,6 +794,12 @@
                             <TextBlock x:Uid="RuntimeSettingsPanelTextBlockLocalTranslationEnvironment" Text="本机汉化环境" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
                             <TextBlock x:Uid="RuntimeSettingsPanelTextBlockThesePathsAreUsedOnlyFor" Text="这些路径仅用于汉化任务，不影响聊天和视频模型。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
                             <StackPanel Style="{StaticResource SettingsGroup}">
+                                <toolkit:SettingsCard Style="{StaticResource GroupedSettingsRow}" x:Uid="HanhuaEditorSourceCard" Header="脚本来源" Description="游戏和图片共用所选脚本，工作目录不变。API 连接使用随应用的脚本。">
+                                    <ComboBox x:Uid="HanhuaEditorSourceBox" x:Name="HanhuaEditorSourceBox" AutomationProperties.AutomationId="HanhuaEditorSourceSetting" AutomationProperties.Name="游戏和图片的汉化脚本来源" MinWidth="140">
+                                        <ComboBoxItem x:Uid="HanhuaEditorFromDirectory" Content="工具目录" Tag="directory" />
+                                        <ComboBoxItem x:Uid="HanhuaEditorBundled" Content="随应用" Tag="bundled" />
+                                    </ComboBox>
+                                </toolkit:SettingsCard>
                                 <toolkit:SettingsCard Style="{StaticResource GroupedSettingsRow}" x:Uid="RuntimeSettingsPanelSettingsCardTranslationToolkitRoot" Header="汉化工具包根目录" HorizontalContentAlignment="Stretch">
                                     <Grid ColumnSpacing="6" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" MaxWidth="464" HorizontalAlignment="Right">
                                         <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="40" x:Uid="RuntimeSettingsPanelHanhuaPackRootPickButton" x:Name="HanhuaPackRootPickButton" AutomationProperties.AutomationId="HanhuaPackRootPickButton" AutomationProperties.Name="浏览汉化工具包目录" Content="浏览" Click="HanhuaPackRootPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
@@ -819,8 +843,8 @@
                                     </Grid>
                                 </toolkit:SettingsCard>
                             </StackPanel>
-                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCloudTranslation" Text="云端翻译" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
-                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration" Text="云端汉化与聊天分开配置。JSON 文件须包含 baseUrl、apiKey 和 model。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockCloudTranslation" Text="旧版云端翻译配置" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,16,0,2" />
+                            <TextBlock x:Uid="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration" Text="新任务请在稿件的 API 菜单选择汉化连接并确认发送范围。这里保留旧版 JSON 路径，文件须含 baseUrl、apiKey 和 model。新任务不会自动使用它。" Style="{StaticResource SettingsSectionHintStyle}" Margin="1,0,0,2" TextWrapping="Wrap" />
                             <toolkit:SettingsCard x:Uid="RuntimeSettingsPanelSettingsCardCloudConfigurationFile" Header="云端配置文件" Description="换线路就换文件。" HorizontalContentAlignment="Stretch">
                                 <Grid ColumnSpacing="6" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" MaxWidth="464" HorizontalAlignment="Right">
                                     <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="40" x:Uid="RuntimeSettingsPanelHanhuaCloudConfigPickButton" x:Name="HanhuaCloudConfigPickButton" AutomationProperties.AutomationId="HanhuaCloudConfigPickButton" AutomationProperties.Name="浏览云端配置文件" Content="浏览" Click="HanhuaCloudConfigPickButton_Click" Style="{StaticResource ToolbarButtonStyle}" VerticalAlignment="Center" />
@@ -928,7 +952,10 @@
                         <local:AppearanceSettingsView x:Name="AppearanceSettingsSection" x:Load="False" Visibility="Collapsed" />
                         <StackPanel x:Name="ImageSettingsSection" x:Load="False" Visibility="Collapsed" Spacing="8">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBlock x:Uid="ImageSettingsModelTitle" Text="当前生图模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" TextWrapping="Wrap"/>
+                                <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                    <TextBlock x:Uid="ImageSettingsModelTitle" Text="当前生图模型" Style="{StaticResource SettingsSectionTitleStyle}" Margin="1,8,0,2" TextWrapping="Wrap"/>
+                                    <Button x:Uid="LocalSetupCheck" AutomationProperties.AutomationId="ImageLocalSetup" Content="检查模型环境" Tag="Image" Style="{StaticResource ToolbarButtonStyle}" Click="LocalSetup_Click" />
+                                </local:ChipWrapPanel>
                                 <Button x:Name="ImageApiOpen" x:Uid="ChatApiOpen" AutomationProperties.AutomationId="ImageApiOpen" Grid.Column="1" Content="API 连接…" Tag="image" Style="{StaticResource ToolbarButtonStyle}" Click="WorkspaceApiOpen_Click"/>
                             </Grid>
                             <toolkit:SettingsCard x:Name="ImageSettingsModel" AutomationProperties.AutomationId="ImageSettingsModel"

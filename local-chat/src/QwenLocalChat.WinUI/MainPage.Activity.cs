@@ -27,6 +27,7 @@ public sealed partial class MainPage
     {
         ArgumentNullException.ThrowIfNull(ActivityDrawer);
         ActivityDrawer.CloseRequested += (_, _) => CloseActivityDrawer();
+        ActivityDrawer.HistoryRequested += ShowHistoryManager;
         ActivityDrawer.SearchChanged += (_, text) =>
         {
             _activitySearch = text;
@@ -153,6 +154,7 @@ public sealed partial class MainPage
             || ClosePromptOverlay.IsHitTestVisible)
             return;
 
+        _translationBatches.Clear();
         _activityDrawerReturnFocus = returnFocus;
         _activityDrawerView = view;
         _activitySearch = "";
@@ -171,6 +173,7 @@ public sealed partial class MainPage
     {
         if (!ActivityDrawer.IsOpen) return;
         _activityRefreshTimer?.Stop();
+        _translationBatches.Clear();
         var pinned = _clipTrayRequested && !double.IsNaN(ActivityDrawer.Width);
         _clipTrayRequested = false;
         ActivityDrawer.Close(MotionEnabled && !pinned);

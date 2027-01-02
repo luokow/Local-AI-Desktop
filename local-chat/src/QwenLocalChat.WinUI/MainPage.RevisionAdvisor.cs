@@ -19,7 +19,7 @@ public sealed partial class MainPage
             throw new InvalidOperationException(UiLanguage.Pick("请先在设置中准备文本模型。", "Set up the text model in Settings first."));
         if (_shared.Generations.Count != 0 || VideoPanel?.IsGenerating == true || HanhuaPanel?.IsBusy == true)
             throw new InvalidOperationException(UiLanguage.Pick("另一个任务还在运行，结束后可重试。", "Another task is running. Try again later."));
-        await ReleaseVideoForTextAsync(token);
+        await PrepareForLocalModelAsync(Resident.Chat, token);
         await manager.EnsureAvailableAsync(token);
         token.ThrowIfCancellationRequested();
         UpdateTextModelStatus(manager.OwnsModel ? ModelLifecycleState.Ready : ModelLifecycleState.Reused);

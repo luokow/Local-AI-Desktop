@@ -20,6 +20,18 @@ def strings(language):
 
 
 class InterfaceResources(unittest.TestCase):
+    def test_setup_and_api_checks_identify_their_targets(self):
+        for language, api, environment, timing in (
+            ("zh-CN", "API", "模型环境", ("保存后", "下次启动")),
+            ("en-US", "API", "model environment", ("save", "next launch")),
+        ):
+            labels = strings(language)
+            with self.subTest(language=language):
+                self.assertIn(api, labels["ChatApiPreflight.Content"])
+                self.assertIn(environment, labels["LocalSetupCheck.Content"])
+                for when in timing:
+                    self.assertIn(when, labels["RuntimeSettingsPanelStartupSettingsExpander.Description"])
+
     def test_cloud_translation_json_instructions(self):
         # The picker hides the manual path box, so each hint must stand on its own.
         required = {"JSON", "baseUrl", "apiKey", "model"}

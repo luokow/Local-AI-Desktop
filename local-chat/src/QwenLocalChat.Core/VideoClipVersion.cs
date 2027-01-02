@@ -39,6 +39,10 @@ public sealed record VideoClipChanges(bool Mute = false, double StartSeconds = 0
     int Left = 0, int Top = 0, int Right = 0, int Bottom = 0, double Speed = 1,
     bool Stabilize = false, string? ReplacementAudioPath = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public VideoSignEdit? Sign { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? VoiceSourceVersionId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool MotionRepair { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -117,9 +121,8 @@ public sealed partial class VideoSession
     {
         int index = _versions.IndexOf(version);
         if (index <= 0) return null;
-        if (version.Edit is { Changes.MotionRepair: true } repair)
-            return _versions.Take(index).LastOrDefault(v=>v.Id==repair.ParentId);
-        if (version.Edit?.Film is { } film)
+        // An assembled movie can have a separate navigation parent from its last shot.
+        if (version.Edit is { Film: { } film, Changes.MotionRepair: false })
         {
             if (film.ParentId is { } parent)
             {
@@ -132,6 +135,9 @@ public sealed partial class VideoSession
                 return _versions.Take(index).LastOrDefault(v=>!inputs.Contains(v.Id));
             }
         }
+        // An edit or continuation of an older take is appended after unrelated branches.
+        else if ((version.Edit?.ParentId ?? version.Request?.Origin?.ParentId) is { } source)
+            return _versions.Take(index).LastOrDefault(v => v.Id == source);
         return _versions[index-1];
     }
 

@@ -151,10 +151,14 @@ def task_glossary(base: str = "") -> str:
 _live_lines: dict[Path,dict[tuple[str,str,str],str]] = {}
 
 
+def cloud_translation() -> bool:
+    return "HANHUA_API_SCOPE" in os.environ or selected_engine() == "aliyun"
+
+
 @contextmanager
 def live_translation(root: Path):
     """The callback and ledger watcher run under the same game lock."""
-    if "HANHUA_API_SCOPE" not in os.environ:
+    if not cloud_translation():
         yield
         return
     _live_lines[root] = {}
@@ -168,8 +172,8 @@ def cloud_lines(root: Path, batch: list[str], glossary: str, language: str) -> l
     import translate_direct
 
     url, key, model = translate_direct.load_upstream()
-    scope = os.environ.get("HANHUA_API_SCOPE")
-    if not scope:
+    scope = os.environ.get("HANHUA_API_SCOPE", "")
+    if not scope and root not in _live_lines:
         return translate_direct.call(url, key, model, batch, engine="mt", glossary=glossary)
     def send(texts):
         return translate_direct.call(url, key, model, texts, engine="mt", glossary=glossary, source_language=language)
@@ -269,6 +273,11 @@ def fill_english_sources(root: Path, sources: list[str], dictionary_name: str, *
             else unity_nani_community._english_fallback_is_safe)
     pending = [source for source in dict.fromkeys(sources)
                if not safe(source, mapping.get(source, ""))]
+    positions = None
+    if "HANHUA_API_BATCH" in os.environ:
+        from workspace_api import positions_for
+        positions = positions_for(folder, os.environ.get("HANHUA_API_SCOPE", ""), "English", shared_unity=True)
+        pending = positions.pending(pending)
     if not pending:
         return 0
     engine = selected_engine()
@@ -316,11 +325,24 @@ def fill_english_sources(root: Path, sources: list[str], dictionary_name: str, *
         batch = pending[start:start + chunk]
         batch_changed = 0
         for source in batch:
-            value = translate_english_display_segments(source, translate, safe=safe)
+            if positions:
+                positions.change([source], "unknown")
+            try:
+                value = translate_english_display_segments(source, translate, safe=safe)
+            except Exception as exc:
+                if positions:
+                    positions.failed([source], exc)
+                raise
             if safe(source, value):
                 mapping[source] = value
                 changed += 1
                 batch_changed += 1
+            if positions:
+                if safe(source, mapping.get(source, "")):
+                    unity_xuat.write_xuat(path, mapping, list(mapping))
+                from workspace_api import saved_batch
+                saved_batch(safe(source, mapping.get(source, "")))
+                positions.change([source], "saved")
         # write_xuat itself atomically replaces the file. Persist every safe
         # small batch so a model timeout cannot discard earlier verified work.
         if batch_changed:
@@ -497,7 +519,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
             root, scene_pending, native_assets.ENGLISH_DICTIONARY,
             on_saved=lambda count: on_progress(previous_filled + count, total_pending),
         )
-        if scene_pending and not playing and "HANHUA_API_SCOPE" not in os.environ:
+        if scene_pending and not playing and not cloud_translation():
             saved = unity_xuat.parse_xuat(unity_xuat.text_dir(root) / native_assets.ENGLISH_DICTIONARY)
             retry = [s for s in scene_pending if not native_assets.english_translation(s, saved.get(s, ""))]
             if retry:
@@ -510,7 +532,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
     except Exception as exc:  # noqa: BLE001
         unity_xuat.log(f"填字暂未完成: {type(exc).__name__}: {exc}")
         local_qwen.emit("error", "translate", message="API 翻译未完成，请先核对服务记录。" if
-                        "HANHUA_API_SCOPE" in os.environ else "翻译暂未完成，将在本局继续重试。")
+                        cloud_translation() else "翻译暂未完成，将在本局继续重试。")
         return 3
     remaining = unity_xuat.pending_count(root, preserve_existing=catch_up, prepare_terms=prepare_terms)
     # TSKT's structured manifest is positive evidence that these are story
@@ -520,7 +542,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
     # The normal installer also preserves existing dictionaries on a repeat
     # one-click run. It still prepares terms and should recover its missing
     # story rows. The in-game watcher uses its own retry policy.
-    if remaining and not playing and (not catch_up or prepare_terms) and "HANHUA_API_SCOPE" not in os.environ:
+    if remaining and not playing and (not catch_up or prepare_terms) and not cloud_translation():
         report_path = unity_xuat.text_dir(root) / unity_xuat.PREEXTRACT_SOURCES_NAME
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -593,7 +615,7 @@ def run_fill(root: Path, *, catch_up: bool = False, assets_prepared: bool = Fals
             unity_xuat.runtime_known_translation(root, record.source) or "",
         )
     }
-    if retry_sources and "HANHUA_API_SCOPE" not in os.environ:
+    if retry_sources and not cloud_translation():
         unity_xuat.log(f"Naninovel 本轮未通过，结构化重试 {len(retry_sources)} 句")
         retry_filled, _ = unity_xuat.fill_dump(
             root,
@@ -644,7 +666,7 @@ def run_install(root: Path, *, emit_done: bool = True) -> int:
     before_install = unity_xuat.capture_managed_snapshot(root)
     local_qwen.emit("phase", "copy", message="正在安装翻译插件")
     try:
-        info = unity_xuat.setup_game(root)
+        info = unity_xuat.setup_game(root, created_runtime=before_install.created_runtime)
     except (RuntimeError, FileNotFoundError, OSError) as exc:
         try:
             unity_xuat.record_managed_install(root, before_install)
@@ -654,6 +676,7 @@ def run_install(root: Path, *, emit_done: bool = True) -> int:
         local_qwen.emit("error", "copy", message=str(exc))
         return 1
     state = unity_xuat.record_managed_install(root, before_install)
+    plugin_warning = info.get("plugin_warning", "")
     unity_xuat.log(
         f"backend={info['backend']} exe={info['exe']} "
         f"identities_removed={info['identities_removed']}"
@@ -691,7 +714,7 @@ def run_install(root: Path, *, emit_done: bool = True) -> int:
                 "copy",
                 output=str(root),
                 outcome="hooks_need_game_run",
-                message="插件已装，但上次启动钩子没挂上。" + hooks.message,
+                message="插件已装，但上次启动钩子没挂上。" + hooks.message + plugin_warning,
             )
             return 0
     if emit_done:
@@ -719,14 +742,14 @@ def run_install(root: Path, *, emit_done: bool = True) -> int:
             "copy",
             output=str(root),
             outcome="installed",
-            message=message,
+            message=message + plugin_warning,
         )
     else:
         local_qwen.emit(
             "phase",
             "copy",
             output=str(root),
-            message="插件已装，接着预填抽出的句子。",
+            message="插件已装，接着预填抽出的句子。" + plugin_warning,
         )
     return 0
 

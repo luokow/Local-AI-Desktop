@@ -135,6 +135,97 @@ def same_project(left: Mapping[str, Any] | None, right: Mapping[str, Any] | None
     return len(lset.intersection(rset)) >= 2
 
 
+def _dialogue_section(commands, first, level):
+    """Keep both the selected marker and the end of its body, not its sibling."""
+    stop = len(commands)
+    if level is not None:
+        stop = next(i for i in range(first + 1, stop) if commands[i].get("indent", 0) <= level)
+        if commands[stop].get("indent", 0) != level or commands[stop].get("code") not in (402, 403, 404):
+            raise ValueError("分支结束位置无法核对。")
+    offsets = [i for i in range(first, stop) if commands[i].get("code") not in (108, 408)]
+    body = [commands[i] for i in offsets]
+    if level is not None:
+        # The last action may follow the dialogue. Require _align to reach
+        # the boundary on both sides, even if a whole action was removed.
+        body.append({"code": 404, "indent": level})
+    return body, offsets
+
+
+def prior_dialogue_matches(live, before, index, branched, expected, *, renumbered=False,
+                           speakers=None, translations=None, original_map=None):
+    """Align only the relevant branch of an unchanged, possibly paginated copy."""
+    from review_quality import _align, _block
+    start = other = 0
+    level = None
+    if branched:
+        depth = live[index].get("indent", 0)
+        for i in range(index - 1, -1, -1):
+            if live[i].get("indent", 0) < depth:
+                depth = live[i].get("indent", 0)
+                if live[i].get("code") in (402, 403):
+                    start, level = i, depth
+        if level is None:
+            return False
+
+        def markers(commands):
+            return [i for i, c in enumerate(commands)
+                    if c.get("code") in (402, 403) and c.get("indent", 0) == level]
+
+        other = markers(before)[markers(live).index(start)]
+    original, offsets = _dialogue_section(live, start, level)
+    output, prior_offsets = _dialogue_section(before, other, level)
+    positions = _align(original, output, {i: expected[k] for i, k in enumerate(offsets) if k in expected})
+    slot = offsets.index(index)
+    if slot not in positions or (level is not None and len(original) - 1 not in positions):
+        return False
+    # A matching prefix or the same number of headers cannot prove which
+    # twin survived. Check its peers, including a possible displaced earlier
+    # occurrence if the saved ordinal changed. The copy may still be untranslated.
+    voice = rm_embed._voice(original[slot].get("parameters") or [])
+    # The writer translates both speaker and body. Two distinct source
+    # lines may print exactly the same Chinese. Such a peer cannot prove
+    # the ordinal of a hand edit after its source has changed.
+    projected = {}
+    peers = []
+    for i, command in enumerate(original):
+        if command.get("code") != 101:
+            continue
+        params = command.get("parameters") or []
+        who = rm_embed._voice(params)
+        lines = _block(original, i)[1]
+        source = "\n".join(lines)
+        rendered = expected.get(offsets[i], source).replace("\r", "")
+        name = speakers.get(offsets[i], who[0]) if speakers is not None else who[0]
+        # A stored edit can be newer than the last write. Include the base
+        # translation in the ambiguity check as well as the pending form.
+        labels, values = {name, who[0]}, {source, rendered}
+        if translations:
+            raw = params[4] if len(params) > 4 and isinstance(params[4], str) else ""
+            labels.add((translations.get(raw) or who[0]).strip())
+            values.add((translations.get(source) or source).replace("\r", ""))
+        for label in labels:
+            for value in values:
+                projected.setdefault((label, who[1], value), set()).add((who, source))
+        if who == voice and i != slot and (lines == positions[slot][2] or renumbered and i < slot):
+            peers.append((i, labels, values))
+    for i, labels, values in peers:
+        if i not in positions:
+            return False
+        shown = "\n".join(positions[i][3])
+        prior_name = rm_embed._voice(positions[i][1].get("parameters") or [])[0] if speakers is not None else voice[0]
+        if shown not in values or prior_name not in labels:
+            if not original_map or not original_map():
+                return False
+        elif len(projected[prior_name, voice[1], shown]) != 1:
+            return False
+    # Comments may be reworded. Dropping their offsets as well lets a twin
+    # take the recorded slot. Count only comments before the aligned headers,
+    # so extra translated lines/pages and changes in other branches are harmless.
+    header = positions[slot][1]
+    prior = next(i for i, command in enumerate(output) if command is header)
+    return index - start - slot == prior_offsets[prior] - other - prior
+
+
 def _dialogue_signature(location: Mapping[str, Any], action: tuple[str, str] | None) -> tuple[Any, ...] | None:
     if location.get("kind") not in ("message", "choice"):
         return None
@@ -148,7 +239,7 @@ def _dialogue_signature(location: Mapping[str, Any], action: tuple[str, str] | N
     if location.get("kind") == "choice" and not action[0]:
         return None
     return (
-        location.get("kind"), speaker.strip(), before[-1],_json(location.get("face")),
+        location.get("kind"), speaker.strip(), before[-1], location.get("face"),
         tuple(location.get("after", ()) if isinstance(location.get("after"), list) else ()),
         location.get("following", [None])[0] if isinstance(location.get("following"), list) and location.get("following") else None,
         location.get("branch"), action[0], action[1], location.get("choice"),
@@ -164,49 +255,45 @@ def _catalogue_signature(location: Mapping[str, Any]) -> tuple[Any, ...] | None:
     return file, field, ident
 
 
-def _exact_signature(location: Mapping[str, Any]) -> tuple[Any, ...]:
-    return tuple(_json(location.get(key)) for key in (
-        "file", "kind", "owner", "index", "count", "choice", "field", "id", "eventId", "group", "key", "speaker", "before", "after", "following", "branch","face",
-    ))
+def _exact_signature(location, action):
+    kind = location.get("kind")
+    if kind == "choice" and (not action or not action[0]):
+        return None
+    # Even at the same offset, the enclosing branch or choice action can change.
+    return [location.get(key) for key in (
+        "file", "kind", "owner", "index", "count", "choice", "field", "id", "eventId",
+        "group", "key", "speaker", "before", "after", "following", "branch", "face",
+    )] + [action if kind in ("message", "choice") else None]
 
 
-def _exact_is_safe(old: Mapping[str, Any], current: Mapping[str, Any], old_actions, current_actions) -> bool:
-    """An unchanged choice still needs the inspected action evidence to agree."""
-    if _exact_signature(old) != _exact_signature(current):
-        return False
-    if old.get("kind") != "choice":
-        return True
-    old_action, current_action = old_actions.get(id(old)), current_actions.get(id(current))
-    return bool(old_action and current_action and old_action[0] and current_action[0] and old_action == current_action)
+def _moved_signature(location, action):
+    return _catalogue_signature(location) or _dialogue_signature(location, action)
 
 
 def match_locations(source: str, old_rows: list[dict[str, Any]], current_rows: list[dict[str, Any]], *,
                     old_actions: Mapping[int, tuple[str, str]], current_actions: Mapping[int, tuple[str, str]]) -> dict[str, list[Any]]:
-    """Return one-to-one exact or moved matches. Ambiguity is always review-only."""
-    safe: list[tuple[int, int, str]] = []
-    review: list[int] = []
-    used: set[int] = set()
-    for old_index, old in enumerate(old_rows):
-        exact = [i for i, live in enumerate(current_rows)
-                 if _exact_is_safe(old, live, old_actions, current_actions)]
-        if len(exact) == 1 and exact[0] not in used:
-            safe.append((old_index, exact[0], "exact"))
-            used.add(exact[0])
-            continue
-        key = _catalogue_signature(old)
-        if key is not None:
-            candidates = [i for i, live in enumerate(current_rows) if _catalogue_signature(live) == key]
-        else:
-            key = _dialogue_signature(old, old_actions.get(id(old)))
-            candidates = [] if key is None else [i for i, live in enumerate(current_rows)
-                                                  if _dialogue_signature(live, current_actions.get(id(live))) == key]
-        candidates = [i for i in candidates if i not in used]
-        if len(candidates) == 1:
-            safe.append((old_index, candidates[0], "moved"))
-            used.add(candidates[0])
-        else:
-            review.append(old_index)
-    return {"safe": safe, "review": review}
+    """Reserve exact pairs before trying unique moves in both directions."""
+    def groups(rows, actions, used, signature):
+        found = {}
+        for i, row in enumerate(rows):
+            if i in used:
+                continue
+            key = signature(row, actions.get(id(row)))
+            if key is not None:
+                found.setdefault(_json(key), []).append(i)
+        return found
+
+    pairs = {}
+    used = set()
+    for kind, signature in (("exact", _exact_signature), ("moved", _moved_signature)):
+        old = groups(old_rows, old_actions, pairs, signature)
+        current = groups(current_rows, current_actions, used, signature)
+        for key, indices in old.items():
+            hits = current.get(key, ())
+            if len(indices) == len(hits) == 1:
+                pairs[indices[0]] = (indices[0], hits[0], kind)
+                used.add(hits[0])
+    return {"safe": sorted(pairs.values()), "review": [i for i in range(len(old_rows)) if i not in pairs]}
 
 
 def portrait(data,loc,cache):
@@ -227,7 +314,7 @@ def portrait(data,loc,cache):
         return None
 
 
-def check_portraits(old_data,current_data,old_rows,current_rows,cache):
+def check_portraits(old_data,current_data,old_rows,current_rows,cache, *, unique_contexts=False):
     """Upgrade only the private in-memory old extraction. Never invent a missing face."""
     if not any(isinstance(row,dict) and row.get("face") for row in old_rows+current_rows):
         return True
@@ -236,7 +323,12 @@ def check_portraits(old_data,current_data,old_rows,current_rows,cache):
             if not isinstance(row,dict):return False
             if row.get("kind")!="message":continue
             face=portrait(root,row,cache)
-            if face is None:return False
+            if face is None:
+                # Only a uniquely confirmed local edit can survive a stale
+                # old offset. The full rows still compete in match_locations.
+                if rows is old_rows and unique_contexts:
+                    continue
+                return False
             if face and not row.get("face"):
                 if rows is current_rows:return False
                 row["face"]=list(face)

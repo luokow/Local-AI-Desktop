@@ -54,7 +54,12 @@ public sealed record VideoApiPlan(string Resolution, string Ratio, int Duration,
 // The pending row is durable before POST. With no task ID the outcome is uncertain;
 // with an ID the only allowed network operation on resume is a lookup.
 public sealed record VideoApiPending(ChatApiProfile Target, VideoQueuedJob Request,
-    VideoApiPlan Plan, string? TaskId = null);
+    VideoApiPlan Plan, string? TaskId = null)
+{
+    // Local observations, not provider timestamps. Old records remain unknown.
+    public DateTimeOffset? SubmittedAt { get; init; }
+    public DateTimeOffset? LastCheckedAt { get; init; }
+}
 
 public enum VideoPollStatus { Waiting, Running, Completed, Failed, Expired }
 
@@ -77,11 +82,41 @@ public static partial class MediaApiClient
     }
 
     public static async Task<string> SubmitVideoAsync(ChatApiConnection connection, VideoApiPending pending,
-        IReadOnlyList<byte[]> pictures, CancellationToken token)
+        IReadOnlyList<byte[]> pictures, CancellationToken token, string? referenceVideo = null, int? referenceSeconds = null,
+        string? referenceAudio = null, int? audioSeconds = null)
+    {
+        using var message = BuildVideoRequest(connection, pending, pictures, referenceVideo, referenceSeconds, referenceAudio, audioSeconds);
+        token.ThrowIfCancellationRequested();
+        var attempt = ApiUsageAttempt.Begin(connection);
+        using var result = await RequestAsync(connection, message, 1024 * 1024, token, attempt).ConfigureAwait(false);
+        if (!result.RootElement.TryGetProperty("output",out var output) ||
+            Field(output, "task_id") is not { } task || !ValidId(task) ||
+            task.Contains(connection.ApiKey, StringComparison.Ordinal)) throw Invalid();
+        attempt?.ReceivedVideo(task, result.RootElement);
+        return task;
+    }
+
+    internal static HttpRequestMessage BuildVideoRequest(ChatApiConnection connection, VideoApiPending pending,
+        IReadOnlyList<byte[]> pictures, string? referenceVideo = null, int? referenceSeconds = null,
+        string? referenceAudio = null, int? audioSeconds = null)
     {
         CheckTarget(connection, pending);
         if (pending.TaskId != null || string.IsNullOrWhiteSpace(pending.Request.Prompt)) throw Invalid();
+        if (pending.Plan.Duration is not (-1 or >= 2 and <= 30) || pending.Plan.Ratio is not
+            ("adaptive" or "21:9" or "16:9" or "4:3" or "1:1" or "3:4" or "9:16") ||
+            pending.Plan.Resolution is not ("480P" or "720P" or "1080P") || pending.Plan.Seed < -1 ||
+            (pending.Plan.Duration == -1 || pending.Plan.Ratio == "adaptive") &&
+                connection.Profile.Model is not ("wan3.0-video" or "wan3.0-video-prime")) throw Invalid();
         var selected = VideoApiPlan.ActivePictures(pending.Request.Media);
+        if ((referenceVideo != null || referenceAudio != null) && (selected.Count != 0 || pending.Request.Media.Mode != VideoConditioningMode.Text ||
+            connection.Profile.Model is not ("wan3.0-video" or "wan3.0-video-prime") ||
+            referenceVideo != null && (!ValidPublicVideoReference(referenceVideo) || referenceSeconds is not (>= 1 and <= 15) ||
+                referenceVideo.Contains(connection.ApiKey, StringComparison.Ordinal) ||
+                Uri.UnescapeDataString(referenceVideo).Contains(connection.ApiKey, StringComparison.Ordinal) ||
+                pending.Plan.Duration != -1 && referenceSeconds + pending.Plan.Duration > 30) ||
+            referenceAudio != null && (!ValidPublicVideoReference(referenceAudio) || audioSeconds is not (>= 1 and <= 15) ||
+                referenceAudio.Contains(connection.ApiKey, StringComparison.Ordinal) ||
+                Uri.UnescapeDataString(referenceAudio).Contains(connection.ApiKey, StringComparison.Ordinal)))) throw Invalid();
         // The desktop encoder strips metadata and flattens transparency. Never
         // label original or legacy PNG bytes as an opaque JPEG upload.
         if (selected.Count != pictures.Count || pictures.Any(p => p.Length is < 5 or > 20_000_000
@@ -93,6 +128,13 @@ public static partial class MediaApiClient
             {
                 type = selected[i].Type, url = "data:image/jpeg;base64," + Convert.ToBase64String(bytes)
             }).ToArray();
+        else if (referenceVideo != null || referenceAudio != null)
+        {
+            var media = new List<object>();
+            if (referenceVideo != null) media.Add(new { type = "reference_video", url = referenceVideo });
+            if (referenceAudio != null) media.Add(new { type = "reference_audio", url = referenceAudio });
+            input["media"] = media;
+        }
         var plan = pending.Plan;
         var message = ChatApiWireFormat.Post(connection.Profile.Endpoint, new
         {
@@ -103,11 +145,15 @@ public static partial class MediaApiClient
             }
         });
         message.Headers.Add("X-DashScope-Async", "enable");
-        using var result = await RequestAsync(connection, message, 1024 * 1024, token).ConfigureAwait(false);
-        if (!result.RootElement.TryGetProperty("output",out var output) ||
-            Field(output, "task_id") is not { } task || !ValidId(task) ||
-            task.Contains(connection.ApiKey, StringComparison.Ordinal)) throw Invalid();
-        return task;
+        return message;
+    }
+
+    public static bool ValidPublicVideoReference(string value)
+    {
+        if (value.Length > 4096 || !Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
+        return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.HostNameType == UriHostNameType.Dns &&
+            uri.IdnHost.Contains('.') && !uri.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Fragment);
     }
 
     public static async Task<VideoPollStatus> PollVideoAsync(ChatApiConnection connection, VideoApiPending pending,
@@ -117,10 +163,15 @@ public static partial class MediaApiClient
         if (!ValidId(pending.TaskId) || pending.TaskId!.Contains(connection.ApiKey, StringComparison.Ordinal)) throw Invalid();
         var endpoint = connection.Profile.Endpoint;
         var url = endpoint.AbsoluteUri[..^ChatApiProtocolInfo.VideoSubmission.Length] + "/tasks/" + pending.TaskId;
-        using var doc = await RequestAsync(connection, new HttpRequestMessage(HttpMethod.Get, url), 1024 * 1024, token)
+        token.ThrowIfCancellationRequested();
+        var attempt = ApiUsageAttempt.Begin(connection, query: true);
+        using var doc = await RequestAsync(connection, new HttpRequestMessage(HttpMethod.Get, url), 1024 * 1024, token, attempt)
             .ConfigureAwait(false);
         if (!doc.RootElement.TryGetProperty("output",out var row) || Field(row,"task_id") != pending.TaskId) throw Invalid();
-        switch (Field(row, "task_status"))
+        var status = Field(row, "task_status");
+        if (status == "SUCCEEDED") attempt?.ReceivedVideo(pending.TaskId!, doc.RootElement);
+        else attempt?.Received(null, null, null);
+        switch (status)
         {
             case "PENDING": return VideoPollStatus.Waiting;
             case "RUNNING": return VideoPollStatus.Running;

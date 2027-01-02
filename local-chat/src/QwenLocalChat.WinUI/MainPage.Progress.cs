@@ -41,13 +41,14 @@ public sealed partial class MainPage
     private async Task<(bool Proceed,ChatProgress? Temporary)> PrepareProgressAsync(ConversationSession owner,string message)
     {
         if (!ChatProgress.Resuming(message)) return (true,null);
+        var ignoreHistory=_skipMemoryOnce.Contains(owner.Id);
         if (owner.TaskProgress is { } progress)
         {
-            if (!progress.InUse || (!progress.NeedsReview(owner) && !progress.UnclearNextStep(message))) return (true,null);
+            if (!progress.InUse || (!progress.NeedsReview(owner,ignoreHistory) && !progress.UnclearNextStep(message))) return (true,null);
         }
         else
         {
-            var temporary=ChatProgress.ResumeContext(owner,message);
+            var temporary=ChatProgress.ResumeContext(owner,message,ignoreHistory);
             if (temporary is null || !temporary.UnclearNextStep(message)) return (true,temporary);
         }
         ChatProgress? resolved=null;
@@ -72,7 +73,8 @@ public sealed partial class MainPage
         bool Active()=>!_disposed && ReferenceEquals(owner,_sessions.Active);
         var saved=owner.TaskProgress;
         var draft=saved ?? (owner.ProgressDismissed ? new ChatProgress() : ChatProgress.Suggest(owner));
-        var updates=saved?.Updates(owner);
+        var ignoreHistory=resuming && _skipMemoryOnce.Contains(owner.Id);
+        var updates=ignoreHistory ? null : saved?.Updates(owner);
         var origins=draft.Origins is null ? new Dictionary<string,ChatReference>() : new(draft.Origins);
         var body=new StackPanel {Spacing=10};
         var nextUnclear=resuming && draft.UnclearNextStep(InputBox.Text);
@@ -177,7 +179,13 @@ public sealed partial class MainPage
         var updated=draft with {Mode=ChoiceKey(mode),Origins=origins};
         foreach (var (key,box) in fields) updated=updated.With(key,box.Text.Trim());
         if (temporary) useOnce?.Invoke(updated);
-        else SaveProgress(owner,updated.Seal(owner));
+        else
+        {
+            var progress=updated.Seal(owner);
+            // Clarifying a saved field did not review suggestions hidden for this turn.
+            if (ignoreHistory) progress=progress with {SeenRows=draft.SeenRows, SeenUser=draft.SeenUser};
+            SaveProgress(owner,progress);
+        }
         return true;
     }
 }

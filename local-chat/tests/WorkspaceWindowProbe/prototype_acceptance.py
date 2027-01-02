@@ -168,6 +168,13 @@ def check_action_routes(c, page, frame, errors):
             continue
         c.click(anchor)
         menu.update(c.req("interactive-rects")["bounds"])
+        if anchor == "MoreActionsButton":
+            for group in ("ChatReferencesGroup", "ChatSessionGroup"):
+                if group in c.req("interactive-rects")["bounds"]:
+                    c.expand(group)
+                    menu.update(c.req("interactive-rects")["bounds"])
+                    c.window_key(27)
+                    time.sleep(.22)
         c.window_key(27)
         time.sleep(.22)
     errors.extend(design.action_route_errors(page, bounds, menu))
@@ -342,8 +349,7 @@ def verify_send(exe, out):
             waiting = feedback.wait_starting(client, "聊天")
             bounds = client.req("rects")["bounds"]
             expect(not design.session_header_errors("chat", bounds, expect_notice=True), "first-turn feedback detached")
-            expect(not req.exists() and client.info("ChatWorkspaceStatus")["text"] == "正在准备回复…",
-                   "chat was idle or already sent before model availability")
+            waiting["clock"] = feedback.preparation_clock(client, req)
             client.shot(out / "chat-starting.png")
             client.select("SessionPicker", "B")
         finally:

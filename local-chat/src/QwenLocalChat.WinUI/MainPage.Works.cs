@@ -118,6 +118,12 @@ public sealed partial class MainPage
         var title = ImageField("StudioWorkName",ArtText("作品名","Work title"));
         var work = WorkSelector(book,"StudioKeepWork", workId ?? book.Trips.FirstOrDefault(t =>
             t.TargetSession == piece.Session && t.Destination == area)?.WorkId, true);
+        var location=book.ChapterSource(piece);
+        if (location!=null)
+        {
+            if (ChoiceKey(work)!=location.Work.Id) throw MissingSource();
+            work.IsEnabled=false;
+        }
         var name = ImageField("StudioItemName",ArtText("名称","Name"));
         name.Text = label ?? StudioExcerpt(piece.Text.Length == 0 ? piece.Caption : piece.Text,24);
         var first = type ?? area switch
@@ -127,6 +133,11 @@ public sealed partial class MainPage
         };
         var kind = ImageChoice(ArtText("用途","Use as"),"StudioKind", Enum.GetValues<StudioKind>()
             .Select(k => (k.ToString(),KindName(k))),first.ToString());
+        var scope=ChatField("StudioOnlyChapter",location==null
+            ? ArtText("本机写作仅限章号（留空不限）","Local writing  only chapter (blank for any)")
+            : ArtText("本机写作仅限章号（留空从本章起）","Local writing  only chapter (blank from this chapter on)"),
+            piece.OnlyChapter?.ToString() ?? "",9);
+        bool scopeAvailable=piece.Area==StudioArea.Chat && !piece.IsWorkNote;
         var options = new StackPanel { Spacing = 6 };
         ComboBox? person = null;
         ComboBox? replace = null;
@@ -145,6 +156,11 @@ public sealed partial class MainPage
                     new[] { ("", ArtText("新资料","New item")) }.Concat(items.Select(i =>
                         (i.Id,i.Latest.Name+EntrySuffix(current,i.Latest)+" · v"+i.Latest.Revision))),"");
                 options.Children.Add(replace);
+                if (scopeAvailable) replace.SelectionChanged+=(_,_)=>
+                {
+                    var prior=items.FirstOrDefault(i=>i.Id==ChoiceKey(replace))?.Latest.Source.OnlyChapter;
+                    scope.Text=(piece.OnlyChapter ?? prior)?.ToString() ?? "";
+                };
             }
             if (chosen is StudioKind.Outfit or StudioKind.PersonView && current.Items.Any(i => i.Latest.Kind == StudioKind.Person))
             {
@@ -164,6 +180,7 @@ public sealed partial class MainPage
         var body = new StackPanel { Spacing = 8 };
         await ShowPieceAsync(body,piece,"StudioKeep",112);
         foreach (var control in new FrameworkElement[] { work,title,kind,name,options }) body.Children.Add(control);
+        if (scopeAvailable) body.Children.Add(scope);
         var note = ArtNote(ArtText("此处保存长期资料。已有稿件仍用当时选中的版本。","Save for future use. Earlier drafts keep their chosen version."));
         body.Children.Add(note);
         var dialog = ArtDialog("Keep",ArtText("留作作品资料","Save to a work"),body,ArtText("保存","Save"));
@@ -171,9 +188,16 @@ public sealed partial class MainPage
         {
             e.Cancel = string.IsNullOrWhiteSpace(name.Text) || ChoiceKey(work) == "" && string.IsNullOrWhiteSpace(title.Text);
             if (e.Cancel) note.Text = ArtText("请填写作品名和资料名称。","Enter both names.");
+            if (scopeAvailable && !string.IsNullOrWhiteSpace(scope.Text) &&
+                (!int.TryParse(scope.Text,out var n) || n<0 || location!=null && n<location.Chapter.Number))
+            {
+                e.Cancel=true;
+                note.Text=ArtText("章号须为非负整数，不能早于出处。","Enter a non-negative number no earlier than the source.");
+            }
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         if (!await StillExistsAsync(piece)) throw MissingSource();
+        if (scopeAvailable) piece=piece with { OnlyChapter=int.TryParse(scope.Text,out var chapterNumber) ? chapterNumber : null };
         var id = ChoiceKey(work);
         if (id == "") id = book.NewWork(title.Text).Id;
         if (replace != null && ChoiceKey(replace) is { Length: > 0 } oldId &&
@@ -201,6 +225,7 @@ public sealed partial class MainPage
             StudioStore.Save(book);
             await WorkAsync(work.Id);
         });
+        sheet.Add("ArchiveCenter", ArtText("备份与导入…", "Back up and import…"), ArchiveCenterAsync);
         if (book.Works.Count == 0)
             sheet.Note(ArtText("想让一个角色再出现？选好图或设定，用「留作作品资料」收下它。","To bring a character back, save a picture or description from any workspace."));
         foreach (var work in book.Works)
@@ -307,6 +332,10 @@ public sealed partial class MainPage
         var history=sheet.Button("StudioWorkHistory",ArtText("往返记录","Transfers"),()=>TripsAsync(work.Id));
         history.Style=(Style)Application.Current.Resources["QuietToolbarButtonStyle"];
         sheet.Body.Children.Add(ArtPair(browse,history));
+        sheet.Add("ArchiveWork", ArtText("打包作品或找回素材…", "Package work or relink media…"),
+            () => ArchiveActionAsync(() => ExportArchiveAsync(ArchiveKind.Work, work.Id)));
+        if (CurrentArea==StudioArea.Chat)
+            sheet.Add("StudioWorkChapters",ArtText("章节与组稿…","Chapters and export…"),()=>ManageChaptersAsync(_sessions.Active,id));
         ShowRecentWork(sheet,book,work);
         var cast=work.Items.Select(i=>i.Latest).Where(p=>p.Kind==StudioKind.Person).ToArray();
         if (cast.Length>0)

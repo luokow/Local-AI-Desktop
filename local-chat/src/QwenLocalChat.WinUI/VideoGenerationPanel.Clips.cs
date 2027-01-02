@@ -7,7 +7,7 @@ namespace QwenLocalChat_WinUI;
 
 public sealed partial class VideoGenerationPanel
 {
-    private enum ClipAction { Mute, Edit, Continue }
+    private enum ClipAction { Mute, Edit, Continue, Sign }
     private CancellationTokenSource? _clipOperation;
 
     private async void MuteVideoClipButton_Click(object sender, RoutedEventArgs e)
@@ -19,6 +19,9 @@ public sealed partial class VideoGenerationPanel
     private async void ContinueVideoClipButton_Click(object sender, RoutedEventArgs e)
         => await OperateOnClipAsync(ClipAction.Continue);
 
+    private async void VideoSignEditButton_Click(object sender, RoutedEventArgs e)
+        => await OperateOnClipAsync(ClipAction.Sign);
+
     private void CancelVideoClipButton_Click(object sender, RoutedEventArgs e)
         => _clipOperation?.Cancel();
 
@@ -29,9 +32,15 @@ public sealed partial class VideoGenerationPanel
         ShowReviewAction(clip,ready,editing);
         MuteVideoClipButton.IsEnabled = ready && clip?.Edit?.HasAudio != false;
         EditVideoClipButton.IsEnabled = ready;
+        VideoSignEditButton.Content = Pick("修正片中字牌或标志", "Edit a sign or logo");
+        VideoSignEditButton.IsEnabled = ready;
+        VideoVoiceMixButton.Content = Pick("选择另一版的独立朗读", "Use another take's separate voice");
+        VideoVoiceMixButton.IsEnabled = ready;
         ContinueVideoClipButton.IsEnabled = ready && CurrentProfileOrNull()?.EffectiveMedia.FirstFrame == true;
         MuteVideoClipButton.Visibility = EditVideoClipButton.Visibility = ContinueVideoClipButton.Visibility =
             editing ? Visibility.Collapsed : Visibility.Visible;
+        VideoSignEditButton.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
+        VideoVoiceMixButton.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
         CancelVideoClipButton.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -53,6 +62,8 @@ public sealed partial class VideoGenerationPanel
     {
         var parts = new List<string>();
         if (change.MotionRepair) parts.Add(Pick("动作轻量修复","Light motion repair"));
+        if (change.Sign != null) parts.Add(Pick("字牌修正", "Sign edit"));
+        if (change.VoiceSourceVersionId != null) parts.Add(Pick("独立朗读与原声", "Separate voice and original audio"));
         if (change.Trimmed) parts.Add(Pick("截取片段", "Trimmed"));
         if (change.Cropped) parts.Add(Pick("裁剪画面", "Cropped"));
         if (change.Mute) parts.Add(Pick("静音", "Muted"));
@@ -129,6 +140,8 @@ public sealed partial class VideoGenerationPanel
                 ? Pick("正在另存静音版…", "Saving silent copy…")
                 : Pick("正在提取当前画面…", "Reading the current frame…"));
             var processor = new VideoClipProcessor(profile.Service.ComfyUiRoot);
+            var signEdit = action == ClipAction.Sign ? VideoSignSource.Resolve(session, version) : null;
+            var signSource = signEdit?.Picture ?? version;
             var folder = Path.Combine(Path.GetDirectoryName(_sessionStore.Path)!, "video-clips");
             Directory.CreateDirectory(folder);
             var key = Guid.NewGuid().ToString("N");
@@ -136,7 +149,7 @@ public sealed partial class VideoGenerationPanel
             if (action != ClipAction.Mute && plan?.IsLocalExport != true)
             {
                 pendingImage = Path.Combine(folder, $"frame-{key}.png");
-                var info = await processor.FrameAsync(version, pendingImage, position, operation.Token);
+                var info = await processor.FrameAsync(signSource, pendingImage, position, operation.Token);
                 operation.Token.ThrowIfCancellationRequested();
                 if (!Current()) return;
                 if (action == ClipAction.Continue)
@@ -165,6 +178,32 @@ public sealed partial class VideoGenerationPanel
                     VideoPromptInput.Focus(FocusState.Programmatic);
                     return;
                 }
+                if (action == ClipAction.Sign)
+                {
+                    async Task<(double, Microsoft.UI.Xaml.Media.Imaging.BitmapImage)> FrameAt(double seconds, CancellationToken token)
+                    {
+                        var file = Path.Combine(folder, $"sign-frame-{Guid.NewGuid():N}.png");
+                        try
+                        {
+                            var frameInfo = await processor.FrameAsync(signSource, file, VideoClipProcessor.FrameTime(seconds), token);
+                            token.ThrowIfCancellationRequested();
+                            return (frameInfo.FrameSeconds, await VideoClipEditDialog.ReadImageAsync(file));
+                        }
+                        finally { try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+                    }
+                    var dialog = new VideoSignDialog(info, FrameAt, PickImagePathAsync, operation.Token, signSource.Id, signEdit!.Previous)
+                        { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+                    if (await dialog.ShowEditAsync(pendingImage) != ContentDialogResult.Primary || dialog.Sign == null)
+                    {
+                        if (Current()) ShowVersionMessage(Pick("已取消修正，原片和草稿已保留。", "Edit cancelled. Clip and draft kept."));
+                        return;
+                    }
+                    if (!Current()) return;
+                    change = new VideoClipChanges { Sign = dialog.Sign };
+                    ShowVersionMessage(Pick("正在另存修正版…", "Saving edited copy…"));
+                }
+                else
+                {
                 async Task<(double, Microsoft.UI.Xaml.Media.Imaging.BitmapImage)> ReadCut(
                     double start, double end, bool last, CancellationToken token)
                 {
@@ -190,6 +229,7 @@ public sealed partial class VideoGenerationPanel
                 if (!Current()) return;
                 change = dialog.Changes;
                 ShowVersionMessage(Pick("正在另存剪辑版…", "Saving edited copy…"));
+                }
             }
 
             VideoFilmPlan? film = null;
@@ -203,7 +243,9 @@ public sealed partial class VideoGenerationPanel
             else
             {
                 pendingClip = Path.Combine(folder, $"{(change.Mute && !change.Trimmed && !change.Cropped && !change.Retimed ? "silent" : "edit")}-{key}.mp4");
-                result = await processor.ExportAsync(version, pendingClip, change, operation.Token);
+                result = signEdit != null
+                    ? await processor.ExportSignAsync(signEdit, pendingClip, change.Sign!, operation.Token)
+                    : await processor.ExportAsync(version, pendingClip, change, operation.Token);
             }
             var hash = await CheckOutputAsync(pendingClip);
             operation.Token.ThrowIfCancellationRequested();
@@ -237,6 +279,12 @@ public sealed partial class VideoGenerationPanel
             if (Current()) ShowVersionMessage(error.Message switch
             {
                 "source-changed" => Pick("成片与原记录不符。请先找回原片。", "The clip has changed. Restore the original first."),
+                "sign-history" => Pick("无法确认字牌底片，或之后还有其他剪辑。请回到修字版再改，现版已保留。",
+                    "The clean picture is uncertain or there were later edits. Return to the sign edit. This version is kept."),
+                "sign-streams" => Pick("成片有多条画面或音轨，无法确定该保留哪一条。已保留原片。",
+                    "This clip has multiple video or audio tracks. The track to keep is unclear. Original kept."),
+                "sign-audio-sync" => Pick("当前音轨与字牌底片的画面时间不符，无法安全移标。已保留原片。",
+                    "The current soundtrack and the clean picture have different timing. The original is kept."),
                 "no-audio" => Pick("这版已经没有声音，无需另存。", "This clip has no audio track. No copy needed."),
                 "bad-range" => Pick("所选时段没有完整画面，请扩大范围。", "No frame in this interval. Extend the selection."),
                 "no-motion" or "no-stabilization" or "unstable-reference" => Pick("没找到可靠的背景参照，已保留原片。", "No reliable background reference. Original kept."),

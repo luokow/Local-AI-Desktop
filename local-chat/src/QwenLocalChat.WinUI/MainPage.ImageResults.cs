@@ -101,7 +101,7 @@ public sealed partial class MainPage
             && ImageCanvas.ActualHeight >= 235 + extra * 5;
         ImageInspector.Visibility = inline ? Visibility.Visible : Visibility.Collapsed;
         ImageInspector.Width = (UiLanguage.IsEnglish ? 260 : 228) + extra * 6;
-        ImageRetouch.Visibility = ImageDestinations.Visibility = task.State == ImageState.Completed ? Visibility.Visible : Visibility.Collapsed;
+        ImageRetouch.Visibility = ImageSecondaryDestinations.Visibility = ImageDestinations.Visibility = task.State == ImageState.Completed ? Visibility.Visible : Visibility.Collapsed;
         var canCompare = hasPicture && _images.Sessions.Any(s => s != task && s.State == ImageState.Completed);
         ImageCompare.Visibility = canCompare ? Visibility.Visible : Visibility.Collapsed;
         ImageToVideo.Visibility = VideoModeItem.Visibility;
@@ -320,7 +320,35 @@ public sealed partial class MainPage
             menu.Items.Add(entry);
         }
         var hasPicture = ImagePreview.Source != null;
+        if (_images.CanContinueUnsent(task))
+            Add("ImageContinueUnsent", UiLanguage.Pick("准备未发送的图片", "Prepare unsent images"), () =>
+            {
+                var previousId = _images.ActiveId;
+                var prior = task.UnsentContinuationId;
+                var continuation = _images.ContinueUnsent(task);
+                if (continuation == null)
+                {
+                    SetImageStatus(task.ApiOutcome == ImageApiOutcome.Unknown
+                        ? UiLanguage.Pick("没有可继续的未发送图片。结果未知的请求请先向服务商核对。",
+                            "No unsent images can be continued. Check unknown requests with the provider.")
+                        : UiLanguage.Pick("没有可继续的未发送图片。请核对本组记录和已有的续稿。",
+                            "No unsent images can be continued. Check this batch and any existing continuation."));
+                    return;
+                }
+                _images.Select(continuation.Id);
+                if (!SaveImages())
+                {
+                    _images.Select(previousId);
+                    if (prior == null) _images.Sessions.Remove(continuation);
+                    task.UnsentContinuationId = prior;
+                    SetImageStatus(UiLanguage.Pick("未能保存继续稿，尚未发送。", "Could not save the continuation. Nothing was sent."));
+                    return;
+                }
+                BindImageTask();
+                SetImageStatus(UiLanguage.Pick("已准备未发送的图片。请核对草稿并确认后生成。", "Prepared the unsent images. Review the draft and confirm before generating."));
+            });
         Add("ImageImportFile", ArtText("打开图片修改…","Open image to edit…"), () => RunCreative("ImageImport"));
+        Add("ImagePromptFields", PromptFieldCaption(StarterWorkspace.Image), OpenPromptFields);
         if (ImageInspector.Visibility != Visibility.Visible)
         {
             if (task.Local == null) Add("ImageCompactFork", ImageFork.Content, () => ForkImage(true));
@@ -338,8 +366,10 @@ public sealed partial class MainPage
             if (ImageInspector.Visibility != Visibility.Visible)
                 foreach (var button in new[] { ImageRevise, ImageContinue, ImageBorrow, ImageRepair, ImageSavePart, ImageSequence, ImageRetouch })
                     Add("Compact" + button.Name, button.Content, () => ImageCreative_Click(button, e));
-            if (task.Result?.Conditioning?.MaskSha256 != null)
+            if (task.Result?.Conditioning?.MaskSha256 != null || task.Result?.ApiEditProof != null)
                 Add("ImageEditProof", UiLanguage.Pick("原图、直出与修正版", "Original, raw and final"), () => RunCreative("ImageEditProof"));
+            Add("ArchivePicture", ArtText("另存图片与做法…", "Save picture and recipe…"),
+                () => RunStudio(() => ArchiveActionAsync(() => ExportArchiveAsync(ArchiveKind.Picture, task.Id, task))));
             Add("ImagePinIdea", _images.InspirationId == task.Id ? UiLanguage.Pick("跟随最近成图", "Follow latest picture") :
                 UiLanguage.Pick("设为生图首页灵感", "Use as home inspiration"), () => RunCreative("ImagePinIdea"));
         }

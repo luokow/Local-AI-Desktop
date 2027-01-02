@@ -11,6 +11,12 @@ public sealed class ChatApiConnection
 
     public ChatApiProfile Profile { get; }
     internal string ApiKey { get; }
+    internal ApiUsageTarget? Usage { get; init; }
+
+    internal ChatApiConnection AsTrial(ChatApiProfile? limited = null) => new(limited ?? Profile, ApiKey)
+    {
+        Usage = Usage is { } usage ? usage with { Trial = true, SessionId = null } : null
+    };
 }
 
 /// <summary>Per-workspace encrypted catalogs. Session and queue state contain public profiles only.</summary>
@@ -45,32 +51,58 @@ public sealed partial class ChatApiStore
     {
         if (_workspace != WorkspaceKind.Hanhua) throw new InvalidOperationException();
         _ = Require(scopeId);
-        // Installed clients may point to an older, independently maintained pack. Use
-        // the shipped worker for managed requests without changing its output locations.
-        bundledRoot ??= Path.Combine(AppContext.BaseDirectory, "Resources", "hanhua");
-        var pack = Directory.Exists(bundledRoot) ? bundledRoot : settings.HanhuaPackRoot;
+        return TranslationReviewSettings(settings, bundledRoot) with { HanhuaEngine = HanhuaEngineCodec.ToJson(HanhuaEngine.Aliyun),
+            HanhuaCloudConfig = _path, HanhuaApiScope = scopeId };
+    }
+
+    public LocalChatSettings TranslationReviewSettings(LocalChatSettings settings, string? bundledRoot = null)
+    {
+        if (_workspace != WorkspaceKind.Hanhua) throw new InvalidOperationException();
+        // A missing installed worker must not redirect a managed API request into
+        // the user's work folder. Source builds can still use their configured tools.
+        var pack = bundledRoot ?? HanhuaReviewTools.BundledRoot;
+        if (bundledRoot is null && !Directory.Exists(pack)
+            && !File.Exists(Path.Combine(AppContext.BaseDirectory, "release-manifest.json"))
+            && !Directory.Exists(Path.Combine(AppContext.BaseDirectory, "Resources", "runtime")))
+            pack = settings.HanhuaPackRoot;
         var tools = Path.Combine(pack, "tools");
         if (!File.Exists(Path.Combine(tools, "workspace_api.py")))
             throw new InvalidOperationException(Pick("汉化包不支持此连接，请选用本版随附的汉化包。",
                 "This translation pack does not support managed APIs. Select the bundled pack."));
-        return settings with { HanhuaEngine = HanhuaEngineCodec.ToJson(HanhuaEngine.Aliyun),
-            HanhuaCloudConfig = _path, HanhuaApiScope = scopeId, HanhuaApiPack = pack };
+        // Reading saved local evidence does not require an active service or its key.
+        return settings with { HanhuaApiPack = pack, HanhuaCloudConfig = "", HanhuaApiScope = null, HanhuaApiPolicy = null };
     }
 
     public IReadOnlyList<ChatApiProfile> LoadAll()
         => ReadCatalog().SelectMany(service => service.Models.Select(service.Profile)).ToArray();
 
-    public ChatApiConnection Open(ChatApiProfile expected)
+    public ChatApiConnection Open(ChatApiProfile expected) => Open(expected, null);
+
+    public ChatApiConnection OpenForChat(ChatApiProfile expected, ConversationSession owner)
+    {
+        if (_workspace != WorkspaceKind.Chat || expected.ScopeId != owner.ApiScopeId)
+            throw new InvalidOperationException("This chat no longer uses the selected connection.");
+        return Open(expected, owner.Id, !owner.IsTemporary);
+    }
+
+    public ChatApiConnection Open(ChatApiProfile expected, string? sessionId)
+        => Open(expected, sessionId, true);
+
+    private ChatApiConnection Open(ChatApiProfile expected, string? sessionId, bool recordUsage)
     {
         // Re-read just before dispatch. A name or sibling edit changes the service revision,
         // but has no effect on the submitted route, credential scope, or model options.
         var (service, model) = Resolve(ReadCatalog(), expected, editing: false);
-        return new ChatApiConnection(service.Profile(model), service.ApiKey);
+        return new ChatApiConnection(service.Profile(model), service.ApiKey)
+        {
+            Usage = recordUsage ? new(Path.GetDirectoryName(_path)!, _workspace, sessionId) : null
+        };
     }
 
     public ChatApiProfile SaveModel(ChatApiProfile? expected, bool addModel, string name,
-        ChatApiProtocol protocol, string address, string model, string key, ChatApiOptions options)
-        => Locked(() => SaveCurrent(ReadCatalog(), expected, addModel, name, protocol, address, model, key, options));
+        ChatApiProtocol protocol, string address, string model, string key, ChatApiOptions options,
+        ApiModelEvidence? evidence = null)
+        => Locked(() => SaveCurrent(ReadCatalog(), expected, addModel, name, protocol, address, model, key, options, evidence));
 
     public void RemoveModel(ChatApiProfile expected) => Remove(expected, wholeService: false);
     public void RemoveService(ChatApiProfile expected) => Remove(expected, wholeService: true);
@@ -141,7 +173,8 @@ public sealed partial class ChatApiStore
     }
 
     private ChatApiProfile SaveCurrent(List<Service> catalog, ChatApiProfile? expected, bool addModel, string name,
-        ChatApiProtocol protocol, string address, string model, string key, ChatApiOptions options)
+        ChatApiProtocol protocol, string address, string model, string key, ChatApiOptions options,
+        ApiModelEvidence? evidence = null)
     {
         if (expected is null && addModel)
             throw new ArgumentException(Pick("请先选择要添加模型的服务。", "Select a service before adding a model."));
@@ -162,7 +195,28 @@ public sealed partial class ChatApiStore
         var rotateService = previous is null || !sameRoute || previous.ApiKey != key;
         var rotateModel = rotateService || index == models.Count || models[index].Model != model
             || models[index].Options != options;
-        if (!rotateModel && previous is not null && previous.ServiceName == name) return previous.Profile(models[index]);
+        if (rotateService) ProtectVideoTrial(models);
+        else if (rotateModel && index < models.Count) ProtectVideoTrial([models[index]]);
+        var sameModel = !rotateService && index < models.Count && models[index].Model == model;
+        var prior = sameModel ? models[index].Evidence : new ApiModelEvidence();
+        var facts = evidence ?? (rotateModel ? new ApiModelEvidence(prior.Declaration) : prior);
+        if (!rotateModel && facts != prior)
+        {
+            // Another window may have recorded a newer list or trial on this same saved scope.
+            var declaration = prior.Declaration != null && (facts.Declaration == null ||
+                prior.Declaration.ListedAt > facts.Declaration.ListedAt) ? prior.Declaration : facts.Declaration;
+            facts = new(declaration, facts.Received | prior.Received,
+                prior.LastReceivedAt > facts.LastReceivedAt ? prior.LastReceivedAt : facts.LastReceivedAt ?? prior.LastReceivedAt);
+        }
+        if (!rotateModel && previous is not null && previous.ServiceName == name)
+        {
+            if (facts != prior)
+            {
+                previous.Models[index] = models[index] with { Evidence = facts };
+                WriteEvidence(catalog, []);
+            }
+            return previous.Profile(previous.Models[index]);
+        }
 
         if (rotateService)
         {
@@ -174,15 +228,17 @@ public sealed partial class ChatApiStore
                 if (ChatApiProtocolInfo.ValidateModel(sibling.Model, protocol) != sibling.Model)
                     throw new ArgumentException(Pick("其他模型与所选协议不兼容。", "Another model is incompatible with this protocol."));
                 ChatApiProtocolInfo.ValidateOptions(sibling.Options, protocol);
-                models[i] = sibling with { ScopeId = NewId() };
+                models[i] = sibling with { ScopeId = NewId(), Evidence = new() };
             }
         }
-        var entry = new ModelEntry(model, rotateModel ? NewId() : models[index].ScopeId, options);
+        var entry = new ModelEntry(model, rotateModel ? NewId() : models[index].ScopeId, options) { Evidence = facts };
         if (index == models.Count) models.Add(entry);
         else models[index] = entry;
         var updated = new Service(previous?.ServiceId ?? NewId(), NewId(), name, protocol, endpoint, key, models);
         if (previous is null) catalog.Add(updated);
         else catalog[catalog.IndexOf(previous)] = updated;
+        if (facts != prior || rotateModel && facts != new ApiModelEvidence())
+            WriteEvidence(catalog, previous?.Models ?? []);
         WriteCatalog(catalog);
         return updated.Profile(entry);
     }
@@ -192,6 +248,7 @@ public sealed partial class ChatApiStore
         {
             var catalog = ReadCatalog();
             var (service, model) = Resolve(catalog, expected, editing: true);
+            ProtectVideoTrial(wholeService ? service.Models : [model]);
             if (wholeService) catalog.Remove(service);
             else
             {
@@ -216,6 +273,7 @@ public sealed partial class ChatApiStore
                     throw new InvalidOperationException(Pick("没有损坏的 API 配置可清除，请重新打开连接列表。",
                         "No damaged API configuration was found. Reopen the connection list."));
                 if (SingleProfile(catalog) is null) return false;
+                ProtectVideoTrial(catalog[0].Models);
             }
             catch (UnreadableCatalogException)
             {

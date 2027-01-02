@@ -2,6 +2,7 @@
 # Direct /v1/chat/completions — do not send this model through qwen_mt_proxy.py.
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -849,11 +850,67 @@ def pack_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def selected_pack_root() -> Path | None:
+    """User data only. Keep scripts and the MIT interpreter on their own paths."""
+    raw = os.environ.get("HANHUA_PACK_ROOT", "").strip()
+    return Path(raw).resolve() if raw else None
+
+
+def launcher_path(script: Path) -> Path:
+    """Only verified old entry points can redirect a generated launcher."""
+    script = script.resolve()
+    forwarded = getattr(__loader__, "local_ai_launchers", {}).get(script.name)
+    if forwarded:
+        return forwarded
+    pack = selected_pack_root()
+    if not pack or script.parent != Path(__file__).resolve().parent:
+        return script
+    # The companion receipt is outside both selected data and application code.
+    # A copied directory, an edited shim or a restored original cannot opt in.
+    try:
+        home = Path(os.environ["LOCALAPPDATA"])
+        state = pack / ".local-ai-tools/link.json"
+        old = pack / "tools" / script.name
+        if (not home.is_absolute() or state.resolve(strict=True) != state or state.stat().st_size > 512_000
+                or old.resolve(strict=True) != old or old.stat().st_size > 32_768):
+            return script
+        stamp = hashlib.sha256(state.read_bytes()).hexdigest()
+        proof = home / "LocalAI/hanhua-links" / (stamp + ".json")
+        if proof.resolve(strict=True) != proof or proof.is_relative_to(pack):
+            return script
+        record = json.loads(proof.read_text("utf-8"))
+        if (Path(record["pack"]) == pack
+                and Path(record["install"]) / "Resources/hanhua/tools" == script.parent
+                and hashlib.sha256(old.read_bytes()).hexdigest() == record["wrapper"]):
+            return old
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        pass
+    return script
+
+
+def mtool_config() -> Path:
+    """MTool is a sibling of the user's standalone pack, never a managed API profile."""
+    return (selected_pack_root() or pack_root()).parent / "MTool/Tool/plugins/deepseek_config.json"
+
+
+def mit_resource(*defaults: Path) -> Path | None:
+    """Try the selected copy of each file before the same bundled default."""
+    selected = selected_pack_root()
+    for default in defaults:
+        if selected is not None:
+            candidate = selected / default.name
+            if candidate.is_file():
+                return candidate
+        if default.is_file():
+            return default
+    return None
+
+
 def mit_dict_args() -> list[str]:
     args: list[str] = []
     for flag, name in (("--pre-dict", "mit_pre_dict.txt"), ("--post-dict", "mit_post_dict.txt")):
-        path = pack_root() / name
-        if path.is_file():
+        path = mit_resource(pack_root() / name)
+        if path is not None:
             args.extend([flag, str(path)])
     return args
 
@@ -1023,6 +1080,8 @@ _RPG_ORDERED_RE = re.compile(
 )
 _RPG_SLOT_RE = re.compile(r"(?<!%)%[1-9]\d*(?![\d$])")
 _CODE_RE = re.compile(_RPG_ORDERED_RE.pattern + "|" + _RPG_SLOT_RE.pattern)
+# Consume an intact JSON escape pair before looking for a bare RPG command.
+_JSON_RPG_ESCAPE = re.compile(r"\\\\|" + _RPG_ORDERED_RE.pattern)
 # MV/MZ first collapse pairs to literal backslashes. A regular expression
 # matching only the last slash cannot distinguish a literal name from a slot.
 _ESCAPE_RUN = re.compile(r"\\+(?:[a-zA-Z]+\[[^\]\r\n]*\]|[{}.$|!<>^@]|(?i:g|oc|cr|fr)(?![a-zA-Z]))?")
@@ -1216,6 +1275,10 @@ def merge_glossaries(*values: str) -> str:
     return "\n".join(str(value or "").strip() for value in values if str(value or "").strip())
 
 
+def without_context_rules(glossary: str) -> str:
+    return "\n".join(line for line in str(glossary or "").splitlines() if not line.lstrip().startswith("#@context "))
+
+
 def local_terms(glossary: str, *, csv=False) -> list[dict[str, str]]:
     """Review uses the same last explicit entry as Sakura. Notes are context, never literal text."""
     entries = {}
@@ -1254,19 +1317,14 @@ def matched_terms(source: str, terms: list[dict[str, str]]):
             yield item
 
 
-def glossary_terms(glossary: str) -> list[dict[str, str]]:
-    """Convert the editor's `source = target` lines to Qwen-MT terms."""
-    terms: list[dict[str, str]] = []
-    for line in str(glossary or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        source, separator, target = line.partition("->")
-        if not separator:
-            source, separator, target = line.partition("=")
-        if not separator:
-            continue
-        source, target = source.strip(), target.strip()
-        if source and target:
-            terms.append({"source": source, "target": target})
-    return terms
+def glossary_terms(glossary: str, texts: list[str] | None = None) -> list[dict[str, str]]:
+    """Use the reviewer's winning terms, without its notes or per-role rules."""
+    terms = local_terms(glossary)
+    if texts is None:
+        return terms
+    # Match each original separately, never the serialized array or neighbouring rows.
+    hits = {item["source"] for text in texts for item in matched_terms(text, terms)}
+    return [item for item in terms if item["source"] in hits]
 
 
 def mt_payload(model: str, texts: list[str], *, terms: list[dict[str, str]] | None = None) -> dict[str, Any]:
@@ -1314,6 +1372,7 @@ def chat_payload(
     source_language: str = "Japanese",
     contexts: list[Any] | None = None,
 ) -> dict[str, Any]:
+    glossary = without_context_rules(glossary)
     if is_galtransl_model(model):
         return {
             "model": model,
@@ -1393,7 +1452,8 @@ def parse_reply(content: str, expected: int) -> list[str]:
     arr = _as_string_array(_try_json(text))
     if arr is None:
         start = text.find("[")
-        if start >= 0:
+        # In a plain reply, the [3] of \C[3] is not an embedded JSON array.
+        if start >= 0 and not any(m.start() < start < m.end() for m in _RPG_ORDERED_RE.finditer(text)):
             slice_ = text[start:]
             end = slice_.rfind("]")
             while end >= 0:
@@ -1553,12 +1613,16 @@ def _restore_codes(value: Any, held: list[str]) -> Any:
 
 
 def _try_json(text: str) -> Any:
-    protected, held = _protect_codes(text)
+    # Some models emit raw codes, even beside correctly escaped ones. Repair
+    # only those slashes, including bare \n[1] which JSON would read as LF.
+    def escape(match: re.Match[str]) -> str:
+        code = match[0]
+        return code if code == r"\\" else "\\" + code
+
     try:
-        parsed = json.loads(protected)
+        return json.loads(_JSON_RPG_ESCAPE.sub(escape, text))
     except json.JSONDecodeError:
         return None
-    return _restore_codes(parsed, held)
 
 
 def _as_string_array(parsed: Any) -> list[str] | None:
@@ -1674,6 +1738,7 @@ def translate_chat(
     source_language: str = "Japanese",
     contexts: list[Any] | None = None,
     max_tokens: int = 2048,
+    retry_terms: bool = True,
 ) -> list[str]:
     if (len(texts)==1 and source_language=="Japanese" and system==GAME_SYSTEM and contexts
             and is_galtransl_model(model) and is_loopback_url(url)
@@ -1706,7 +1771,7 @@ def translate_chat(
     else:
         results = restore_batch(parsed, helds)
     task = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
-    if not (task and glossary and is_galtransl_model(model)
+    if not (retry_terms and task and glossary and is_galtransl_model(model)
             and system in (GALTRANSL_SYSTEM, game_source_prompt(GAME_SYSTEM, source_language))):
         return results
     # Only user-specified Japanese names are mandatory. Inferred dictionary

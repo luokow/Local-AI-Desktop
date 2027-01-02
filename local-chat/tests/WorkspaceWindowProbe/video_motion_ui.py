@@ -72,7 +72,7 @@ def exercise(args):
                 if i:
                     client.select("VideoVersionPicker", version["id"])
                 play(client)
-                path = cache_path(session, version, "review5")
+                path = cache_path(session, version, "review6")
                 wait_until(client, path.exists, seconds=45)
                 review = run.get(path)
                 observed = [v for v in review["Issues"] if v["Code"] == "motion-break"]

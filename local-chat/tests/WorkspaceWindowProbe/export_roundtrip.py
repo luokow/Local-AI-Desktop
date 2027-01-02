@@ -25,6 +25,8 @@ REPLY_TEXT = """# 交付清单
 
 def menu_item(client, opener, item, label):
     client.click(opener)
+    if opener == "MoreActionsButton":
+        client.expose_chat_menu_item(item)
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
         try:

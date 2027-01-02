@@ -24,7 +24,15 @@ public static class ConversationEdit
         LongFormPlan? LongFormPlan)
     {
         internal string? EditedTurnId { get; init; }
+        internal bool ApiEdit { get; init; }
         public ChatEditRetry? Retry { get; init; }
+
+        // A composer draft follows connection changes. An API edit must be
+        // explicitly picked up before it can become an ordinary new question.
+        public ConversationDraftRecovery? RecoverDraft(string? text) =>
+            Retry is null && !string.IsNullOrWhiteSpace(text)
+                ? new() { Input = text, RequiresSelection = ApiEdit }
+                : null;
     }
 
     public static RegenerationRollback CaptureRollback(ConversationSession session)
@@ -35,7 +43,12 @@ public static class ConversationEdit
             session.LongFormPlan);
 
     public static RegenerationRollback CaptureRollback(ConversationSession session, string? turnId, ChatTurnInput input)
-        => CaptureRollback(session) with { EditedTurnId = turnId, Retry = ChatEditRetry.Create(turnId, input) };
+        => CaptureRollback(session) with
+        {
+            EditedTurnId = turnId,
+            ApiEdit = session.ApiScopeId is not null,
+            Retry = ChatEditRetry.Create(turnId, input)
+        };
 
     public static void RestoreRollback(ConversationSession session, RegenerationRollback rollback)
     {
@@ -44,7 +57,7 @@ public static class ConversationEdit
         session.LastFinishReason = rollback.LastFinishReason;
         session.LongFormPlan = rollback.LongFormPlan;
         if (rollback.Retry is { } retry) session.RetryEdit = retry;
-        // A text-only attempt returns to the composer. Retire only this turn's earlier materials.
+        // Retire only this turn's earlier materials.
         else if (session.RetryEdit is { } previous && previous.TurnId == rollback.EditedTurnId)
             session.RetryEdit = null;
         session.UpdatedAt = DateTimeOffset.Now;
@@ -87,6 +100,12 @@ public static class ConversationEdit
         if (historyIndex < 0)
         {
             error = "这条提问无法对应到模型历史，不能重新生成。";
+            return false;
+        }
+
+        if (ChapterHistory.RequiresReview(history, historyIndex))
+        {
+            error = "这条提问只批准发送一次。请在原章节重新选段并核对本次要求。";
             return false;
         }
 

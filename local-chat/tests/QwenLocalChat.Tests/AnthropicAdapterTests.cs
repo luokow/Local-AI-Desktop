@@ -53,7 +53,7 @@ internal static class AnthropicAdapterTests
         catch (ChatApiRequestException error)
         {
             Check(!server.Pending(), "The client opened a connection before rejecting tool input.");
-            new Outcome(null, error, "").Rejected("outgoing tool");
+            new Outcome(null, error, "", false).Rejected("outgoing tool");
         }
         finally
         {
@@ -87,6 +87,55 @@ internal static class AnthropicAdapterTests
     private static readonly string Finish = Event("""{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":8}}""");
     private static readonly string End = Event("""{"type":"message_stop"}""");
     private static readonly string Ping = Event("""{"type":"ping"}""");
+
+    public static void ContextLimit()
+    {
+        const string reason = "model_context_window_exceeded";
+        var json = Exchange(Message.Replace("max_tokens", reason), stream: false);
+        Check(json.Success() is { Content: "雨过天晴", FinishReason: reason, PromptTokens: 23, CompletionTokens: 7 },
+            "Claude's context limit is a partial result, not a protocol failure or an output cap.");
+
+        var incoming = Begin + Open + Word + Close + Finish.Replace("end_turn", reason);
+        var streamed = Exchange(incoming + End);
+        Check(streamed.Success() is { Content: "青", FinishReason: reason, PromptTokens: 19, CompletionTokens: 8 }
+            && streamed.Preview == "青", "The complete event sequence must retain exactly the visible text and final usage.");
+        var dropped = Exchange(incoming);
+        dropped.Rejected("missing message_stop after a context limit", "青");
+        Check(dropped.Error is { IsTransportInterruption: true } && dropped.Preview == "青"
+            && dropped.ContextFull && streamed.ContextFull,
+            "Losing the final event cannot make a full context safe to continue or count as a received reply.");
+        Check(!Exchange(Begin + Open + Word + Close + Finish).ContextFull
+            && !Exchange(incoming.Replace(reason, "max_tokens")).ContextFull,
+            "An ordinary disconnect and an output cap must still allow explicit continuation.");
+
+        var full = Finish.Replace("end_turn", reason);
+        var empty = Exchange(Begin + Open + Close + full + End);
+        var noBlock = Exchange(Begin + full);
+        var emptyJson = Exchange("""{"type":"message","role":"assistant","content":[],"stop_reason":"model_context_window_exceeded"}""", stream: false);
+        Console.WriteLine($"EMPTY context signal: closed block={empty.ContextFull} no block before EOF={noBlock.ContextFull} JSON={emptyJson.ContextFull}");
+        empty.Rejected("empty text block at context limit");
+        noBlock.Rejected("no content block before context limit and EOF");
+        emptyJson.Rejected("empty JSON message at context limit");
+        Check(empty.ContextFull && noBlock.ContextFull && emptyJson.ContextFull
+            && noBlock.Error is { IsTransportInterruption: true },
+            "A context limit without text must reach the caller without accepting an empty answer.");
+
+        var quoted = Exchange(Begin + Open + Word.Replace("青", reason) + Close + Finish + End);
+        Check(quoted.Success() is { Content: reason, FinishReason: "stop" } && !quoted.ContextFull,
+            "An answer explaining the stop code was cut off.");
+        var wrongId = Exchange(Begin + full.Replace("\"delta\":", "\"message_id\":\"msg_b\",\"delta\":"));
+        var error = Exchange(Begin + Event("""{"type":"error","error":{"type":"api_error","message":"model_context_window_exceeded"}}"""));
+        wrongId.Rejected("limit for a different message");
+        error.Rejected("stop code inside error text");
+        Check(!wrongId.ContextFull && !error.ContextFull, "Foreign or unstructured data changed continuation eligibility.");
+        Console.WriteLine($"PARTIAL before EOF={dropped.Preview} complete={streamed.Success().Content} quoted code={quoted.Success().FinishReason} foreign/error=ignored");
+
+        var reply = ChatApiHistory.RecordReply(new ChatMessage("assistant", "青") { TurnId = "t" }, "a", reason);
+        ChatMessage[] history = [new("user", "写下去") { TurnId = "t", ApiScopeId = "a" }, reply];
+        Check(reply.ApiInterrupted && ChatApiHistory.Build(history, "a", "另一段", 4) is [{ Content: "另一段" }]
+            && !ConversationExport.CanContinue(history, reason),
+            "Do not silently reuse the cut-off text or suggest resending a full context.");
+    }
 
     public static void StreamingReply()
     {
@@ -195,7 +244,7 @@ internal static class AnthropicAdapterTests
         if (!ok) throw new InvalidOperationException(description);
     }
 
-    private sealed record Outcome(ChatCompletionResult? Answer, ChatApiRequestException? Error, string Preview)
+    private sealed record Outcome(ChatCompletionResult? Answer, ChatApiRequestException? Error, string Preview, bool ContextFull)
     {
         internal ChatCompletionResult Success() => Answer ?? throw new InvalidOperationException("Expected a Messages reply.", Error);
 
@@ -243,8 +292,9 @@ internal static class AnthropicAdapterTests
             ];
             var preview = new StringBuilder();
             var visible = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var contextFull = false;
             var call = ChatApiClient.CompleteAsync(connection, messages, stream, TimeSpan.FromSeconds(10),
-                text => { preview.Append(text); visible.TrySetResult(); }, token);
+                text => { preview.Append(text); visible.TrySetResult(); }, token, onContextFull: () => contextFull = true);
             var incoming = server.AcceptTcpClientAsync(token).AsTask();
             if (await Task.WhenAny(incoming, call) == call)
             {
@@ -270,11 +320,11 @@ internal static class AnthropicAdapterTests
             try
             {
                 var answer = await call.WaitAsync(token);
-                result = new(answer, null, preview.ToString());
+                result = new(answer, null, preview.ToString(), contextFull);
             }
             catch (ChatApiRequestException error)
             {
-                result = new(null, error, preview.ToString());
+                result = new(null, error, preview.ToString(), contextFull);
             }
             Check(!server.Pending(), "A Messages exchange caused an unexpected second request.");
             return result;

@@ -2261,7 +2261,7 @@ class ImagePipelineQualityTests(unittest.TestCase):
             try:
                 sys.argv = ["typeset_ocr_local.py", str(root)]
                 with (
-                    patch.object(local_qwen, "probe", return_value=(False, "down")),
+                    patch.object(local_qwen, "probe_port", return_value=(False, "down")),
                     patch.object(
                         typeset_ocr_local,
                         "mit_paths",

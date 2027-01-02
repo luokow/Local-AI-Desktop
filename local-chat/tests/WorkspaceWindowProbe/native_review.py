@@ -149,12 +149,12 @@ def copy_tools(root):
     return pack
 
 
-def game_fixture(root):
+def game_fixture(root, *, pack=None, legacy=False):
     sys.path.insert(0, str(TOOLS))
     import rm_embed
     import rm_text_review
 
-    pack = copy_tools(root)
+    pack = pack or copy_tools(root)
     source = root / "原作"
     data = source / "data"
     data.mkdir(parents=True)
@@ -164,9 +164,9 @@ def game_fixture(root):
                     dict(code=401, indent=0, parameters=["ミルノア、待って。"])]
     run.put(data / "System.json", {"gameTitle": "原生复核样本"})
     run.put(data / "Map001.json", {"events": [None, {"id": 1, "pages": [{"list": actions}]}]})
-    dest = pack / "简中"
+    dest = pack / ("渡" * 79 + "🌊-cn" if legacy else "简中")
     shutil.copytree(source, dest)
-    work = pack / "work" / dest.name
+    work = pack / "work" / dest.name[:80]
     work.mkdir(parents=True)
     table, locations = rm_embed.extract_game(data)
     table["ミルノア、待って。"] = "请等一等。"
@@ -211,13 +211,13 @@ def image_fixture(root):
     return dict(work=work)
 
 
-def story_fixture(root):
+def story_fixture(root, *, pack=None):
     """A minimal Ren'Py source and completed copy accepted by ResolveStory."""
     sys.path.insert(0, str(TOOLS))
     import renpy_text
     import story_formats
 
-    pack = copy_tools(root)
+    pack = pack or copy_tools(root)
     source = root / "原作剧情"
     output = pack / "原作剧情-简中"
     script = '''define e = Character("Erin")
@@ -286,8 +286,48 @@ def exercise_game(client, root, out):
     fixture = holder
     wait_for_workspace(client)
     client.resize(950, 710)
-    review = open_native_review(client, "正文复核")
+    return check_game_review(client, fixture, out)
+
+
+def review_title(game, english):
+    if english:
+        return "Text review" if game else "Image review"
+    return "正文复核" if game else "图片复核"
+
+
+def check_review_language(review, *, game, english):
+    """Check application controls only. User content can be in any language."""
+    import re
+    view = review.rects()
+    title = review_title(game, english)
+    assert view["title"].startswith(title), view["title"]
+    choices = [review.info(k)["selected"] for k, item in view["bounds"].items() if item["control"] == "ComboBox"]
+    assert ("All" if english else "全部") in choices, choices
+    controls = [b for b in view["bounds"].values() if b["control"] == "Button" and b["text"]]
+    labels = [b["text"] for b in controls]
+    common = ["Save here", "Undo here", "Work memory"] if english else ["只改此处", "撤回此处", "本作记忆"]
+    specific = (["Write to Chinese copy", "Compare versions"] if english else ["写回中文副本", "对比旧版"]) if game else (
+        ["Write page", "Preview redraw", "Proof sheets"] if english else ["写入这页", "预览重绘", "校对表"])
+    assert all(labels.count(name) == 1 for name in common + specific), labels
+    if english:
+        assert not any(re.search(r"[\u3400-\u9fff]", name) for name in labels), labels
+    for b in controls:
+        assert b["x"] >= -1 and b["x"] + b["w"] <= view["width"] + 1, (b, view["width"])
+    statuses = [row["values"][-1] for row in review.rows()]
+    assert statuses
+    if english:
+        # In these fixtures the source and translation are intentionally non-English.
+        assert all(status and not re.search(r"[\u3400-\u9fff]", status) for status in statuses), statuses
+    return dict(title=title, buttons=labels, default="All" if english else "全部", width=view["width"],
+                statuses=statuses)
+
+
+def check_game_review(client, fixture, out, *, english=False, review=None):
+    title = review_title(True, english)
+    if review is None:
+        review = open_native_review(client, title)
     main_capture = capture_review(review, out, "game-review")
+    language = check_review_language(review, game=True, english=english)
     # The real review also lists speaker and system names.  The regression is
     # specifically two same-source dialogue locations.  ReviewRow.Values must
     # preserve the original tree's source column for this assertion.
@@ -297,27 +337,43 @@ def exercise_game(client, root, out):
     review.select(rows[1]["id"])
     wait_until(client, lambda: review.info(review.editor()).get("text") == "请等一等。")
     review.set_editor("米露诺娅，请留步。")
-    review.click("只改此处")
-    review.click("写回中文副本")
+    review.click("Save here" if english else "只改此处")
+    commit = "Write to Chinese copy" if english else "写回中文副本"
+    review.click(commit)
     wait_until(client, lambda: read_game_lines(fixture["dest"]) == ["请等一等。", "米露诺娅，请留步。"])
     changed = read_game_lines(fixture["dest"])
     assert changed == ["请等一等。", "米露诺娅，请留步。"], changed
     assert read_game_lines(fixture["source"]) == ["ミルノア、待って。"] * 2
-    review.click("本作记忆")
-    memory = Review.wait_title(client, "本作记忆")
+    # Inspect the other speaker's line after the write. The saved example must
+    # identify the second speaker, without changing the first speaker's text.
+    review.select(rows[0]["id"])
+    wait_until(client, lambda: review.info(review.editor()).get("text") == changed[0])
+    entry = "Work memory" if english else "本作记忆"
+    review.click(entry)
+    memory = Review.wait_title(client, entry)
+    wait_until(client, lambda: len(memory.rows()) == 1)
+    example = memory.rows()[0]["values"]
+    assert all(x in " · ".join(example) for x in
+               (changed[1], "リコ", "Map001.json", "Different speaker" if english else "说话人不同")), example
     memory_capture = capture_review(memory, out, "game-memory")
     memory.close()
-    review.click("撤回此处")
-    review.click("写回中文副本")
+    review.select(rows[1]["id"])
+    wait_until(client, lambda: review.info(review.editor()).get("text") == changed[1])
+    review.click("Undo here" if english else "撤回此处")
+    review.click(commit)
     wait_until(client, lambda: read_game_lines(fixture["dest"]) == ["请等一等。"] * 2)
     reverted = read_game_lines(fixture["dest"])
     assert reverted == ["请等一等。"] * 2, reverted
     review.close()
-    reopened = open_native_review(client, "正文复核")
-    assert len([row for row in reopened.rows() if "ミルノア、待って。" in (row.get("values") or [])]) == 2
+    reopened = open_native_review(client, title)
+    restored = [row["values"] for row in reopened.rows() if "ミルノア、待って。" in (row.get("values") or [])]
+    assert restored == [row["values"] for row in rows], restored
+    assert [line[1] for line in restored] == reverted and [line[2] for line in restored] == ["アヤ", "リコ"], restored
+    assert all(line[-1] == ("Translated" if english else "已翻译") for line in restored), restored
+    assert read_game_lines(fixture["source"]) == ["ミルノア、待って。"] * 2
     reopened.close()
     return dict(rows=len(rows), changed=changed, reverted=reverted, sourceUnchanged=True, reopened=True,
-                captures=[main_capture, memory_capture])
+                example=example, restored=restored, captures=[main_capture, memory_capture], controls=language)
 
 
 def exercise_image(client, root, out):
@@ -354,9 +410,16 @@ def exercise_story(client, root, out):
     client.start(configure=story_fixture)
     wait_for_workspace(client)
     client.resize(950, 710)
+    return check_story(client, root, out)
+
+
+def check_story(client, root, out, *, check_screenshot=False):
     client.click("HanhuaModeItem")
     client.click("HanhuaMoreButton")
     wait_until(client, lambda: "HanhuaStoryItem" in client.req("interactive-rects")["bounds"])
+    if check_screenshot:
+        assert "HanhuaScreenshotItem" in client.req("interactive-rects")["bounds"]
+        assert client.info("HanhuaScreenshotItem")["enabled"]
     client.click("HanhuaStoryItem")
     child = Review.wait_title(client, "剧情")
     wait_until(client, lambda: any("北へ進んでください。" in (row.get("values") or [])

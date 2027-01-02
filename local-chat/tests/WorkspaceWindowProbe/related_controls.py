@@ -99,7 +99,7 @@ def compare(frames):
     errors, groups = [], {}
     captions = defaultdict(list)
     for tag, controls in frames.items():
-        if tag in ("chat-expanded", "video-expanded"):
+        if tag in ("chat-expanded", "video-expanded", "image-expanded"):
             # Both actions fit side by side in this 1210 x 780 reference window.
             # The accessibility tree includes buttons clipped below a one-row host.
             by_id = {c["id"]: c for c in controls}
@@ -292,13 +292,17 @@ def evidence_errors(data):
     errors.extend(geometry.shared_geometry_errors(pages))
     if not groups or groups != data.get('groups'):
         errors.append('discovered controls missing from comparison')
-    for mode in ('chat', 'video'):
+    for mode in ('chat', 'video', 'image'):
         expanded = mode + '-expanded'
         # An unrelated matching command such as Insert template must never
         # stand in for the primary command, even when its caption changes.
         def primary(tag, region):
             return [tag + '/' + c['id'] for c in frames.get(tag, [])
-                    if c['region'] == region and 'Sheen' in c['layers']]
+                    if c['region'] == region and 'Sheen' in c['layers']
+                    # In the idle fixture the same two IDs must not be serving
+                    # the separate return-to-progress command.
+                    and (mode != 'image' or (c['label'] not in ('返回生成', 'View progress')
+                        and c['id'] == ('ImageSubmit' if region == 'composer' else 'ExpandedEditorActionButton')))]
         normal, large = primary(mode, 'composer'), primary(expanded, 'expanded')
         if len(normal) != 1 or len(large) != 1 or not any(
                 set(normal + large).issubset(members) for key, members in groups.items()
@@ -311,7 +315,7 @@ def evidence_errors(data):
     for key in ('chat', 'video', 'hanhua', 'compact'):
         if not frames.get(key):
             errors.append(f'missing observation {key}')
-    for key in ('chat','chat-expanded','video','video-expanded'):
+    for key in ('chat','chat-expanded','video','video-expanded','image','image-expanded'):
         states = data.get('feedback', {}).get(key, {})
         if [(states.get(s, {}).get('Sheen'), states.get(s, {}).get('Inset'))
             for s in ('rest','pressed','released')] != [(1,0),(0,1),(1,0)]:
@@ -407,7 +411,7 @@ def _observe(run, app, out, data):
         peers = app.req('visual-peers')
         data['frames'][key] = [c for c in peers if c['region']]
         app.shot(out / (key + '.png'))
-        if key in ('chat-expanded', 'video-expanded'):
+        if key in ('chat-expanded', 'video-expanded', 'image-expanded'):
             bounds = app.req('rects')['bounds']
             panel, button = bounds['ExpandedEditorContent'], bounds['ExpandedEditorActionButton']
             data.setdefault('expandedBounds', {})[key] = dict(panel=panel, button=button)
@@ -445,6 +449,25 @@ def _observe(run, app, out, data):
             raise AssertionError(f'{mode}: input size {input_size}, inline {inline_font}, expanded {expanded_font}')
         app.click('ExpandedEditorCloseButton')
         run.wait_value(app,field,draft)
+    # Image has its own navigation and editor controls; sample its idle draft
+    # rather than pairing a running task's return/cancel action with submit.
+    app.click('ImageDockButton')
+    draft = '湖边的芦苇随风轻摆。'
+    app.set_value('ImagePrompt', draft)
+    image_draft = data['imageDraft'] = dict(inline=run.wait_value(app, 'ImagePrompt', draft))
+    capture('image', 'ImageSubmit')
+    inline_font = app.req('text-layout', 'ImagePrompt')['font']
+    app.click('ExpandImagePrompt')
+    image_draft['expanded'] = run.wait_value(app, 'ExpandedEditorText', draft)
+    capture('image-expanded', 'ExpandedEditorActionButton')
+    expanded_font = app.req('text-layout', 'ExpandedEditorText')['font']
+    data.setdefault('inputFonts', {})['image'] = dict(inline=inline_font, expanded=expanded_font)
+    if any(abs(size - input_size) > .1 for size in (inline_font, expanded_font)):
+        raise AssertionError(f'image: input size {input_size}, inline {inline_font}, expanded {expanded_font}')
+    app.click('ExpandedEditorCloseButton')
+    image_draft['restored'] = run.wait_value(app, 'ImagePrompt', draft)
+    app.click(run.MODES['hanhua'][0])
+    enter_studio(run, app, 'hanhua')
     app.resize(600,700,allow_offscreen=True)
     capture('compact')
     for key in ('video','hanhua'):

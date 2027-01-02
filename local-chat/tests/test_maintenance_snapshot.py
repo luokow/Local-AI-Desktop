@@ -49,7 +49,8 @@ class SnapshotTests(unittest.TestCase):
         snapshot.inspect_archive(self.old, self.live, self.new, self.sha)
         self.assertEqual([], snapshot.inspect_archive(self.new, self.live)["differences"])
         with zipfile.ZipFile(self.new) as bundle:
-            for script in ("chat_api", "chat_api_catalog", "test_chat_api_catalog",
+            for script in ("chat_menu_roundtrip", "studio_translation_return",
+                           "chat_api", "chat_api_catalog", "test_chat_api_catalog",
                            "chat_api_quick", "chat_api_layout", "test_chat_api_layout",
                            "chat_api_discovery", "test_chat_api_discovery",
                            "chat_api_continuity", "test_chat_api_continuity", "chat_api_page_race", "chat_ambiguous_draft", "recall_drafts", "video_blank_full_prompt",
@@ -99,6 +100,78 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             snapshot.inspect_archive(self.old, self.live, self.old, self.sha)
         self.assertEqual(self.sha, hashlib.sha256(self.old.read_bytes()).hexdigest())
+
+    def test_gap_review_needs_both_the_project_link_and_a_nonempty_sop_section(self):
+        entry = self.live / "AGENTS.md"
+        sop = self.live / "docs/local-ai-maintenance-sop.md"
+        actual = entry.read_text(encoding="utf-8")
+        manual = sop.read_text(encoding="utf-8")
+        anchor = "对照成熟产品查漏"
+        self.assertIn("docs/local-ai-maintenance-sop.md#" + anchor, actual)
+        start = manual.index("### " + anchor + "\n")
+        stop = manual.index("\n## ", start)
+        for name, path, broken in (
+            ("entry loses targeted link", entry, actual.replace(".md#" + anchor, ".md")),
+            ("links without a heading", sop, manual.replace("### " + anchor, "### 旧版记录")),
+            ("heading without steps", sop, manual[:start] + "### " + anchor + "\n" + manual[stop:]),
+        ):
+            with self.subTest(name):
+                path.write_text(broken, encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(ValueError, anchor):
+                        snapshot.expected(self.live)
+                finally:
+                    path.write_text(actual if path == entry else manual, encoding="utf-8")
+        # Rephrasing the instructions without breaking the entry is valid.
+        sop.write_text(manual[:start] + "### " + anchor + "\n\n按原件核对并复验。\n" + manual[stop:],
+                       encoding="utf-8")
+        snapshot.expected(self.live)
+
+    def test_gap_followup_covers_each_reviewed_task_without_fixing_the_count_or_order(self):
+        report = self.live / "docs/2026-12-31-local-ai-product-gap-research.md"
+        guide = self.live / "docs/2026-12-31-local-ai-gap-followup.md"
+        old = report.read_text(encoding="utf-8")
+        new = guide.read_text(encoding="utf-8")
+        line = next(row for row in new.splitlines() if row.startswith("| A05 "))
+        for change, broken in (
+            ("missing", new.replace(line, "")),
+            ("duplicate", new + "\n" + line + "\n"),
+            ("different item under same heading", new.replace("| A05 ", "| Z09 ")),
+        ):
+            with self.subTest(change):
+                guide.write_text(broken, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "A05"):
+                    snapshot.expected(self.live)
+        report.write_text(old + "\n| Z09 新场景 | 先核对 | 保留样本 |\n", encoding="utf-8")
+        guide.write_text("| Z09 另一个入口 | 做法 | 限制 | 复验 |\n" + new.replace("指定资料", "选择材料"),
+                         encoding="utf-8")
+        snapshot.expected(self.live)
+
+    def test_gap_review_rejects_missing_cells_even_when_the_id_survives(self):
+        for suffix, width in (("product-gap-research", 3), ("gap-followup", 4)):
+            file = self.live / f"docs/2026-12-31-local-ai-{suffix}.md"
+            saved = file.read_text(encoding="utf-8")
+            line = next(row for row in saved.splitlines() if row.startswith("| A05 "))
+            cells = [r"A05 新标题 \| 选段", "核对同名原稿", "保留一份对照", "打开原件复核"][:width]
+            try:
+                for i in range(1, width):
+                    with self.subTest(suffix=suffix, empty=i+1):
+                        empty = cells.copy()
+                        empty[i] = " 　"
+                        row = "| " + " | ".join(empty) + " |"
+                        file.write_text(saved.replace(line, row), encoding="utf-8")
+                        with self.assertRaisesRegex(ValueError, "A05"):
+                            snapshot.expected(self.live)
+                with self.subTest(suffix=suffix, truncated=True):
+                    file.write_text(saved.replace(line, "| " + " | ".join(cells[:-1])), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "A05"):
+                        snapshot.expected(self.live)
+                # An escaped separator belongs to the title. The trailing delimiter is optional.
+                cells[0] = r"A05 选段 \| 整章"
+                file.write_text(saved.replace(line, "| " + " | ".join(cells)), encoding="utf-8")
+                snapshot.expected(self.live)
+            finally:
+                file.write_text(saved, encoding="utf-8")
 
     def test_disconnected_project_entry_rejected_even_if_its_name_is_unchanged(self):
         (self.live / "AGENTS.md").write_text("no direction")

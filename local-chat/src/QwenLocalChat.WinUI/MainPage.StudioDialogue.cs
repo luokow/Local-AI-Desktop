@@ -170,7 +170,8 @@ public sealed partial class MainPage
             undo = undo with { Token = row.Token with { Snapshot = sent.Snapshot } };
         }
         var settings = _shared.Settings!;
-        var tool = new CreativeDialogueToolSettings(settings.HanhuaPythonExe,settings.HanhuaPackRoot);
+        var tool = new CreativeDialogueToolSettings(settings.HanhuaPythonExe, settings.HanhuaPackRoot,
+            settings.HanhuaUseBundledEditors ? HanhuaReviewTools.Root(settings) : null);
         var store = StudioStore;
         await Task.Run(() => index.CommitAsync(preview,undo,tool,saved =>
         {

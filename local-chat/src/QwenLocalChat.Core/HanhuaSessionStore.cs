@@ -55,7 +55,11 @@ public sealed class HanhuaSessionStore
         if (_fallback is not null) throw new IOException("Reload the existing translation sessions before saving.");
         if (JobsReadPending) throw new IOException("Reload the original translation jobs before saving the queue.");
         CheckOwners(workspace.Sessions, queue);
-        var document = new Document(1, workspace.Active.Id, workspace.Sessions.ToArray(), queue.ToArray());
+        HistoryIdentity.RequireUnique(workspace.Sessions.Select(s => s.Id).Concat(workspace.Shelved.Select(e => e.Session.Id)), "汉化会话");
+        var document = new Document(1, workspace.Active.Id, workspace.Sessions.ToArray(), queue.ToArray())
+        {
+            Shelved = workspace.Shelved.Count == 0 ? null : workspace.Shelved.ToArray()
+        };
         HanhuaStateFile.Write(_path, JsonSerializer.Serialize(document, JsonOptions));
     }
 
@@ -212,6 +216,8 @@ public sealed class HanhuaSessionStore
             if (document?.Sessions is { Length: > 0 })
             {
                 CheckOwners(document.Sessions, document.Queue ?? []);
+                HistoryIdentity.RequireUnique(document.Sessions.Select(s => s.Id)
+                    .Concat((document.Shelved ?? []).Select(e => e?.Session?.Id)), "汉化会话");
                 if (document.Queue is null)
                 {
                     // Only a legacy waiting job needs an inferred owner. Finished
@@ -224,6 +230,7 @@ public sealed class HanhuaSessionStore
                 source = document;
                 var activeId = HistoryIdentity.ActiveId(document.Sessions.Select(s => s.Id), document.ActiveId, "汉化会话");
                 workspace.ReplaceAll(document.Sessions, activeId);
+                workspace.Shelf.AddRange(document.Shelved ?? []);
                 hasSavedSessions = true;
                 hasQueueRecord = document.Queue is not null;
                 foreach (var entry in document.Queue ?? [])
@@ -288,11 +295,12 @@ public sealed class HanhuaSessionStore
             }
             if (existing is null)
             {
+                if (!job.IsActive && workspace.Shelved.Any(e => e.Session.JobId == job.Id)) continue;
                 var restored = HanhuaSessionWorkspace.FromJob(job);
                 // An older result still needs its own editor when its original ID
                 // belongs to a rerun or an independent draft with no JobId.
                 var suffix = 1;
-                while (workspace.Sessions.Any(s => s.Id == restored.Id))
+                while (workspace.Sessions.Any(s => s.Id == restored.Id) || workspace.Shelved.Any(e => e.Session.Id == restored.Id))
                     restored = restored with { Id = $"{job.Id}-restored-{suffix++}" };
                 workspace.Append(restored);
                 continue;
@@ -343,5 +351,9 @@ public sealed class HanhuaSessionStore
         [property: JsonPropertyName("version")] int Version,
         [property: JsonPropertyName("active_id"), JsonConverter(typeof(HistoryIdConverter))] string ActiveId,
         [property: JsonPropertyName("sessions")] HanhuaSession[] Sessions,
-        [property: JsonPropertyName("queue")] HanhuaQueuedStart[] Queue);
+        [property: JsonPropertyName("queue")] HanhuaQueuedStart[] Queue)
+    {
+        [JsonPropertyName("shelved"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public HistoryEntry<HanhuaSession>[]? Shelved { get; init; }
+    }
 }

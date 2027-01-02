@@ -50,7 +50,9 @@ public sealed partial class MainPage
     {
         if (source.IsWorkNote) return ArtText("作品资料 · ","Work note · ")+source.Caption;
         var detail = StudioLocationDetail(source);
-        return AreaName(source.Area) + "  ·  " + StudioExcerpt(source.Caption,36) +
+        var area=source.Area==StudioArea.Chat && source.Item.StartsWith("chapter/",StringComparison.Ordinal)
+            ? ArtText("作品章节","Work chapter") : AreaName(source.Area);
+        return area + "  ·  " + StudioExcerpt(source.Caption,36) +
             (string.IsNullOrEmpty(detail) ? "" : "  ·  " + detail) +
             (source.Cue is { } cue ? $"  ·  {cue.Start:0.###} – {cue.End:0.###} s" : "");
     }
@@ -87,7 +89,16 @@ public sealed partial class MainPage
             if (!_disposed)
             {
                 var body = new StackPanel { Children = { ArtNote(error.Message) } };
-                try { await ArtDialog("StudioProblem",ArtText("未完成，请核对来源","Could not finish · check the source"),body).ShowAsync(); }
+                try
+                {
+                    // A damaged studio file must not hide the command that opens a backup.
+                    var problem = ArtDialog("StudioProblem",ArtText("未完成，请核对来源","Could not finish · check the source"),body);
+                    var rescue = false;
+                    body.Children.Add(ArtCommand("ArchiveRescue", ArtText("备份与导入…", "Back up and import…"),
+                        () => { rescue = true; problem.Hide(); }));
+                    await problem.ShowAsync();
+                    if (rescue && !_disposed) await ArchiveCenterAsync();
+                }
                 catch (Exception) { ShowBriefNotice(error.Message); }
             }
         }
@@ -220,6 +231,7 @@ public sealed partial class MainPage
 
     private async Task OpenStudioAsync(CreativePiece? selected = null)
     {
+        if (CurrentArea == StudioArea.Chat && RequiresSavedChat(_sessions.Active)) return;
         var book = StudioStore.Load();
         var area = CurrentArea;
         var active = ActiveAddress();
@@ -286,12 +298,15 @@ public sealed partial class MainPage
                 sheet.Add("StudioGameLine",ArtText("选游戏原句讨论…","Discuss a game line…"),() => ChooseGameLineAsync(job,session));
             sheet.Body.Children.Add(ArtPair(
                 sheet.Button("StudioNewTranslation",ArtText("新建译稿","New translation"),() => NewTranslationAsync()),
-                sheet.Button("StudioTranslations",ArtText($"译稿与字幕  {book.Translations.Count}",$"Translations  {book.Translations.Count}"),TranslationsAsync)));
+                sheet.Button("StudioTranslations",ArtText($"译稿与字幕  {book.Translations.Count + book.SubtitleTracks.Count}",$"Translations  {book.Translations.Count + book.SubtitleTracks.Count}"),TranslationsAsync)));
         }
         if (point != null)
         {
             await ShowPieceAsync(sheet.Body,point,"StudioCurrent");
             AddDestinations(sheet,point,contextWork);
+            if (point.Area==StudioArea.Chat && point.Passage is { Count:1 })
+                sheet.Add("StudioKeepSetting",ArtText("选段存为作品设定…","Save excerpt as a story detail…"),
+                    ()=>KeepPieceAsync(point,StudioKind.Setting,workId:contextWork));
             sheet.Add("StudioKeep",ArtText("留作作品资料…","Save to a work…"), () => KeepPieceAsync(point,workId:contextWork));
         }
         else if (area == StudioArea.Image)
@@ -312,7 +327,8 @@ public sealed partial class MainPage
             var result = book.Chosen(trip) ?? book.Returns.FirstOrDefault(r => r.TripId == trip.Id);
             if (result != null)
                 sheet.Add("StudioReview" + trip.Id,AreaName(trip.Destination) + "  ·  " +
-                    (book.Chosen(trip) == result ? ArtText("已选用","In use") : ArtText("待对照","Review")) +
+                    (book.Chosen(trip) != result ? ArtText("待对照","Review") :
+                     IsTranslationReply(trip) ? ArtText("已关联","Linked") : ArtText("已选用","In use")) +
                     "  ·  " + StudioExcerpt(result.Output.Caption,24), () => ReviewAsync(result.Id));
         }
         sheet.Body.Children.Add(ArtPair(sheet.Button("StudioWorks",ArtText("我的作品","My works"),WorksAsync),

@@ -284,7 +284,7 @@ public static class VideoJobSlotPolicy
 }
 
 /// <summary>In-memory video windows; persisted via VideoSessionStore.</summary>
-public sealed class VideoSessionWorkspace
+public sealed partial class VideoSessionWorkspace
 {
     private readonly List<VideoSession> _sessions = [];
     private string _activeId = string.Empty;

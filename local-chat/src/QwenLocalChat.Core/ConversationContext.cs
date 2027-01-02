@@ -2,8 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace QwenLocalChat.Core;
 
+public sealed record ChatApiImage(string MediaType, byte[] Bytes);
+
 public sealed record ChatMessage(string Role, string Content)
 {
+    // Current request only. Image bytes are never serialized with a session.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatApiImage? ApiImage { get; init; }
+
     // The session store owns this key. The model must only receive role and content.
     [System.Text.Json.Serialization.JsonIgnore]
     public string? TurnId { get; init; }
@@ -11,6 +17,10 @@ public sealed record ChatMessage(string Role, string Content)
     public ChatSourceMap? Sources { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ApiScopeId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ApiInterrupted { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ChapterSelection { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public AnswerEvidence? Evidence { get; init; }
 }
@@ -147,7 +157,7 @@ public static class ConversationContext
         string? formattedRequest = null)
     {
         policy ??= new ContextWindowPolicy();
-        var start = Math.Max(0, committedHistory.Count - (policy.MaxHistoryRounds * 2));
+        var start = Math.Max(ChapterHistory.Start(committedHistory), committedHistory.Count - (policy.MaxHistoryRounds * 2));
         if (start % 2 != 0) start++;
         var result = committedHistory.Skip(start).ToList();
         result.Add(new ChatMessage("user", currentUserMessage));

@@ -1,7 +1,14 @@
 namespace QwenLocalChat.Core;
 
 // A remote take has no local graph, profile or reproducible random seed.
-public sealed record VideoApiOrigin(VideoDraftText Editor, IReadOnlyDictionary<string,string> MediaHashes);
+public sealed record VideoApiOrigin(VideoDraftText Editor, IReadOnlyDictionary<string,string> MediaHashes)
+{
+    public string? ScopeId { get; init; }
+    public bool AdaptiveRatio { get; init; }
+    public bool SmartDuration { get; init; }
+    public bool HadVideoReference { get; init; }
+    public bool HadAudioReference { get; init; }
+}
 
 public sealed record VideoQueuedJob(
     string SessionId,

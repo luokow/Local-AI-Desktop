@@ -18,6 +18,7 @@ public sealed partial class MainPage
     {
         if (!_reading.Workspaces.ChatVisible || _sessions.Sessions.Count == 0) return null;
         var owner = _sessions.Active;
+        if (owner.IsTemporary) return null;
         var text = ChatDraftText(owner);
         if (text == owner.DraftInput) return null;
         return new ConversationSession

@@ -231,6 +231,14 @@ public static class StartupHook
                             .Concat(visible).OfType<ContentDialog>().Distinct().ToArray();
                         if (target == "count") { reply.SetResult(new { count = dialogs.Length }); return; }
                         var dialog = dialogs.Single();
+                        if (target == "review-scroll")
+                        {
+                            var view = (ScrollViewer)dialog.Content;
+                            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot);
+                            reply.SetResult(new { id = Id(dialog), tab = view.IsTabStop, focused = ReferenceEquals(focused, view),
+                                offset = view.VerticalOffset, maximum = view.ScrollableHeight });
+                            return;
+                        }
                         var card = Enumerate(dialog).First(e => e.Name == "BackgroundElement" && e is Border);
                         var start = card.TransformToVisual(null).TransformPoint(new Point(0, 0));
                         var layout = (Grid)VisualTreeHelper.GetParent(card);
@@ -778,23 +786,28 @@ public static class StartupHook
                     else if (action == "select-rich-context") {
                         reply.SetResult(SelectRichContext(Enumerate(root).OfType<RichTextBlock>(),target,value));
                     }
-                    else if (action == "select-rich-range") {
+                    else if (action is "select-rich-range" or "inspect-rich-range" or "collapse-rich-range") {
                         if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Expected a nonblank excerpt");
                         var rich = Enumerate(root).OfType<RichTextBlock>()
                             .First(b => b.IsTextSelectionEnabled && b.ActualHeight > 0 && b.ActualWidth > 0
                                 && b.Blocks.OfType<Paragraph>().Any(p => p.Inlines.OfType<Run>()
                                     .Any(r => r.Text.Contains(value, StringComparison.Ordinal))));
-                        if (target == "focus")
-                            await Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(rich, FocusState.Programmatic);
-                        var run = rich.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Run>())
-                            .First(r => r.Text.Contains(value, StringComparison.Ordinal));
-                        var index = run.Text.IndexOf(value, StringComparison.Ordinal);
-                        rich.Select(run.ContentStart.GetPositionAtOffset(index, LogicalDirection.Forward),
-                            run.ContentStart.GetPositionAtOffset(index + value.Length, LogicalDirection.Backward));
+                        if (action == "collapse-rich-range")
+                            rich.Select(rich.SelectionStart, rich.SelectionStart);
+                        else if (action == "select-rich-range") {
+                            if (target == "focus")
+                                await Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(rich, FocusState.Programmatic);
+                            var run = rich.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Run>())
+                                .First(r => r.Text.Contains(value, StringComparison.Ordinal));
+                            var index = run.Text.IndexOf(value, StringComparison.Ordinal);
+                            rich.Select(run.ContentStart.GetPositionAtOffset(index, LogicalDirection.Forward),
+                                run.ContentStart.GetPositionAtOffset(index + value.Length, LogicalDirection.Backward));
+                        }
                         var startRect = rich.SelectionStart.GetCharacterRect(LogicalDirection.Forward);
                         var endRect = rich.SelectionEnd.GetCharacterRect(LogicalDirection.Backward);
                         var toRoot = rich.TransformToVisual(root);
                         reply.SetResult(new { selected = rich.SelectedText,
+                            startOffset = rich.SelectionStart.Offset, endOffset = rich.SelectionEnd.Offset,
                             top = toRoot.TransformPoint(new Point(startRect.X, startRect.Y)).Y,
                             bottom = toRoot.TransformPoint(new Point(endRect.X, endRect.Bottom)).Y });
                     }
@@ -972,8 +985,26 @@ public static class StartupHook
                         var samples = new List<object>();
                         var clock = System.Diagnostics.Stopwatch.StartNew();
                         double y(FrameworkElement e) => Math.Round(e.TransformToVisual(root).TransformPoint(default).Y,3);
+                        // Grid siblings share the same scroll transform. During animated
+                        // scrolling a root-space transform can sample two different ticks.
+                        // Read the arranged offsets and each child's own translation here.
+                        static double? ParentTop(FrameworkElement child) {
+                            if (child.Projection != null || child.Transform3D != null ||
+                                child.Scale != System.Numerics.Vector3.One || child.Rotation != 0 ||
+                                !child.TransformMatrix.IsIdentity) return null;
+                            var y = (double)child.ActualOffset.Y + child.Translation.Y;
+                            if (child.RenderTransform is not { } transform) return y;
+                            var pivot = child.RenderTransformOrigin;
+                            var origin = new Point(-pivot.X * child.ActualWidth, -pivot.Y * child.ActualHeight);
+                            return y + transform.TransformPoint(origin).Y - origin.Y;
+                        }
                         void Snap(string stage, double? next=null) {
-                            if(samples.Count<600) samples.Add(new {ms=Math.Round(clock.Elapsed.TotalMilliseconds,2),stage,next,scroll=sc.VerticalOffset,compensation=offset?.Y, leftY=y(hero),rightY=y(options),relativeY=hero.TransformToVisual(options).TransformPoint(default).Y});
+                            if (samples.Count >= 600) return;
+                            double? siblingY = hero.Parent is Grid { Name: "AppearanceWorkspace" } grid &&
+                                ReferenceEquals(grid, options.Parent) ? ParentTop(hero) - ParentTop(options) : null;
+                            samples.Add(new { ms=Math.Round(clock.Elapsed.TotalMilliseconds,2), stage, next,
+                                scroll=sc.VerticalOffset, compensation=offset?.Y, leftY=y(hero), rightY=y(options),
+                                relativeY=hero.TransformToVisual(options).TransformPoint(default).Y, siblingY });
                         }
                         void Changing(object? s, ScrollViewerViewChangingEventArgs ev)=>Snap("changing",ev.NextView.VerticalOffset);
                         void Changed(object? s, ScrollViewerViewChangedEventArgs ev)=>Snap(ev.IsIntermediate?"changed":"end");
@@ -1586,6 +1617,9 @@ public static class StartupHook
                             },
                             Microsoft.UI.Xaml.Controls.ComboBox combo => new {
                                 control = "ComboBox", enabled = combo.IsEnabled, expanded = combo.IsDropDownOpen, accessibleName
+                            },
+                            Microsoft.UI.Xaml.Controls.Expander expander => new {
+                                control = "Expander", enabled = expander.IsEnabled, expanded = expander.IsExpanded, accessibleName
                             },
                             Microsoft.UI.Xaml.Controls.MenuFlyoutItem menuItem => new {
                                 control = "MenuFlyoutItem", enabled = menuItem.IsEnabled, accessibleName, label = menuItem.Text

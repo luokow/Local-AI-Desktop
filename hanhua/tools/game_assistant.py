@@ -127,15 +127,24 @@ def _handler(engine: str, intent: str, tools_root: Path) -> tuple[str | None, li
     return None, [], "inspect_unknown_engine", "未知引擎只提供探查报告，不能生成执行计划。"
 
 
+def _roots(tools_root: str | Path | None) -> tuple[Path, Path]:
+    """An explicit tools directory selects the original self-contained layout."""
+    tools = Path(tools_root or Path(__file__).parent).resolve()
+    if tools_root is not None:
+        return tools, tools.parent
+    import local_qwen
+    return tools, local_qwen.selected_pack_root() or tools.parent
+
+
 def plan(request: str, game_root: str | Path, *, tools_root: str | Path | None = None) -> dict[str, Any]:
     """Produce a confirmation-required plan.  No game files are changed."""
     probe = game_probe.probe(game_root)
     intent = classify(request)
-    root = Path(tools_root or Path(__file__).parent).resolve()
+    root, pack = _roots(tools_root)
     handler, args, action, boundary = _handler(probe["engine"], intent, root)
     text = request.strip()
     catalog = wants_catalog(text)
-    nearby = discover_review_paths(game_root, tools_root=root)
+    nearby = discover_review_paths(game_root, tools_root=tools_root)
     previous = []
     comparing=intent=="inherit" and compare_story_request(text)
     if probe["engine"] in ("unity","renpy") and (comparing or intent=="review_story" or intent=="translate" and _story_check(text)):
@@ -176,7 +185,7 @@ def plan(request: str, game_root: str | Path, *, tools_root: str | Path | None =
                     boundary="当前工具包没有 Ren’Py 剧情审校入口。"
     if intent=="inherit" and probe["engine"]=="rpgmaker-mv-mz":
         from rm_version_prefill import discover
-        previous = [str(p) for p in discover(Path(probe["root"]),root.parent/"work")]
+        previous = [str(p) for p in discover(Path(probe["root"]), pack / "work")]
         if not nearby and any(s in text for s in ("新增","翻译新","汉化新","更新部分")):
             if len(previous)==1:
                 handler,args,_,_ = _handler(probe["engine"], "translate",root)
@@ -208,6 +217,8 @@ def plan(request: str, game_root: str | Path, *, tools_root: str | Path | None =
     if handler is not None and not (root / handler).is_file():
         handler, args = None, []
         boundary = "本机没有找到已验证的处理入口，不能执行。"
+    if handler == "one_click_rm.py" and pack != root.parent:
+        args.extend(["--output-root", str(pack)])
     status = "ready_for_confirmation" if handler else ("inspect_only" if intent == "inspect" else "needs_clarification")
     if intent == "needs_clarification":
         status,handler,args,action="needs_clarification",None,[],"inspect_unknown_engine"
@@ -227,7 +238,7 @@ def plan(request: str, game_root: str | Path, *, tools_root: str | Path | None =
         "probe": probe,
         "known_results": nearby,
         "output_hint": (nearby[0]["review"] if len(nearby)==1 else
-                        str(target) if probe["engine"]=="renpy" and action=="translate_game_then_review_story" else str(root.parent)),
+                        str(target) if probe["engine"]=="renpy" and action=="translate_game_then_review_story" else str(pack)),
         "writes": [],
         "execution": "由宿主在用户确认后，以参数数组启动已验证入口。",
     }
@@ -307,8 +318,7 @@ def discover_review_paths(game_root: str | Path, *, tools_root: str | Path | Non
     """
     source = Path(game_root).resolve()
     candidates: list[dict[str, str]] = []
-    tools = Path(tools_root or Path(__file__).parent).resolve()
-    pack = tools.parent
+    _, pack = _roots(tools_root)
     selected_identity = _identity(source)
     if source.parent == pack and (source / "来源.txt").is_file():
         outputs = [source]
@@ -327,6 +337,13 @@ def discover_review_paths(game_root: str | Path, *, tools_root: str | Path | Non
         if owner is None or not Path(owner).is_absolute() or _identity(owner) != selected_identity:
             continue
         work = pack / "work" / output.name
+        if not work.exists():
+            # Match the writer's legacy shortening and conflicting-owner checks.
+            from one_click_rm import work_folder
+            try:
+                work = work_folder(output, Path(owner))
+            except (OSError, ValueError):
+                continue
         if work.resolve()!=work.absolute():
             continue
         if not ((work / "source.txt").is_file() and (work / "locations.json").is_file() and (work / "ManualTransFile.json").is_file()):
@@ -349,13 +366,22 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
     if plan_data.get("status") != "ready_for_confirmation" or not plan_data.get("handler"):
         raise ValueError("这份计划不允许执行。请先查看探查结果或补充请求。")
     root = Path(tools_root or Path(__file__).parent).resolve()
-    fresh = plan(str(plan_data.get("request") or ""), plan_data["probe"]["root"], tools_root=root)
+    fresh = plan(str(plan_data.get("request") or ""), plan_data["probe"]["root"], tools_root=tools_root)
     if any(fresh.get(key) != plan_data.get(key) for key in ("status","action","engine","handler","arguments","previous","known_results","reuse_textures","boundary")):
         raise ValueError("计划已过期或被改动，请重新分析后确认。")
     plan_data = fresh
-    handler = (root / str(plan_data["handler"])).resolve()
-    if handler.parent != root or not handler.is_file():
-        raise ValueError("处理入口不在受信任的工具目录。")
+
+    def script_path(name: str) -> Path:
+        script = (root / name).resolve()
+        if script.parent != root or not script.is_file():
+            raise ValueError("处理入口不在受信任的工具目录。")
+        # Only the verified bridge can name a standalone launcher. This also
+        # keeps the review batch published by one_click_rm usable after rollback.
+        if tools_root is None and name in {"one_click_rm.py", "rm_text_review.py"}:
+            return getattr(__loader__, "local_ai_launchers", {}).get(name, script)
+        return script
+
+    handler = script_path(str(plan_data["handler"]))
     source = Path(plan_data["probe"]["root"]).resolve()
     if not source.is_dir():
         raise ValueError("选择的游戏目录已不存在。")
@@ -407,6 +433,7 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
                         env["HANHUA_INHERIT_TEXTURES"]="1"
                 env.pop("HANHUA_CLOUD_CONFIG", None)
                 env.pop("HANHUA_API_SCOPE", None)
+                env.pop("HANHUA_API_BATCH", None)
                 env["NO_PROXY"] = "127.0.0.1,localhost"
                 env["no_proxy"] = env["NO_PROXY"]
                 command = [sys.executable, "-B", "-X", "utf8", str(handler), *args]
@@ -427,6 +454,7 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
                                 pass
                         if msg and not (msg.startswith(("translate ","progress ","翻译走填字口 ","===="))):
                             report(msg)
+                    execution.process.stdout.close()
                 execution.returncode = execution.process.wait()
                 if produced:
                     report("结果目录  "+str(produced))
@@ -437,7 +465,7 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
                     dest=candidate("renpy",source)
                     results=[{"review":str(dest)}] if produced and ready("renpy",source) else []
                 else:
-                    results = discover_review_paths(source, tools_root=root)
+                    results = discover_review_paths(source, tools_root=tools_root)
                 if produced:
                     results=[p for p in results if _identity(produced)==_identity(p["review"])]
                 if len(results)==1:
@@ -447,7 +475,7 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
                         review_command.extend([str(root/"story_external.py"),"--engine","renpy","--source",str(source),
                                                "--review",pair["review"]])
                     else:
-                        review_command.extend([str(root/"rm_text_review.py"),"--review", pair["review"],
+                        review_command.extend([str(script_path("rm_text_review.py")),"--review", pair["review"],
                                                "--work", pair["work"], "--engine", "local"])
                     step={"translate_game_then_review_story":"剧情审校","translate_then_inherit":"旧版对照"}.get(plan_data["action"],"装备和技能复核")
                     report("翻译完成，正在打开"+step+"  "+pair["review"])
@@ -460,6 +488,7 @@ def execute(plan_data: dict[str, Any], *, tools_root: str | Path | None = None,
                     if review.stdout:
                         for line in review.stdout:
                             report(line.rstrip())
+                        review.stdout.close()
                     execution.returncode=review.wait()
                 else:
                     raise RuntimeError("已完成翻译，无法唯一确定复核副本。请在汉化记录中打开正文复核。")
@@ -518,7 +547,6 @@ def run_gui(tools_root: str | Path | None = None) -> None:
     from tkinter import filedialog, ttk, scrolledtext
     from memory_window import configure_style
     from rm_ui_appearance import read_theme
-    root = Path(tools_root or Path(__file__).parent).resolve()
     window = tk.Tk()
     window.title("游戏汉化助手  ·  Local AI")
     c = read_theme()
@@ -615,11 +643,11 @@ def run_gui(tools_root: str | Path | None = None) -> None:
         def worker():
             try:
                 if inspect:
-                    events.put(("plan",plan(text,folder,tools_root=root)))
+                    events.put(("plan",plan(text,folder,tools_root=tools_root)))
                     return
                 pairs=current["known_results"]
                 pair=pairs[0] if len(pairs)==1 else {}
-                job=execute(current,tools_root=root,review_dir=pair.get("review"),work_dir=pair.get("work"),
+                job=execute(current,tools_root=tools_root,review_dir=pair.get("review"),work_dir=pair.get("work"),
                             report=lambda line:events.put(("line",line)))
                 job.done.wait()
                 events.put(("done",job.error or ("处理结束。" if job.returncode==0 else "任务未完成，请查看上方记录。")))

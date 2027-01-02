@@ -97,8 +97,13 @@ public sealed class HanhuaProcessHost
             start.StandardErrorEncoding = new UTF8Encoding(false);
         }
         // A blank project glossary must override any inherited process setting.
+        start.Environment.Remove(HanhuaCommand.PackRootEnv);
         start.Environment.Remove(HanhuaCommand.GlossaryEnv);
         start.Environment.Remove(HanhuaCommand.ApiScopeEnv);
+        start.Environment.Remove(HanhuaCommand.CloudConfigEnv);
+        start.Environment.Remove(HanhuaCommand.UnityEngineEnv);
+        start.Environment.Remove("HANHUA_API_BATCH");
+        start.Environment.Remove("HANHUA_ENGINE");
         foreach (var argument in launch.Arguments)
             start.ArgumentList.Add(argument);
         foreach (var pair in launch.Environment)

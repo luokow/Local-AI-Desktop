@@ -16,7 +16,7 @@ public sealed record ConversationSessionLoadResult(
 /// <summary>
 /// Persists multi-session workspace (history, transcript, drafts, active id) under data/sessions.json.
 /// </summary>
-public sealed class ConversationSessionStore(string path)
+public sealed partial class ConversationSessionStore(string path)
 {
     public const int CurrentVersion = 1;
 
@@ -51,10 +51,11 @@ public sealed class ConversationSessionStore(string path)
                 ?? throw new JsonException("会话文件内容为空");
             if (document.Sessions is not { Count: > 0 })
                 throw new JsonException("会话列表为空");
-            HistoryIdentity.RequireUnique(document.Sessions.Select(s => s?.Id), "对话");
+            var all = document.Sessions.Concat((document.Shelved ?? []).Select(e => e?.Session!)).ToArray();
+            HistoryIdentity.RequireUnique(all.Select(s => s?.Id), "对话");
             var activeId = HistoryIdentity.ActiveId(document.Sessions.Select(s => s.Id!), document.ActiveId, "对话");
             string? preserved = null;
-            foreach (var session in document.Sessions)
+            foreach (var session in all)
             {
                 var (question, retry) = AmbiguousEdits(session);
                 if (!question && !retry) continue;
@@ -65,6 +66,10 @@ public sealed class ConversationSessionStore(string path)
                 if (retry) session.RetryEdit = null;
             }
             var sessions = document.Sessions.Select(ToSession).ToList();
+            var shelf = (document.Shelved ?? []).Select(e => e.Map(ToSession)).ToArray();
+            workspace.Memory.Load(document.SuppressedMemoryIds ?? []);
+            workspace.Shelf.Clear();
+            workspace.Shelf.AddRange(shelf);
             workspace.ReplaceAll(sessions, activeId);
             workspace.LoadRules(document.ChatRules ?? []);
             _readPending = false;
@@ -194,15 +199,17 @@ public sealed class ConversationSessionStore(string path)
         if (_readPending) throw new IOException("请先重新读取原会话文件。");
 
         var snapshot = workspace.ForPersistence();
-        HistoryIdentity.RequireUnique(snapshot.Sessions.Select(s => s?.Id), "对话");
+        HistoryIdentity.RequireUnique(snapshot.Sessions.Select(s => s?.Id).Concat(workspace.Shelved.Select(e => e.Session.Id)), "对话");
         var document = new SessionsDocument
         {
             Version = CurrentVersion,
             ActiveId = snapshot.ActiveId,
             ChatRules = workspace.ChatRules.ToList(),
+            SuppressedMemoryIds = workspace.Memory.Suppressed.Count == 0 ? null : workspace.Memory.Suppressed.ToArray(),
             Sessions = snapshot.Sessions.Select(ToDto).ToList(),
+            Shelved = workspace.Shelved.Count == 0 ? null : workspace.Shelved.Select(e => e.Map(ToDto)).ToList(),
         };
-        if (document.Sessions.Any(session => AmbiguousEdits(session) != (false, false)))
+        if (document.Sessions.Concat((document.Shelved ?? []).Select(e => e.Session)).Any(session => AmbiguousEdits(session) != (false, false)))
             throw new HistoryIdentityException("对话编辑");
 
         var directory = System.IO.Path.GetDirectoryName(Path)
@@ -284,11 +291,13 @@ public sealed class ConversationSessionStore(string path)
                 AttachmentPaths = recovery.AttachmentPaths,
                 IsFailedSubmission = recovery.IsFailedSubmission,
                 Reference = recovery.Reference,
+                ChapterSource = recovery.ChapterSource,
             })
             .ToList(),
         AnswerEvidenceByTurn = Receipts(session),
         History = session.History
-            .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content, TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId })
+            .Select(m => new HistoryMessageDto { Role = m.Role, Content = m.Content, TurnId = m.TurnId,
+                Sources = m.Sources, ApiScopeId = m.ApiScopeId, ApiInterrupted = m.ApiInterrupted, ChapterSelection = m.ChapterSelection })
             .ToList(),
         Transcript = session.Transcript
             .Select(t => new TranscriptTurnDto { Label = t.Label, Text = t.Text, TurnId = t.TurnId })
@@ -316,6 +325,7 @@ public sealed class ConversationSessionStore(string path)
         var history = (dto.History ?? [])
             .Where(m => !string.IsNullOrWhiteSpace(m.Role))
             .Select(m => new ChatMessage(m.Role!.Trim(), m.Content ?? string.Empty) { TurnId = m.TurnId, Sources = m.Sources, ApiScopeId = m.ApiScopeId,
+                ApiInterrupted = m.ApiInterrupted, ChapterSelection = m.ChapterSelection,
                 Evidence = m.Role == "assistant" && m.TurnId is { Length: >0 } key
                     ? AnswerEvidence.Restore(dto.AnswerEvidenceByTurn?.GetValueOrDefault(key)) : null })
             .ToList();
@@ -324,6 +334,18 @@ public sealed class ConversationSessionStore(string path)
             .Select(t => new ConversationTurn(t.Label!.Trim(), t.Text!) { TurnId = t.TurnId })
             .ToList();
         LinkLegacyTurns(history, transcript);
+        // Older files have a finish reason only on the last reply, or its saved
+        // revision. Keep that boundary even after a new turn or an undo.
+        var stoppedEdits = dto.Revisions?.Where(r => r is not null && ChatApiHistory.IsInterrupted(r.Finish))
+            .Select(r => r.TurnId).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < history.Count; i++)
+        {
+            var answer = history[i];
+            if (answer.Role == "assistant" && answer.ApiScopeId is not null &&
+                ((i == history.Count - 1 && ChatApiHistory.IsInterrupted(dto.LastFinishReason))
+                 || (answer.TurnId is { } idOfEdit && stoppedEdits?.Contains(idOfEdit) == true)))
+                history[i] = answer with { ApiInterrupted = true };
+        }
         var title = string.IsNullOrWhiteSpace(dto.Title) ? ConversationSession.DefaultTitle : dto.Title.Trim();
         // Old files have no provenance flag. An untouched empty legacy session is
         // the only safe backward-compatible default; a titled session with content
@@ -370,7 +392,7 @@ public sealed class ConversationSessionStore(string path)
                 .Select(recovery => ConversationDraftRecovery.FromSubmission(
                     recovery.Input ?? string.Empty,
                     recovery.AttachmentPaths,
-                    recovery.IsFailedSubmission, recovery.Reference))
+                    recovery.IsFailedSubmission, recovery.Reference, recovery.ChapterSource))
                 .Where(recovery => recovery is not null)
                 .Cast<ConversationDraftRecovery>()
                 .ToList(),
@@ -465,8 +487,14 @@ public sealed class ConversationSessionStore(string path)
         [JsonPropertyName("activeId"), JsonConverter(typeof(HistoryIdConverter))]
         public string ActiveId { get; set; } = string.Empty;
 
+        [JsonPropertyName("shelved")]
+        public List<HistoryEntry<SessionDto>>? Shelved { get; set; }
+
         [JsonPropertyName("sessions")]
         public List<SessionDto> Sessions { get; set; } = [];
+
+        [JsonPropertyName("suppressedMemoryIds")]
+        public string[]? SuppressedMemoryIds { get; set; }
 
         [JsonPropertyName("chatRules")]
         public List<ChatRule>? ChatRules { get; set; }
@@ -573,6 +601,9 @@ public sealed class ConversationSessionStore(string path)
 
     private sealed class DraftRecoveryDto
     {
+        [JsonPropertyName("chapterSource"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ChapterSource { get; set; }
+
         [JsonPropertyName("reference")]
         public ChatReference? Reference { get; set; }
 
@@ -593,6 +624,12 @@ public sealed class ConversationSessionStore(string path)
 
         [JsonPropertyName("apiScopeId")]
         public string? ApiScopeId { get; set; }
+
+        [JsonPropertyName("apiInterrupted"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ApiInterrupted { get; set; }
+
+        [JsonPropertyName("chapterSelection"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ChapterSelection { get; set; }
 
         [JsonPropertyName("turnId")]
         public string? TurnId { get; set; }

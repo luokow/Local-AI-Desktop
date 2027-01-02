@@ -3,7 +3,7 @@ import time
 
 import run
 from chat_continuity import (export, find, fixture, menu_item, pairs, request, restart, run_cases, session, wait_json)
-from chat_reference import choose, read
+from chat_reference import check_selected_action, choose, read
 
 
 def flat(text):
@@ -108,12 +108,11 @@ def selection(exe):
     def configure(_):
         return [session("A", ["给对方写一封短信", before], draftInput="已有草稿")]
     with fixture(exe, configure) as (c, root, doc, req):
-        assert c.req("select-rich-range", "", chosen)["selected"] == chosen
+        span = c.req("select-rich-range", "", chosen)
+        assert span["selected"] == chosen
         actions = c.req("rects")["bounds"]
         assert "ReviseSelectedText" in actions, "The selection has no local edit action"
-        anchor = actions["ReviseSelectedText"]
-        view = actions["TranscriptList"]
-        assert view["y"] <= anchor["y"] and anchor["y"] + anchor["h"] <= view["y"] + view["h"], anchor
+        check_selected_action(c, actions, "ReviseSelectedText", span)
         c.click("ReviseSelectedText")
         shown = flat(read(c, "ChatRevisionDraft", chosen))
         assert shown == chosen, shown
@@ -278,6 +277,11 @@ def selection_toolbar(exe):
         for width in (1130, 545):
             c.resize(width, 765)
             c.req("scroll-transcript-top")
+            if checks:
+                # The first selection survives reflow, but Cancel dismissed its
+                # commands. A new drag first collapses the old range.
+                assert "ReviseSelectedText" not in c.req("rects")["bounds"]
+                assert c.req("collapse-rich-range", "", chosen)["selected"] == ""
             span = c.req("select-rich-range", "", chosen)
             assert span["selected"] == chosen
             actions = c.req("rects")["bounds"]
@@ -285,9 +289,7 @@ def selection_toolbar(exe):
             assert actions["ReviseAssistantMessage"]["y"] > view["y"] + view["h"]
             for name in ("ReviseSelectedText", "QuoteSelectedText", "ConfirmSelectedText",
                          "AddSelectedTextToManuscript", "SendSelectedTextToVideo"):
-                b = actions[name]
-                assert b["y"] + b["h"] <= span["top"] or b["y"] >= span["bottom"], (width, name, b, span)
-                assert view["x"] <= b["x"] and b["x"] + b["w"] <= view["x"] + view["w"] + 1
+                check_selected_action(c, actions, name, span)
             c.click("ReviseSelectedText")
             assert read(c, "ChatRevisionDraft", chosen) == chosen
             choose(c, "cancel")

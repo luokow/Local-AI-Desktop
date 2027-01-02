@@ -476,7 +476,7 @@
                 <local:WorkspaceSurface x:Uid="MainPageChatTranscriptHost" x:Name="ChatTranscriptHost" Grid.Row="1" HorizontalAlignment="Stretch" Style="{StaticResource WorkspaceSurfaceBaseStyle}"
                         AutomationProperties.AutomationId="TranscriptShell" AutomationProperties.Name="聊天主内容区域">
                     <Grid Background="Transparent">
-                        <Grid>
+                        <Grid x:Name="TranscriptActionHost" RowDefinitions="*,Auto">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition x:Name="ChatTranscriptReadingColumn" Width="*" MaxWidth="{StaticResource ChatReadingColumnWidth}" />
                             </Grid.ColumnDefinitions>
@@ -501,7 +501,7 @@
                                                                 VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                                             <Image Source="{x:Bind BrandIconSource, Mode=OneWay}" Stretch="Uniform" />
                                                         </Border>
-                                                        <TextBlock Text="{x:Bind Label}" Foreground="{x:Bind LabelBrush}" Style="{StaticResource RoleLabelTextStyle}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{x:Bind DisplayLabel, Mode=OneWay}" Foreground="{x:Bind LabelBrush}" Style="{StaticResource RoleLabelTextStyle}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                         <local:AnimatedReplySignal x:Name="ReplySignal" AutomationProperties.AutomationId="AnimatedReplySignal" x:Load="{x:Bind IsStreaming, Mode=OneWay}"
                                                             VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                                     </StackPanel>
@@ -622,9 +622,9 @@
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
-                            <Grid x:Name="PassageActions"
+                            <Grid x:Name="PassageActions" AutomationProperties.AutomationId="PassageActions"
                                 HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed"
-                                SizeChanged="QuoteSelectedText_SizeChanged">
+                                Padding="0,6,0,0" KeyDown="PassageKeyDown" SizeChanged="QuoteSelectedText_SizeChanged">
                                 <Grid.RenderTransform><TranslateTransform x:Name="QuoteSelectionPosition" /></Grid.RenderTransform>
                                 <local:ChipWrapPanel HorizontalSpacing="4" VerticalSpacing="4">
                                     <Button x:Name="ReviseSelectedTextButton" AutomationProperties.AutomationId="ReviseSelectedText"
@@ -645,6 +645,9 @@
                                     <Button x:Name="SendSelectedTextToImageButton" AutomationProperties.AutomationId="SendSelectedTextToImage"
                                         Style="{StaticResource SecondaryButtonStyle}" MinHeight="32" Padding="12,2"
                                         Click="SendSelectedTextToImage_Click" AllowFocusOnInteraction="False" />
+                                    <Button x:Name="VoiceReadSelection" AutomationProperties.AutomationId="VoiceReadSelection"
+                                        Style="{StaticResource SecondaryButtonStyle}" MinHeight="32" Padding="12,2"
+                                        Click="ReadVoiceSelection_Click" AllowFocusOnInteraction="False" />
                                     <Button x:Name="StudioPassage" AutomationProperties.AutomationId="StudioPassage"
                                         Style="{StaticResource SecondaryButtonStyle}" MinHeight="32" Padding="12,2"
                                         Click="StudioPassage_Click" AllowFocusOnInteraction="False"/>
@@ -806,7 +809,7 @@
                             <Button.Flyout>
                                 <Flyout Placement="Top" Opening="ChatInputInfoFlyout_Opening">
                                     <StackPanel Spacing="8">
-                                        <TextBlock x:Name="ChatComposerMetaText" Style="{StaticResource ComposerMetaTextStyle}" />
+                                        <TextBlock x:Name="ChatComposerMetaText" AutomationProperties.AutomationId="ChatComposerMetaText" Style="{StaticResource ComposerMetaTextStyle}" />
                                         <TextBlock x:Uid="MainPageChatSendKeyHint" x:Name="ChatSendKeyHint" Text="Enter 发送　　Shift+Enter 换行" Style="{StaticResource ComposerMetaTextStyle}" />
                                         <TextBlock x:Uid="MainPageTextBlockBrowseInputHistory" Text="↑ / ↓ 查看输入历史" Style="{StaticResource ComposerMetaTextStyle}" />
                                     </StackPanel>
@@ -818,25 +821,37 @@
                         <Button x:Uid="MainPageExpandChatInputButton" x:Name="ExpandChatInputButton" AutomationProperties.AutomationId="ExpandChatInputButton" AutomationProperties.Name="展开聊天输入" Click="ExpandChatInputButton_Click" Style="{StaticResource ComposerIconButtonStyle}" ToolTipService.ToolTip="展开编辑长文本">
                             <StackPanel Orientation="Horizontal" Spacing="5"><FontIcon Glyph="&#xE740;" FontSize="13" /><TextBlock x:Name="ChatExpandLabel" x:Uid="MainPageTextBlockExpand" Text="展开" /></StackPanel>
                         </Button>
-                    <Button x:Uid="MainPageMoreButton" x:Name="MoreButton" AutomationProperties.AutomationId="MoreActionsButton" AutomationProperties.Name="会话操作" Style="{StaticResource ComposerIconButtonStyle}" ToolTipService.ToolTip="当前稿、进度、约定和会话操作">
+                    <Button x:Uid="MainPageMoreButton" x:Name="MoreButton" AutomationProperties.AutomationId="MoreActionsButton" AutomationProperties.Name="会话操作" Style="{StaticResource ComposerIconButtonStyle}" ToolTipService.ToolTip="当前稿、引用资料、写作与记忆、语音和会话操作">
                         <Button.Content><FontIcon Glyph="&#xE712;" FontSize="14"/></Button.Content>
                         <Button.Flyout>
                             <MenuFlyout Placement="Top" Opening="ConversationMenu_Opening">
-                                <MenuFlyoutItem x:Name="StudioChatHome" AutomationProperties.AutomationId="StudioChatHome" Click="StudioAction_Click"/>
-                                <MenuFlyoutItem x:Uid="MainPageChatClipsItem" x:Name="ChatClipsItem" AutomationProperties.AutomationId="ClipsFromComposer" Text="摘录夹" Click="OpenClips_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageChatNewItem" x:Name="ChatNewItem" AutomationProperties.AutomationId="NewChatFromComposer" Text="新建对话" Click="NewSessionButton_Click"/>
-                                <MenuFlyoutItem x:Uid="MainPageChatHistoryItem" x:Name="ChatHistoryItem" AutomationProperties.AutomationId="ChatHistoryMenu" Text="全部会话" Click="ShowChatSessions_Click" />
-                                <MenuFlyoutSubItem x:Name="ChatBranchMenu" AutomationProperties.AutomationId="ChatBranchMenu" Visibility="Collapsed"/>
-                                <MenuFlyoutItem x:Uid="MainPageChatDeleteItem" x:Name="ChatDeleteItem" AutomationProperties.AutomationId="DeleteChatFromComposer" Text="删除会话" Click="DeleteSessionButton_Click" />
-                                <MenuFlyoutSeparator x:Name="ChatSessionActionsSeparator" />
-                                <MenuFlyoutItem x:Uid="ChatApiMenu" x:Name="ChatApiMenu" AutomationProperties.AutomationId="ChatApiMenu" Text="API 连接…" Click="ChatApiMenu_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageReferenceHistoryButton" AutomationProperties.AutomationId="ReferenceHistoryButton" Text="引用旧对话…" Click="ReferenceHistory_Click" />
                                 <MenuFlyoutItem x:Uid="MainPageChatManuscriptMenuButton" AutomationProperties.AutomationId="ChatManuscriptMenuButton" Text="当前稿…" Click="ChatManuscriptMenu_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageChatProgressMenuButton" AutomationProperties.AutomationId="ChatProgressMenuButton" Text="会话进度…" Click="ChatProgressMenu_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageChatRuleMenuButton" AutomationProperties.AutomationId="ChatRuleMenuButton" Text="项目与约定…" Click="ChatRuleMenu_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageSaveLatestReply" x:Name="SaveLatestReplyItem" AutomationProperties.AutomationId="SaveLatestReplyButton" Text="另存最新回复…" Click="SaveLatestReply_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageExportConversationButton" AutomationProperties.AutomationId="ExportConversationButton" Text="导出对话" Click="ExportButton_Click" />
-                                <MenuFlyoutItem x:Uid="MainPageClearConversationButton" AutomationProperties.AutomationId="ClearConversationButton" Text="清空当前会话" Click="ClearButton_Click" />
+                                <MenuFlyoutSubItem x:Name="ChatReferencesGroup" AutomationProperties.AutomationId="ChatReferencesGroup">
+                                    <MenuFlyoutItem x:Uid="MainPageReferenceHistoryButton" AutomationProperties.AutomationId="ReferenceHistoryButton" Text="引用旧对话…" Click="ReferenceHistory_Click" />
+                                    <MenuFlyoutItem x:Uid="ChatDocumentLibrary" AutomationProperties.AutomationId="ChatDocumentLibrary" Text="本机资料夹…" Click="ChatLibraryMenu_Click" />
+                                    <MenuFlyoutItem x:Name="ChatWebReadMenu" AutomationProperties.AutomationId="ChatWebReadMenu" Click="ChatWebRead_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageChatClipsItem" x:Name="ChatClipsItem" AutomationProperties.AutomationId="ClipsFromComposer" Text="摘录夹" Click="OpenClips_Click" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutSubItem x:Name="ChatWritingGroup" AutomationProperties.AutomationId="ChatWritingGroup">
+                                    <MenuFlyoutItem x:Uid="MainPageChatProgressMenuButton" AutomationProperties.AutomationId="ChatProgressMenuButton" Text="会话进度…" Click="ChatProgressMenu_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageChatRuleMenuButton" x:Name="ChatRuleMenuButton" AutomationProperties.AutomationId="ChatRuleMenuButton" Text="项目与约定…" Click="ChatRuleMenu_Click" />
+                                    <MenuFlyoutItem x:Name="MemorySourcesMenu" AutomationProperties.AutomationId="MemorySourcesMenu" Click="MemorySources_Click" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutItem x:Name="StudioChatHome" AutomationProperties.AutomationId="StudioChatHome" Click="StudioAction_Click"/>
+                                <MenuFlyoutSubItem x:Name="ChatVoiceGroup" AutomationProperties.AutomationId="ChatVoiceGroup" />
+                                <MenuFlyoutSubItem x:Name="ChatSessionGroup" AutomationProperties.AutomationId="ChatSessionGroup">
+                                    <MenuFlyoutItem x:Name="TemporaryChatMenu" AutomationProperties.AutomationId="TemporaryChatMenu" Click="TemporaryChat_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageChatNewItem" x:Name="ChatNewItem" AutomationProperties.AutomationId="NewChatFromComposer" Text="新建对话" Click="NewSessionButton_Click"/>
+                                    <MenuFlyoutItem x:Uid="MainPageChatHistoryItem" x:Name="ChatHistoryItem" AutomationProperties.AutomationId="ChatHistoryMenu" Text="全部会话" Click="ShowChatSessions_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageChatDeleteItem" x:Name="ChatDeleteItem" AutomationProperties.AutomationId="DeleteChatFromComposer" Text="删除会话" Click="DeleteSessionButton_Click" />
+                                    <MenuFlyoutItem x:Name="ApiReviewPreviousParametersItem" AutomationProperties.AutomationId="ApiReviewPreviousParametersItem" Click="ApiReviewPreviousParameters_Click" />
+                                    <MenuFlyoutItem x:Name="ApiContextPreviewItem" AutomationProperties.AutomationId="ApiContextPreviewItem" Click="ApiContextPreview_Click" />
+                                    <MenuFlyoutItem x:Uid="ChatApiMenu" x:Name="ChatApiMenu" AutomationProperties.AutomationId="ChatApiMenu" Text="API 连接…" Click="ChatApiMenu_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageSaveLatestReply" x:Name="SaveLatestReplyItem" AutomationProperties.AutomationId="SaveLatestReplyButton" Text="另存最新回复…" Click="SaveLatestReply_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageExportConversationButton" AutomationProperties.AutomationId="ExportConversationButton" Text="导出对话" Click="ExportButton_Click" />
+                                    <MenuFlyoutItem x:Uid="MainPageClearConversationButton" AutomationProperties.AutomationId="ClearConversationButton" Text="清空当前会话" Click="ClearButton_Click" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutSubItem x:Name="ChatBranchMenu" AutomationProperties.AutomationId="ChatBranchMenu" Visibility="Collapsed"/>
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
@@ -986,7 +1001,7 @@
                             </Grid>
                         </Button>
                         <Button Grid.Column="2" x:Name="BrowseRecentChats" AutomationProperties.AutomationId="BrowseRecentChats" Click="ShowChatSessions_Click" HorizontalAlignment="Right" Padding="8,3" Style="{StaticResource QuietToolbarButtonStyle}">
-                            <StackPanel Orientation="Horizontal" Spacing="5"><TextBlock x:Uid="MainPageBrowseChatsLabel" x:Name="BrowseChatsLabel" Text="查看全部" /><FontIcon Glyph="&#xE76C;" FontSize="10"/></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="5"><TextBlock x:Uid="MainPageBrowseChatsLabel" x:Name="BrowseChatsLabel" Text="历史记录" /><FontIcon Glyph="&#xE76C;" FontSize="10"/></StackPanel>
                         </Button>
                     </Grid>
                     <Grid Grid.Row="1" ColumnSpacing="24">
@@ -1089,29 +1104,33 @@
                                 <TextBlock x:Name="ImageResultTitle" Style="{StaticResource StudioSectionTitleStyle}"
                                            AutomationProperties.HeadingLevel="Level2" TextWrapping="Wrap"/>
                                 <Grid x:Name="ImageThumbnails" AutomationProperties.AutomationId="ImageThumbnails" ColumnSpacing="5" Visibility="Collapsed"/>
-                                <Grid x:Name="ImageDestinations" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="5" ColumnSpacing="6">
-                                    <Button x:Name="ImageRevise" Grid.Row="0" Grid.Column="0" AutomationProperties.AutomationId="ImageRevise"
+                                <Grid x:Name="ImageDestinations" ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <Button x:Name="ImageRevise" Grid.Column="0" AutomationProperties.AutomationId="ImageRevise"
                                             Style="{StaticResource ToolbarButtonStyle}" Padding="4,4" MinWidth="0" HorizontalAlignment="Stretch" Click="ImageCreative_Click"/>
-                                    <Button x:Name="ImageContinue" Grid.Row="0" Grid.Column="1" AutomationProperties.AutomationId="ImageContinue"
+                                    <Button x:Name="ImageContinue" Grid.Column="1" AutomationProperties.AutomationId="ImageContinue"
                                             Style="{StaticResource CompactPrimaryButtonStyle}" Padding="4,4" MinWidth="0" HorizontalAlignment="Stretch" Click="ImageCreative_Click"/>
-                                    <Button x:Name="ImageBorrow" Grid.Row="1" Grid.Column="0" AutomationProperties.AutomationId="ImageBorrow"
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <Button x:Name="ImageCompare" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageCompare" Style="{StaticResource ToolbarButtonStyle}"
+                                            HorizontalAlignment="Stretch" Click="ImageCompare_Click"/>
+                                    <Button x:Name="ImageExport" Grid.Column="1" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageExport" Style="{StaticResource ToolbarButtonStyle}"
+                                            HorizontalAlignment="Stretch" Click="ImageExport_Click"/>
+                                </Grid>
+                                <Grid x:Name="ImageSecondaryDestinations" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="5" ColumnSpacing="6">
+                                    <Button x:Name="ImageBorrow" Grid.Column="0" AutomationProperties.AutomationId="ImageBorrow"
                                             Style="{StaticResource ToolbarButtonStyle}" Padding="4,4" MinWidth="0" HorizontalAlignment="Stretch" Click="ImageCreative_Click"/>
-                                    <Button x:Name="ImageRepair" Grid.Row="1" Grid.Column="1" AutomationProperties.AutomationId="ImageRepair"
+                                    <Button x:Name="ImageRepair" Grid.Column="1" AutomationProperties.AutomationId="ImageRepair"
                                             Style="{StaticResource ToolbarButtonStyle}" Padding="4,4" MinWidth="0" HorizontalAlignment="Stretch" Click="ImageCreative_Click"/>
-                                    <Button x:Name="ImageSavePart" Grid.Row="2" Grid.Column="0" AutomationProperties.AutomationId="ImageSavePart"
+                                    <Button x:Name="ImageSavePart" Grid.Row="1" Grid.Column="0" AutomationProperties.AutomationId="ImageSavePart"
                                             Style="{StaticResource ToolbarButtonStyle}" Padding="4,4" MinWidth="0" HorizontalAlignment="Stretch" Click="ImageCreative_Click"/>
-                                    <Button x:Name="ImageSequence" Grid.Row="2" Grid.Column="1" AutomationProperties.AutomationId="ImageSequence"
+                                    <Button x:Name="ImageSequence" Grid.Row="1" Grid.Column="1" AutomationProperties.AutomationId="ImageSequence"
                                             Style="{StaticResource ToolbarButtonStyle}" Padding="4,4" MinWidth="0" HorizontalAlignment="Stretch" Click="ImageCreative_Click"/>
                                 </Grid>
-                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" RowSpacing="5" ColumnSpacing="6">
-                                <Button x:Name="ImageFork" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageFork" Style="{StaticResource ToolbarButtonStyle}"
-                                        HorizontalAlignment="Stretch" Click="ImageFork_Click"/>
-                                <Button x:Name="ImageCompare" Grid.Column="1" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageCompare" Style="{StaticResource ToolbarButtonStyle}"
-                                        HorizontalAlignment="Stretch" Click="ImageCompare_Click"/>
-                                <Button x:Name="ImageExport" Grid.Row="1" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageExport" Style="{StaticResource ToolbarButtonStyle}"
-                                        HorizontalAlignment="Stretch" Click="ImageExport_Click"/>
-                                <Button x:Name="ImageToVideo" Grid.Row="1" Grid.Column="1" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageToVideo" Style="{StaticResource ToolbarButtonStyle}"
-                                        HorizontalAlignment="Stretch" Click="ImageToVideo_Click"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                                    <Button x:Name="ImageFork" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageFork" Style="{StaticResource ToolbarButtonStyle}"
+                                            HorizontalAlignment="Stretch" Click="ImageFork_Click"/>
+                                    <Button x:Name="ImageToVideo" Grid.Column="1" Padding="2,4" MinWidth="0" AutomationProperties.AutomationId="ImageToVideo" Style="{StaticResource ToolbarButtonStyle}"
+                                            HorizontalAlignment="Stretch" Click="ImageToVideo_Click"/>
                                 </Grid>
                                 <Button x:Name="ImageRetouch" AutomationProperties.AutomationId="ImageRetouch" HorizontalAlignment="Stretch"
                                         Style="{StaticResource ToolbarButtonStyle}" Click="ImageCreative_Click" Padding="4,4"/>
@@ -1123,8 +1142,13 @@
                 <Grid x:Name="ImageStatusHost" Grid.Row="1" Margin="0,6,0,0" ColumnSpacing="12" RowSpacing="4">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="ImageStatus" AutomationProperties.AutomationId="ImageStatus" AutomationProperties.LiveSetting="Polite"
-                               Style="{StaticResource WorkspaceStatusTextStyle}" MaxLines="3" VerticalAlignment="Center"/>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="ImageStatus" AutomationProperties.AutomationId="ImageStatus" AutomationProperties.LiveSetting="Polite"
+                                   Style="{StaticResource WorkspaceStatusTextStyle}" MaxLines="3" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ImageElapsed" AutomationProperties.AutomationId="ImageElapsed" Grid.Column="1"
+                                   Visibility="Collapsed" Style="{StaticResource WorkspaceStatusTextStyle}"
+                                   Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                    </Grid>
                     <Button x:Name="ImageOpen" AutomationProperties.AutomationId="ImageOpen" Grid.Column="1"
                             Click="ImageOpen_Click" Style="{StaticResource ToolbarButtonStyle}" Visibility="Collapsed"/>
                     <Button x:Name="ImageActions" AutomationProperties.AutomationId="ImageActions" Grid.Column="2"
@@ -1237,7 +1261,7 @@
                 </Button>
                 <Grid x:Name="WorkspaceModelsHost" HorizontalAlignment="Left" VerticalAlignment="Center"
                       Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="10">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Button x:Name="ComposerModelButton" AutomationProperties.AutomationId="ComposerModelButton" Click="ComposerModel_Click"
                             Style="{StaticResource QuietToolbarButtonStyle}" Padding="9,0" CornerRadius="10,0,0,10" HorizontalContentAlignment="Stretch">
                         <Button.ContextFlyout>
@@ -1265,6 +1289,14 @@
                     </Button>
                     <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Width="1" Height="16"
                             Background="{StaticResource TextSecondaryBrush}" Opacity="0.3" IsHitTestVisible="False"/>
+                    <Button x:Name="WorkspaceModelLock" AutomationProperties.AutomationId="WorkspaceModelLock"
+                            Grid.Column="2" Visibility="Collapsed" Style="{StaticResource QuietToolbarButtonStyle}"
+                            Padding="7,0" MinWidth="32" Margin="2,0,0,0" Click="WorkspaceModelLock_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon x:Name="ModelLockIcon" FontSize="14" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="ModelLockLabel" VerticalAlignment="Center" local:ReadingTypography.InterfaceSize="13"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Grid>
         </Grid>

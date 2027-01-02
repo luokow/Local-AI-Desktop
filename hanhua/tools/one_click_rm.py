@@ -3,6 +3,7 @@
 # Does not open Translator++ / LinguaGacha / MTool. Never prints API keys.
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
 import os
@@ -10,10 +11,13 @@ import shutil
 import sys
 import traceback
 from glob import escape as glob_escape
+from itertools import count
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-PACK = TOOLS.parent
+# Imported main() has no command line shim to supply --output-root.
+ENTRY = getattr(__loader__, "local_ai_launchers", {}).get("one_click_rm.py")
+PACK = ENTRY.parents[1] if ENTRY else TOOLS.parent
 DEFAULT_PACK = PACK
 sys.path.insert(0, str(TOOLS))
 
@@ -207,7 +211,7 @@ def detect_other_engine(root: Path) -> str | None:
     return None
 
 
-def find_game_root(path: Path) -> Path | None:
+def find_game_root(path: Path, *, pack: Path | None = None) -> Path | None:
     path = path.expanduser()
     if path.is_file():
         path = path.parent
@@ -227,7 +231,17 @@ def find_game_root(path: Path) -> Path | None:
         if len(hits) > 2:
             break
     if len(hits) == 1:
-        return hits[0]
+        return hits[0].resolve()
+    # Selecting the pack again after the first translation also finds the new
+    # copy. Only collapse a proven pair, never pick one of two unrelated games.
+    if len(hits) == 2 and path == (pack or PACK).resolve():
+        for original, copy in (hits, hits[::-1]):
+            if not (original / "来源.txt").exists() and (copy / "来源.txt").is_file():
+                try:
+                    if source_owner(copy, copy).resolve() == original.resolve():
+                        return original.resolve()
+                except (OSError, ValueError):
+                    return None
     return None
 
 
@@ -238,19 +252,29 @@ def source_identity(path: Path | str) -> str:
 
 def read_source_record(path: Path) -> str | None:
     try:
-        value = path.read_text(encoding="utf-8-sig", errors="replace").strip()
-    except OSError:
+        info = path.lstat()
+    except FileNotFoundError:
         return None
-    return value or None
+    if not path.is_file() or path.is_symlink() or info.st_nlink > 1 or info.st_size >= 32768:
+        raise ValueError("来源记录不能安全读取。")
+    value = path.read_text(encoding="utf-8-sig").strip()
+    if not Path(value).is_absolute() or any(c in value for c in "\r\n\0"):
+        raise ValueError("来源记录不是完整路径。")
+    return value
+
+
+def _overlap(left: Path, right: Path) -> bool:
+    a, b = left.resolve(), right.resolve()
+    return a.is_relative_to(b) or b.is_relative_to(a)
 
 
 def state_folder(state_dir: str, dest: Path) -> Path:
     """New state is one-to-one with the output name; old state was truncated."""
-    return PACK / state_dir / dest.name
+    return dest.parent / state_dir / dest.name
 
 
 def legacy_state_folder(state_dir: str, dest: Path) -> Path:
-    return PACK / state_dir / win_legal_name(dest.name)
+    return dest.parent / state_dir / win_legal_name(dest.name)
 
 
 def source_records(dest: Path, *, legacy: bool = True) -> list[str]:
@@ -275,9 +299,14 @@ def source_owner(dest: Path, fallback: Path) -> Path:
     # after the caller's source identity has already matched it.
     records = source_records(dest, legacy=False)
     identities = {source_identity(value) for value in records}
-    if len(identities) == 1 and records:
-        return Path(records[0])
-    return fallback
+    if len(identities) > 1:
+        raise ValueError("副本与工作记录的原件不一致。")
+    owner = Path(records[0]) if records else fallback
+    if _overlap(owner, dest):
+        raise ValueError("原游戏与中文副本必须相互独立。")
+    if dest == fallback and owner.exists() and (not owner.is_dir() or rm_embed.find_data_dir(owner) is None):
+        raise ValueError("记录的原件位置不是 RPG Maker 游戏目录。")
+    return owner
 
 
 def work_folder(dest: Path, owner: Path) -> Path:
@@ -285,7 +314,8 @@ def work_folder(dest: Path, owner: Path) -> Path:
     old = legacy_state_folder("work", dest)
     if current.exists() or old == current:
         return current
-    if old.exists() and recorded_sources(dest, legacy=True) == {source_identity(owner)}:
+    if (old.is_dir() and (old / "source.txt").is_file()
+            and recorded_sources(dest, legacy=True) == {source_identity(owner)}):
         return old
     return current
 
@@ -294,6 +324,8 @@ def candidate_owners(dest: Path) -> tuple[set[str], set[str]]:
     """Separate exact state from a colliding truncated legacy state."""
     current = recorded_sources(dest, legacy=False)
     old: set[str] = set()
+    if current:
+        return current, old
     for state_dir in ("work", "output"):
         if legacy_state_folder(state_dir, dest) != state_folder(state_dir, dest):
             record = read_source_record(legacy_state_folder(state_dir, dest) / "source.txt")
@@ -302,52 +334,140 @@ def candidate_owners(dest: Path) -> tuple[set[str], set[str]]:
     return current, old
 
 
+def _matches_saved_text(original, copied, table: dict) -> bool:
+    """Pre-review copies can differ only by known translations, in place."""
+    if type(original) is not type(copied):
+        return False
+    if isinstance(original, dict):
+        return original.keys() == copied.keys() and all(
+            _matches_saved_text(value, copied[key], table) for key, value in original.items())
+    if isinstance(original, list):
+        return len(original) == len(copied) and all(
+            _matches_saved_text(a, b, table) for a, b in zip(original, copied))
+    return original == copied or (isinstance(original, str) and bool(copied) and table.get(original) == copied)
+
+
+def _legacy_copy_matches(source: Path, dest: Path) -> bool:
+    """A sidecar can outlive a moved copy. Check the actual unmarked game."""
+    original, copied = rm_embed.find_data_dir(source), rm_embed.find_data_dir(dest)
+    if not original or not copied or copied.resolve() != copied:
+        return False
+    program, other = source / "Game.exe", dest / "Game.exe"
+    if os.path.lexists(program) or os.path.lexists(other):
+        if not (program.is_file() and other.is_file() and not other.is_symlink()
+                and filecmp.cmp(program, other, shallow=False)):
+            return False
+    work = work_folder(dest, source)
+    review = work / "正文复核.json"
+    if review.is_file():
+        # The review writer checks the saved JSON hashes before any cleanup.
+        state = json.loads(review.read_text(encoding="utf-8-sig"))
+        return (isinstance(state, dict) and state.get("source") == str(source)
+                and state.get("dest") == str(dest.resolve()) and isinstance(state.get("dest_hashes"), dict))
+    return _unreviewed_data_matches(source, original, copied, work)
+
+
+def _unreviewed_data_matches(source: Path, original: Path, copied: Path, work: Path) -> bool:
+    """A first, interrupted run has no review hashes or rebuild step yet."""
+    names = {p.name for p in original.glob("*.json")}
+    if names != {p.name for p in copied.glob("*.json")}:
+        return False
+    changed = [name for name in names if not filecmp.cmp(original / name, copied / name, shallow=False)]
+    if not changed:
+        return True
+    record = read_source_record(work / "source.txt")
+    saved = work / "ManualTransFile.json"
+    if not record or source_identity(record) != source_identity(source) or not saved.is_file():
+        return False
+    table = rm_embed.load_json(saved)
+    return isinstance(table, dict) and all(
+        _matches_saved_text(rm_embed.load_json(original / name), rm_embed.load_json(copied / name), table)
+        for name in changed)
+
+
 def destination_candidate(name: str, source: Path) -> Path:
     """Choose a non-destructive output name, retaining old state ownership."""
-    digest = hashlib.md5(source_identity(source).encode("utf-8")).hexdigest()[:6]
     owner = source_identity(source)
+    digest = hashlib.md5(owner.encode("utf-8")).hexdigest()[:6]
+    pack = PACK.resolve()
 
-    # An older Windows build used the case-preserving resolved path for its
-    # digest.  Discover owned suffixes by their source record instead of trying
-    # to reconstruct that legacy hash.
-    for candidate in sorted(PACK.glob(glob_escape(f"{name}-cn-") + "*")):
-        current, old = candidate_owners(candidate)
-        if (current or old) == {owner}:
-            return candidate
+    def candidates():
+        # Older Windows builds hashed the case-preserving path. Discover the
+        # existing suffix by its records instead of recomputing that hash.
+        yield from sorted(PACK.glob(glob_escape(f"{name}-cn-") + "*"))
+        yield PACK / f"{name}-cn"
+        yield PACK / f"{name}-cn-{digest}"
+        for number in count(2):
+            yield PACK / f"{name}-cn-{digest}-{number}"
 
-    for suffix in ("", f"-{digest}"):
-        candidate = PACK / (name + "-cn" + suffix)
-        current, old = candidate_owners(candidate)
-        if current == {owner} or not current and old == {owner}:
+    for candidate in candidates():
+        exists = os.path.lexists(candidate)
+        if exists and (not candidate.is_dir() or candidate.resolve() != pack / candidate.name
+                       or _overlap(source, candidate)):
+            continue
+        if not exists:
+            # New full-length state need not inherit a colliding truncated name.
+            current = recorded_sources(candidate, legacy=False)
+            if not current or current == {owner}:
+                return candidate
+            continue
+        try:
+            current, old = candidate_owners(candidate)
+        except ValueError:
+            # An unreadable sibling is occupied. It does not own this input.
+            continue
+        if (current or old) == {owner} and (
+                (candidate / "来源.txt").is_file() or _legacy_copy_matches(source, candidate)):
             return candidate
-        # A different legacy state may share this truncated name.  New output
-        # state uses the full candidate name, so it is safe to allocate here.
-        if not candidate.exists() and not current:
-            return candidate
-    number = 2
-    while True:
-        candidate = PACK / f"{name}-cn-{digest}-{number}"
-        current, old = candidate_owners(candidate)
-        if current == {owner} or not current and old == {owner}:
-            return candidate
-        if not candidate.exists() and not current:
-            return candidate
-        number += 1
 
 
 def dest_folder(src_root: Path) -> Path:
     # A generated copy is also a valid "continue this translation" input.  In
     # particular, hashed names must not gain another -cn suffix on retry.
-    if src_root.parent.resolve() == PACK.resolve() and (src_root / "来源.txt").is_file():
+    if src_root.parent.resolve() == PACK.resolve() and os.path.lexists(src_root / "来源.txt"):
+        source_owner(src_root, src_root)
         return src_root
     name = win_legal_name(src_root.name)
-    if name.lower().endswith("-cn"):
-        dest = PACK / name
-    else:
-        dest = PACK / (name + "-cn")
-    if src_root.resolve() == dest.resolve():
-        return dest
     return destination_candidate(name[:-3] if name.lower().endswith("-cn") else name, src_root)
+
+
+def _check_write_paths(owner: Path, dest: Path, work: Path, *, expected_data: Path | None = None) -> None:
+    """Keep writable files private. Media junctions are handled by the texture writer."""
+    pack = PACK.resolve()
+    if (dest.resolve() != pack / dest.name or work.resolve() != pack / "work" / work.name
+            or _overlap(owner, dest) or _overlap(owner, work) or _overlap(dest, work)):
+        raise ValueError("原游戏、中文副本和工作目录必须相互独立。")
+    source_data = rm_embed.find_data_dir(owner)
+    if source_data and (_overlap(source_data, dest) or _overlap(source_data, work)):
+        raise ValueError("原游戏数据指向中文副本或工作目录。")
+    if any(p.exists() and (not p.is_dir() or rm_embed.find_data_dir(p) is not None)
+           for p in (work.parent, work)):
+        raise ValueError("工作目录已被其他文件或游戏占用。")
+    if expected_data is not None:
+        # A long translation can outlive the selected copy or its work record.
+        for path in (dest / "来源.txt", work / "source.txt"):
+            record = read_source_record(path)
+            if not record or source_identity(record) != source_identity(owner):
+                raise ValueError("翻译期间副本或工作记录的来源已改变。")
+    files = [dest / "来源.txt", dest / "点我打开中文版.bat", dest / "复核游戏正文.bat"]
+    if dest.exists():
+        data = rm_embed.find_data_dir(dest)
+        if data is None or data.resolve() != data or (expected_data is not None and data != expected_data):
+            raise ValueError("中文副本缺少独立的 data 目录。")
+        files.extend(data.glob("*.json"))
+    if work.exists():
+        files.extend(work.glob("*.json"))
+        files.append(work / "source.txt")
+    if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink > 1) for p in files):
+        raise ValueError("中文副本或工作文件包含链接，已停止写入。")
+
+
+def _refuse_output(phase: str, error: Exception) -> int:
+    message = ("无法确认原游戏与副本的归属，请核对来源记录和输出目录。"
+               " Check the source records and output folder before translating.")
+    log(f"{message} ({error})")
+    local_qwen.emit("error", phase, message=message)
+    return 1
 
 
 def ignore_copy(_dir: str, names: list[str]) -> list[str]:
@@ -388,9 +508,8 @@ def junction_media_dirs(src: Path, dest: Path) -> None:
 
 
 def copy_game(src: Path, dest: Path) -> None:
-    if dest.exists():
-        log(f"中文副本已存在，接着往下做（不覆盖）: {dest}")
-        return
+    if _overlap(src, dest):
+        raise ValueError("原游戏和中文副本必须相互独立。")
     log(f"正在复制游戏到: {dest}")
     log("文件多的话会等一会儿，不要关窗口。")
     shutil.copytree(src, dest, ignore=ignore_copy)
@@ -576,13 +695,21 @@ def fill_project_names(items, locations, eligible, prior_review):
 def read_old_trans(trans_path: Path) -> dict[str, str]:
     if not trans_path.is_file():
         return {}
-    try:
-        old = json.loads(trans_path.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError:
-        return {}
-    if not isinstance(old, dict):
-        return {}
-    return {key: value for key, value in old.items() if isinstance(key, str) and isinstance(value, str)}
+    old = json.loads(trans_path.read_text(encoding="utf-8-sig"))
+    if not isinstance(old, dict) or not all(isinstance(value, str) for value in old.values()):
+        raise ValueError("译表格式错误。")
+    return old
+
+
+def _table_error(exc: Exception) -> int:
+    if os.environ.get("LOCALAI_REVIEW_LANGUAGE") == "en":
+        message = ("The translation table or review changed or is unreadable. Check the files and reopen "
+                   "the task. Nothing was sent.")
+    else:
+        message = "译表或复核记录已变化或无法读写，请检查文件并重新打开任务。本次未发送请求。"
+    log(f"{message} ({type(exc).__name__})")
+    local_qwen.emit("error", "translate", message=message)
+    return 1
 
 
 def merge_old_trans(items: dict[str, str], trans_path: Path, *, keep_unextracted: bool = False) -> int:
@@ -600,8 +727,15 @@ def merge_old_trans(items: dict[str, str], trans_path: Path, *, keep_unextracted
     return reused
 
 
-def translate_one(
+def translate_one(src_arg: Path, *, dry_run: bool, engine: str = "mt", textures_only: bool = False) -> int:
+    from contextlib import ExitStack
+    with ExitStack() as leases:
+        return _translate_one(src_arg, leases, dry_run=dry_run, engine=engine, textures_only=textures_only)
+
+
+def _translate_one(
     src_arg: Path,
+    leases,
     *,
     dry_run: bool,
     engine: str = "mt",
@@ -644,27 +778,25 @@ def translate_one(
         log("文本文件是加密的，一键抽不出来。这种要用 Translator++ 先解密。")
         return 1
     try:
-        PACK.resolve().relative_to(root.resolve())
-    except ValueError:
-        pass
-    else:
-        log("输出根目录不能放在源游戏目录内（会导致复制递归）。")
-        return 1
-
-    dest = dest_folder(root)
-    owner = source_owner(dest, root)
-    work = work_folder(dest, owner)
+        if PACK.resolve().is_relative_to(root.resolve()):
+            raise ValueError("输出根目录不能放在源游戏目录内（会导致复制递归）。")
+        if rm_embed.find_data_dir(PACK) is not None:
+            raise ValueError("不能将另一份游戏作为输出根目录。")
+        dest = dest_folder(root)
+        owner = source_owner(dest, root)
+        work = work_folder(dest, owner)
+        if dest != root and source_identity(owner) != source_identity(root):
+            raise ValueError("输出目录已属于另一份原游戏。")
+        existing = dest.exists()
+        _check_write_paths(owner, dest, work)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return _refuse_output("copy", exc)
     trans_path = work / "ManualTransFile.json"
 
     extract_root = root
-    require_kana = False
-    listed_path = dest / "来源.txt"
-    if dest.resolve() == root.resolve() and listed_path.is_file():
-        listed = Path(listed_path.read_text(encoding="utf-8-sig", errors="replace").strip())
-        if listed.exists() and rm_embed.find_data_dir(listed) is not None:
-            extract_root = listed
-    if dest.resolve() == root.resolve() and extract_root.resolve() == dest.resolve():
-        require_kana = True
+    if dest == root and owner.is_dir():
+        extract_root = owner
+    require_kana = extract_root == dest
 
     extract_data = rm_embed.find_data_dir(extract_root)
     if extract_data is None:
@@ -687,19 +819,32 @@ def translate_one(
         log(f"预检贴图：{texture_result_message(texture_receipt)}没有改任何贴图。")
         return 0
 
+    managed = engine == "mt" and not textures_only and "HANHUA_API_BATCH" in os.environ
+    if managed:
+        from api_reply_recovery import (UnresolvedTable, ensure_retries_preserved, managed_table,
+                                        verified_game_locations)
+        try:
+            held_retries = leases.enter_context(managed_table(work, owner, dest))
+        except (KeyError, TypeError, OSError, ValueError) as exc:
+            reason = str(exc) if isinstance(exc, UnresolvedTable) else "译表正被占用或批次记录异常，请先核对原任务。"
+            log(reason)
+            local_qwen.emit("error", "translate", message=reason)
+            return 1
+        if not existing and work.is_dir():
+            # A newly rebuilt copy cannot corroborate a lost legacy request.
+            try:
+                verified_game_locations(work, extract_data, *rm_embed.extract_game(extract_data), None)
+            except (ValueError, RuntimeError, OSError) as exc:
+                return _table_error(exc)
     local_qwen.emit("phase", "copy", message="正在复制游戏")
-    copy_game(root, dest)
-    if not textures_only:
-        strip_mtool(dest)
+    if existing:
+        log(f"中文副本已存在，接着往下做（不覆盖）: {dest}")
+    else:
+        copy_game(root, dest)
     dest_data = rm_embed.find_data_dir(dest)
     if dest_data is None:
         log("复制之后找不到 data，停。")
         return 1
-
-    work.mkdir(parents=True, exist_ok=True)
-    (work / "source.txt").write_text(str(owner), encoding="utf-8")
-    if dest.resolve() != extract_root.resolve():
-        (dest / "来源.txt").write_text(str(extract_root), encoding="utf-8")
 
     resumed_output = extract_root.resolve() == dest.resolve()
     # A prior text-review run records the exact generated JSON.  Refuse a new
@@ -707,14 +852,37 @@ def translate_one(
     review_state = work / "正文复核.json"
     has_review = review_state.is_file() and dest.resolve() != extract_root.resolve()
     prior_review = None
-    if has_review and not textures_only:
+    if has_review and (not textures_only or not (dest / "来源.txt").is_file()):
         try:
             import rm_text_review
             prior_review = rm_text_review.load(extract_root, dest, work)
             prior_review.assert_destination_pristine()
+            prior_review.check_dialogue_edits()
         except ValueError as exc:
             log(f"停止重新翻译：{exc}")
+            local_qwen.emit("error", "copy", message=str(exc))
             return 1
+    if managed and existing and not resumed_output and not has_review:
+        # The source marker proves ownership, not that this copy still runs
+        # the same game. Direct injection would leave old event commands intact.
+        try:
+            consistent = _unreviewed_data_matches(extract_root, extract_data, dest_data, work)
+        except (OSError, ValueError) as exc:
+            return _table_error(exc)
+        if not consistent:
+            reason = ("The original and the interrupted copy differ. Check the version and keep the old copy. "
+                      "Select the new game version from a separate source folder. Nothing was sent."
+                      if os.environ.get("LOCALAI_REVIEW_LANGUAGE") == "en" else
+                      "原游戏与上次中断的中文副本不一致。请保留旧副本，核对版本后，从另一个原作目录选择新版游戏。本次未发送请求。")
+            log(reason)
+            local_qwen.emit("error", "copy", message=reason)
+            return 1
+    if not textures_only:
+        strip_mtool(dest)
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "source.txt").write_text(str(owner), encoding="utf-8")
+    if not resumed_output:
+        (dest / "来源.txt").write_text(str(extract_root), encoding="utf-8")
     # Resuming an already-written copy cannot rebuild it from the vanished
     # original, but its saved explicit decisions still bound automated repair.
     resumed_protected = set()
@@ -757,7 +925,18 @@ def translate_one(
     local_qwen.emit("phase", "extract", message="正在抽文本")
     items, locations = rm_embed.extract_game(extract_data, require_kana=require_kana)
     extracted_keys = set(items)
-    reused = merge_old_trans(items, trans_path, keep_unextracted=resumed_output)
+    try:
+        # Protect the first merge too. A later reply guard cannot recover
+        # an edit already lost while extracting the previous translation.
+        input_version = translate_direct._mapping_version(trans_path)
+        submission_locations = (verified_game_locations(
+            work, extract_data, items, locations, dest_data if existing and not resumed_output else None
+        ) if managed else locations)
+        if prior_review:
+            prior_review.check_review_inputs()
+        reused = merge_old_trans(items, trans_path, keep_unextracted=resumed_output)
+    except (ValueError, RuntimeError, OSError) as exc:
+        return _table_error(exc)
     if reused:
         log(f"沿用上次译文 {reused} 句。")
     protected_names = set(prior_review.state["kept"]) if prior_review else set()
@@ -787,6 +966,19 @@ def translate_one(
         if flagged_lines:
             log(f"{len(flagged_lines)} 条角色名与相邻称呼需要核对，已保留旧译。")
     eligible = extracted_keys - (set(prior_review.state["kept"]) if prior_review else set())
+    if prior_review:
+        # A confirmed original may equal its key. Only an unconfirmed echo is retryable.
+        for source in prior_review.state["global_locks"]:
+            if source in eligible and prior_review.translations.get(source) == source:
+                items[source] = source
+                eligible.remove(source)
+    if managed and held_retries:
+        try:
+            ensure_retries_preserved(held_retries, items, extracted_keys, eligible)
+        except UnresolvedTable as exc:
+            log(str(exc))
+            local_qwen.emit("error", "translate", message=str(exc))
+            return 1
     names = fill_project_names(items, locations, eligible, prior_review) if engine == "local" else 0
     templates = {}
     stock_filled = 0
@@ -801,13 +993,17 @@ def translate_one(
             if key in eligible and not items.get(key):
                 items[key] = value
                 stock_filled += 1
-    trans_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        translate_direct._save_mapping(trans_path, items, input_version)
+    except (RuntimeError, OSError) as exc:
+        return _table_error(exc)
     (work / "locations.json").write_text(
         json.dumps({"count": len(extracted_keys), "locations": locations}, ensure_ascii=False),
         encoding="utf-8",
     )
     previous = os.environ.get("HANHUA_PREVIOUS_WORK","")
     texture_parent=None
+    prefilled = set()
     if engine=="local" and previous and not resumed_output and not prior_review:
         import rm_text_review
         import rm_version_prefill
@@ -818,9 +1014,18 @@ def translate_one(
         count = rm_version_prefill.prefill(current,old,terms)
         texture_parent=old
         if count:
+            prefilled = {s for s, value in current.translations.items() if value and not items.get(s)}
             items.update(current.translations)
             rm_text_review._atomic_json(trans_path,items)
         log(f"沿用旧版未变化的机译 {count} 条。人工决定请在对比旧版中确认。")
+    if prior_review:
+        # A blank common translation can be intentional. Reload after extraction
+        # so an added occurrence cannot be hidden by yesterday's complete set.
+        edited = {v["source"] for v in prior_review.state["overrides"].values() if v.get("source")}
+        candidates = {s for s in eligible & edited if not items.get(s) or items[s] == s}
+        if candidates:
+            current = rm_text_review.load(extract_root, dest, work)
+            eligible -= {s for s in candidates if current.manually_covered(s)}
     partial = set()
     if engine == "local" and not resumed_output:
         import rm_second_pass
@@ -882,6 +1087,19 @@ def translate_one(
     speaker_bodies = {}
     empty = len(pending)
     if empty == 0:
+        if engine == "mt" and "HANHUA_API_BATCH" in os.environ:
+            # A crash after the last successful table write leaves no text
+            # to submit. Still close that attempt under the normal run lease.
+            from workspace_api import positions_for
+            from workspace_api_positions import source_version
+            try:
+                positions_for(work, os.environ.get("HANHUA_API_SCOPE", ""), "Japanese",
+                              document=trans_path.name, source_version=source_version(items))
+            except (RuntimeError, OSError) as exc:
+                message = str(exc) if isinstance(exc, RuntimeError) else "无法核对本次保存记录，未发送请求。"
+                log(message)
+                local_qwen.emit("error", "translate", message=message)
+                return 1
         log("没有需要翻的句子（可能已经汉化过）。")
     else:
         if engine == "local":
@@ -901,15 +1119,23 @@ def translate_one(
             translate_direct.translate_mapping(
                 items, trans_path, engine=engine, eligible_keys=eligible,
                 defer_control_errors=(engine == "local"),
-                game_locations=locations,
+                game_locations=submission_locations,
                 protected_names=protected_names,
                 resuming_game=bool(prior_review and reused),
                 speaker_bodies=speaker_bodies if not resumed_output else None,
                 contexts=contexts, **({"separate": position_translation.planned_sources(groups)} if groups else {}),
             )
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             report = work / "translation-quality.json"
-            message = str(exc)
+            if isinstance(exc, OSError):
+                # Managed translation received a reply, but atomic replacement failed.
+                # Keep the ledger untouched and report the failure through RPG progress.
+                if (engine != "mt" or "HANHUA_API_BATCH" not in os.environ
+                        or not exc.filename2 or Path(exc.filename2) != trans_path):
+                    raise
+                message = "汉化 API 返回的部分译文未能安全保存，请核对原文和服务记录。"
+            else:
+                message = str(exc)
             if report.is_file() and "translation-quality.json" in message:
                 message = message.replace("translation-quality.json", str(report))
             log(message)
@@ -927,6 +1153,25 @@ def translate_one(
     decisions = {}
     if groups:
         decisions = position_translation.initial(groups, trans, rm_text_review.validate_translation)
+    try:
+        _check_write_paths(owner, dest, work, expected_data=dest_data)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return _refuse_output("inject", exc)
+    context_conflicts = 0
+    choice_state = None
+    if engine == "local":
+        import context_terms
+        # A newly imported machine translation is a fallback, not a decision
+        # against this edition's speaker or scene rules. Do not send it again.
+        # Review attaches the action to each menu position. Use exactly those
+        # keys for both the first pass and later write-backs, leaving the raw
+        # extract untouched. A resumed output has no separate source to review.
+        if not resumed_output:
+            choice_state = rm_text_review.load(extract_root, dest, work)
+        scoped, context_conflicts = context_terms.decisions(
+            os.environ.get("HANHUA_GLOSSARY", ""), choice_state.locations if choice_state else locations,
+            pending | prefilled, trans, protected_names)
+        decisions.update(scoped)
     # Never rewrite an old table to rescue a broken control sequence. Use the
     # same per-location first pass as context translations. Hand edits win.
     corrected = unsafe & eligible & templates.keys()
@@ -938,8 +1183,7 @@ def translate_one(
     local_qwen.emit("phase", "inject", message="正在写回游戏文件")
     choice_decisions = {}
     scene_decisions = {}
-    if engine == "local" and not resumed_output:
-        choice_state = rm_text_review.load(extract_root, dest, work)
+    if choice_state is not None:
         # Re-evaluate machine decisions against the current neighbours and
         # glossary, independently of the previous run's suggestions.
         saved = choice_state.state.get("initial_context", {})
@@ -1078,6 +1322,8 @@ def translate_one(
         notes.append(f"沿用标准选项和提示 {stock_filled} 条。")
     if corrected:
         notes.append(f"{len(corrected)} 条旧译的变量不完整，在副本中使用匹配的标准提示，原译表未改。")
+    if context_conflicts:
+        notes.append(f"{context_conflicts} 处语境术语冲突或控制符不符，保留原译待核。")
     if prior_review and current.state.get("unmatched"):
         notes.append(f"{len(current.state['unmatched'])} 处旧改译无法确认位置，未自动套用。")
     contextual = [d for d in decisions.values() if d.get("origin") != "rm_template"]
@@ -1096,6 +1342,16 @@ def translate_one(
         notes.append(f"{invalid} 条译文校验未通过，已保留待复核。")
     if unsafe & extracted_keys:
         notes.append(f"{len(unsafe & extracted_keys)} 条旧译文有控制码变化或内容异常，保留原文，旧译仍可复核。")
+    try:
+        rm_text_review._atomic_json(work / "coverage-summary.json", {
+            "version": 1, "job_id": os.environ.get("HANHUA_JOB_ID"), "run_id": os.environ.get("HANHUA_COVERAGE_RUN_ID"), "unit": "distinct_source_keys", "extracted": len(extracted_keys),
+            "translated_before_review": sum(bool(trans.get(key)) and trans[key] != key and key not in unsafe for key in extracted_keys),
+            "write_key_operations": filled, "write_location_operations": written_locations,
+            "display_checked": None,
+            "unknown": ["图片和贴图文字", "运行时生成文字", "未走过的分支", "游戏画面实际显示"],
+        })
+    except OSError:
+        notes.append("覆盖范围统计未保存，中文副本仍需检查。")
     # CLI users need the path. The desktop already offers a launch button,
     # a review action and a result folder. Emit a short status once, keeping
     # the detailed counts in the log instead of repeating them on every surface.

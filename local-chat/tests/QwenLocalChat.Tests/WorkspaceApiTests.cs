@@ -82,6 +82,12 @@ internal static class WorkspaceApiTests
             Check(original.HanhuaCloudConfig=="legacy.json" && original.HanhuaPackRoot==custom &&
                 original.HanhuaApiScope==null && original.HanhuaApiPack==null);
             Rejected(() => hanhua.TranslationSettings(original,saved[3].ScopeId,custom));
+            Directory.CreateDirectory(Path.Combine(custom, "tools"));
+            File.WriteAllText(Path.Combine(custom, "tools", "workspace_api.py"), "# unrelated");
+            var missing = Path.Combine(root, "missing-install", "Resources", "hanhua");
+            Rejected(() => hanhua.TranslationSettings(original, saved[3].ScopeId, missing));
+            Rejected(() => hanhua.TranslationReviewSettings(original, missing));
+            Check(hanhua.TranslationReviewSettings(original, bundle).HanhuaApiPack == bundle);
             var local = HanhuaCommand.Game(original,HanhuaEngine.LocalQwen,root);
             Check(local.Arguments.Contains(Path.Combine(custom,"tools","one_click_rm.py")) &&
                 !local.Environment.ContainsKey(HanhuaCommand.ApiScopeEnv) && !local.Arguments.Contains("--output-root"));

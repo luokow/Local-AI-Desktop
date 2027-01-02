@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using QwenLocalChat.Core;
 
-internal static class ChatApiClientTests
+internal static partial class ChatApiClientTests
 {
     private const string Key = "fixture-chat-wire-key";
     private const string Hidden = "fixture-private-detail";
@@ -91,6 +91,27 @@ internal static class ChatApiClientTests
         }
     }
 
+    public static void ProviderDiagnostics()
+    {
+        ChatApiRequestException Limited(string body, string? retry = null)
+            => (ChatApiRequestException)Exchange(false, body, "429 Too Many Requests", retryAfter: retry).Failure();
+        var spent = Limited("""{"error":{"type":"insufficient_quota","code":"project_spend_limit_exceeded","message":"fixture-private-detail"}}""","17");
+        Check(spent.StatusCode == 429 && spent.Message.Contains("项目") && spent.EnglishMessage.Contains("project")
+            && !spent.Message.Contains("17"), "A project spend limit was treated like an ordinary retryable 429.");
+        var empty = Limited("""{"error":{"code":"credit_balance_exhausted","message":"fixture-chat-wire-key"}}""");
+        Check(empty.Message.Contains("余额") && empty.Message != spent.Message, "A spent balance lost its own remedy.");
+        var slow = Limited("""{"error":{"type":"rate_limit_error","message":"fixture-private-detail"}}""", "17");
+        Check(slow.Message.Contains("17") && slow.EnglishMessage.Contains("17") && slow.Message.Contains("频"),
+            "A known rate limit lost Retry-After.");
+        var unknown = Limited("""{"error":{"code":"fixture-private-detail","message":"project_spend_limit_exceeded"}}""");
+        Check(!unknown.Message.Contains("项目") && unknown.Message == Limited("not JSON").Message
+            && unknown.Message == Limited(new string('x', 40000)).Message,
+            "Untrusted or invalid details must leave the generic fallback intact.");
+        var ambiguous = Limited("""{"error":{"type":"insufficient_quota"}}""");
+        Check(ambiguous.Message.Contains("额度") && !ambiguous.Message.Contains("余额"),
+            "Ambiguous quota must not be reported as a confirmed empty balance.");
+    }
+
     public static void RedirectRejected()
     {
         using var other = Listen();
@@ -156,11 +177,12 @@ internal static class ChatApiClientTests
     private static string Address(TcpListener listener) => $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
 
     private static Outcome Exchange(bool stream, string body, string status = "200 OK",
-        string? afterDelta = null, string? location = null, bool cancel = false, string? previous = null)
-        => ExchangeAsync(stream, body, status, afterDelta, location, cancel, previous).GetAwaiter().GetResult();
+        string? afterDelta = null, string? location = null, bool cancel = false, string? previous = null, string? retryAfter = null,
+        Action<string>? inspect = null)
+        => ExchangeAsync(stream, body, status, afterDelta, location, cancel, previous, retryAfter, inspect).GetAwaiter().GetResult();
 
     private static async Task<Outcome> ExchangeAsync(bool stream, string body, string status,
-        string? afterDelta, string? location, bool cancel, string? previous)
+        string? afterDelta, string? location, bool cancel, string? previous, string? retryAfter, Action<string>? inspect)
     {
         using var server = Listen();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -194,6 +216,7 @@ internal static class ChatApiClientTests
             var kind = stream && status == "200 OK" ? "text/event-stream" : "application/json";
             var length = Encoding.UTF8.GetByteCount(body + afterDelta) + (cancel ? 1 : 0);
             var redirect = location is null ? "" : $"Location: {location}\r\n";
+            if (retryAfter is not null) redirect += $"Retry-After: {retryAfter}\r\n";
             var headers = $"HTTP/1.1 {status}\r\n{redirect}Content-Type: {kind}; charset=utf-8\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n";
             await socket.WriteAsync(Encoding.ASCII.GetBytes(headers), token);
             if (body.Length > 0) await socket.WriteAsync(Encoding.UTF8.GetBytes(body), token);
@@ -221,6 +244,7 @@ internal static class ChatApiClientTests
                 result = new(null, error, deltas);
             }
             Check(!server.Pending(), "An API request triggered an unexpected second connection.");
+            inspect?.Invoke(root.FullName);
             return result;
         }
         finally

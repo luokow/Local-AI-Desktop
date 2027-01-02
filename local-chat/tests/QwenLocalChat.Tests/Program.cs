@@ -123,11 +123,37 @@ if (args.Length == 3 && args[0] == "--live-comfy-lifecycle")
 var selected = args.Length == 0 ? null : args[0];
 var tests = new (string Name, Action Body)[]
 {
+    ("portable-work", PortableArchiveTests.Work),
+    ("portable-carry", PortableArchiveCarryTests.Run),
+    ("portable-comics", PortableComicTests.Run),
+    ("portable-scope-drafts", PortableComicTests.WorkDraftScope),
+    ("portable-scope-catchup", PortableComicTests.CatchUpScope),
+    ("portable-scope-current", PortableComicTests.CatchUpCurrent),
+    ("portable-safety", PortableArchiveTests.Safety),
+    ("portable-recipe", PortableArchiveTests.Recipe),
+    ("portable-library", PortableArchiveTests.Library),
+    ("portable-import", PortableArchiveTests.History),
+    ("portable-reconnect", PortableArchiveTests.Reconnect),
+    ("portable-film", PortableArchiveTests.CompletedFilm),
+    ("portable-interrupted", PortableArchiveTests.Interrupted),
+    ("portable-shelf", PortableArchiveShelfTests.Run),
+    ("portable-documents", DocumentTranslationTests.PortableDocuments),
+    ("portable-documents-safety", DocumentTranslationTests.PortableDocumentSafety),
+    ("portable-documents-formats", QwenLocalChat.Tests.ChatLibraryTests.PortableFormats),
+    ("book-import", WorkBookTests.Import),
+    ("book-story", WorkBookTests.Story),
+    ("book-branch", WorkBookTests.Branch),
+    ("book-selection", WorkBookTests.Selection),
+    ("book-api-selection", ChatApiWireTests.ChapterSelection),
     ("creative-studio", CreativeStudioTests.Run),
     ("studio-image-delivery", StudioImageDeliveryTests.Run),
     ("studio-board-inputs", StudioBoardTests.Run),
     ("studio-work-cards", StudioWorkCardTests.Run),
     ("studio-caption-exports", StudioCaptionTests.Run),
+    ("studio-srt-document", SubtitleReviewTests.Document),
+    ("studio-srt-archive", SubtitleReviewTests.ArchiveScope),
+    ("studio-srt-review", SubtitleReviewTests.Review),
+    ("studio-srt-loopback", () => SubtitleReviewTests.LoopbackAsync().GetAwaiter().GetResult()),
     ("video-board-preview", VideoBoardPreviewTests.KeepSourcesAndVersions),
     ("answer-evidence", AnswerEvidenceTests.Receipts),
     ("answer-evidence-follow-up", AnswerEvidenceTests.FollowUp),
@@ -149,6 +175,8 @@ var tests = new (string Name, Action Body)[]
     ("preferences-blocked-read-preserves-files-until-reload", PreferenceRecoveryTests.BlockedReads),
     ("workspace-visibility-history-and-submit-keys", WorkspacePreferenceTests.Run),
     ("hanhua-glossary-file-integrity", GlossaryFileIntegrityTests.Run),
+    ("docmt-local", DocumentTranslationTests.Local),
+    ("docmt-roundtrip", DocumentTranslationTests.Run),
     ("chat-customization-regressions", ChatCustomizationRegressionTests.Run),
     ("manuscript-editing-preserves-sources-and-undo", VisualManuscriptTests.Run),
     ("storyboard-editing-roundtrip-and-bounds", VisualStoryTests.Run),
@@ -171,12 +199,20 @@ var tests = new (string Name, Action Body)[]
     ("workspace-translation-path-hints", WorkspaceContinuationTests.TranslationPathHints),
     ("workspace-api-catalog", WorkspaceApiTests.Catalog),
     ("workspace-api-media-wire", MediaApiTests.Run),
+    ("workspace-api-image-continuation", ImageApiContinuationTests.Run),
+    ("workspace-api-image-delivery", ImageApiDeliveryTests.Run),
+    ("workspace-api-repair-pixel-boundaries", ImageApiMaskTests.Run),
     ("reading-layout-is-independent-and-normalized", ReadingLayoutIsIndependentAndNormalized),
     ("hanhua-composer-bounds-preserve-task-controls", HanhuaComposerBoundsPreserveTaskControls),
+    ("chat-library-folder", QwenLocalChat.Tests.ChatLibraryTests.Folder),
+    ("chat-library-pages", QwenLocalChat.Tests.ChatLibraryTests.Pages),
+    ("chat-library-guards", QwenLocalChat.Tests.ChatLibraryTests.Guards),
+    ("chat-library-office", QwenLocalChat.Tests.ChatLibraryTests.Office),
     ("chat-attachments-selection", TextImportIntegrityTests.Selection),
     ("chat-text-import-decoding", TextImportIntegrityTests.Decode),
     ("chat-text-import-limits", TextImportIntegrityTests.Limits),
     ("chat-text-import-context", TextImportIntegrityTests.Context),
+    ("api-pdf-selected-page", QwenLocalChat.Tests.PdfAttachmentTextRegressionTests.SelectedPageOnly),
     ("chat-attachments-pdf-page-limit", QwenLocalChat.Tests.PdfAttachmentTextRegressionTests.ExactPageLimitReportsOnlyOmittedText),
     ("chat-attachments-default-text-only-and-compose", ChatAttachmentsDefaultTextOnlyAndCompose),
     ("chat-attachments-extract-pdf-text", ChatAttachmentsExtractPdfText),
@@ -189,14 +225,50 @@ var tests = new (string Name, Action Body)[]
     ("video-prompt-promotes-user-shot-into-official-ir", VideoPromptPromotesUserShotIntoOfficialIr),
     ("video-prompt-compiles-shared-slots-and-duration", VideoPromptCompilesSharedSlotsAndDuration),
     ("video-creation-request", VideoCreationTests.Run),
+    ("video-gap-sign-and-voice", VideoGapTests.Run),
+    ("video-gap-portable", VideoGapTests.PortableVersions),
+    ("video-gap-voice-clock", VideoSignVoiceTests.Timeline),
+    ("video-gap-edit-order", VideoSignVoiceTests.EditOrder),
+    ("video-gap-old-branch", VideoSignVoiceTests.OldBranch),
+    ("video-gap-replaced-sign", VideoSignVoiceTests.ReplacedSign),
+    ("video-gap-picture-cuts", VideoSignVoiceTests.PictureCuts),
     ("video-edit-request", VideoEditTests.Run),
     ("video-finish-request", VideoProductionTests.FinishRequest),
     ("video-film-plan", VideoProductionTests.FilmPlan),
+    ("api-comparison", ChatApiWireTests.Comparison),
+    ("api-comparison-context-limit", ChatApiWireTests.ContextLimitedComparison),
+    ("api-usage-summary-restored", ApiUsageTests.Restored),
+    ("api-usage-video-reports", VideoUsageTests.Attribution),
+    ("api-usage-storage-boundaries", ChatApiWireTests.StorageBoundaries),
+    ("api-usage-temporary", ChatApiWireTests.PrivateAccounting),
+    ("api-usage-directory-price", ApiUsageTests.Prices),
+    ("api-usage-meter-receipts", ChatApiWireTests.UsageReceipts),
+    ("api-usage-meter-streams", ChatApiWireTests.UsageStreams),
+    ("api-usage-meter-protocols", ChatApiWireTests.UsageProtocols),
+    ("api-usage-meter-cache", ChatApiWireTests.UsageCachePrices),
+    ("api-usage-trailer-identity", ChatApiWireTests.UsageTailIdentity),
+    ("api-usage-trailer-guards", ChatApiWireTests.UsageTailGuards),
+    ("api-usage-trailer-comparison", ChatApiWireTests.UsageTailComparison),
+    ("api-usage-trailer-chat", ChatApiWireTests.UsageTailChat),
+    ("api-usage-trailer-gemini", ChatApiWireTests.UsageTailGemini),
+    ("api-usage-trailer-quote", ChatApiWireTests.UsageTailQuote),
+    ("api-usage-trailer-boundary", ChatApiWireTests.UsageTailBoundary),
+    ("api-usage-late-frame", ChatApiWireTests.UsageLateFrame),
+    ("api-usage-late-deadline", ChatApiWireTests.UsageLateDeadline),
+    ("api-usage-context-limits", ApiUsageTests.ContextLimits),
+    ("api-usage-request-compatible-streams", ChatApiWireTests.StreamedAccounting),
+    ("api-429-provider-diagnostics", ChatApiClientTests.ProviderDiagnostics),
+    ("api-limit-history-causes", ChatApiClientTests.LimitHistory),
+    ("api-limit-history-time", ChatApiClientTests.LimitTime),
+    ("api-limit-history-batch", ChatApiClientTests.BatchLimitHistory),
+    ("api-429-write-boundary", ChatApiClientTests.LimitWriteBoundary),
     ("api-protocol-endpoint-shapes", ChatApiProtocolTests.EndpointShapes),
     ("api-preview-draft-lifecycle", () => ChatApiPreviewTests.DraftLifecycle().GetAwaiter().GetResult()),
     ("api-preview-route-and-inputs", () => ChatApiPreviewTests.RouteAndInputs().GetAwaiter().GetResult()),
     ("api-preview-stale-editor", () => ChatApiPreviewTests.StaleEditor().GetAwaiter().GetResult()),
     ("api-preview-legacy-read-only", () => ChatApiPreviewTests.LegacyReadOnly().GetAwaiter().GetResult()),
+    ("api-evidence-samples", () => ApiSampleTests.Run().GetAwaiter().GetResult()),
+    ("api-evidence-directory", () => ChatApiDirectoryTests.DirectoryEvidence().GetAwaiter().GetResult()),
     ("api-directory-protocol-requests", () => ChatApiDirectoryTests.ProtocolRequests().GetAwaiter().GetResult()),
     ("api-directory-provider-routes", () => ChatApiDirectoryTests.ProviderDirectories().GetAwaiter().GetResult()),
     ("api-directory-stored-key-and-selection", () => ChatApiDirectoryTests.StoredKeyAndSelection().GetAwaiter().GetResult()),
@@ -231,6 +303,7 @@ var tests = new (string Name, Action Body)[]
     ("api-anthropic-tool-input-rejected-before-send", AnthropicAdapterTests.ToolInputRejectedBeforeSend),
     ("api-anthropic-invalid-json-replies", AnthropicAdapterTests.InvalidJsonReplies),
     ("api-anthropic-streaming-reply", AnthropicAdapterTests.StreamingReply),
+    ("api-anthropic-context-limit", AnthropicAdapterTests.ContextLimit),
     ("api-anthropic-terminal-events", AnthropicAdapterTests.TerminalEvents),
     ("api-anthropic-block-isolation", AnthropicAdapterTests.BlockIsolation),
     ("api-anthropic-split-key-echo", AnthropicAdapterTests.SplitKeyEcho),
@@ -267,7 +340,26 @@ var tests = new (string Name, Action Body)[]
     ("api-wire-interrupted-stream", ChatApiClientTests.InterruptedStream),
     ("api-wire-cancel-pending", ChatApiClientTests.CancelPending),
     ("api-wire-reasoning-only", ChatApiClientTests.ReasoningOnly),
+    ("api-image-wire", ChatApiImageTests.Wire),
+    ("api-image-unsupported", ChatApiImageTests.Unsupported),
+    ("api-selected-excerpt-one-shot", ChatApiSelectedExcerptTests.OneShot),
+    ("api-parameter-history-boundary", ChatApiSelectedExcerptTests.ParameterHistoryBoundary),
+    ("api-selected-file-one-shot", ChatApiSelectedExcerptTests.SelectedFile),
+    ("public-web-address-boundary", PublicWebReaderTests.AddressBoundary),
+    ("public-web-loopback-response", PublicWebReaderTests.LoopbackAndResponse),
+    ("public-web-selected-reference", PublicWebReaderTests.SelectedReferenceOnly),
+    ("public-web-pasted-reference", PublicWebReaderTests.PastedSourceOnly),
+    ("public-web-extract-text", PublicWebReaderTests.ExtractOnlyText),
+    ("api-interruption-recover-composer", ChatApiWireTests.RecoverComposer),
+    ("api-interruption-withdrawn-text-edit", ChatApiWireTests.WithdrawnTextEdit),
+    ("api-interruption-history", ChatApiWireTests.InterruptedHistory),
+    ("api-interruption-output-limit", ChatApiWireTests.OutputLimitHistory),
+    ("api-interruption-context-limit-continuation", ChatApiWireTests.ContinuationLimit),
+    ("api-interruption-choices", ChatApiWireTests.InterruptedChoices),
+    ("api-interruption-stream-errors", ChatApiWireTests.InterruptedStreamErrors),
+    ("api-interruption-delivery", ChatApiWireTests.InterruptedDelivery),
     ("api-history-session-round-trip", ChatApiHistoryTests.SessionRoundTrip),
+    ("api-history-implicit-followup", ChatApiHistoryTests.ImplicitFollowup),
     ("api-history-local-revisions-stay-private", ChatApiHistoryTests.LocalRevisionsAreNotRemoteHistory),
     ("api-history-recent-rounds", ChatApiHistoryTests.RecentRounds),
     ("api-history-invalid-pair-stops-history", ChatApiHistoryTests.InvalidPairStopsHistory),
@@ -368,10 +460,14 @@ var tests = new (string Name, Action Body)[]
     ("video-generation-overrides-apply-without-changing-defaults", VideoGenerationOverridesApplyWithoutChangingDefaults),
     ("video-generation-preset-store-is-profile-scoped-and-keeps-old-data-on-load-error", VideoGenerationPresetStoreIsProfileScopedAndKeepsOldDataOnLoadError),
     ("preset-integrity", PresetIntegrityTests.Run),
+    ("prompt-fields", PromptFieldTests.Run),
     ("composer-height-is-bounded-and-adaptive", ComposerHeightIsBoundedAndAdaptive),
     ("video-preview-layout-fits-media-aspect", VideoPreviewLayoutFitsMediaAspect),
     ("video-preview-restores-latest-output", VideoPreviewRestoresLatestOutput),
     ("windows-file-reveal-selects-exact-output", WindowsFileRevealSelectsExactOutput),
+    ("local-setup-dependencies", LocalSetupTests.Dependencies),
+    ("local-setup-resources", LocalSetupTests.Resources),
+    ("local-setup-loopback", LocalSetupTests.Loopback),
     ("model-service-config-roundtrip-and-canonicalization", ModelServiceConfigRoundTripAndCanonicalization),
     ("model-service-config-loads-first-use-template-without-model", ModelServiceConfigLoadsFirstUseTemplateWithoutModel),
     ("model-service-config-requires-boolean-fields", ModelServiceConfigRequiresBooleanFields),
@@ -418,6 +514,8 @@ var tests = new (string Name, Action Body)[]
     ("input-history-restores-unsent-draft", InputHistoryRestoresUnsentDraft),
     ("input-history-clear-removes-navigation-records", InputHistoryClearRemovesNavigationRecords),
     ("input-history-preserves-preview-draft-and-turn", RecallDraftTests.PreserveDraftAndSource),
+    ("voice-draft", ChatVoiceTests.Draft),
+    ("voice-reading", ChatVoiceTests.Reading),
     ("composer-enter-sends-and-shift-enter-breaks", ComposerEnterSendsAndShiftEnterBreaks),
     ("busy-composer-keeps-editable-appearance", BusyComposerKeepsEditableAppearance),
     ("settings-dirty-and-save-notice", SettingsDirtyAndSaveNotice),
@@ -431,6 +529,10 @@ var tests = new (string Name, Action Body)[]
     ("conversation-session-store-roundtrip", ConversationSessionStoreRoundTrip),
     ("conversation-session-store-corrupt-falls-back", ConversationSessionStoreCorruptFallsBack),
     ("history-ids-controls", HistoryIdentityTests.Controls),
+    ("privacy-temporary", PrivacyTests.Temporary),
+    ("privacy-memory", PrivacyTests.Memory),
+    ("privacy-history", PrivacyTests.History),
+    ("privacy-space", PrivacyTests.Space),
     ("history-ids-chat", HistoryIdentityTests.Chat),
     ("history-ids-video", HistoryIdentityTests.Video),
     ("history-ids-video-versions", HistoryIdentityTests.Versions),
@@ -480,6 +582,7 @@ var tests = new (string Name, Action Body)[]
     ("window-placement-restores-visible-normal-bounds-and-state", WindowPlacementRestoresVisibleNormalBoundsAndState),
     ("window-placement-detached-display", DetachedDisplayTests.RestoreAfterDisconnect),
     ("occupied-unhealthy-port-blocks-model-launch", OccupiedUnhealthyPortBlocksModelLaunch),
+    ("model-handoff-waits-for-listener-exit", ModelHandoffWaitsForListenerExit),
     ("app-icon-contains-required-frame-sizes", AppIconContainsRequiredFrameSizes),
     ("markdown-formula-text-survives-reading-and-copy", QwenLocalChat.Tests.FormulaPreservationTests.FormulaTextSurvivesReadingAndCopy),
     ("markdown-formula-contexts-keep-structure", QwenLocalChat.Tests.FormulaPreservationTests.FormulaContextsKeepStructure),
@@ -558,6 +661,9 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-game-command-local-and-aliyun", HanhuaGameCommandLocalAndAliyun),
     ("hanhua-legacy-toolkit-does-not-require-electron", HanhuaLegacyToolkitDoesNotRequireElectron),
     ("hanhua-composer-hint-follows-selected-engine", HanhuaComposerHintFollowsSelectedEngine),
+    ("hanhua-tool-choice-keeps-working-copy", HanhuaToolChoiceTests.KeepsToolAndWorkRootsSeparate),
+    ("hanhua-scope-only-reaches-local-rpg", HanhuaToolChoiceTests.SharesScopedTermsWithLocalRpgOnly),
+    ("hanhua-long-work-matches-owner", HanhuaToolChoiceTests.MatchesLegacyReviewWorkOnlyWithTheSameOwner),
     ("hanhua-unity-command-routes-without-rewriting-rm", HanhuaUnityCommandRoutesWithoutRewritingRm),
     ("hanhua-electron-command-recognizes-only-supported-layout", HanhuaElectronCommandRecognizesOnlySupportedLayout),
     ("hanhua-unity-catch-up-fills-without-reinstall", HanhuaUnityCatchUpFillsWithoutReinstall),
@@ -577,6 +683,13 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-progress-waits-before-eta-and-uses-page-units", HanhuaProgressWaitsBeforeEtaAndUsesPageUnits),
     ("hanhua-progress-finished-and-cancelling-keep-elapsed", HanhuaProgressFinishedAndCancellingKeepElapsed),
     ("hanhua-error-summarizes-mit-quit-and-next-action", HanhuaErrorSummarizesMitQuitAndNextAction),
+    ("hanhua-api-queue-resume-retains-job", HanhuaApiQueueResumeRetainsJob),
+    ("hanhua-api-guard-edit", HanhuaApiGuardTests.EditShelved),
+    ("hanhua-api-guard-catchup", HanhuaApiGuardTests.CatchUp),
+    ("hanhua-api-guard-process", HanhuaApiGuardTests.ProcessEnvironment),
+    ("hanhua-api-guard-display", HanhuaApiGuardTests.DisplayLocation),
+    ("hanhua-api-guard-batch", HanhuaApiGuardTests.Batch),
+    ("hanhua-api-guard-approval", HanhuaApiGuardTests.Approval),
     ("hanhua-arbitration-blocks-overlapping-jobs", HanhuaArbitrationBlocksOverlappingJobs),
     ("hanhua-sessions-queue-when-the-running-slot-is-full", HanhuaSessionsQueueWhenTheRunningSlotIsFull),
     ("hanhua-session-store-roundtrip", HanhuaSessionStoreRoundtrip),
@@ -599,8 +712,16 @@ var tests = new (string Name, Action Body)[]
     ("hanhua-interrupt-does-not-change-startup-model", HanhuaInterruptDoesNotChangeStartupModel),
 };
 
+// The maintenance SOP uses family names such as api-. A miss must never look like a passed group.
+var requested = tests.Where(test => selected is null || test.Name == selected
+    || selected.EndsWith('-') && test.Name.StartsWith(selected, StringComparison.Ordinal)).ToArray();
+if (requested.Length == 0 || args.Length > 1)
+{
+    Console.Error.WriteLine("No matching core tests or invalid arguments. Use one test name or a prefix ending in '-'.");
+    return 2;
+}
 var failed = 0;
-foreach (var test in tests.Where(test => selected is null || test.Name == selected))
+foreach (var test in requested)
 {
     try
     {
@@ -1374,6 +1495,49 @@ static void PartialModelReuseIsAudited()
     }
 }
 
+static void ModelHandoffWaitsForListenerExit()
+{
+    foreach (var delayedExit in new[] { true, false })
+    {
+        var port = FindUnusedPort();
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        var health = new ToggleHealthHandler();
+        var launcher = new CountingLauncher(() =>
+        {
+            listener.Start();
+            health.Healthy = true;
+        });
+        var options = new LocalModelOptions(new Uri($"http://127.0.0.1:{port}/health"),
+            new Uri($"http://127.0.0.1:{port}/v1/chat/completions"), "server.exe", "test.gguf",
+            Path.Combine(Path.GetTempPath(), "server.log"), port, "fixture", 4096, 0, false, false, 1, 30);
+        using var owner = new AsyncDisposableAdapter(new QwenServiceManager(options, launcher, new HttpClient(health)));
+        var manager = owner.Value;
+        manager.EnsureAvailableAsync().GetAwaiter().GetResult();
+        var process = launcher.LastProcess!;
+        var close = Task.CompletedTask;
+        var stops = 0;
+        process.OnStop = () =>
+        {
+            stops++;
+            if (delayedExit) close = Task.Run(async () => { await Task.Delay(320); listener.Stop(); });
+        };
+        bool Release(int pid) => manager.TryStopOwnedIdleAsync(pid, "workspace_switch").GetAwaiter().GetResult();
+        health.Slots = """[{"is_processing":true}]""";
+        Equal(false, Release(process.Id), "a processing slot must keep its owner");
+        health.Slots = """[{"unknown":true}]""";
+        Equal(false, Release(process.Id), "an unknown slot must keep its owner");
+        health.Slots = """[{"is_processing":false,"id_task":12}]""";
+        Equal(false, Release(process.Id + 1), "a changed process must not be stopped");
+        Equal(0, stops, "no stop for busy, unknown or replaced processes");
+        var released = Release(process.Id);
+        close.GetAwaiter().GetResult();
+        Equal(delayedExit, released, "allow a retiring listener to disappear, never assume a persistent one is ours");
+        Equal(1, stops, "a release must never terminate an additional process");
+        Equal(false, manager.OwnsModel, "the old service has exited");
+        if (!delayedExit) Equal(true, manager.HasLocalListener, "leave another listener untouched");
+    }
+}
+
 static void ColdStartWaitsForHealthAndRecordsOwnership()
 {
     var port = FindUnusedPort();
@@ -1947,7 +2111,9 @@ static void AppPathsKeepInstalledProgramFilesAndUserWorkspaceSeparate()
         Equal(Path.Combine(appRoot, "Resources", "scripts", "mcp-server.mjs"), paths.McpServerScript, "installed MCP script must remain in program files");
         using var settingsDocument = System.Text.Json.JsonDocument.Parse(File.ReadAllText(paths.SettingsFile));
         RequireEqual("none", settingsDocument.RootElement.GetProperty("startup_model").GetString(), "a fresh install must open without starting a missing model");
-        Equal(Path.Combine(appRoot, "Resources", "hanhua"), settingsDocument.RootElement.GetProperty("hanhua_pack_root").GetString(), "a fresh install must point at the bundled hanhua tools");
+        var toolData = Path.Combine(userRoot, "hanhua");
+        Equal(toolData, settingsDocument.RootElement.GetProperty("hanhua_pack_root").GetString(), "a fresh install must keep working copies outside the program");
+        Equal(true, Directory.Exists(toolData) && settingsDocument.RootElement.GetProperty("hanhua_use_bundled_editors").GetBoolean(), "a fresh install must run bundled scripts with a writable data directory");
         Equal(Path.Combine(userRoot, "hanhua-work", "_local_ai", "task"), HanhuaCommand.ImageWorkPath(Path.Combine(appRoot, "Resources", "hanhua"), "task"), "installed image work must stay in user storage");
         var expectedModel = Path.Combine(userRoot, "models", "default.gguf");
         using var serviceDocument = System.Text.Json.JsonDocument.Parse(File.ReadAllText(paths.ModelServiceConfigFile));
@@ -6845,7 +7011,10 @@ static void HanhuaImageCommandsOrderAndEngine()
         Equal(true, typeset.Arguments.Any(a => a.EndsWith("typeset_ocr_local.py", StringComparison.OrdinalIgnoreCase)), "third image stage is typeset");
         Equal(settings.HanhuaMitRoot, ocr.Environment[HanhuaCommand.MitRootEnv], "OCR must receive HANHUA_MIT_ROOT");
         Equal(settings.HanhuaMitRoot, typeset.Environment[HanhuaCommand.MitRootEnv], "typeset must receive HANHUA_MIT_ROOT");
-        Equal(false, fillLocal.Environment.ContainsKey(HanhuaCommand.MitRootEnv), "fill does not need MIT");
+        Equal(settings.HanhuaMitRoot, fillLocal.Environment[HanhuaCommand.MitRootEnv], "a stale bubble cache needs the selected MIT environment during initial fill");
+        Equal(settings.HanhuaMitRoot, fillCloud.Environment[HanhuaCommand.MitRootEnv], "cloud fill still runs local bubble detection when necessary");
+        var leftover = HanhuaCommand.ImageFillCatchUp(settings, HanhuaEngine.LocalQwen, work);
+        Equal(false, leftover.Environment.ContainsKey(HanhuaCommand.MitRootEnv), "leftover fill skips detection");
         Equal("sakura-galtransl-7b-v3-7", fillLocal.Environment[HanhuaCommand.LocalModelEnv], "local fill model comes from settings");
         var customFill = HanhuaCommand.ImageFill(settings with { HanhuaFillProfileId = "my-fill" }, HanhuaEngine.LocalQwen, work);
         Equal("my-fill", customFill.Environment[HanhuaCommand.LocalModelEnv], "image fill must honor the selected fill profile");
@@ -7224,6 +7393,10 @@ static void HanhuaErrorSummarizesMitQuitAndNextAction()
     Equal(false, completion.Contains("汉化完成", StringComparison.Ordinal), "Finish must not replace the receipt with a generic success claim");
     Equal(true, failed.Contains("不用点右上角启动", StringComparison.Ordinal), "failed jobs tell the user not to press Start");
     Equal(true, failed.Contains("点开始汉化可重试", StringComparison.Ordinal), "failed jobs name the retry action");
+    var apiFailed = HanhuaErrorPresentation.DisplayMessage(
+        HanhuaKind.Game, HanhuaPhase.Translate, HanhuaJobStatus.Failed, "汉化 API 回执异常，结果未知。");
+    Equal(true, apiFailed.Contains("核对服务记录", StringComparison.Ordinal), "uncertain API failures require checking the service");
+    Equal(false, apiFailed.Contains("点开始汉化可重试", StringComparison.Ordinal), "do not suggest blind resubmission");
     Equal(
         "选择一张图片或整个图片目录，自动完成抽字、填字和嵌字。",
         HanhuaProgressStatus.EmptyHint(HanhuaKind.Image),
@@ -7232,6 +7405,29 @@ static void HanhuaErrorSummarizesMitQuitAndNextAction()
         "图片汉化分三步，会自动连续跑完：抽字 → 填字 → 嵌字。不用点右上角启动。",
         HanhuaProgressStatus.StartBanner(HanhuaKind.Image),
         "start banner must say the three steps run by themselves");
+}
+
+static void HanhuaApiQueueResumeRetainsJob()
+{
+    var job = SampleHanhuaJob(HanhuaPhase.Translate, 6, 10, HanhuaJobStatus.Failed) with
+    {
+        Kind = HanhuaKind.Game, SourcePath = @"D:\fixture\game", ApiScopeId = new string('a', 32)
+    };
+    var policy = new HanhuaApiPolicy(12, "fiction", [new("原", "译")]);
+    var request = new HanhuaQueuedStart("session", job.SourcePath, job.Kind, HanhuaEngine.Aliyun, false)
+    { ApiScopeId = job.ApiScopeId, ApiPolicy = policy };
+    var (submitted, queued) = request.PrepareQueue(job);
+    Equal(job.Id, queued.Id, "resuming a failed task retains the cumulative ledger identity");
+    Equal(true, submitted.ResumesApiJob(queued), "queue points back to the same job");
+    var (updated, updatedJob) = request.PrepareQueue(queued, submitted);
+    Equal(job.Id, updatedJob.Id, "updating the queue retains the job");
+    Equal(true, updated.ResumesApiJob(updatedJob), "updated queue can still resume");
+    var other = request with { ApiScopeId = new string('b', 32) };
+    var (otherRequest, _) = other.PrepareQueue(job);
+    Equal(null, otherRequest.ResumeJobId, "another service does not inherit this job");
+    var persisted = System.Text.Json.JsonSerializer.Deserialize<HanhuaJob>(
+        System.Text.Json.JsonSerializer.Serialize(job with { CoverageRunId = "run-a" }));
+    Equal("run-a", persisted?.CoverageRunId, "coverage run identity survives restart");
 }
 
 static void HanhuaProgressParsesJsonlAndPlainLines()
@@ -7684,9 +7880,12 @@ sealed class ToggleHealthHandler : HttpMessageHandler
 {
     public bool Healthy { get; set; }
     public Action? OnProps { get; set; }
+    public string? Slots { get; set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (request.RequestUri?.AbsolutePath == "/props") OnProps?.Invoke();
+        if (request.RequestUri?.AbsolutePath == "/slots" && Slots != null)
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(Slots) });
         return Task.FromResult(new HttpResponseMessage(Healthy ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.ServiceUnavailable));
     }
 }
@@ -7884,7 +8083,12 @@ sealed class FakeOwnedModelProcess : IOwnedModelProcess
 {
     public int Id => 4242;
     public bool HasExited { get; set; }
-    public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Action? OnStop { get; set; }
+    public Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        OnStop?.Invoke();
+        return Task.CompletedTask;
+    }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import re
 import shutil
 import stat
@@ -128,7 +129,11 @@ def _write_copy_quality_report(
     payload = {"schema_version": 1, "summary": {
         "source_count": source_count, "candidate_count": len(mapping),
         "written_count": written, "attention_count": attention,
-    }, "items": quality}
+    }, "coverage": {"version": 1, "job_id": os.environ.get("HANHUA_JOB_ID"), "run_id": os.environ.get("HANHUA_COVERAGE_RUN_ID"), "unit": "distinct_source_keys", "extracted": source_count,
+                    "translated": len(mapping), "written_keys": written, "written_locations": None,
+                    "display_checked": None,
+                    "unknown": ["图片和贴图文字", "运行时生成文字", "未走过的分支", "游戏画面实际显示"]},
+        "items": quality}
     if story is not None:
         payload["story"] = story
     (copy / QUALITY_REPORT_NAME).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -171,7 +176,8 @@ def run(root: Path, kind: str, args: argparse.Namespace) -> int:
             raise ValueError("译表为空或包含当前游戏未识别的文本。")
     else:
         mapping = {}
-        with tempfile.TemporaryDirectory(prefix="local-ai-translation-") as work:
+        from api_translation_work import translation_work, saved_mapping
+        with translation_work(root, kind, sources) as work:
             batches: dict[str, dict[str, str]] = {}
             slot = (report.get("locale") or "").split("-")[0]
             for source in sources:
@@ -187,8 +193,21 @@ def run(root: Path, kind: str, args: argparse.Namespace) -> int:
                     else:
                         language = "Japanese" if re.search(r"[一-鿿]", source) else "English"
                 batches.setdefault(language, {})[source] = ""
+            if kind == "tyrano_text" and not args.local:
+                from api_translation_work import prepare_tyrano_languages
+                # An older review can have a receipt for text the scenario writer rejects.
+                # Check saved edits before sending any remaining language.
+                previous = {}
+                for language, batch in batches.items():
+                    path = work / f"translated-{language}.json"
+                    if path.is_file():
+                        previous.update((s, t) for s, t in saved_mapping(path, batch).items() if t and t != s)
+                if previous:
+                    adapter.validate_saved(root, previous)
+                prepare_tyrano_languages(work, batches)
             for language, batch in batches.items():
-                translated = Path(work) / "translated.json"
+                translated = Path(work) / ("translated-" + language + ".json")
+                batch = saved_mapping(translated, batch)
                 report_path = translated.with_name("translation-quality.json")
                 report_path.unlink(missing_ok=True)
                 try:

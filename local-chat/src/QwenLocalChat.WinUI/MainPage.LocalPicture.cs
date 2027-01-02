@@ -193,7 +193,7 @@ public sealed partial class MainPage
     // than stretching a face or cropping part of an annotated picture.
     private async Task<ImageSession?> FitForRepairAsync(ImageSession task, ImageSession? repairDraft = null)
     {
-        if (task.Settings.IsValid) return task;
+        if (task.Settings.IsValid || repairDraft == null && task.ApiScopeId != null && task.Settings.IsApiValid) return task;
         var size = ImageLocalSource.WorkingSize(task.Settings.Width, task.Settings.Height);
         var note = ArtNote(ArtText($"原图 {ImageSizeText(task.Settings)} 不符合模型画幅。保留原件，另做 {ImageSizeText(size)} 的等比副本，空边用边缘像素补齐。只排字或合成时可以直接用原尺寸。",
             $"The model needs a different size. Keep the {ImageSizeText(task.Settings)} original and fit a copy to {ImageSizeText(size)} with edge padding. Local lettering and compositing keep the original size."));

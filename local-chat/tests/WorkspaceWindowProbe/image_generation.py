@@ -124,7 +124,7 @@ def draft_menu_rows(popups, diagnostics, *, detail=False, has_history=False):
     opened = [p for p in popups if p["isOpen"] and p.get("tooltipIsOpen") is not True]
     assert len(opened) == 1 and opened[0]["childType"] == "MenuFlyoutPresenter", opened
     rows = opened[0]["menuItemIds"]
-    expected = ["StudioHomeApi", "StudioOpenImage"]
+    expected = ["StudioHomeApi", "StudioOpenImage", "HomePromptFields"]
     if not detail:
         expected.extend(("StudioHomeWork", "StudioHomeDelete"))
         if not has_history:
@@ -435,6 +435,7 @@ def verify(exe, out, root, results):
             client.set_value("ImagePrompt", "等待期间保留的草稿")
             pressed(client, "ExpandImagePrompt")
             assert client.info("ExpandedEditorActionButton")["label"] == "返回生成"
+            assert text("ExpandedEditorHint").startswith("Ctrl+Enter 返回生成")
             assert client.info("ExpandedEditorActionButton")["enabled"]
             pressed(client, "ExpandedEditorActionButton")
             assert text("ImagePrompt") == "取消用例" and active()["id"] == running["id"]
@@ -476,6 +477,7 @@ def verify(exe, out, root, results):
         verify_landing_target(client, "ExpandImagePrompt", results.setdefault("afterNewTarget", []))
         pressed(client, "ExpandImagePrompt")
         assert client.info("ExpandedEditorActionButton")["label"] == "生成图片"
+        assert text("ExpandedEditorHint").startswith("Ctrl+Enter 生成图片")
         assert not client.info("ExpandedEditorActionButton")["enabled"]
         client.set_value("ExpandedEditorText", "展开后生成")
         assert client.info("ExpandedEditorActionButton")["enabled"]

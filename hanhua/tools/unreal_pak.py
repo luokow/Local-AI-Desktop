@@ -6,15 +6,14 @@ Pak in the copied game instead of rebuilding the game's original archive.
 """
 from __future__ import annotations
 
-import os
 import re
-import shutil
 import subprocess
 import tempfile
 from collections import Counter
 from pathlib import Path
 from pathlib import PurePosixPath
 
+import unreal_oodle
 import unreal_text
 
 
@@ -40,25 +39,11 @@ def _priority(pak: Path) -> int:
 
 
 def _repak() -> Path:
-    names = ("repak.exe", "repak")
-    here = Path(__file__).resolve().parent
-    for base in (here / "vendor" / "repak", here):
-        for name in names:
-            candidate = base / name
-            if candidate.is_file():
-                return candidate
-    discovered = shutil.which("repak")
-    if discovered:
-        return Path(discovered)
-    raise ValueError("未找到 Pak 读取器 repak，无法安全检查打包资源。")
+    return unreal_oodle.reader(__file__, "repak", "未找到 Pak 读取器 repak，无法安全检查打包资源。")
 
 
 def _run(root: Path, *args: str, binary: bool = False) -> bytes:
-    done = subprocess.run([str(_repak()), *args], cwd=root, capture_output=True, timeout=120)
-    if done.returncode:
-        detail = done.stderr.decode("utf-8", "replace").strip() or done.stdout.decode("utf-8", "replace").strip()
-        raise ValueError(f"Pak 读取器未能读取该包。{detail}")
-    return done.stdout
+    return unreal_oodle.run(_repak(), args, root, 120, "Pak 读取器未能读取该包。")
 
 
 def _entries(root: Path) -> list[tuple[Path, str]]:

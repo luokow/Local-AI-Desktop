@@ -93,11 +93,32 @@ public sealed class MemosStdioClient(
 
     public async Task<RecallEvidence> RecallWithEvidenceAsync(
         string query, int topK = 5, CancellationToken cancellationToken = default)
-        => ReadEvidence(await CallToolAsync("memos_recall", new { query, top_k = topK }, cancellationToken), query);
+        => await RecallWithEvidenceAsync(query, topK, cancellationToken, null);
 
-    public static RecallEvidence ReadEvidence(JsonElement result, string query)
+    public async Task<RecallEvidence> RecallWithEvidenceAsync(string query, int topK, CancellationToken cancellationToken,
+        MemoryPreferences? preferences)
+    {
+        var result = await CallToolAsync("memos_recall", new { query, top_k = topK }, cancellationToken);
+        return ReadEvidence(result, query, preferences);
+    }
+
+    public static RecallEvidence ReadEvidence(JsonElement result, string query, MemoryPreferences? preferences = null)
     {
         var (context, literal) = ReadChatRecall(result, query);
+        // The server supplies one rendered context, not independently removable
+        // spans. Never splice it or keep a direct answer from a suppressed hit.
+        if (preferences?.Suppressed is { Count: > 0 } blocked && (context.Length != 0 || literal != null))
+        {
+            bool Blocked(string? id) => string.IsNullOrWhiteSpace(id) || blocked.Contains(id);
+            if (!result.TryGetProperty("hits", out var matches) || matches.ValueKind != JsonValueKind.Array
+                || context.Length != 0 && matches.GetArrayLength() == 0
+                || matches.EnumerateArray().Any(h => Field(h, "refKind") != "trace" || Blocked(Field(h, "refId")))
+                || result.TryGetProperty("evidence", out var proof) && proof.ValueKind == JsonValueKind.Array
+                    && proof.EnumerateArray().Any(r => Blocked(Field(r, "id")))
+                || result.TryGetProperty("literal", out var direct) && direct.ValueKind == JsonValueKind.Object
+                    && Blocked(Field(direct, "source")))
+                return new("", null, [], Filtered: true);
+        }
         var selected = new List<AnswerSource>();
         static string? Field(JsonElement row, string property) =>
             row.ValueKind == JsonValueKind.Object && row.TryGetProperty(property, out var value)

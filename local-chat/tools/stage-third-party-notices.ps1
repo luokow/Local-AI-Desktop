@@ -181,6 +181,12 @@ foreach ($package in $packages.Values | Sort-Object Id, Version) {
     })
 }
 
+# The local repair mask and the API compositor share Pillow's polygon conventions.
+$repairLicense = 'Pillow-12.3.0-MIT-CMU.txt'
+if (!(Copy-IfPresent -Source (Join-Path $repoRoot "installer/licenses/$repairLicense") -Target (Join-Path $noticeRoot $repairLicense))) {
+    throw "Missing image repair notice: $repairLicense"
+}
+
 $dotnetNoticeFiles = @()
 if (-not [string]::IsNullOrWhiteSpace($Dotnet)) {
     $dotnetPath = (Resolve-Path -LiteralPath $Dotnet).Path
@@ -200,6 +206,7 @@ if (-not [string]::IsNullOrWhiteSpace($Dotnet)) {
     source = 'local project.assets.json, local NuGet package cache, and optional local dotnet runtime'
     packages = $index.ToArray()
     dotnetRuntimeNoticeFiles = @($dotnetNoticeFiles)
+    imageRepairNotice = $repairLicense
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $noticeRoot 'index.json') -Encoding utf8
 
 Write-Host "Staged $($index.Count) NuGet package notice records to $noticeRoot"

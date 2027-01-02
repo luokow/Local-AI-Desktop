@@ -14,6 +14,9 @@ public enum SessionSortMode
 /// </summary>
 public sealed class ConversationSession
 {
+    public bool IsTemporary { get; internal set; }
+    public bool AllowsChatLog(bool enabled) => !IsTemporary && enabled;
+    public bool AllowsAutomaticMemory(bool enabled) => !IsTemporary && enabled;
     public const string DefaultTitle = "新会话";
     public required string Id { get; init; }
     private string _title = DefaultTitle;
@@ -155,7 +158,7 @@ public sealed class ConversationSession
         var index = selectedRecovery is null
             ? PendingRecoveries.FindLastIndex(recovery => recovery.HasContent)
             : PendingRecoveries.IndexOf(selectedRecovery);
-        if (index >= 0 && !PendingRecoveries[index].HasContent) index = -1;
+        if (index >= 0 && (!PendingRecoveries[index].HasContent || PendingRecoveries[index].ChapterSource != null)) index = -1;
         if (index < 0)
         {
             exchangedDraft = false;
@@ -211,6 +214,10 @@ public sealed partial class ConversationSessionWorkspace
     private readonly List<ConversationSessionWorkspace> _windows;
     private ConversationSession? _initialPlaceholder;
 
+    public MemoryPreferences Memory { get; } = new();
+
+    public void AdoptMemory(ConversationSessionWorkspace source) => Memory.Load(source.Memory.Suppressed);
+
     public ConversationSessionWorkspace() => _windows = [this];
 
     // All views are owned by one UI dispatcher. Keep one ordered set of sessions
@@ -220,6 +227,8 @@ public sealed partial class ConversationSessionWorkspace
         _windows = owner._windows;
         _sessions = owner._sessions;
         _chatRules = owner._chatRules;
+        Memory = owner.Memory;
+        Shelf = owner.Shelf;
         _sortMode = owner._sortMode;
         var fresh = _initialPlaceholder = ConversationSession.Create();
         _sessions.Insert(0, fresh);
@@ -247,11 +256,11 @@ public sealed partial class ConversationSessionWorkspace
 
     internal (string ActiveId, IReadOnlyList<ConversationSession> Sessions) ForPersistence()
     {
-        if (_windows.Count < 2) return (Active.Id, Sessions);
+        if (_windows.Count < 2) return (DurableActive.Id, Sessions);
         var unused = _windows.Select(view => view.UntouchedPlaceholder()).OfType<ConversationSession>().ToHashSet();
         var saved = _sessions.Where(session => !unused.Contains(session)).ToArray();
-        if (saved.Length == 0) return (Active.Id, Sessions);
-        var active = !unused.Contains(Active) ? Active : _windows.Select(view => view.Active)
+        if (saved.Length == 0) return (DurableActive.Id, Sessions);
+        var active = !unused.Contains(DurableActive) ? DurableActive : _windows.Select(view => view.DurableActive)
             .FirstOrDefault(session => !unused.Contains(session)) ?? saved[0];
         return (active.Id, saved);
     }
@@ -280,6 +289,7 @@ public sealed partial class ConversationSessionWorkspace
     }
 
     public ConversationSession Active =>
+        Temporary is { } editor && editor.Id == _activeId ? editor :
         _sessions.FirstOrDefault(s => s.Id == _activeId)
         ?? throw new InvalidOperationException("No active conversation session.");
 
@@ -353,6 +363,7 @@ public sealed partial class ConversationSessionWorkspace
     /// Drafts, pending submissions and the MemOS key stay with their own session.</summary>
     public void KeepPreviousBranch(ConversationSession source, ConversationEdit.RegenerationRollback before, string title)
     {
+        if (source.IsTemporary) return;
         var previous = new ConversationSession
         {
             Id = Guid.NewGuid().ToString("N")[..12],
@@ -385,7 +396,7 @@ public sealed partial class ConversationSessionWorkspace
     public bool TryDeleteActive(Action<ConversationSession> captureActive, out ConversationSession nextActive)
     {
         nextActive = Active;
-        if (_sessions.Count <= 1) return false;
+        if (Active.IsTemporary || _sessions.Count <= 1) return false;
         captureActive(Active);
         var index = _sessions.FindIndex(s => s.Id == _activeId);
         if (index < 0) return false;

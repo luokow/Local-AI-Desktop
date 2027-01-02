@@ -88,7 +88,9 @@ public sealed partial class MainPage
         ToolTipService.SetToolTip(ImageMaterials, ArtText("让模型看图 · 选择人物、造型、场景或机位", "Use pictures, outfits, scenes or camera directions"));
         ImageRetouch.Content = ArtText("排字与原件合成","Lettering & compositing");
         ImageRevise.Content = ArtText("改这张", "Revise");
-        ImageContinue.Content = ImageContinueLabel.Text = ArtText("接着画", "Continue");
+        ImageContinue.Content = ArtText("下一张", "Next image");
+        ToolTipService.SetToolTip(ImageContinue, ArtText("沿用保留的素材，为下一张图另起草稿。", "Start a draft for the next image using the materials you kept."));
+        ImageContinueLabel.Text = ArtText("另起画稿", "New image draft");
         ImageBorrow.Content = ArtText("拿去另画", "Borrow");
         ImageRepair.Content = ArtText("圈选修正", "Local edit");
         ImageSavePart.Content = ArtText("留下素材", "Save part");
@@ -223,14 +225,17 @@ public sealed partial class MainPage
                 ImageContinueSourceTitle.Text = own == null ? "" : ImageHome.Caption(own,!UiLanguage.IsEnglish);
                 var from = ImageContinueLabel.Text + " · " + ImageContinueSourceTitle.Text;
                 AutomationProperties.SetName(ImageContinueShortcut, from);
-                ToolTipService.SetToolTip(ImageContinueShortcut, from);
+                var help = ArtText("用这张灵感图准备可编辑的画稿，保留原图，不自动生成。",
+                    "Prepare an editable draft from this inspiration. The original is kept. Nothing is generated.");
+                ToolTipService.SetToolTip(ImageContinueShortcut, from + "\n" + help);
+                AutomationProperties.SetHelpText(ImageContinueShortcut, help);
                 ImageInspirationTitle.Text = own == null ? ArtText("示例 · 末班渡船", "Sample · The last ferry")
                     : ArtText("我的画 · ", "My image · ") + ImageHome.Caption(own,!UiLanguage.IsEnglish);
                 var suggestion = own == null ? ArtText("奔向最后一班船", "Run for the ferry") :
                     ImageHome.Draft(ImageHomeContinuation.Next,own.Prompt,own.NextMaterials,!UiLanguage.IsEnglish).Split('。','.')[0];
                 bool bareScene = own != null && !ImageHome.Continue(own,ImageHomeContinuation.Scene).Materials.Any(m => !m.TextOnly);
                 ImageSceneIdea.Content = bareScene ? ArtText("只留场景 · 文字","Scene · Text only") : ArtText("只留场景","Keep setting");
-                ImageStoryText.Text = ArtText("接着画 · ","Continue · ") + suggestion;
+                ImageStoryText.Text = ImageContinueLabel.Text + " · " + suggestion;
                 AutomationProperties.SetName(ImageStoryIdea,ImageStoryText.Text);
                 ToolTipService.SetToolTip(ImageStoryIdea,ImageStoryText.Text);
                 var picture = own == null ? await ReadArtAsync(SamplePicture("station"),width:240)
@@ -268,12 +273,16 @@ public sealed partial class MainPage
     private void ImageMoreIdeas_Click(object sender, RoutedEventArgs args)
         => QueueWorkspaceMenu(ImageMoreIdeas, PopulateImageIdeas);
 
+    private bool ImageIdeaIsDirect(Button button) =>
+        ImageInspiration.Visibility == Visibility.Visible && button.Visibility == Visibility.Visible;
+
     private void PopulateImageIdeas(MenuFlyout menu)
     {
         if (!CanStartImageIdea || StudioHomeSessionId is not string session) return;
-        foreach (var (id,caption) in new[] { ("ViewIdea",ImageViewIdea.Content),("WorldIdea",ImageWorldIdea.Content),("SceneIdea",ImageSceneIdea.Content) })
+        foreach (var (id, button) in new[] { ("ViewIdea",ImageViewIdea), ("WorldIdea",ImageWorldIdea), ("SceneIdea",ImageSceneIdea) })
         {
-            var choice = new MenuFlyoutItem { Text = caption.ToString() };
+            if (ImageIdeaIsDirect(button)) continue;
+            var choice = new MenuFlyoutItem { Text = button.Content.ToString() };
             AutomationProperties.SetAutomationId(choice,"ArtMore"+id);
             choice.Click += (_,_) => DispatcherQueue.TryEnqueue(() => { if (!_disposed && CanStartImageIdea && StudioHomeSessionId == session) RunCreative(id); });
             menu.Items.Add(choice);

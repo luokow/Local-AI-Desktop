@@ -201,9 +201,11 @@ def localize_archive(root: Path, args: argparse.Namespace) -> int:
         if not isinstance(mapping, dict) or not mapping or mapping.keys() - allowed:
             raise ValueError("译表为空，或含有此版本未识别的原文。")
     else:
-        mapping = dict.fromkeys(sources, "")
-        with tempfile.TemporaryDirectory(prefix="local-ai-electron-text-") as work:
-            translate_direct.translate_mapping(mapping, Path(work) / "translations.json", engine="local" if args.local else "mt")
+        from api_translation_work import translation_work, saved_mapping
+        with translation_work(root, "electron", sources) as work:
+            path = Path(work) / "translations.json"
+            mapping = saved_mapping(path, sources)
+            translate_direct.translate_mapping(mapping, path, engine="local" if args.local else "mt")
     if any(not isinstance(dst, str) or not dst.strip() or src == dst for src, dst in mapping.items()):
         raise ValueError("有原文尚未取得有效译文，未生成副本。")
 

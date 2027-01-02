@@ -81,23 +81,13 @@ def mark_empty_ocr(pages: list[Path], dest: Path) -> None:
         path.write_text(payload, encoding="utf-8")
 
 
-EXTRACT_CONFIG_CANDIDATES = (
-    Path(__file__).resolve().parent.parent / "mit_ocr_extract.json",
-    Path(__file__).resolve().parent.parent / "mit_config.json",
-    Path(r"D:\grok\c108_work\config.json"),
-)
-
-
 def extract_ocr_config() -> Path | None:
-    return next((p for p in EXTRACT_CONFIG_CANDIDATES if p.is_file()), None)
+    root = local_qwen.pack_root()
+    return local_qwen.mit_resource(root / "mit_ocr_extract.json", root / "mit_config.json")
 
 
 def aggressive_ocr_config() -> Path | None:
-    candidates = (
-        Path(__file__).resolve().parent.parent / "mit_ocr_retry.json",
-        Path(r"D:\grok\c108_work\config.json"),
-    )
-    return next((p for p in candidates if p.is_file()), None)
+    return local_qwen.mit_resource(local_qwen.pack_root() / "mit_ocr_retry.json")
 
 
 def page_status(img, folder):

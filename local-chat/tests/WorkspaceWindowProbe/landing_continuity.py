@@ -462,7 +462,29 @@ def _confirmation_control(client) -> dict:
     shown = client.req("value", "ChatWorkspaceStatus").get("value", "")
     time.sleep(3.05)
     expired = "ChatTaskStatusSurface" not in client.req("rects")["bounds"]
-    return {"deleted": current != temporary, "shown": shown, "expired": expired}
+    # Moving the conversation must preserve its identity until the user restores it.
+    path = client.dir / "local-chat/data/sessions.json"
+
+    def saved_state():
+        saved = json.loads(path.read_text(encoding="utf-8-sig"))
+        shelf = [{k.lower(): v for k, v in item.items()} for item in saved.get("shelved") or []]
+        return (sum(s["id"] == temporary for s in saved["sessions"]),
+                [item["deleted"] for item in shelf if item["session"]["id"] == temporary],
+                saved["activeId"] == temporary)
+
+    moved = saved_state() == (0, [True], False)
+    restored = False
+    if moved:
+        client.click("SearchDockButton")
+        client.click("HistoryManagerButton")
+        client.select("HistoryManagerSelection", temporary)
+        detail = client.req("value", "HistoryManagerDetail")["value"]
+        assert temporary in detail and "回收站" in detail, detail
+        assert client.req("dialog-choice", "primary")["result"] == "Primary"
+        restored = (client.req("selected", "SessionPicker")["id"] == temporary
+                    and saved_state() == (1, [], True))
+    return {"deleted": current != temporary, "shown": shown, "expired": expired,
+            "movedToTrash": moved, "restoredById": restored}
 
 
 def _prompt_control(client) -> dict:
@@ -532,7 +554,8 @@ def check(run, operations, exe: Path, out: Path, desktop) -> dict:
                 receipt["dockStates"].append(dock_record)
             receipt["confirmation"] = _confirmation_control(client)
             feedback = receipt["confirmation"]
-            if not feedback["deleted"] or "已删除" not in feedback["shown"] or not feedback["expired"]:
+            if not (feedback["deleted"] and feedback["expired"] and feedback["movedToTrash"]
+                    and feedback["restoredById"] and "回收站" in feedback["shown"] and "恢复" in feedback["shown"]):
                 receipt["errors"].append(f"deletion confirmation failed to show then expire: {feedback}")
             receipt["promptControl"] = _prompt_control(client)
             if not all(receipt["promptControl"].values()):

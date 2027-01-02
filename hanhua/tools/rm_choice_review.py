@@ -15,6 +15,32 @@ _OPEN = re.compile(r"skt_open\(\s*\d+\s*\)\s*;?")
 _UPGRADE = re.compile(r'''skt_migrationType\(\s*\d+\s*,\s*"[^"\\]+"\s*,\s*"[^"\\]+"\s*,\s*false\s*\)\s*;?''')
 
 
+def _branch_fingerprint(commands, start, level):
+    branch = []
+    for position in range(start, len(commands)):
+        step = commands[position]
+        if step.get("indent", 0) <= level:
+            break
+        if step.get("code") not in (108, 408, 0):
+            branch.append([step.get("code"), step.get("parameters", []), step["indent"] - level])
+    return fingerprint(branch)
+
+
+def _dialogue_branches(commands):
+    """Match the enclosing choice(s), independent of command offsets or comments."""
+    active, routes = [], {}
+    for index, command in enumerate(commands):
+        level, code = command.get("indent", 0), command.get("code")
+        while active and active[-1][0] >= level:
+            active.pop()
+        if code in (402, 403):
+            body = _branch_fingerprint(commands, index + 1, level)
+            active.append((level, fingerprint([code, command.get("parameters"), body])))
+        elif code == 101 and active:
+            routes[index] = ("branch", fingerprint([key for _, key in active]))
+    return routes
+
+
 def _inspect(commands, loc, source):
     start, n = int(loc["index"]), int(loc["choice"])
     if min(start, n) < 0:
@@ -32,14 +58,7 @@ def _inspect(commands, loc, source):
         if len(command["parameters"]) > 1 and command["parameters"][1] != source:
             return "", ""
         i += 1
-        branch = []
-        for position in range(i, len(commands)):
-            step = commands[position]
-            if step.get("indent", 0) <= level:
-                break
-            if step.get("code") not in (108, 408, 0):
-                branch.append([step.get("code"), step.get("parameters", []), step["indent"] - level])
-        loc["branch"] = fingerprint(branch)
+        loc["branch"] = _branch_fingerprint(commands, i, level)
         while commands[i]["indent"] == level + 1 and commands[i]["code"] in (108, 408):
             i += 1
         c = commands[i]
@@ -81,13 +100,13 @@ def _inspect(commands, loc, source):
     return "", ""
 
 
-def inspect_choices(data_dir, locations):
+def inspect_choices(data_dir, locations, *, include_dialogue_branches=False):
     """Read each relevant map once, including pre-upgrade tasks without action metadata."""
     by_file = {}
     result = {}
     for text, rows in locations.items():
         for row in rows:
-            if row.get("kind") == "choice":
+            if row.get("kind") == "choice" or (include_dialogue_branches and row.get("kind") == "message"):
                 by_file.setdefault(row.get("file", ""), []).append((text, row))
     for name, group in by_file.items():
         try:
@@ -101,7 +120,7 @@ def inspect_choices(data_dir, locations):
             events = {str(e.get("id")): e for e in events if isinstance(e, dict)}
         except (OSError, ValueError, TypeError):
             continue
-        active = {}
+        active, routes = {}, {}
         for text, row in group:
             try:
                 owner = row["owner"].split(":")
@@ -111,6 +130,14 @@ def inspect_choices(data_dir, locations):
                 elif owner[0] == "event":
                     commands = event["pages"][int(owner[3])]["list"]
                 else:
+                    continue
+                if row.get("kind") == "message":
+                    # Migration-only evidence. Do not change saved location IDs or review actions.
+                    if row["owner"] not in routes:
+                        routes[row["owner"]] = _dialogue_branches(commands)
+                    route = routes[row["owner"]].get(row["index"])
+                    if route:
+                        result[id(row)] = route
                     continue
                 if row["owner"] not in active:
                     current = {}

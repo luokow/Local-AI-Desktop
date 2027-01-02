@@ -1,5 +1,7 @@
 using QwenLocalChat.Core;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using static QwenLocalChat_WinUI.UiLanguage;
@@ -10,6 +12,10 @@ public sealed partial class VideoGenerationPanel
 {
     private ChatApiStore? _apiCatalog;
     private bool _apiTracking;
+    // Deliberately process-only: a public URL may contain a temporary signature.
+    private sealed record ApiVideoOptions(string Owner, string Scope, string? Url, int? Seconds,
+        string? AudioUrl, int? AudioSeconds, bool Adaptive, bool SmartDuration);
+    private readonly Dictionary<(string Owner, string Scope), ApiVideoOptions> _apiVideoOptions = [];
     private bool IsApiVideoDraft => _sessions.Sessions.Count > 0 && ActiveSession.ApiScopeId != null;
 
     private string DraftFrameLabel(int width, int height)
@@ -22,6 +28,8 @@ public sealed partial class VideoGenerationPanel
     private void UpdateApiParameterLabels()
     {
         var remote = IsApiVideoDraft;
+        ApiReferenceVideoButton.Visibility = remote ? Visibility.Visible : Visibility.Collapsed;
+        ApiReferenceVideoButton.Content = Pick("设置本次公开视频参考…", "Set public video reference for this request…");
         if (remote) CloseLoraEditor(focus: false);
         VideoJobStepsBox.IsEnabled = !remote;
         var random = VideoJobRandomSeedToggle.IsOn;
@@ -91,10 +99,19 @@ public sealed partial class VideoGenerationPanel
         return values;
     }
 
-    private static string ApiPendingNotice(VideoApiPending pending) => pending.TaskId is { } id
-        ? Pick($"原任务 {id}  查询只取回结果，不重新提交。", $"Task {id}  Checking it does not submit again.")
-        : Pick("未收到有效的任务编号。请先向服务商核对是否已提交，避免重复付费。",
-            "No task ID was received. Check with the provider before sending again to avoid duplicate charges.");
+    private static string ApiPendingNotice(VideoApiPending pending)
+    {
+        var identity = pending.TaskId is { } id
+            ? Pick($"原任务 {id}  查询只取回结果，不重新提交。", $"Task {id}  Checking it does not submit again.")
+            : Pick("未收到有效的任务编号。请先向服务商核对是否已提交，避免重复付费。",
+                "No task ID was received. Check with the provider before sending again to avoid duplicate charges.");
+        var submitted = pending.SubmittedAt is { } s ? s.ToLocalTime().ToString("g") : Pick("未知", "unknown");
+        var checkedAt = pending.LastCheckedAt is { } c ? c.ToLocalTime().ToString("g") : Pick("未知", "unknown");
+        var taskExpiry = pending.SubmittedAt is { } start && start <= DateTimeOffset.MaxValue.AddHours(-24)
+            ? start.AddHours(24).ToLocalTime().ToString("g") : Pick("未知", "unknown");
+        return identity + "\n" + Pick($"本机准备提交时间：{submitted}；上次尝试查询：{checkedAt}。按本机时间粗估任务编号约 {taskExpiry} 到期，以服务商为准。结果链接自成功后另计 24 小时，具体到期时间未知。尚未保存成片。",
+            $"Local submission preparation: {submitted}; last query attempt: {checkedAt}. Estimated task ID expiry based on local time: {taskExpiry}; check the provider. The result link has a separate 24-hour lifetime after success; its expiry is unknown. The clip is not saved yet.");
+    }
 
     internal async Task OfferEndTrackingAsync()
     {
@@ -141,6 +158,7 @@ public sealed partial class VideoGenerationPanel
             _preparingTake = true;
             StartVideoButton.IsEnabled = false;
             var pending = owner.ApiPending;
+            var reference = owner.ApiScopeId is { } apiScope ? _apiVideoOptions.GetValueOrDefault((owner.Id, apiScope)) : null;
             List<byte[]> images = [];
             if (pending == null)
             {
@@ -158,8 +176,15 @@ public sealed partial class VideoGenerationPanel
                 FlushActiveDraft();
                 var settings = ReadJobOverrides().ApplyTo(CurrentSettings);
                 var media = ReadMediaInputs().ActiveInputs();
-                var plan = VideoApiPlan.For(settings, shot.Prompt);
+                var basisPlan = VideoApiPlan.For(settings, shot.Prompt);
+                var plan = basisPlan with { Ratio = reference?.Adaptive == true ? "adaptive" : basisPlan.Ratio,
+                    Duration = reference?.SmartDuration == true ? -1 : basisPlan.Duration };
                 var selected = VideoApiPlan.ActivePictures(media);
+                if (reference != null && ((reference.Url != null || reference.AudioUrl != null) && (media.Mode != VideoConditioningMode.Text || selected.Count != 0) ||
+                    reference.Seconds != null && plan.Duration != -1 && reference.Seconds + plan.Duration > 30 ||
+                    target.Model is not ("wan3.0-video" or "wan3.0-video-prime")))
+                    throw new InvalidOperationException(Pick("公开视频参考只用于文字模式，原片与生成时长合计不能超过 30 秒。",
+                        "A public video reference requires text mode and input plus output duration of at most 30 seconds."));
                 var (hashes, changed) = await owner.DraftInputsAsync(media);
                 if (changed != null) throw new IOException(InputReplaced(changed));
                 var basis = owner.Versions.FirstOrDefault(v => v.Id == owner.DraftSourceId)?.Request?.Origin;
@@ -171,7 +196,8 @@ public sealed partial class VideoGenerationPanel
                     throw new IOException(InputReplaced(continuation.FramePath));
                 if (_detaching || ActiveSession != owner) return;
                 var label = $"{target.ServiceName}  {target.Model}  {target.Endpoint.Authority}";
-                var summary = $"{plan.Resolution}  {plan.Ratio}  {plan.Duration} s  " +
+                var durationLabel = plan.Duration == -1 ? Pick("智能时长", "Smart duration") : $"{plan.Duration} s";
+                var summary = $"{plan.Resolution}  {plan.Ratio}  {durationLabel}  " +
                     (plan.Audio ? Pick("有声","Sound") : Pick("无声","Silent"));
                 var seed = plan.Seed < 0 ? Pick("随机种子", "Random seed") : Pick($"固定种子 {plan.Seed}", $"Seed {plan.Seed}");
                 var details = $"{label}\n{target.Endpoint.AbsoluteUri}\n\n{summary}  {seed}\n" + Pick(
@@ -181,6 +207,10 @@ public sealed partial class VideoGenerationPanel
                     details += "\n" + Pick("图片以 JPEG 副本发送，透明处铺白，原图保留。",
                         "Images are sent as JPEG copies with white behind transparency. Originals are kept.");
                 foreach (var (type,path) in selected) details += $"\n{type}  {Path.GetFileName(path)}";
+                if (reference?.Url is { } videoUrl) details += "\n" + Pick($"本次发送公开视频参考：{new Uri(videoUrl).Host}，原片 {reference.Seconds} 秒。链接不保存。",
+                    $"Public video reference: {new Uri(videoUrl).Host}, source {reference.Seconds} seconds. The URL is not saved.");
+                if (reference?.AudioUrl is { } audioUrl) details += "\n" + Pick($"本次发送公开音频参考：{new Uri(audioUrl).Host}，{reference.AudioSeconds} 秒。链接不保存。",
+                    $"Public audio reference: {new Uri(audioUrl).Host}, {reference.AudioSeconds} seconds. The URL is not saved.");
                 details += "\n\n" + shot.Prompt;
                 if (!await WorkspaceConfirmation.AskAsync(this, "VideoApiSend",Pick("发送给视频服务？","Send to video service?"),
                     details,Pick("发送并生成","Send and generate"))) return;
@@ -194,12 +224,17 @@ public sealed partial class VideoGenerationPanel
                 }
                 if (_detaching || ActiveSession != owner || owner.ApiScopeId != target.ScopeId || HasPendingWork ||
                     owner.ApiPending != null || DescribeShot().Prompt != shot.Prompt ||
+                    reference != _apiVideoOptions.GetValueOrDefault((owner.Id, target.ScopeId)) ||
                     !selected.SequenceEqual(VideoApiPlan.ActivePictures(ReadMediaInputs())) ||
-                    VideoApiPlan.For(ReadJobOverrides().ApplyTo(CurrentSettings),shot.Prompt) != plan)
+                    VideoApiPlan.For(ReadJobOverrides().ApplyTo(CurrentSettings),shot.Prompt) != basisPlan)
                     throw new InvalidOperationException(Pick("稿件已变，请重新确认。","Draft changed. Review again."));
                 _ = _apiCatalog.Open(target);
                 pending = new(target, new VideoQueuedJob(owner.Id, shot.Prompt, settings, media)
-                    { ApiReceipt = $"API  {label}  {summary}", ApiOrigin = new(owner.EditorText(), hashes) }, plan);
+                    { ApiReceipt = $"API  {label}  {summary}", ApiOrigin = new(owner.EditorText(), hashes)
+                        { ScopeId = target.ScopeId, AdaptiveRatio = reference?.Adaptive == true,
+                          SmartDuration = reference?.SmartDuration == true, HadVideoReference = reference?.Url != null,
+                          HadAudioReference = reference?.AudioUrl != null } }, plan)
+                    { SubmittedAt = DateTimeOffset.UtcNow };
                 owner.ApiPending = pending;
                 if (!SaveCurrentHistory())
                 {
@@ -211,7 +246,7 @@ public sealed partial class VideoGenerationPanel
             if (pending.Request.SessionId != owner.Id || owner.ApiScopeId != pending.Target.ScopeId)
                 throw new InvalidOperationException(Pick("任务与连接不匹配，请核对。","The task and connection do not match."));
             _preparingTake = false;
-            await TrackApiVideoAsync(owner,pending,images);
+            await TrackApiVideoAsync(owner,pending,images,reference);
         }
         catch (InvalidDataException)
         {
@@ -268,7 +303,8 @@ public sealed partial class VideoGenerationPanel
         return encoded;
     }
 
-    private async Task TrackApiVideoAsync(VideoSession owner, VideoApiPending pending, List<byte[]> images)
+    private async Task TrackApiVideoAsync(VideoSession owner, VideoApiPending pending, List<byte[]> images,
+        ApiVideoOptions? reference)
     {
         _apiTracking = true;
         _runningSessionId = owner.Id;
@@ -287,8 +323,10 @@ public sealed partial class VideoGenerationPanel
             if (pending.TaskId == null)
             {
                 SetRunningVideoStatus(Pick("正在提交视频，等待任务编号…","Sending video request and waiting for its ID…"));
-                var id = await MediaApiClient.SubmitVideoAsync(_apiCatalog!.Open(pending.Target),pending,images,token);
+                var id = await MediaApiClient.SubmitVideoAsync(_apiCatalog!.Open(pending.Target, owner.Id),pending,images,token,
+                    reference?.Url, reference?.Seconds, reference?.AudioUrl, reference?.AudioSeconds);
                 images.Clear();
+                _apiVideoOptions.Remove((owner.Id, pending.Target.ScopeId));
                 owner.ApiPending = pending = pending with { TaskId = id };
                 if (!SaveCurrentHistory()) throw new IOException(ApiHistoryWarning);
                 RefreshShotPreview();
@@ -300,7 +338,9 @@ public sealed partial class VideoGenerationPanel
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                var status = await MediaApiClient.PollVideoAsync(_apiCatalog!.Open(pending.Target),pending,path,token);
+                owner.ApiPending = pending = pending with { LastCheckedAt = DateTimeOffset.UtcNow };
+                if (!SaveCurrentHistory()) throw new IOException(ApiHistoryWarning);
+                var status = await MediaApiClient.PollVideoAsync(_apiCatalog!.Open(pending.Target, owner.Id),pending,path,token);
                 if (status == VideoPollStatus.Completed) break;
                 if (status is VideoPollStatus.Failed or VideoPollStatus.Expired)
                 {

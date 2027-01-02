@@ -3,19 +3,23 @@
 # --local: Local AI chat Qwen on 127.0.0.1:18135. Never prints API keys.
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 import local_qwen
 import actor_names
+from translation_memory import file_revision, fingerprint
 
-CONF = Path(r"D:\grok\MTool\Tool\plugins\deepseek_config.json")
+CONF = local_qwen.mtool_config()
 CHUNK = 20
 _FAILED_BATCH_LIMIT = 3
 _TEMPLATE_RE = re.compile(
@@ -55,6 +59,9 @@ def load_upstream():
     if "HANHUA_API_SCOPE" in os.environ:
         from workspace_api import upstream
         return upstream(cloud_config_path(), os.environ["HANHUA_API_SCOPE"])
+    if "HANHUA_API_BATCH" in os.environ:
+        from workspace_api import ApiFailure
+        raise ApiFailure("汉化 API 缺少本次确认的连接，未发送请求。", disposition="unsent")
     cfg = json.loads(cloud_config_path().read_text(encoding="utf-8"))
     url = local_qwen.completions_url(str(cfg["baseUrl"]))
     return url, str(cfg["apiKey"]), str(cfg["model"])
@@ -157,15 +164,22 @@ def _sakura_game_batch(texts: list[str], request: Callable[[list[str], list[int]
 def call(
     url: str, key: str, model: str, texts: list[str], *, engine: str,
     glossary: str = "", source_language: str = "Japanese", contexts: list[Any] | None = None,
+    mt_examples: list[dict[str, str]] | None = None, mt_domain: str = "",
 ) -> list[str]:
     managed = getattr(key, "protocol", None)
     mt = managed == "QwenMt" if managed else local_qwen.is_qwen_mt(model)
+    if (mt_examples or mt_domain) and (engine == "local" or managed != "QwenMt"):
+        raise ValueError("例句和领域提示仅支持已选择的 Qwen-MT 协议。")
+    terms = local_qwen.glossary_terms(glossary, texts) if engine != "local" else []
     if engine == "local" or not mt:
         options: dict[str, Any] = {
             "timeout": local_qwen.TIMEOUT if engine == "local" else 180,
             "glossary": glossary,
             "source_language": source_language,
         }
+        if engine != "local":
+            options["retry_terms"] = False
+            options["glossary"] = "\n".join(f"{t['source']} = {t['target']}" for t in terms)
         system = local_qwen.game_source_prompt(local_qwen.GAME_SYSTEM, source_language)
         if engine == "local" and local_qwen.is_galtransl_model(model) and any(map(_LINE_BREAK.search, texts)):
             def request(lines: list[str], indices: list[int]) -> list[str]:
@@ -196,7 +210,7 @@ def call(
                 else:
                     result[i] = prefix + result[i]
             return result
-        if contexts and any(item is not None for item in contexts):
+        if engine == "local" and contexts and any(item is not None for item in contexts):
             options["contexts"] = contexts
         return local_qwen.translate_chat(
             url,
@@ -206,8 +220,18 @@ def call(
             system,
             **options,
         )
-    payload = local_qwen.mt_payload(model, texts, terms=local_qwen.glossary_terms(glossary))
+    payload = local_qwen.mt_payload(model, texts, terms=terms)
     payload["translation_options"]["source_lang"] = source_language
+    if mt_examples:
+        if (not isinstance(mt_examples, list) or any(not isinstance(row, dict) or set(row) != {"source", "target"}
+                or any(not isinstance(row[k], str) or not row[k].strip() for k in ("source", "target"))
+                for row in mt_examples)):
+            raise ValueError("请填写完整的原文和译文例句。")
+        payload["translation_options"]["tm_list"] = mt_examples
+    if mt_domain:
+        if not isinstance(mt_domain, str):
+            raise ValueError("领域提示无效。")
+        payload["translation_options"]["domains"] = mt_domain
     data = local_qwen.post_chat(url, payload, key, timeout=180)
     return local_qwen.parse_reply(local_qwen.message_text(data), len(texts))
 
@@ -219,7 +243,7 @@ def _call_with_retry(
     options: dict[str, Any] = {"engine": engine, "glossary": glossary, "source_language": source_language}
     if contexts and any(item is not None for item in contexts):
         options["contexts"] = contexts
-    if getattr(key, "protocol", None):
+    if engine != "local" or getattr(key, "protocol", None):
         return call(url, key, model, batch, **options)
     for attempt, wait in enumerate((1, 2, 4), 1):
         try:
@@ -822,6 +846,66 @@ def _recover_display_text(url, key, model, source, context, glossary, *, mode, a
     return result
 
 
+def _mapping_changed() -> RuntimeError:
+    if os.environ.get("LOCALAI_REVIEW_LANGUAGE") == "en":
+        return RuntimeError("The translation table or review decisions changed. Reopen the task to review them.")
+    return RuntimeError("译表或复核决定已变化，请重新打开任务核对。")
+
+
+def _mapping_version(dest: Path, initial: dict[str, str] | None = None):
+    """A review-only change can protect a blank row without changing the table."""
+    if dest.name != "ManualTransFile.json":
+        return file_revision(dest), None
+    from rm_text_review import _REVIEW
+    from rm_version_bridge import PENDING
+    if dest.with_name(PENDING).exists():
+        raise _mapping_changed()
+    review = file_revision(dest.with_name(_REVIEW))
+    if initial is not None and dest.with_name("locations.json").is_file():
+        # one_click_rm has already materialized this input. Compare and fingerprint
+        # the same bytes. A standalone export may intentionally have another input.
+        try:
+            raw = dest.read_bytes()
+            if json.loads(raw.decode("utf-8-sig")) != initial:
+                raise _mapping_changed()
+        except (OSError, ValueError):
+            raise _mapping_changed() from None
+        return hashlib.sha256(raw).hexdigest(), review
+    return file_revision(dest), review
+
+
+def _save_mapping(dest: Path, data: dict[str, str], expected, *, managed: bool = False):
+    """Stage completely, then check both versions while holding the RPG review writer's lock."""
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    if not managed:
+        text = text.replace("\n", os.linesep)  # Preserve the standalone writer's newlines.
+    raw = text.encode("utf-8")
+    work = dest.parent
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=work, delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        guard = nullcontext()
+        if dest.name == "ManualTransFile.json" and work.parent.name == "work" and (work / "source.txt").is_file():
+            from game_texture_files import texture_access
+            guard = texture_access(work.parent.parent / work.name, inspect_only=True)
+        with guard:
+            if _mapping_version(dest) != expected:
+                raise _mapping_changed()
+            if expected[0] is None and os.name == "nt":
+                os.rename(temp, dest)  # Refuse a newly created file even after the check.
+            else:
+                os.replace(temp, dest)
+        # Never adopt an intervening edit as our next base by rereading the path.
+        return hashlib.sha256(raw).hexdigest(), expected[1]
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
 def translate_mapping(
     data: dict[str, str],
     dest: Path,
@@ -837,7 +921,9 @@ def translate_mapping(
     protected_names=(),
     resuming_game: bool = False,
     speaker_bodies: dict[str, str] | None = None,
+    position_version: str | None = None,
 ) -> dict[str, str]:
+    version = _mapping_version(dest, data if game_locations is not None else None)
     glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
     keys = [
         key
@@ -861,6 +947,18 @@ def translate_mapping(
         url, key, model = load_upstream()
         chunk = CHUNK
         print(f"translate {len(keys)}/{scope_total} empty keys engine=mt model={model}")
+    positions = None
+    held = 0
+    if getattr(key, "protocol", None) and "HANHUA_API_BATCH" in os.environ:
+        from workspace_api import positions_for
+        from workspace_api_positions import source_version
+        positions = positions_for(dest.parent, key.scope, source_language, document=dest.name,
+                                  source_version=position_version or source_version(data.keys()))
+        pending = positions.pending(keys)
+        held = len(keys) - len(pending)
+        keys = pending
+        if held:
+            print(f"有 {held} 条已有 API 回执或结果待核，已跳过，不会自动重投。")
     done = 0
     valid = 0
     attention = 0
@@ -894,8 +992,8 @@ def translate_mapping(
                 continue
             ctx = contexts.get(src)
             loc = ctx.get("location") if isinstance(ctx, dict) else None
-            positions = (game_locations or {}).get(src) or [loc]
-            if all(isinstance(p, dict) and p.get("kind") in rm_embed.DISPLAY_TEXT for p in positions):
+            locations = (game_locations or {}).get(src) or [loc]
+            if all(isinstance(p, dict) and p.get("kind") in rm_embed.DISPLAY_TEXT for p in locations):
                 protected.add(src)
         separate = separate.union(protected)
     ordinary = [src for src in keys if src not in separate]
@@ -909,7 +1007,26 @@ def translate_mapping(
     if local_game and local_qwen.is_galtransl_model(model) and any(
             isinstance(c,dict) and isinstance(c.get("location"),dict) for c in contexts.values()):
         batches=[scene for batch in batches for scene in _scene_batches(batch,contexts)]
+    release_work = None
+    if positions and "released" in positions.items.values():
+        if dest.name == "ManualTransFile.json":
+            release_work = dest.parent
+        elif position_version is not None:
+            release_work = dest.parent.parent
     for batch in batches:
+        if _mapping_version(dest) != version:
+            raise _mapping_changed()
+        if positions:
+            if release_work is not None:
+                from api_reply_recovery import check_released_batch
+                try:
+                    check_released_batch(positions, release_work, batch, game_locations)
+                except (OSError, ValueError):
+                    raise _mapping_changed() from None
+            # A later extraction may match every string but change who says it.
+            evidence = ({text: fingerprint(game_locations.get(text, [])) for text in batch}
+                        if game_locations is not None else None)
+            positions.change(batch, "unknown", evidence=evidence)
         batch_contexts = [contexts.get(source) if contexts else None for source in batch]
         batch_options: dict[str, Any] = {
             "engine": kind, "glossary": glossary, "source_language": source_language,
@@ -932,7 +1049,9 @@ def translate_mapping(
                 if prompt:
                     out = [_restore_controls(prompt[0], out[0], prompt[1])] if len(out) == 1 else [""]
         except Exception as exc:  # noqa: BLE001
-            if getattr(key, "protocol", None):
+            if kind != "local" or getattr(key, "protocol", None):
+                if positions:
+                    positions.failed(batch, exc)
                 raise
             if plan:
                 # Preserve the normal empty-batch stop and its saved checkpoint.
@@ -965,6 +1084,7 @@ def translate_mapping(
         # report row and a retryable blank value rather than disappearing.
         out = list(out[:len(batch)]) + [MalformedGameReply()] * max(0, len(batch) - len(out))
         missing_responses = 0
+        updates = {}
         for src_text, dst_text, context in zip(batch, out, batch_contexts):
             actor_runtime = bool(local_game and isinstance(context, dict) and context.get("runtime_actor_names"))
             if actor_runtime:
@@ -975,8 +1095,8 @@ def translate_mapping(
             # An isolated fallback intentionally has no neighbours in its prompt.
             # It still belongs to a known display field for validation and retry.
             if not location and game_locations:
-                positions = game_locations.get(src_text, ())
-                if positions and all(p.get("kind") == "message" for p in positions):
+                locations = game_locations.get(src_text, ())
+                if locations and all(p.get("kind") == "message" for p in locations):
                     location = {"kind": "message"}
             structured = (isinstance(location, dict) and location.get("kind") in
                           {"db", "terms", "termMessage", "system", "speaker"})
@@ -1050,7 +1170,7 @@ def translate_mapping(
                         else:
                             reason = "invalid"
             if reason is None:
-                data[src_text] = str(dst_text)
+                updates[src_text] = str(dst_text)
                 valid += 1
                 quality.append({"source": src_text, "translation": str(dst_text), "state": "valid", "reason": ""})
                 if recovery:
@@ -1058,13 +1178,32 @@ def translate_mapping(
             else:
                 if reason == "empty":
                     missing_responses += 1
-                data[src_text] = ""
+                updates[src_text] = ""
                 attention += 1
                 quality.append({"source": src_text, "translation": "" if dst_text is None else str(dst_text), "state": "attention", "reason": reason})
                 if local_game and structured and ambiguous_label(quality[-1]):
                     same_labels += 1
         done += len(batch)
-        dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        recent = quality[-len(batch):]
+        try:
+            version = _save_mapping(dest, {**data, **updates}, version, managed=positions is not None)
+        except (OSError, RuntimeError) as exc:
+            if positions is None or dest.name != "ManualTransFile.json":
+                raise
+            from workspace_api import ApiFailure, preserve_reply
+            # The receiver already acknowledged this group. Keep its positions
+            # on hold even if no safe translation can be encrypted for recovery.
+            preserved = preserve_reply(positions, dest, batch, updates, recent)
+            if os.environ.get("LOCALAI_REVIEW_LANGUAGE") == "en":
+                cause = ("Check file access." if isinstance(exc, OSError)
+                         else "The table or review decisions changed.")
+                detail = " Valid translations are encrypted locally." if preserved else ""
+                raise ApiFailure(f"API reply received but not saved. {cause}{detail} "
+                                 "Open Review API entries.") from None
+            cause = "请检查文件占用和权限。" if isinstance(exc, OSError) else "译表或复核决定已变化。"
+            detail = "可用译文已在本机加密暂存。" if preserved else ""
+            raise ApiFailure(f"汉化 API 已返回，译表未写入。{cause}{detail}请打开「核对 API 内容」。") from None
+        data.update(updates)
         print(f"progress {done}/{len(keys)}")
         local_qwen.emit(
             "progress", "translate", done=done, total=len(keys),
@@ -1072,7 +1211,10 @@ def translate_mapping(
             message=_eta_message(done, len(keys), valid, attention, started, samples=samples, same_labels=same_labels),
         )
         _write_quality_report(dest, quality, len(keys))
-        recent = quality[-len(batch):]
+        if getattr(key, "protocol", None) and "HANHUA_API_BATCH" in os.environ:
+            from workspace_api import saved_batch
+            saved_batch(all(row["state"] == "valid" for row in recent))
+            positions.change(batch, "saved")
         # RPG Maker often ends with lists of short stats shared by both languages.
         # Keep those rows retryable. They neither prove nor reset a failure streak.
         if kind == "local" and source_language == "Japanese" and all(map(ambiguous_label, recent)):
@@ -1095,26 +1237,30 @@ def translate_mapping(
                 f"连续 {_FAILED_BATCH_LIMIT} 批没有有效译文，已停止后续请求。"
                 "请查看 translation-quality.json 后修正模型或模板。"
             )
+    if held:
+        raise RuntimeError(f"汉化 API 有 {held} 条结果待核，已处理其余未发送项目；请核对服务记录。")
     if recover and game_locations and attention:
         import rm_name_consistency
         import translation_memory
         repaired = 0
-        for row, value in rm_name_consistency.speaker_candidates(data, game_locations, quality, protected_names):
+        adjusted = data.copy()
+        for row, value in rm_name_consistency.speaker_candidates(adjusted, game_locations, quality, protected_names):
             src = row["source"]
-            if src in pending_speakers and not _same_speaker_evidence(src, value, data, game_locations, protected_names):
+            if src in pending_speakers and not _same_speaker_evidence(src, value, adjusted, game_locations, protected_names):
                 continue
             value = _restore_game_lines(src, value, lambda _: "")
             if (not value or _quality_reason(src, value, actor_runtime=True)
                     or _quality_reason(src.split("\n", 1)[1], value.split("\n", 1)[1])
                     or translation_memory.warnings(src, value)):
                 continue
-            data[src] = value
+            adjusted[src] = value
             row.update(translation=value, state="valid", reason="", recovered="speaker")
             repaired += 1
         if repaired:
             valid += repaired
             attention -= repaired
-            dest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            _save_mapping(dest, adjusted, version)
+            data.update(adjusted)
     for row in quality:
         if row["source"] in pending_speakers and row["state"] == "attention" and speaker_bodies is not None:
             row["reason"] = "speaker"

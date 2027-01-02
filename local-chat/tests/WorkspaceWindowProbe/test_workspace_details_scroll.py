@@ -12,7 +12,8 @@ def scroll(start, end, middle=None, *, drift=0, stacked=False):
         left = 120 - y if stacked else 120
         if stage == "render" and y == middle:
             left += drift
-        return dict(stage=stage, scroll=y, leftY=left, rightY=180-y, relativeY=left-(180-y))
+        return dict(stage=stage, scroll=y, leftY=left, rightY=180-y, relativeY=left-(180-y),
+                    siblingY=left-(180-y) if stacked else None)
     rows = [sample("before", start), sample("render", start)]
     if middle is not None:
         rows.append(sample("render", middle))
@@ -44,6 +45,24 @@ class PreviewScrollTests(unittest.TestCase):
                 self.assertEqual(0, row["peak"])
                 self.assertEqual([direction, "short", direction],
                                  [c.args[1] for c in self.client.req.call_args_list])
+
+    def test_stacked_measurement_does_not_mix_two_root_scroll_positions(self):
+        # During a compositor scroll the root-space transform can advance by one
+        # step between two reads although these grid siblings stay together.
+        state = scroll(500, 0, 100, stacked=True)
+        state["samples"][2]["relativeY"] -= 1.2527313232421875
+        result = self.replay([state], pinned=False, direction="up")
+        self.assertEqual(0, result["peak"])
+
+    def test_stacked_measurement_rejects_one_frame_of_real_drift_or_missing_parent(self):
+        for delta in (1.25, -1.25, None, float("nan")):
+            state = scroll(500, 0, 100, stacked=True)
+            mid = state["samples"][2]
+            mid["siblingY"] = None if delta is None else mid["siblingY"] + delta
+            with self.subTest(delta=delta), self.assertRaises(AssertionError):
+                self.replay([state], pinned=False, direction="up")
+        self.assertEqual(1, self.replay([scroll(500, 0, 100, stacked=True, drift=1)],
+                                        pinned=False, direction="up")["peak"])
 
     def test_never_hide_missing_frames_drift_or_unrestored_position(self):
         gap = scroll(0, 500)

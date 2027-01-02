@@ -129,10 +129,16 @@ public sealed partial class CreativeDialogueIndex
 
     private HanhuaLaunch Launch(CreativeDialogueToken token, CreativeDialogueToolSettings tool, IReadOnlyList<string> action)
     {
-        var python = Path.GetFullPath(tool.PythonExe); var pack = Dir(tool.PackRoot, "汉化工具包"); var script = Path.Combine(pack, "tools", "rm_text_review.py");
+        var python = Path.GetFullPath(tool.PythonExe); var pack = Dir(tool.PackRoot, "汉化工具包"); var script = Path.Combine(tool.ReviewRoot ?? pack, "tools", "rm_text_review.py");
         if (!File.Exists(python) || !File.Exists(script)) throw new InvalidOperationException("汉化 Python 或正文复核工具不可用。");
         var args = new List<string> { "-u", script, "--review", token.Copy, "--work", token.Work }; args.AddRange(action);
-        return new(python, args, pack, new Dictionary<string, string>(StringComparer.Ordinal) { ["PYTHONUTF8"] = "1", ["PYTHONIOENCODING"] = "utf-8" });
+        var env = new Dictionary<string, string>(StringComparer.Ordinal) { ["PYTHONUTF8"] = "1", ["PYTHONIOENCODING"] = "utf-8" };
+        if (tool.ReviewRoot is not null)
+        {
+            env["PYTHONDONTWRITEBYTECODE"] = "1";
+            env[HanhuaCommand.PackRootEnv] = pack;
+        }
+        return new(python, args, pack, env);
     }
 
     private CreativeDialogueSnapshot Snapshot(string? file = null)
@@ -277,7 +283,7 @@ public sealed partial class CreativeDialogueIndex
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed record CreativeDialogueToolSettings(string PythonExe, string PackRoot);
+public sealed record CreativeDialogueToolSettings(string PythonExe, string PackRoot, string? ReviewRoot = null);
 public sealed record CreativeDialogueSnapshot(string LocationsHash, string TranslationsHash, string ReviewHash, string SourceHash, string CopyHash);
 public sealed record CreativeDialogueToken(string JobId, string SourceRoot, string Work, string Copy, string Source, int LocationOrdinal, string File, CreativeDialogueSnapshot Snapshot);
 public sealed record CreativeDialogueCandidate(CreativeDialogueToken Token, string Speaker, IReadOnlyList<string> Before, IReadOnlyList<string> After, IEnumerable<string> ControlCodes, string Owner, int CommandIndex);

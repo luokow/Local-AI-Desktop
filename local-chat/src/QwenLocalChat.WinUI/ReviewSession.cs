@@ -42,6 +42,7 @@ internal sealed class ReviewSession : IDisposable
         _pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous, 65536, 65536);
         start.Environment["LOCALAI_REVIEW_PIPE"] = @"\\.\pipe\" + name;
+        start.Environment["LOCALAI_REVIEW_LANGUAGE"] = UiLanguage.IsEnglish ? "en" : "zh";
         start.ArgumentList.Insert(1, "-B");
         start.ArgumentList.Insert(2, host);
     }
@@ -104,10 +105,10 @@ internal sealed class ReviewSession : IDisposable
 
     private async Task WriteAsync(CancellationToken token)
     {
-        using var output = new StreamWriter(_pipe, new UTF8Encoding(false), 65536, leaveOpen: true)
-        { NewLine = "\n", AutoFlush = true };
+        // One complete UTF-8 frame per write. Disposing a StreamWriter after a clean
+        // peer EOF would flush the broken pipe and turn a normal close into an error.
         await foreach (var line in _outgoing.Reader.ReadAllAsync(token).ConfigureAwait(false))
-            await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
+            await _pipe.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), token).ConfigureAwait(false);
     }
 
     private void Present(JsonElement state)
@@ -146,7 +147,10 @@ internal sealed class ReviewSession : IDisposable
         else if (kind is "askopenfilename" or "askopenfilenames")
         {
             var picker = new FileOpenPicker(owner.AppWindow.Id);
-            foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp", ".bmp" })
+            var sheet = kind == "askopenfilename"
+                && data.Items("filetypes").Any(pair => pair.ValueKind == JsonValueKind.Array
+                    && pair.GetArrayLength() == 2 && pair[1].ToString() == "*.csv");
+            foreach (var extension in sheet ? new[] { ".csv" } : new[] { ".png", ".jpg", ".jpeg", ".webp", ".bmp" })
                 picker.FileTypeFilter.Add(extension);
             if (kind == "askopenfilenames")
                 answer = (await picker.PickMultipleFilesAsync())?.Select(item => item.Path).ToArray() ?? [];

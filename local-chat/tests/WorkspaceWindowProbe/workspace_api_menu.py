@@ -6,6 +6,7 @@ import time
 
 from image_generation import run, pressed, until, wait_for_workspace, normal_close
 from workspace_api_flow import dialog, proof, active, TARGETS
+from chat_api_quick import deny_replace
 
 SETTINGS, FIRST, SECOND, LOCAL = ["QuickWorkspaceApi_"+key for key in ("Settings","0","1","Local")]
 
@@ -47,13 +48,57 @@ def verify(exe,out,language):
             if number:
                 c.click("WorkspaceApiNew")
             c.set_value("WorkspaceApiName","Studio")
-            c.set_value("WorkspaceApiAddress","https://example.invalid/account-"+str(number)+"/v1")
+            url="https://example.invalid/account-"+str(number)+"/v1"
+            if number and kind == "image":
+                c.set_value("WorkspaceApiAddress",url+"/draft")
+                assert c.req("fixture-chat-api-key","WorkspaceApiKey","A")
+            c.set_value("WorkspaceApiAddress",url)
+            if number and kind == "image":
+                until(lambda:"WorkspaceApiMessage" in ids())
+                change=c.req("value","WorkspaceApiMessage")["value"]
+                assert ("重新输入密钥" in change or "Enter a key for this destination" in change),change
+                log["keyClearedNotice"]=change
             assert c.req("fixture-chat-api-key","WorkspaceApiKey","B" if number else "A") is True
             c.set_value("WorkspaceApiModel","model-with-a-long-name-same-id")
             proof(c,out/kind, "service-"+str(number))
-            dialog(c)
+            if number and kind == "image":
+                retry_selection(kind)
+            else:
+                dialog(c)
         def scope(kind):
             return active(data,kind).get("ApiScopeId" if kind=="hanhua" else "apiScopeId")
+        def retry_selection(kind):
+            old = scope(kind)
+            catalog = data / (kind+"-api.bin")
+            before = catalog.read_bytes()
+            with deny_replace(data / (kind+"-sessions.json")):
+                # Keep the dialog open on a failed selection, so don't wait for its Closed event.
+                c.click("PrimaryButton")
+                until(lambda: catalog.read_bytes() != before)
+                saved = catalog.read_bytes()
+                def visible_warning():
+                    rects = ids()
+                    frame, text = rects.get("WorkspaceApiForm"), rects.get("WorkspaceApiMessage")
+                    if not frame or not text or text["h"] <= 0:
+                        return None
+                    if frame["y"] - 1 <= text["y"] and text["y"] + text["h"] <= frame["y"] + frame["h"] + 1:
+                        return dict(frame=frame, text=text)
+                log.setdefault("visibleWarnings", {})[kind] = until(visible_warning)
+                proof(c,out/kind,"saved-not-applied")
+                status = c.req("value","WorkspaceApiMessage")["value"]
+                assert ("已保存连接" in status or "Saved, but" in status) and scope(kind)==old, status
+                target = c.req("selected","WorkspaceApiSaved")["id"]
+                assert target and target != old, "editor did not return to the committed model"
+                assert c.req("value","WorkspaceApiMessage")["value"]==status
+                if kind == "hanhua":
+                    guidance = "请检查文件是否被占用及磁盘空间" if language == "zh-CN" else "Check file access and free disk space"
+                    assert guidance in status, status
+                log.setdefault("selectionWarnings", {})[kind] = status
+                log["savedNotApplied"]=status
+            dialog(c)
+            until(lambda: scope(kind)==target)
+            assert catalog.read_bytes()==saved, "selection retry rewrote or duplicated the saved connection"
+            log.setdefault("selectionRetry",[]).append(kind)
         try:
             c.start(configure=setup)
             wait_for_workspace(c)
@@ -80,7 +125,10 @@ def verify(exe,out,language):
                 c.click("WorkspaceApiAddModel")
                 assert not c.info("WorkspaceApiAddress")["enabled"]
                 c.set_value("WorkspaceApiModel","second-model")
-                dialog(c)
+                if kind in ("video","hanhua"):
+                    retry_selection(kind)
+                else:
+                    dialog(c)
                 new=scope(kind)
                 assert new not in (a,b,None)
                 print(kind,"delete",flush=True)

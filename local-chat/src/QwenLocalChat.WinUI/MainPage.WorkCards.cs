@@ -70,6 +70,9 @@ public sealed partial class MainPage
         sheet.Body.MinWidth=Math.Clamp(ActualWidth-128,0,428);
         sheet.Note(WorkTitle(work)+" · "+KindName(pick.Kind));
         await ShowCardAsync(sheet.Body,pick,"StudioSaved");
+        if (pick.Source.OnlyChapter is {} number)
+            sheet.Note(ArtText($"本机写作仅限第 {number} 章",$"Local writing  chapter {number} only"),"StudioChapterScope");
+        AddChapterUses(sheet.Body,work,pick.Id);
         if (entry.Latest==pick)
             sheet.Body.Children.Add(ArtPair(sheet.Button("StudioEditCard",ArtText("编辑资料","Edit details"),
                 ()=>EditCardAsync(book,workId,pick)),sheet.Button("StudioRename",ArtText("改名","Rename"),

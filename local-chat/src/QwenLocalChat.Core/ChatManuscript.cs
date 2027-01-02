@@ -35,7 +35,7 @@ public sealed record ChatManuscript(
     public ChatReference? AsPassage()
     {
         if (Parts.Count == 0) return null;
-        var ordered = Parts.Select(p => p.Source with { Excerpt = p.Text, Purpose = "raw" }).ToArray();
+        var ordered = Parts.Select(p => p.Source.WithExcerpt(p.Text) with { Purpose = "raw" }).ToArray();
         return ordered.Length == 1 ? ordered[0] : ordered[0] with { Additional = ordered[1..] };
     }
 

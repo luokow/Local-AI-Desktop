@@ -79,6 +79,46 @@ class Fixture(unittest.TestCase):
         return [r for r in report["rows"] if r["source"]==text]
 
 
+class SpeakerWritebackTests(Fixture):
+    def test_reopen_rejects_reassigned_line_without_changing_copy_or_locks(self):
+        text = "いいです。"
+        state = self.game([speech("A", text) + speech("B", text)], {text: ""})
+        state.set_translation(text, "可以。", scope="location", location=0)
+        state.set_translation(text, "不用了。", scope="location", location=1)
+        source = self.src / "data/Map001.json"
+        original = json.loads(source.read_text("utf8"))
+        original["events"][1]["pages"][0]["list"][2]["parameters"][4] = "D"
+        self.put(source, original)
+
+        files = [source, self.dest / "data/Map001.json", self.work / "正文复核.json",
+                 self.work / "locations.json", self.work / "ManualTransFile.json"]
+        before = [path.read_bytes() for path in files]
+        with self.assertRaisesRegex(ValueError, "说话人"):
+            rr.main(["--review", str(self.dest), "--work", str(self.work), "--apply"])
+        self.assertEqual(before, [path.read_bytes() for path in files])
+
+    def test_saved_caption_and_body_can_both_be_applied_to_the_same_message(self):
+        text = "いいです。"
+        state = self.game([speech("ユナ", text) + speech("レン", text)], {text: "可以。"})
+        state.set_translation("レン", "小莲", scope="location")
+        state.set_translation(text, "不用了。", scope="location", location=1)
+        rr.load(self.src, self.dest, self.work).apply()
+        data = json.loads((self.dest / "data/Map001.json").read_text("utf8"))
+        self.assertEqual(data["events"][1]["pages"][0]["list"],
+                         speech("优娜", "可以。") + speech("小莲", "不用了。") + [cmd(0)])
+
+    def test_mv_and_unnamed_mz_keep_independent_location_edits(self):
+        text = "いいです。"
+        mv = [cmd(101, ["Actor1", 0, 0, 2]), cmd(401, [text])]
+        state = self.game([mv, speech("", text)], {text: ""})
+        state.set_translation(text, "可以。", scope="location", location=0)
+        state.set_translation(text, "不用了。", scope="location", location=1)
+        rr.load(self.src, self.dest, self.work).apply()
+        events = json.loads((self.dest / "data/Map001.json").read_text("utf8"))["events"]
+        self.assertEqual([e["pages"][0]["list"][1]["parameters"][0] for e in events[1:]],
+                         ["可以。", "不用了。"])
+
+
 class StoryContextTests(Fixture):
     def test_same_choice_distinct_effects_and_readback(self):
         import story_review as sr

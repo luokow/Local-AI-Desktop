@@ -135,7 +135,6 @@ class ReplyTests(unittest.TestCase):
             self.assertEqual(image.read_bytes(), b"arrived while typing")
 
     def test_review_children_fail_before_opening_windows_confirmation(self):
-        import game_text_window
         import translation_memory_review
         import sys
         from contextlib import chdir
@@ -145,7 +144,7 @@ class ReplyTests(unittest.TestCase):
         # Run the child bootstrap with no real desktop or application. Replace
         # the OS boundary so even a regression never displays a native dialog.
         vision = Path(__file__).with_name("vision_review_child.py").read_text(encoding="utf-8")
-        for child in (game_text_window.CHILD, translation_memory_review.CHILD, vision):
+        for child in (translation_memory_review.CHILD, vision):
             root = str(self.reply.parent)
             window = SimpleNamespace(ReviewWindow=type("Review", (), {}), messagebox=messagebox)
             viewer = SimpleNamespace(VisionWindow=type("Vision", (), {}))

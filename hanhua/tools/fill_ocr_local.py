@@ -88,6 +88,7 @@ def _translate_batch(
                         return [""]
             return translated
         system = local_qwen.IMAGE_RETRY_SYSTEM if retry else local_qwen.IMAGE_SYSTEM
+        glossary = local_qwen.without_context_rules(glossary)
         if glossary:
             system = system + "译名表：" + glossary
         return local_qwen.translate_texts(batch, system=system, model=model, **options)
@@ -296,6 +297,16 @@ def translate_mapping(
             data, originals, rewrite=rewrite, line_sources=line_sources
         )
     initial_pending = len(keys)
+    positions = None
+    held_api = 0
+    if engine != "local" and "HANHUA_API_BATCH" in os.environ and translate_fn is None:
+        from workspace_api import positions_for
+        from workspace_api_positions import source_version
+        positions = positions_for(dest.parent, os.environ.get("HANHUA_API_SCOPE", ""), "Japanese",
+                                  document=dest.name, source_version=source_version(data.keys()))
+        pending_api = positions.pending(keys)
+        held_api = len(keys) - len(pending_api)
+        keys = pending_api
     dest.parent.mkdir(parents=True, exist_ok=True)
     review_note, review_warning, review_state = "", False, "not_requested"
 
@@ -350,13 +361,18 @@ def translate_mapping(
         return durable
 
     if not keys:
+        if held_api:
+            from workspace_api import ApiFailure
+            raise ApiFailure(f"汉化 API 有 {held_api} 处结果待核，已跳过未确认内容。")
         return finish()
 
     using_default = translate_fn is None
     hints, pages = {}, {}
     model_name = local_qwen.LOCAL_MODEL
     custom_glossary = str(os.environ.get("HANHUA_GLOSSARY") or "").strip()
-    glossary = local_qwen.merge_glossaries(local_qwen.name_glossary(data), custom_glossary)
+    # Names inferred from earlier pages are local hints, even when they match this batch.
+    glossary = (local_qwen.merge_glossaries(local_qwen.name_glossary(data), custom_glossary)
+                if engine == "local" else custom_glossary)
     if using_default and engine == "local":
         model_name = local_qwen.fill_local_model()
         if local_qwen.is_galtransl_model(model_name):
@@ -389,6 +405,8 @@ def translate_mapping(
 
     def run_batch(batch: list[str], *, leftover: bool = False) -> None:
         nonlocal sent
+        if positions:
+            positions.change(batch, "unknown")
         if leftover:
             queries = [local_qwen.repair_ocr_bang(item) for item in batch]
         else:
@@ -420,7 +438,9 @@ def translate_mapping(
                 last_exc = None
                 break
             except Exception as exc:  # noqa: BLE001
-                if engine != "local" and "HANHUA_API_SCOPE" in os.environ:
+                if engine != "local":
+                    if positions:
+                        positions.failed(batch, exc)
                     raise
                 last_exc = exc
                 wait = 2 ** attempt
@@ -454,6 +474,11 @@ def translate_mapping(
                 if preferred != src_text:
                     local_qwen.store_translation(data, preferred, body)
         persist()
+        if engine != "local" and "HANHUA_API_BATCH" in os.environ:
+            from workspace_api import saved_batch
+            saved_batch(all(local_qwen.translation_ok(key, data.get(key, "")) for key in batch))
+            if positions:
+                positions.change(batch, "saved")
         sent += len(batch)
         if rewrite:
             accepted = min(total, sent)
@@ -525,8 +550,11 @@ def translate_mapping(
             run_batch(batch)
     # A provider can bill an empty or rejected result. Leave those entries
     # pending for an explicit follow-up instead of retrying them here.
-    managed = engine != "local" and "HANHUA_API_SCOPE" in os.environ
-    for round_i in range(0 if managed else 2):
+    # An injected offline translation callback can still repair an overlong
+    # balloon. The built-in cloud transport never retries an empty answer.
+    offline_callback = not using_default and not any(name in os.environ for name in (
+        "HANHUA_API_SCOPE", "HANHUA_API_BATCH", "HANHUA_CLOUD_CONFIG"))
+    for round_i in range(2 if engine == "local" or offline_callback else 0):
         leftover = empty_dest_keys(
             data, originals, line_sources=line_sources, strict=leftover_only
         )
@@ -554,6 +582,9 @@ def translate_mapping(
         except (ImportError, ValueError, RuntimeError, OSError, TypeError, KeyError) as exc:
             review_note, review_warning, review_state = "审校计划未建立，初稿仍需核对。", True, "needs_attention"
             print("manga review skipped:", type(exc).__name__, flush=True)
+    if held_api:
+        from workspace_api import ApiFailure
+        raise ApiFailure(f"汉化 API 有 {held_api} 处结果待核，已处理其余未发送内容。")
     return finish()
 
 
@@ -596,9 +627,14 @@ def main() -> int:
     else:
         print(f"not found: {target}", file=sys.stderr)
         return 1
-    translate_mapping(
-        data, dest, engine=engine, rewrite=rewrite, leftover_only=leftover_only
-    )
+    from workspace_api import ApiFailure
+    try:
+        translate_mapping(
+            data, dest, engine=engine, rewrite=rewrite, leftover_only=leftover_only
+        )
+    except ApiFailure as exc:
+        local_qwen.emit("error", "fill", message=str(exc))
+        return 1
     return 0
 
 

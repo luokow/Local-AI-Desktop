@@ -59,7 +59,7 @@ _COORDS_RE = re.compile(r"coords:\s*\[([^\]]+)\]")
 
 
 def pack_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    return local_qwen.selected_pack_root() or local_qwen.pack_root()
 
 
 def default_model_path() -> Path:
@@ -720,6 +720,9 @@ def ensure_model(path: Path | None = None) -> Path:
     dest = path or default_model_path()
     if dest.is_file() and _sha256(dest) == MODEL_SHA256:
         return dest
+    bundled = local_qwen.pack_root()
+    if bundled.parent.name.casefold() == "resources" and dest.resolve().is_relative_to(bundled):
+        raise RuntimeError(f"安装目录中的 {MODEL_NAME} 缺失或校验失败，请指定原汉化工具包或 HANHUA_RTDETR_ONNX。")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".part")
     ctx = ssl.create_default_context()
@@ -833,10 +836,7 @@ def _font(size: int, char: str = "汉"):
                 return ImageFont.truetype(str(path), size)
             except OSError:
                 continue
-    cjk = Path(r"D:\grok\tools\manga-image-translator\fonts\msyh.ttc")
-    mit_root = local_qwen.mit_root()
-    candidate = mit_root / "fonts" / "msyh.ttc"
-    cjk = candidate if candidate.is_file() else cjk
+    cjk = local_qwen.mit_root() / "fonts" / "msyh.ttc"
     try:
         return ImageFont.truetype(str(cjk), size)
     except OSError:

@@ -298,8 +298,13 @@ def check(executable, output):
             text_config = assert_text_profile_configuration(root, TEXT_B)
             catalog = run.get(root / "runtime/model-profiles.json")
             ports = {item["id"]:item["service"]["port"] for item in catalog["profiles"]}
-            assert all(not operations.listening(port) for port in ports.values())
+            operations.wait_model_action(client, "释放当前模型")
+            receipt["replacementTextPid"] = wait_listener(root, ports[TEXT_B])
+            assert receipt["replacementTextPid"] != owned_text_pid
+            assert not operations.listening(text_a_port)
+            click_menu_action(client, "释放当前模型")
             operations.wait_model_action(client, "提前加载模型")
+            assert all(not operations.listening(port) for port in ports.values())
 
             open_working_page(client, "hanhua")
             assert_no_local_power_buttons(client)
@@ -312,8 +317,21 @@ def check(executable, output):
             assert fill_pid != owned_text_pid
             process = win32api.OpenProcess(con.SYNCHRONIZE, False, fill_pid)
             choose_option(client, "QuickModel_" + TEXT_B)
-            wait_until(lambda: selected(root)["hanhuaFill"] == TEXT_B, "saved fill profile")
+            try:
+                wait_until(lambda: selected(root)["hanhuaFill"] == TEXT_B, "saved fill profile")
+            except Exception:
+                client.shot(output / "fill-not-saved.png")
+                receipt["fillFailure"] = dict(selected=selected(root), ports=ports,
+                    listening=[k for k, port in ports.items() if operations.listening(port)])
+                if "HanhuaJobStatus" in client.req("rects")["bounds"]:
+                    receipt["fillFailure"]["statusText"] = client.req("value", "HanhuaJobStatus")["value"]
+                raise
             assert_owned_listener_exited(process, fill_pid, text_a_port)
+            operations.wait_model_action(client, "释放当前模型")
+            receipt["replacementFillPid"] = wait_listener(root, ports[TEXT_B])
+            assert receipt["replacementFillPid"] != fill_pid
+            click_menu_action(client, "释放当前模型")
+            operations.wait_model_action(client, "提前加载模型")
             assert not operations.listening(ports[TEXT_B])
             receipt["fillReleased"] = True
             hanhua_summary = assert_summary(client, "TextModelSummaryText", text_b)
@@ -333,7 +351,18 @@ def check(executable, output):
             choose_option(client, "QuickModel_" + VIDEO_B, client.info("QuickModel_" + VIDEO_B))
             video_b = profile_name(root, VIDEO_B, video=True)
             wait_until(lambda: selected(root)["video"] == VIDEO_B, "saved video profile")
-            assert_owned_listener_exited(process, video_pid, video_port)
+            # Both profiles intentionally share a port. The old PID must
+            # exit and its replacement must be listening on that same port.
+            try:
+                assert run.event.WaitForSingleObject(process, 4000) == con.WAIT_OBJECT_0, video_pid
+            finally:
+                process.Close()
+            operations.wait_model_action(client, "停止视频服务")
+            receipt["replacementVideoPid"] = wait_listener(root, video_port)
+            assert receipt["replacementVideoPid"] != video_pid
+            click_menu_action(client, "停止视频服务")
+            operations.wait_model_action(client, "启动视频服务")
+            assert not operations.listening(video_port)
             receipt["videoReleased"] = True
             video_summary = assert_summary(client, "VideoModelSummaryText", video_b)
             cloud = cloud_translation_menu(client, root)
@@ -388,7 +417,7 @@ def check(executable, output):
                            textProfileConfiguration=text_config,
                            cloudTranslation=cloud, reopened=True,
                            ownedRelease="switching from an owned loopback listener waits for that PID to exit",
-                           deferredStart="profile changes leave all fixture ports closed until QuickModel_Action is invoked",
+                           deferredStart="cold selection stays cold, explicit replacement of a loaded profile starts its successor",
                            reusedService=reused_service)
     except Exception as error:
         receipt.update(status="FAIL", error=str(error), trace=traceback.format_exc())

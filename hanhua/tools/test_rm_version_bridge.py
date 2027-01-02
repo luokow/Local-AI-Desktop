@@ -17,6 +17,25 @@ def dialogue(*, owner, index, speaker="案内人", before="前一句", following
 
 
 class VersionBridgeTests(unittest.TestCase):
+    def test_prior_copy_must_corroborate_the_selected_message_not_just_its_header(self):
+        from test_story_review import cmd, speech
+
+        text = "いいです。"
+        original = [*speech("ユナ", text), cmd(108, ["old"]), *speech("ユナ", text), cmd(0)]
+        output = [*speech("优娜", "好。"), cmd(108, ["old"]), *speech("优娜", "我在这里等。"), cmd(0)]
+        original[2] = cmd(108, ["edited"])
+        expected = {0: "好。", 3: "我在这里等。"}
+        self.assertTrue(bridge.prior_dialogue_matches(original, output, 3, False, expected))
+        shifted = [cmd(108, ["intro"]), cmd(408, ["more"]), cmd(408, ["end"]), *original]
+        self.assertFalse(bridge.prior_dialogue_matches(shifted, output, 3, False,
+                                                       {3: "我在这里等。", 6: "好。"}))
+        # Move a third line from the end to the front. Even the command
+        # counts and comment offsets now agree at the wrong occurrence.
+        previous = [*output[:-1], cmd(108), *speech("优娜", "出发。"), cmd(0)]
+        rotated = [*speech("ユナ", "出発だ。"), cmd(108), *original]
+        self.assertFalse(bridge.prior_dialogue_matches(rotated, previous, 3, False,
+                                                       {0: "出发。", 3: "我在这里等。", 6: "好。"}))
+
     def test_unique_dialogue_anchor_survives_event_renumbering(self):
         old = dialogue(owner="event:2:page:0", index=4)
         moved = dialogue(owner="event:8:page:0", index=11)
@@ -31,6 +50,20 @@ class VersionBridgeTests(unittest.TestCase):
         result = bridge.match_locations("待って", [old], [first, second], old_actions={}, current_actions={})
         self.assertEqual(result["safe"], [])
         self.assertEqual(result["review"], [0])
+
+    def test_moved_dialogue_cannot_claim_a_later_exact_match(self):
+        first = dialogue(owner="event:1:page:0", index=2)
+        retained = dialogue(owner="event:2:page:0", index=2)
+        moved = dialogue(owner="event:3:page:0", index=6)
+        for current, safe, review in (
+            ([dict(retained)], [(1, 0, "exact")], [0]),
+            ([moved], [], [0, 1]),
+            ([dict(retained), moved], [(0, 1, "moved"), (1, 0, "exact")], []),
+        ):
+            with self.subTest(owners=[row["owner"] for row in current]):
+                result = bridge.match_locations("待って", [first, retained], current,
+                                                old_actions={}, current_actions={})
+                self.assertEqual({"safe": safe, "review": review}, result)
 
     def test_choice_requires_same_real_action_and_branch(self):
         old = dict(dialogue(owner="event:2:page:0", index=4), kind="choice", choice=0)

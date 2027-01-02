@@ -99,6 +99,8 @@ public sealed partial class MainPage
 
     private string? QuickModelSwitchBlockReason(QuickModelKind kind, bool ignoreApplyingSettings = false)
     {
+        var role = ServiceFor(kind);
+        if (ModelConflict(role | ConflictsFor(role)) is { } blocked) return blocked;
         if (!ignoreApplyingSettings && _shared.ApplyingSettings)
             return UiLanguage.Pick("设置正在保存，请稍候。", "Settings are being saved. Please wait.");
         if (!ignoreApplyingSettings && SettingsPanel.IsHitTestVisible && SettingsPanel.IsDirty())
@@ -137,7 +139,8 @@ public sealed partial class MainPage
     private async void QuickModelItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem { Tag: QuickModelChoice choice }) return;
-        if (choice.Kind != CurrentModelKind)
+        if (choice.Kind != CurrentModelKind || ShowingImages || ShowingChatApi ||
+            CurrentApiArea is { } activeArea && CurrentApiScope(activeArea) != null)
         {
             ShowQuickModelError(UiLanguage.Pick("工作区已切换，请重新打开模型菜单。", "The workspace changed. Open the model menu again."));
             return;
@@ -155,6 +158,7 @@ public sealed partial class MainPage
             return;
         }
 
+        var replaceRunning = false;
         _shared.ApplyingSettings = true;
         try
         {
@@ -165,7 +169,11 @@ public sealed partial class MainPage
                 _ => SelectTextProfileForQuickSwitch(choice.ProfileId),
             };
             if (candidate == _shared.Settings) return;
-            var releaseFailure = await ReleaseOwnedModelForQuickSwitchAsync(choice.Kind);
+            var service = ServiceFor(choice.Kind);
+            var release = service | ConflictsFor(service);
+            replaceRunning = Services.Any(s => (release & s) != 0 && ServicePid(s).HasValue);
+            if (replaceRunning) ValidateQuickLaunch(choice);
+            var releaseFailure = await ReleaseOwnedModelForQuickSwitchAsync(choice.Kind, replaceRunning);
             if (releaseFailure is not null)
             {
                 ShowQuickModelError(releaseFailure);
@@ -183,11 +191,43 @@ public sealed partial class MainPage
         catch (Exception error)
         {
             ShowQuickModelError(UiLanguage.IsEnglish ? $"Could not switch model: {error.Message}" : $"切换模型失败：{error.Message}");
+            return;
         }
         finally
         {
             _shared.ApplyingSettings = false;
+            RefreshModelLock();
         }
+
+        // Changing an idle profile should not allocate VRAM. When replacing
+        // a loaded model, complete the same action without a second menu visit.
+        if (!replaceRunning || _disposed || choice.Kind != CurrentModelKind || ShowingImages ||
+            ShowingChatApi || CurrentApiArea is { } area && CurrentApiScope(area) != null) return;
+        var command = CurrentModelCommand(choice.Kind);
+        if (!command.Ready && !command.Busy && command.ProfileId == choice.ProfileId)
+            await RunModelCommandAsync(command);
+    }
+
+    private void ValidateQuickLaunch(QuickModelChoice choice)
+    {
+        if (choice.Kind == QuickModelKind.Video)
+        {
+            ValidateVideoLaunch(_shared.VideoProfiles!.Resolve(choice.ProfileId));
+            return;
+        }
+        var errors = _shared.ModelProfiles!.Resolve(choice.ProfileId).Service.Validate(true, _shared.Paths!.ProjectRoot);
+        if (errors.Count != 0) throw new InvalidOperationException(string.Join("；", errors));
+    }
+
+    private void ValidateVideoLaunch(VideoModelProfile profile)
+    {
+        profile.Service.Validate(_shared.Paths!.ProjectRoot);
+        if (_videoProfileStore is null || !File.Exists(_videoProfileStore.ResolveWorkflowPath(profile.WorkflowPath)))
+            throw new InvalidOperationException(UiLanguage.Pick("缺少视频工作流，请先在设置里检查。", "Video workflow not found. Check settings first."));
+        var root = profile.Service.ComfyUiRoot;
+        if ((profile.Id != _shared.Settings.SelectedVideoProfileId || VideoPanel?.HasLocalListener != true) &&
+            (!File.Exists(Path.Combine(root, "main.py")) || !File.Exists(Path.Combine(root, ".venv", "Scripts", "python.exe"))))
+            throw new InvalidOperationException(UiLanguage.Pick("缺少本机视频服务，请先在设置里检查。", "Local video service not found. Check settings first."));
     }
 
     private LocalChatSettings SelectTextProfileForQuickSwitch(string profileId)
@@ -200,58 +240,28 @@ public sealed partial class MainPage
     private QwenServiceManager? ActiveHanhuaFillManager()
         => IsHanhuaFillSharedWithChat() ? _shared.ModelManager : _shared.HanhuaFillManager;
 
-    private async Task<string?> ReleaseOwnedModelForQuickSwitchAsync(QuickModelKind kind)
+    private async Task<string?> ReleaseOwnedModelForQuickSwitchAsync(QuickModelKind kind, bool replacing = false)
     {
-        // Opening the flyout and clicking an item are separate UI turns.  Recheck
-        // the ownership boundary immediately before we change persisted settings.
         var blocked = QuickModelSwitchBlockReason(kind, ignoreApplyingSettings: true);
         if (blocked is not null) return blocked;
-
-        switch (kind)
+        var role = ServiceFor(kind);
+        var release = replacing ? role | ConflictsFor(role) : role;
+        if (!Services.Any(s => (release & s) != 0 && ServicePid(s).HasValue)) return null;
+        try
         {
-            case QuickModelKind.Text:
-                if (_shared.ModelManager is not { OwnsModel: true } text) return null;
-                if (await text.HasBusySlotsAsync())
-                    return UiLanguage.Pick("文本模型仍在处理请求，未切换。", "The text model is still handling a request; it was not switched.");
-                if (!await text.IsHealthyAsync())
-                    return UiLanguage.Pick("文本模型状态尚未确认，未切换。", "The text model state is not confirmed; it was not switched.");
-                await text.StopOwnedAsync("quick_model_switch");
-                if (text.OwnsModel || await text.IsHealthyAsync())
-                    return UiLanguage.Pick("文本模型未能安全释放，未切换。", "The text model could not be safely released; it was not switched.");
-                UpdateTextModelStatus(ModelLifecycleState.Released);
-                return null;
-
-            case QuickModelKind.HanhuaFill:
-                var fill = ActiveHanhuaFillManager();
-                if (fill is not { OwnsModel: true }) return null;
-                if (await fill.HasBusySlotsAsync())
-                    return UiLanguage.Pick("汉化填字模型仍在处理请求，未切换。", "The translation fill model is still handling a request; it was not switched.");
-                if (!await fill.IsHealthyAsync())
-                    return UiLanguage.Pick("汉化填字模型状态尚未确认，未切换。", "The translation fill model state is not confirmed; it was not switched.");
-                await fill.StopOwnedAsync("quick_model_switch");
-                if (fill.OwnsModel || await fill.IsHealthyAsync())
-                    return UiLanguage.Pick("汉化填字模型未能安全释放，未切换。", "The translation fill model could not be safely released; it was not switched.");
-                if (ReferenceEquals(fill, _shared.HanhuaFillManager))
-                {
-                    await fill.DisposeAsync();
-                    _shared.HanhuaFillManager = null;
-                }
-                UpdateTextModelStatus(ModelLifecycleState.Released, role: "填字");
-                return null;
-
-            case QuickModelKind.Video:
-                if (VideoPanel?.OwnsModel != true) return null;
-                if (!await VideoPanel.ReleaseOwnedModelForQuickSwitchAsync())
-                    return UiLanguage.Pick("视频模型状态尚未确认或仍有任务，未切换。", "The video model state is unconfirmed or still busy; it was not switched.");
-                return null;
-
-            default:
-                return null;
+            await ReleaseIdleModelsAsync(release, CancellationToken.None, "quick_model_switch");
+            return null;
         }
+        catch (InvalidOperationException error) { return error.Message; }
     }
 
     private void ShowQuickModelError(string message)
     {
+        if (IsStudioHome && StudioHomeSessionId is string home)
+        {
+            ShowLandingWarning(home, message, CurrentModelKind);
+            return;
+        }
         if (SelectedWorkspace == ImageDockButton)
         {
             SetImageStatus(message);

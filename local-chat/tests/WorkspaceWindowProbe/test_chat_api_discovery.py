@@ -69,7 +69,7 @@ class DirectoryReceipt(unittest.TestCase):
             self.verify(probe.Directory(probe.A, second=True), path="/v1/models?after=catalog/other+1")
 
     def test_exact_single_trial_and_declared_options(self):
-        test = probe.Trial(probe.replace(probe.ALT, max_tokens=128), (probe.TEST_TEXT,), probe.TEST_REPLY)
+        test = probe.Trial.for_model(probe.ALT, denied=False)
         body = dict(model=probe.ALT.model, messages=[dict(role="user", content="Reply only with OK.")],
                     max_tokens=128, temperature=.25, stream=True)
 
@@ -93,6 +93,21 @@ class Evidence(unittest.TestCase):
         wire.record(first, "GET", probe.MODELS)
         wire.responded(first)
         return wire
+
+    def test_trial_http_status_and_response(self):
+        for denied, profile, status in [(True, probe.DENIED, 403), (False, probe.ALT, 200)]:
+            with self.subTest(denied=denied):
+                wire = probe.Wire()
+                wire.arm("trial", probe.Trial.for_model(profile, denied=denied))
+                ticket = wire.accept(profile.site)
+                wire.record(ticket, "POST", probe.catalog.CHAT_PATH)
+                wire.responded(ticket)
+                wire.check(1)
+                self.assertEqual(wire.snapshot()[0]["status"], status)
+                body = probe.reply(ticket.request)
+                self.assertEqual("error" in body, denied)
+                self.assertEqual("choices" in body, not denied)
+                self.assertEqual(ticket.request.finish, "stop")
 
     def test_two_pages_are_one_action_no_extra_calls(self):
         wire = self.first_page()

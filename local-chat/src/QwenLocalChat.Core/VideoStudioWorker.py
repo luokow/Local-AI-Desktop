@@ -273,6 +273,8 @@ def mix_audio(clip, start, end, fps, finish, music, voices):
         raise ValueError("invalid-audio")
     peak = float(np.max(np.abs(pcm)))
     if peak > .99:
+        if finish.get('strictSourceLevel'):
+            raise ValueError('audio-clipping')
         pcm *= .99 / peak
     return first, pcm
 
@@ -719,6 +721,34 @@ class MotionBreakReview:
             mark("motion-break", at, value)
 
 
+def audio_levels(blocks, origin):
+    peak, start, end, peak_at = 0., None, None, None
+    for block in blocks:
+        raw = block.to_ndarray()
+        values = raw.astype(np.float32)
+        if raw.dtype == np.uint8:
+            # Unsigned PCM encodes silence at the midpoint.
+            values -= 128
+            scale = 128
+        else:
+            scale = 1 if np.issubdtype(raw.dtype, np.floating) else np.iinfo(raw.dtype).max
+        np.abs(values, out=values)
+        level = float(np.max(values)) / scale
+        at = None
+        if block.pts is not None and block.time_base is not None:
+            at = float(block.pts * block.time_base - origin)
+            if start is None:
+                start = at
+            end = at + block.samples / block.sample_rate
+        if level > peak:
+            peak, peak_at = level, None
+            if at is not None:
+                offset = int(np.argmax(values))
+                sample = offset % block.samples if block.format.is_planar else offset // len(block.layout.channels)
+                peak_at = at + sample / block.sample_rate
+    return peak, start, end, peak_at
+
+
 def review(path, request, reuse=None):
     """Decode each frame. Flag places to inspect, not claims about aesthetics, identity or intent."""
     clip = describe(dict(path=path))
@@ -862,18 +892,10 @@ def review(path, request, reuse=None):
         mark("missing-audio", 0)
     if expect is False and clip["audio"]:
         mark("unexpected-audio", 0)
-    peak, amin, amax = 0., None, None
+    peak, amin, amax, peak_at = 0., None, None, None
     if clip["audio"]:
         with media(path) as c:
-            for block in c.decode(audio=0):
-                raw = block.to_ndarray()
-                scale = 1 if np.issubdtype(raw.dtype, np.floating) else max(1,np.iinfo(raw.dtype).max)
-                peak = max(peak, float(np.max(np.abs(raw.astype(np.float32))))/scale)
-                if block.pts is not None:
-                    at = float(block.pts * block.time_base - clip["origin"])
-                    if amin is None:
-                        amin = at
-                    amax = at + block.samples/block.sample_rate
+            peak, amin, amax, peak_at = audio_levels(c.decode(audio=0), clip["origin"])
         if (amin is None or abs(amin) > max(.10,2/fps) or
                 abs(amax-duration) > max(.12,2/fps)):
             mark("audio-timing", max(0, min(duration, amax or 0)), (amax or 0)-duration)
@@ -887,7 +909,7 @@ def review(path, request, reuse=None):
     issues = [i for i in issues if i["code"]!="motion-break" or
               not any(abs(i["seconds"]-t)<.13 for t in localized)]
     report = dict(width=clip["width"], height=clip["height"], durationSeconds=duration, fps=fps, frames=count, **subject, **pose,
-                hasAudio=clip["audio"], peak=peak, audioStart=amin, audioEnd=amax, samples=samples,
+                hasAudio=clip["audio"], peak=peak, audioPeakSeconds=peak_at, audioStart=amin, audioEnd=amax, samples=samples,
                 motionAt=motion_at, motionPeak=strongest,
                 issues=sorted(issues, key=lambda it:it["seconds"]))
     destination = request.get("repairDestination")
@@ -1015,6 +1037,34 @@ def master_packets(container, out=None, stream=None):
     return digest.digest()
 
 
+def mix_recording(clip, dest, fps, ends, finish, voices, clock):
+    # This is a complete, already assembled picture. Only its audio needs a new encode.
+    with media(clip["path"]) as source:
+        if len(source.streams.audio) != 1 or len(source.streams.video) != 1:
+            raise ValueError("voice-mix-streams")
+        picture = source.streams.video[0]
+        if not picture.duration or abs(picture.duration * picture.time_base - ends[0]/fps) > picture.time_base:
+            raise ValueError("audio-sync")
+        first, pcm = mix_audio(clip, 0, ends[0], fps, finish, None, voices)
+        with open(dest, "xb") as f, av.open(f, "w", format="mp4", options={"movie_timescale": str(clock)}) as out:
+            video = out.add_stream_from_template(picture)
+            audio = out.add_stream("aac", rate=RATE)
+            audio.layout, audio.bit_rate = "stereo", 192000
+            for packet in source.demux(picture):
+                if not packet.size:
+                    continue
+                offset = round(clip["origin"]/packet.time_base)
+                if packet.pts is not None:
+                    packet.pts -= offset
+                if packet.dts is not None:
+                    packet.dts -= offset
+                packet.stream = video
+                out.mux(packet)
+            write_audio(out, audio, pcm, first)
+            out.mux(audio.encode())
+    return check_result(dest, clip["width"], clip["height"], fps, ends, True)
+
+
 def run(path, dest, request):
     if os.path.exists(dest):
         raise FileExistsError(dest)
@@ -1060,6 +1110,10 @@ def run(path, dest, request):
     clock = math.lcm(RATE, fps.numerator)
     if clock > 2**31-1:
         clock = RATE
+    if (finish.get("strictSourceLevel") and finish.get("keepLevel") and voices and len(clips) == 1
+            and not master and not cue and not up and not finish.get("denoise")
+            and music is None and clips[0]["rate"] == fps and finish.get("frameRate") is None):
+        return mix_recording(clips[0], dest, fps, ends, finish, voices, clock)
     soundtrack = media(master["path"]) if master and sound else nullcontext()
     with soundtrack as final_mix, open(dest, "xb") as f, av.open(f, "w", format="mp4", options={"movie_timescale": str(clock)}) as out:
         video = out.add_stream("libx264", rate=fps, options={"crf": "16", "preset": "veryfast"})

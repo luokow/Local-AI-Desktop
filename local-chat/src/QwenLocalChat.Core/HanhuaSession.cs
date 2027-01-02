@@ -24,6 +24,9 @@ public sealed record HanhuaSession(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool? ResultGameReady { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResultCoverageRunId { get; init; }
+
     // The next editable form can diverge from the job that produced this receipt.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ResultApiScopeId { get; init; }
@@ -36,18 +39,22 @@ public sealed record HanhuaSession(
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public HanhuaResultProgress? ResultProgress { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ResultHistoryOnly { get; init; }
 
     // Preserve the worker's own timestamps. Selecting or editing a session also
     // changes UpdatedAt, without advancing the job or moving its working files.
     public HanhuaSession WithJobReceipt(HanhuaJob job) => this with
     {
         JobId = job.Id,
+        ResultHistoryOnly = job.HistoryOnly,
         ResultApiScopeId = job.IsActive ? null : job.ApiScopeId,
         ResultEngine = job.IsActive ? null : job.Engine,
         ResultKind = job.IsActive ? null : job.Kind,
         ResultSourcePath = job.IsActive ? null : job.SourcePath,
         ResultOutputPath = job.IsActive ? null : job.OutputPath,
         ResultGameReady = job.IsActive ? null : job.GameReady,
+        ResultCoverageRunId = job.IsActive || job.HistoryOnly || job.Kind != HanhuaKind.Game ? null : job.CoverageRunId,
         ResultStatus = job.IsActive ? null : job.Status,
         ResultMessage = job.IsActive ? null : job.Message,
         ResultProgress = job.IsActive ? null : new(job.Phase, job.WorkPath, job.Done, job.Total, job.StartedUtc, job.UpdatedUtc)
@@ -79,6 +86,9 @@ public sealed record HanhuaQueuedStart(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ApiScopeId { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HanhuaApiPolicy? ApiPolicy { get; init; }
+
     public bool IsImageCatchUpFor(HanhuaKind kind, string source) =>
         CatchUp && Kind == HanhuaKind.Image && kind == Kind && !string.IsNullOrWhiteSpace(CatchUpJobId)
         && HanhuaCatchUp.SameSource(SourcePath, source);
@@ -86,14 +96,44 @@ public sealed record HanhuaQueuedStart(
     public bool ResumesImage(HanhuaJob? job) =>
         !CatchUp && Kind == HanhuaKind.Image && job is { Kind: HanhuaKind.Image, Status: HanhuaJobStatus.Queued }
         && ResumeJobId == job.Id && !string.IsNullOrWhiteSpace(job.WorkPath)
+        && job.ApiScopeId == ApiScopeId
+        && HanhuaCatchUp.SameSource(SourcePath, job.SourcePath);
+
+    public bool MatchesApiCatchUp(HanhuaJob? job) =>
+        CatchUp && ApiScopeId is not null && job is not null && job.ApiScopeId == ApiScopeId
+        && job.Kind == Kind && job.Id == CatchUpJobId && HanhuaCatchUp.SameSource(SourcePath, job.SourcePath)
+        && (Kind != HanhuaKind.Image || HanhuaCatchUp.SameSource(CatchUpWorkPath, job.WorkPath));
+
+    public bool ResumesApiJob(HanhuaJob? job) =>
+        !CatchUp && ApiScopeId is not null && job is { Status: HanhuaJobStatus.Queued }
+        && job.ApiScopeId == ApiScopeId && ResumeJobId == job.Id && job.Kind == Kind
         && HanhuaCatchUp.SameSource(SourcePath, job.SourcePath);
 
     public (HanhuaQueuedStart Request, HanhuaJob Job) PrepareQueue(
         HanhuaJob? current, HanhuaQueuedStart? previous = null, bool startFresh = false)
     {
         var now = DateTimeOffset.UtcNow;
+        if (current?.HistoryOnly == true) current = null;
+        // The attempt counter and the position file are both keyed by job ID.
+        // Waiting for another draft must not turn catch-up into a new billed job.
+        if (!startFresh && current is not null && MatchesApiCatchUp(current)
+            && (!current.IsActive || current.Status == HanhuaJobStatus.Queued
+                && previous?.SessionId == SessionId && previous.MatchesApiCatchUp(current)))
+            return (this, current with
+            {
+                Status = HanhuaJobStatus.Queued, Engine = Engine, ApiPolicy = ApiPolicy, UpdatedUtc = now, Error = null
+            });
+        if (!startFresh && !CatchUp && ApiScopeId is not null && current is not null
+            && current.ApiScopeId == ApiScopeId && current.Kind == Kind
+            && HanhuaCatchUp.SameSource(SourcePath, current.SourcePath)
+            && (current.CanRestartInPlace(ApiScopeId)
+                || previous is not null && previous.SessionId == SessionId && previous.ResumesApiJob(current)))
+            return (this with { ResumeJobId = current.Id }, current with
+            {
+                Status = HanhuaJobStatus.Queued, Engine = Engine, UpdatedUtc = now, Error = null
+            });
         // Waiting for the running slot must not turn a resume into fresh OCR.
-        if (!startFresh && !CatchUp && Kind == HanhuaKind.Image
+        if (!startFresh && !CatchUp && ApiScopeId is null && Kind == HanhuaKind.Image
             && current is { Kind: HanhuaKind.Image } && !string.IsNullOrWhiteSpace(current.WorkPath)
             && HanhuaCatchUp.SameSource(SourcePath, current.SourcePath)
             && (current.Status == HanhuaJobStatus.Interrupted
@@ -103,7 +143,8 @@ public sealed record HanhuaQueuedStart(
                 Status = HanhuaJobStatus.Queued, Engine = Engine, UpdatedUtc = now, Error = null
             });
 
-        var queued = current is { Status: HanhuaJobStatus.Queued } ? current : null;
+        var queued = current is { Status: HanhuaJobStatus.Queued }
+            && previous?.MatchesApiCatchUp(current) != true && previous?.ResumesApiJob(current) != true ? current : null;
         return (this with { ResumeJobId = null }, new HanhuaJob(
             queued?.Id ?? Guid.NewGuid().ToString("N")[..12], Kind, Engine,
             Kind == HanhuaKind.Game ? HanhuaPhase.Copy : HanhuaPhase.Ocr,
@@ -135,7 +176,7 @@ public static class HanhuaSlotPolicy
         => runningCount >= 0 && runningCount < Math.Max(1, maxParallel);
 }
 
-public sealed class HanhuaSessionWorkspace
+public sealed partial class HanhuaSessionWorkspace
 {
     private readonly List<HanhuaSession> _sessions = [];
     private string _activeId = "";
@@ -198,16 +239,17 @@ public sealed class HanhuaSessionWorkspace
     public void SeparateQueuedDraft(HanhuaQueuedStart submitted)
     {
         var form = _sessions.Single(item => item.Id == submitted.SessionId);
-        if (submitted.HasEdits(form) && !string.IsNullOrWhiteSpace(form.SourcePath))
-        {
-            _sessions.Insert(0, Draft(form.Engine) with
+        if (UnsubmittedEdit(form, submitted) is { } draft) _sessions.Insert(0, draft);
+        Remember(submitted.SubmittedForm(form));
+    }
+
+    internal static HanhuaSession? UnsubmittedEdit(HanhuaSession form, HanhuaQueuedStart submitted)
+        => submitted.HasEdits(form) && !string.IsNullOrWhiteSpace(form.SourcePath)
+            ? Draft(form.Engine) with
             {
                 Kind = form.Kind, SourcePath = form.SourcePath, Title = HanhuaSession.TitleFor(form.SourcePath),
                 Glossary = form.Glossary, ApiScopeId = form.ApiScopeId, IsUnsubmittedDraft = true
-            });
-        }
-        Remember(submitted.SubmittedForm(form));
-    }
+            } : null;
 
     public bool Delete(string id)
     {
@@ -276,6 +318,7 @@ public sealed class HanhuaSessionWorkspace
             || (!string.IsNullOrWhiteSpace(job.WorkPath) && !HanhuaCatchUp.SameSource(progress.WorkPath, job.WorkPath))
             || !HanhuaCatchUp.SameSource(session.ResultSourcePath, job.SourcePath))
             return null;
+        if (session.ResultCoverageRunId is { } run && job.CoverageRunId is { } original && run != original) return null;
         return RestoredResult(session);
     }
 
@@ -302,7 +345,8 @@ public sealed class HanhuaSessionWorkspace
             session.ResultMessage,
             null,
             progress?.StartedUtc ?? session.UpdatedAt,
-            progress?.UpdatedUtc ?? session.UpdatedAt) { GameReady = session.ResultGameReady, ApiScopeId = session.ResultApiScopeId };
+            progress?.UpdatedUtc ?? session.UpdatedAt) { GameReady = session.ResultGameReady, ApiScopeId = session.ResultApiScopeId,
+                CoverageRunId = session.ResultHistoryOnly ? null : session.ResultCoverageRunId, HistoryOnly = session.ResultHistoryOnly };
     }
 
     private static HanhuaSession Draft(HanhuaEngine defaultEngine = HanhuaEngine.LocalQwen, HanhuaKind defaultKind = HanhuaKind.Game)

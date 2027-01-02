@@ -6,8 +6,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import context_terms
 import rm_embed
 import rm_text_review
+from test_story_review import Fixture, cmd, speech
 
 
 def put(path, value):
@@ -221,3 +223,131 @@ class MemoryTests(TestCase):
             self.assertFalse(fresh.memory_records())
             self.assertTrue(fresh.state.get("unmatched"))
             cmd["parameters"][index] = previous
+
+
+class DialogueMemoryTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, LOCALAI_MEMOS_HOME=str(self.work / "no-retriever")))
+
+    def check_reuse(self, different, confirmed, same, *, legacy=False):
+        text, old, new = "いいです。", "行。", "不用了。"
+        state = self.game([different, confirmed, same], {text: old})
+        original = (state.source_data / "Map001.json").read_bytes()
+        path = self.work / "locations.json"
+        if legacy:
+            records = json.loads(path.read_text("utf8"))
+            for loc in records["locations"][text]:
+                loc.pop("face", None)
+            put(path, records)
+            state = rm_text_review.load(self.src, self.dest, self.work)
+        locations = path.read_bytes()
+        state.set_translation(text, new, scope="location", location=1)
+        state.apply()
+        state = rm_text_review.load(self.src, self.dest, self.work)
+        other, anchor, valid = [r for r in state.rows() if r["source"] == text]
+        self.assertEqual([other["translation"], anchor["translation"], valid["translation"]], [old, new, old])
+        before = state.review_path.read_bytes()
+        hit, = state.recall(other["id"])["hits"]
+        self.assertFalse(hit["eligible"], hit["reason"])
+        with self.assertRaises(ValueError):
+            state.check_example_fill(other, hit)
+        eligible = [r["id"] for r in state.similar(anchor["id"]) if r["eligible"]]
+        self.assertEqual(eligible, [valid["id"]])
+        with self.assertRaises(ValueError):
+            state.adopt_similar(anchor["id"], [other["id"], valid["id"]])
+        self.assertEqual(state.review_path.read_bytes(), before)
+        good, = state.recall(valid["id"])["hits"]
+        state.check_example_fill(valid, good)
+        state.adopt_similar(anchor["id"], [valid["id"]])
+        state.apply()
+        events = json.loads((state.dest_data / "Map001.json").read_text("utf8"))["events"]
+        values = [events[i]["pages"][0]["list"][r["location"]["index"] + 1]["parameters"][0]
+                  for i, r in enumerate((other, anchor, valid), 1)]
+        self.assertEqual(values, [old, new, new])
+        again = rm_text_review.load(self.src, self.dest, self.work)
+        self.assertEqual(again.undo_batch(), 1)
+        self.assertEqual([r["translation"] for r in again.rows() if r["source"] == text], [old, new, old])
+        self.assertEqual((state.source_data / "Map001.json").read_bytes(), original)
+        self.assertEqual(path.read_bytes(), locations)
+
+    def test_following_dialogue_is_not_the_choices_array(self):
+        line = speech("ユナ", "いいです。")
+        accept = line + speech("ユナ", "これをください。")
+        decline = line + speech("ユナ", "もう要りません。")
+        self.check_reuse(accept, decline, decline)
+
+    def test_unnamed_portraits_are_separate_even_with_the_same_text(self):
+        guest = speech("", "いいです。", face="Guest")
+        guard = speech("", "いいです。", face="Guard")
+        self.check_reuse(guest, guard, guard)
+
+    def test_legacy_missing_portraits_reuse_only_the_matching_original(self):
+        child = speech("案内人", "いいです。", face="Child")
+        adult = speech("案内人", "いいです。", face="Shop")
+        self.check_reuse(child, adult, adult, legacy=True)
+
+    def test_anonymous_line_without_context_remains_a_reference(self):
+        text = "いいです。"
+        state = self.game([speech("", text)] * 2, {text: "行。"})
+        state.set_translation(text, "不用了。", scope="location", location=1)
+        other, anchor = [r for r in state.rows() if r["source"] == text]
+        hit, = state.recall(other["id"])["hits"]
+        self.assertFalse(hit["eligible"], hit["reason"])
+        self.assertFalse(state.similar(anchor["id"])[0]["eligible"])
+        with self.assertRaises(ValueError):
+            state.adopt_similar(anchor["id"], [other["id"]])
+
+    def test_all_the_choices_following_a_message_are_context(self):
+        def ask(alternative):
+            return [*speech("ユナ", "いいです。"), cmd(102, [["そのまま", alternative], 1, 0, 2, 0]),
+                    cmd(402, [0, "そのまま"]), cmd(0, [], 1), cmd(402, [1, alternative]), cmd(0, [], 1), cmd(404)]
+        self.check_reuse(ask("町に戻る"), ask("購入をやめる"), ask("購入をやめる"))
+
+    def test_different_questions_by_the_previous_speaker_are_not_the_same_context(self):
+        answer = speech("ユナ", "いいです。")
+        permit = speech("レン", "もう入ってもいいですか？") + answer
+        refuse = speech("レン", "もう少し要りますか？") + answer
+        self.check_reuse(permit, refuse, refuse)
+
+    def test_same_answer_inside_a_choice_checks_its_destination_but_ignores_comments(self):
+        def branch(destination, comment=()):
+            return [cmd(102, [["先へ", "戻る"], -1, 0, 2, 0]), cmd(402, [0, "先へ"]),
+                    cmd(201, [0, destination, 1, 2, 2, 0], 1), *comment, *speech("ユナ", "いいです。", 1),
+                    cmd(0, [], 1), cmd(402, [1, "戻る"]), cmd(0, [], 1), cmd(404)]
+        self.check_reuse(branch(8), branch(12), branch(12, [cmd(108, ["注記"], 1)]))
+
+    def test_examples_respect_applied_terms_and_keep_but_not_plain_machine_suggestions(self):
+        text = "いいです。"
+        state = self.game([speech("ユナ", text)] * 4, {text: "行。"})
+        rules = "\n".join("#@context " + json.dumps(dict(source=text, speaker="ユナ", scene=f"event:{i}:page:0",
+                                                         keep=i == 3, target="可以呀。")) for i in (1, 3))
+        applied, conflicts = context_terms.decisions(rules, state.locations, {text}, state.translations)
+        self.assertEqual((len(applied), conflicts), (2, 0))
+        import position_translation
+        last = position_translation.game_key(text, state.locations[text][3])
+        applied[last] = dict(origin="rm_second", base="行。", translation="可以呀。")
+        state.state["initial_context"] = applied
+        state.save()
+        state.set_translation(text, "不用了。", scope="location", location=1)
+        state.apply()
+        state = rm_text_review.load(self.src, self.dest, self.work)
+        rows = [r for r in state.rows() if r["source"] == text]
+        self.assertEqual([r["translation"] for r in rows], ["可以呀。", "不用了。", text, "可以呀。"])
+        self.assertEqual(len(state.memory_records()), 1)
+        before = state.review_path.read_bytes()
+        for row in (rows[0], rows[2]):
+            hit, = state.recall(row["id"])["hits"]
+            self.assertFalse(hit["eligible"], hit["reason"])
+            with self.assertRaises(ValueError):
+                state.check_example_fill(row, hit)
+            with self.assertRaises(ValueError):
+                state.adopt_similar(rows[1]["id"], [row["id"]])
+        self.assertEqual(before, state.review_path.read_bytes())
+        self.assertEqual([r["id"] for r in state.similar(rows[1]["id"]) if r["eligible"]], [rows[3]["id"]])
+        state.adopt_similar(rows[1]["id"], [rows[3]["id"]])
+        state.set_translation(text, "请进。", scope="location", location=0)
+        state.apply()
+        reopened = rm_text_review.load(self.src, self.dest, self.work)
+        self.assertEqual([r["translation"] for r in reopened.rows() if r["source"] == text],
+                         ["请进。", "不用了。", text, "不用了。"])

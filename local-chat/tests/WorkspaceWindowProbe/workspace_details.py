@@ -1,6 +1,7 @@
 """Check the real settings-to-home transition, attachment feedback and scrolling."""
 from pathlib import Path
 import argparse
+import math
 import tempfile
 import time
 import run
@@ -22,7 +23,7 @@ def until(test):
 def check_preview_scroll(client, out, result, tag, direction, pinned=True):
     """Measure the preview on every rendered frame, including a controlled stop if needed."""
     evidence = result.setdefault("scrollEvidence", {})[tag] = []
-    offset = 'leftY' if pinned else 'relativeY'
+    offset = 'leftY' if pinned else 'siblingY'
 
     def require(condition, message):
         if not condition:
@@ -39,8 +40,11 @@ def check_preview_scroll(client, out, result, tag, direction, pinned=True):
         require(frames and rows[0]['stage'] == 'before' and rows[-1]['stage'] == 'after',
                 f"incomplete {target} scroll samples")
         require(abs(rows[-1]['scroll'] - state['requested']) <= 1, f"{target} missed its destination")
+        observed = [rows[0], *frames, rows[-1]]
+        require(all(type(s.get(offset)) in (int, float) and math.isfinite(s[offset]) for s in observed),
+                f"missing or invalid {target} preview geometry ({offset})")
         anchor = evidence[0]['samples'][0][offset]
-        peak = max(abs(s[offset] - anchor) for s in [rows[0], *frames, rows[-1]])
+        peak = max(abs(s[offset] - anchor) for s in observed)
         require(peak <= 1, f"preview moved {peak:.2f} DIP")
         return frames, peak, rows[-1]['rightY']
 

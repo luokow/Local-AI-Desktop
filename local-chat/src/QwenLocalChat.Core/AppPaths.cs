@@ -130,7 +130,7 @@ public sealed record AppPaths(
             Directory.CreateDirectory(localChatRoot);
             Directory.CreateDirectory(runtimeRoot);
             SeedRuntimeDefaults(packagedRuntime, runtimeRoot, userRoot);
-            SeedInstalledSettings(localChatRoot, applicationRoot);
+            SeedInstalledSettings(localChatRoot, userRoot);
             Environment.SetEnvironmentVariable(HanhuaCommand.WorkRootEnv, System.IO.Path.Combine(userRoot, "hanhua-work"));
         }
         return Create(
@@ -191,17 +191,19 @@ public sealed record AppPaths(
         }
     }
 
-    private static void SeedInstalledSettings(string localChatRoot, string applicationRoot)
+    private static void SeedInstalledSettings(string localChatRoot, string userRoot)
     {
         var dataRoot = System.IO.Path.Combine(localChatRoot, "data");
         Directory.CreateDirectory(dataRoot);
         var settingsPath = System.IO.Path.Combine(dataRoot, "settings.json");
-        if (!File.Exists(settingsPath))
-            File.WriteAllText(settingsPath, JsonSerializer.Serialize(new
-            {
-                startup_model = "none",
-                hanhua_pack_root = System.IO.Path.Combine(applicationRoot, "Resources", "hanhua"),
-            }, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
+        if (File.Exists(settingsPath)) return;
+        var hanhuaData = Directory.CreateDirectory(System.IO.Path.Combine(userRoot, "hanhua"));
+        File.WriteAllText(settingsPath, JsonSerializer.Serialize(new
+        {
+            startup_model = "none",
+            hanhua_pack_root = hanhuaData.FullName,
+            hanhua_use_bundled_editors = true,
+        }, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
     }
 
     private static void CopyTemplate(string source, string destination, string userRoot)

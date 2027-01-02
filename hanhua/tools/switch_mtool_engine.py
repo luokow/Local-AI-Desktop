@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 
 import local_qwen
 
-CONF = Path(r"D:\grok\MTool\Tool\plugins\deepseek_config.json")
-BACKUP = Path(r"D:\grok\MTool\Tool\plugins\deepseek_engine_backup.json")
+CONF = local_qwen.mtool_config()
+BACKUP = CONF.with_name("deepseek_engine_backup.json")
 
 
 def load_cfg() -> dict:

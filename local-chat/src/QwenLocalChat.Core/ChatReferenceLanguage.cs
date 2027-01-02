@@ -171,8 +171,33 @@ public static partial class ChatReferenceSearch
             : Focus(request with { CandidateIds=[unique.Id] },unique,subjects);
     }
 
+    public static bool RequiresApiSelection(string text, ConversationSession owner,
+        IEnumerable<ConversationSession> sessions, string? scopeId = null, int maxRounds = 0,
+        IReadOnlyList<ChatMessage>? requestHistory = null, bool selectingText = false)
+    {
+        // Resolve "previous" only against exchanges from this connection. Even when the
+        // next send omits history, the immediately preceding exchange can name a topic.
+        // Never let text from a different provider suppress a request to select a source.
+        var context = scopeId is null ? Array.Empty<ChatMessage>() :
+            ChatApiHistory.Build(requestHistory ?? owner.History, scopeId, text, Math.Max(1, maxRounds), ChatApiHistory.CaptureEdits(owner));
+        var requests = ParseFor(text, owner, sessions, context.Take(context.Count - 1).Select(m => m.Content));
+        if (requests.Count == 0) return false;
+        // An unqualified follow-up can use this branch's existing context or
+        // enter explicit text selection. Neither path may add another source.
+        if (scopeId is null || requests is not [{ CandidateIds.Count: 0 }]
+            || !WorkOnSource.IsMatch(text) || !PriorSource.IsMatch(text)
+            || RecallCue.Matches(text).Any(m => m.Value is not ("之前" or "原先" or "先前"))
+            || AsksForHistory.IsMatch(text) || ReuseCue.IsMatch(text) || QuotedText.IsMatch(text)
+            || Has(text, "对话", "聊天", "会话", "记录", "记忆", "另", "其他", "其它", "别的", "旧稿", "文件", "文档", "笔记", "资料", "@"))
+            return true;
+        return !selectingText && (maxRounds <= 0 || context.Count <= 1);
+    }
+
     public static IReadOnlyList<ChatReferenceIntent> ParseFor(string text,ConversationSession owner,
-        IEnumerable<ConversationSession> sessions)
+        IEnumerable<ConversationSession> sessions) => ParseFor(text, owner, sessions, owner.Transcript.Select(t => t.Text));
+
+    private static IReadOnlyList<ChatReferenceIntent> ParseFor(string text, ConversationSession owner,
+        IEnumerable<ConversationSession> sessions, IEnumerable<string> context)
     {
         if (string.IsNullOrWhiteSpace(text) || TextTask.IsMatch(text)) return [];
         var direct=ParseNamed(text,out var command);
@@ -289,9 +314,9 @@ public static partial class ChatReferenceSearch
                     && (material || weak || AsksForHistory.IsMatch(line) || reuse ||
                         purpose!=null && PriorSource.IsMatch(line) && PastQuestion.IsMatch(line))
                     && !Has(line,"刚才","本次对话","上面","这次对话","当前对话")
-                    && (owner.Transcript.Count==0 || Has(line,"对话","聊天记录") ||
+                    && (!context.Any() || Has(line,"对话","聊天记录") ||
                         (material || Has(line,"上次","上回")) &&
-                        !owner.Transcript.Any(t=>parts.Any(s=>t.Text.Contains(s,StringComparison.OrdinalIgnoreCase)))))
+                        !context.Any(t=>parts.Any(s=>t.Contains(s,StringComparison.OrdinalIgnoreCase)))))
                 {
                     var recall=Unmatched(line,parts,purpose,names,material);
                     if (recall is not null) found.Add((index,recall));
@@ -322,8 +347,8 @@ public static partial class ChatReferenceSearch
                 best=tied.Single(t=>t.Chat.Id==only.Id);
                 tied=[best];
             }
-            if (owner.Transcript.Count>0 && !reuse && !Has(line,"对话","聊天","上回","上次","之前聊")
-                && owner.Transcript.Any(t=>t.Text.Contains(best.Fragment,StringComparison.OrdinalIgnoreCase))) continue;
+            if (!reuse && !Has(line,"对话","聊天","上回","上次","之前聊")
+                && context.Any(t=>t.Contains(best.Fragment,StringComparison.OrdinalIgnoreCase))) continue;
             ChatReferenceIntent match;
             if (tied.Length>1)
             {

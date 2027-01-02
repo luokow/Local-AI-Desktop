@@ -3,7 +3,17 @@ using System.Text.Json;
 namespace QwenLocalChat.Core;
 
 public sealed record ImageResult(int Seed, double Elapsed, string? Sha256 = null, long Length = 0, long ModifiedTicks = 0,
-    ImageReceipt? Conditioning = null);
+    ImageReceipt? Conditioning = null)
+{
+    public ImageApiEditProof? ApiEditProof { get; init; }
+}
+
+public sealed record ImageApiEditProof(string MaskSha256, string RawSha256, int Protected, int Changed, int RawOutside)
+{
+    public bool Valid(int pixels) => MaskSha256 is { Length: 64 } && MaskSha256.All(char.IsAsciiHexDigit) &&
+        RawSha256 is { Length: 64 } && RawSha256.All(char.IsAsciiHexDigit) && Protected > 0 && Protected < pixels &&
+        Changed >= 0 && Changed <= pixels - Protected && RawOutside >= 0 && RawOutside <= Protected;
+}
 
 /// <summary>Receipts refer to the requested original only. A file on its own is never a receipt.</summary>
 public sealed class ImageGenerationReply(string output, ImageGenerationSettings? expected = null,

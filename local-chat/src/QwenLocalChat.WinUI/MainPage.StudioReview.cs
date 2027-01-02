@@ -9,6 +9,8 @@ public sealed partial class MainPage
     {
         if (source.Picture != null && !ImageSessionStore.Matches(StudioPictures.AssetPath(source.Picture),source.Picture)) return false;
         if (source.IsWorkNote) return StudioStore.Load().FindNote(source)!=null;
+        if (source.Area==StudioArea.Chat && source.Item.StartsWith("chapter/",StringComparison.Ordinal))
+            return StudioStore.Load().ChapterSource(source)!=null;
         switch (source.Area)
         {
             case StudioArea.Chat:
@@ -76,8 +78,16 @@ public sealed partial class MainPage
         return (text, start, length);
     }
 
-    private async Task LocateAsync(CreativePiece source)
+    private async Task LocateAsync(CreativePiece source, CreativeReturn? fillTranslation = null)
     {
+        if (source.Area==StudioArea.Chat && source.Item.StartsWith("chapter/",StringComparison.Ordinal))
+        {
+            var location=StudioStore.Load().ChapterSource(source) ?? throw MissingSource();
+            ModeSelector.SelectedItem=ChatModeItem;
+            if (CurrentArea!=StudioArea.Chat) throw MissingSource();
+            await ManageChaptersAsync(_sessions.Active,location.Work.Id,location);
+            return;
+        }
         if (source.IsWorkNote)
         {
             var note=StudioStore.Load().FindNote(source) ?? throw MissingSource();
@@ -117,7 +127,7 @@ public sealed partial class MainPage
             case StudioArea.Translation:
                 ModeSelector.SelectedItem = HanhuaModeItem;
                 if (SelectedWorkspace != HanhuaModeItem) throw MissingSource();
-                if (source.Item == "translation") { await EditTranslationAsync(source.Session); break; }
+                if (source.Item == "translation") { await EditTranslationAsync(source.Session,fillTranslation); break; }
                 if (HanhuaPanel.ActiveSession.Id != source.Session && !HanhuaPanel.TryActivateSession(source.Session)) throw MissingSource();
                 break;
         }
@@ -198,7 +208,8 @@ public sealed partial class MainPage
         sheet.Body.Children.Add(ArtPair(sheet.Button("StudioLocate",ArtText("回到原位","Open source"),() => LocateAsync(trip.Source)),
             sheet.Button("StudioContinue",ArtText("继续处理","Resume"),() => OpenTargetAsync(trip))));
         foreach (var r in book.Returns.Where(r => r.TripId == trip.Id))
-            sheet.Add("StudioCompare"+r.Id,(book.Chosen(trip)?.Id == r.Id ? ArtText("已选用 · ","In use · ") : "") +
+            sheet.Add("StudioCompare"+r.Id,(book.Chosen(trip)?.Id != r.Id ? "" :
+                IsTranslationReply(trip) ? ArtText("已关联 · ","Linked · ") : ArtText("已选用 · ","In use · ")) +
                 StudioExcerpt(r.Output.Caption,26) + " · " + r.Time.ToLocalTime().ToString("MM-dd HH:mm:ss"),() => ReviewAsync(r.Id));
         await sheet.ShowAsync();
     }
@@ -216,6 +227,9 @@ public sealed partial class MainPage
         await ReviewAsync(candidate.Id);
     }
 
+    private static bool IsTranslationReply(CreativeTrip trip) =>
+        trip.Source is { Area: StudioArea.Translation, Item: "translation" } && trip.Destination == StudioArea.Chat;
+
     private async Task ReviewAsync(string id)
     {
         var book = StudioStore.Load();
@@ -227,25 +241,44 @@ public sealed partial class MainPage
         var output = candidate.Output;
         var applied = book.AppliedLines.ContainsKey(id);
         var valid = !applied && await StillExistsAsync(origin);
-        var sheet = new StudioSheet(this,"Review",selected ? ArtText("正在选用","In use") : ArtText("对照回稿","Review result"), allowBackdrop: true);
+        var translation = IsTranslationReply(trip) && output.Area == StudioArea.Chat && !string.IsNullOrWhiteSpace(output.Text);
+        var title = !selected ? ArtText("对照回稿","Review result") :
+            !translation ? ArtText("正在选用","In use") :
+            valid ? ArtText("已关联的备选","Linked suggestion") : ArtText("原稿的关联记录","Link to an earlier draft");
+        var sheet = new StudioSheet(this,"Review",title, allowBackdrop: true);
         if (book.Works.FirstOrDefault(w => w.Id == trip.WorkId) is { } work) sheet.Note(WorkTitle(work));
         sheet.Note(ArtText("原位  ","Source  ") + (origin.Cue != null ? ArtText("· 时间已保留","· Timing retained") : ""));
         await ShowPieceAsync(sheet.Body,origin,"StudioBefore",158);
         if (current != null && !selected)
         {
-            sheet.Note(ArtText("当前选用","Current choice"));
+            sheet.Note(translation ? ArtText("原稿的备选","Linked suggestion") : ArtText("当前选用","Current choice"));
             await ShowPieceAsync(sheet.Body,current.Output,"StudioCurrentChoice",136);
         }
         sheet.Note(ArtText("带回的版本","Returned version"));
         await ShowPieceAsync(sheet.Body,output,"StudioAfter",158);
         var line = IsGameLine(origin) && trip.Destination == StudioArea.Chat;
         if (!valid && !applied)
-            sheet.Note(ArtText("原位已变化或不可用。仍可查看这份回稿。请重新选择来源。","The source changed or is unavailable. This result is kept. Select a new source."),"StudioConflict");
+            sheet.Note(translation
+                ? ArtText("译稿已更新或不可用。这份回稿仅供对照，不会改动现稿。",
+                    "The draft changed or is unavailable. This result is for comparison only and cannot change the current draft.")
+                : ArtText("原位已变化或不可用。仍可查看这份回稿。请重新选择来源。","The source changed or is unavailable. This result is kept. Select a new source."),"StudioConflict");
         if (valid && (!line || await ShowLinePreviewAsync(sheet,origin,output)))
         {
-            sheet.Note(ArtText("选用只关联原位，保留原文、原片和未提交的修改。","Selection links this version here. Original files and drafts stay intact."));
-            sheet.Add(selected ? "StudioUndo" : "StudioAdopt",selected ? ArtText("撤销这次选用","Undo selection") :
-                ArtText("在原位选用这版","Select this version"),async () =>
+            if (translation)
+            {
+                sheet.Note(selected
+                    ? ArtText("取消关联不会改动译稿。","Unlinking does not change the translation.")
+                    : ArtText("填入后可以继续编辑。仅留作备选不会改动译稿。",
+                        "Edit before saving. Linking a suggestion leaves the draft unchanged."));
+                if (Available(StudioArea.Translation))
+                    sheet.Add("StudioAdoptAndFill",ArtText("采用并填入译稿","Use in translation draft"),
+                        () => LocateAsync(origin,candidate));
+            }
+            else sheet.Note(ArtText("选用只关联原位，保留原文、原片和未提交的修改。","Selection links this version here. Original files and drafts stay intact."));
+            var action = translation
+                ? selected ? ArtText("取消关联","Unlink suggestion") : ArtText("仅留作备选","Link as suggestion only")
+                : selected ? ArtText("撤销这次选用","Undo selection") : ArtText("在原位选用这版","Select this version");
+            sheet.Add(selected ? "StudioUndo" : "StudioAdopt",action,async () =>
             {
                 if (!await StillExistsAsync(origin)) throw MissingSource();
                 if (!selected && output.Picture != null) Asset(output.Picture);

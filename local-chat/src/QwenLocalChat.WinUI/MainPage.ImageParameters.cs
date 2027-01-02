@@ -139,7 +139,7 @@ public sealed partial class MainPage
         if (ShowingImages) UpdateImageAction();
     }
 
-    private sealed record ImageParameterForm(StackPanel Body, ComboBox Count, CheckBox Remember);
+    private sealed record ImageParameterForm(StackPanel Body, ComboBox Count, CheckBox Remember, ComboBox Quality);
 
     private static Grid InlineSettingPair(FrameworkElement left, FrameworkElement right)
     {
@@ -173,6 +173,12 @@ public sealed partial class MainPage
         var count = ImageChoice(UiLanguage.Pick("本次张数", "This run"), prefix + "ImageBatchCount",
             Enumerable.Range(1, ImageWorkspace.MaximumBatchSize).Select(n => (n.ToString(), BatchLabel(n))),
             (defaultsOnly ? 1 : task.DraftCount).ToString());
+        var quality = ImageChoice(UiLanguage.Pick("云端质量", "Cloud quality"), prefix + "ImageApiQuality",
+            [("", UiLanguage.Pick("服务默认", "Provider default")), ("low", UiLanguage.Pick("草图  低", "Draft  low")),
+             ("medium", UiLanguage.Pick("中", "Medium")), ("high", UiLanguage.Pick("成品  高", "Final  high")),
+             ("xhigh", UiLanguage.Pick("极高（需服务支持）", "Extra high (if supported)")),
+             ("max", UiLanguage.Pick("最高（需服务支持）", "Maximum (if supported)"))],
+            task.DraftApiQuality ?? "");
         var recipe = ImageChoice(UiLanguage.Pick("采样方案", "Preset"), prefix + "ImageSamplingPreset",
             [("", UiLanguage.Pick("自定义", "Custom")), ("4", UiLanguage.Pick("4 步 Turbo", "4-step Turbo")),
              ("8", UiLanguage.Pick("8 步 Turbo", "8-step Turbo")),
@@ -237,6 +243,7 @@ public sealed partial class MainPage
             if (api)
             {
                 panel.Children.Add(count);
+                panel.Children.Add(quality);
                 remember.Visibility = Visibility.Collapsed;
             }
             else
@@ -276,9 +283,10 @@ public sealed partial class MainPage
                     seed.IsEnabled ? UiLanguage.Pick("种子逐张加 1，到上限后从 0 开始。","Seeds increase by 1 and wrap to 0.") :
                     UiLanguage.Pick("每张单独取随机种子。","Each image gets a random seed."))
                 + UiLanguage.Pick("取消或失败后停止，已完成的图片保留。"," Cancelling or a failure stops the run and keeps completed images.");
-            pending = s.IsValid && (!seed.IsEnabled || validSeed) ? s : null;
+            pending = (api ? s.IsApiValid : s.IsValid) && (!seed.IsEnabled || validSeed) ? s : null;
             changed(pending);
-            bool validSize = (s with { Steps = 4, Cfg = 1, Seed = -1 }).IsValid;
+            var sizeOnly = s with { Steps = 4, Cfg = 1, Seed = -1 };
+            bool validSize = api ? sizeOnly.IsApiValid : sizeOnly.IsValid;
             shape.Visibility = validSize ? Visibility.Visible : Visibility.Collapsed;
             if (validSize)
             {
@@ -287,10 +295,12 @@ public sealed partial class MainPage
                 shape.Height = h * scale;
                 AutomationProperties.SetName(shape, ImageSizeText(s));
             }
-            hint.Text = !validSize ? UiLanguage.Pick("宽高须为 256–2048 之间的 16 的倍数，总像素不超过 1,572,864。",
-                    "Use multiples of 16 from 256 to 2048, up to 1,572,864 pixels.")
+            hint.Text = !validSize ? (api ? UiLanguage.Pick("宽高须为 256–3840 的 16 的倍数，总像素不超过 8,294,400；服务可能另有限制。",
+                    "Use multiples of 16 from 256 to 3840, up to 8,294,400 pixels; the service may have other limits.") :
+                UiLanguage.Pick("宽高须为 256–2048 之间的 16 的倍数，总像素不超过 1,572,864。",
+                    "Use multiples of 16 from 256 to 2048, up to 1,572,864 pixels."))
                 : n is < 1 or > 50 ? UiLanguage.Pick("请输入 1–50 的整数步数。", "Enter 1–50 whole steps.")
-                : !s.IsValid ? UiLanguage.Pick("CFG 请填 1–20 的数字，可用小数。", "Enter a CFG value from 1 to 20.")
+                : !(api ? s.IsApiValid : s.IsValid) ? UiLanguage.Pick("CFG 请填 1–20 的数字，可用小数。", "Enter a CFG value from 1 to 20.")
                 : pending == null ? UiLanguage.Pick("固定种子请填 0–2147483647 的整数。", "Use a whole seed from 0 to 2147483647.")
                 : api ? UiLanguage.Pick("请使用服务商支持的尺寸。本机步数、CFG 和种子不会发送。", "Choose a supported size. Local steps, CFG and seed are not sent.")
                 : s.Adapter == "none" ? UiLanguage.Pick("仅用 ChatR 主模型，建议 35 步、CFG 5。4 或 8 步会自动启用 Turbo。",
@@ -350,7 +360,7 @@ public sealed partial class MainPage
         random.Checked += (_, _) => Update();
         random.Unchecked += (_, _) => Update();
         Fill(initial);
-        return new(panel, count, remember);
+        return new(panel, count, remember, quality);
     }
 
     private async void ImageParameters_Click(object sender, RoutedEventArgs e)
@@ -363,6 +373,7 @@ public sealed partial class MainPage
         var task = _images.Active;
         var scope = task.ApiScopeId;
         var initial = task.DraftSettings;
+        var initialQuality = task.DraftApiQuality;
         string? notice = null;
         ImageGenerationSettings? pending = null;
         ContentDialog? owner = null;
@@ -380,12 +391,13 @@ try
         {
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || pending == null ||
                 _disposed || (fromSettings ? !SettingsPanel.ShowingImageSettings : !ShowingImages)
-                || _images.Active != task || task == _runningImage || task.ApiScopeId != scope || task.DraftSettings != initial) return;
-            var prior = (task.DraftSettings, _images.Preferences, task.DraftCount, task.LocalSettings);
+                || _images.Active != task || task == _runningImage || task.ApiScopeId != scope || task.DraftSettings != initial || task.DraftApiQuality != initialQuality) return;
+            var prior = (task.DraftSettings, _images.Preferences, task.DraftCount, task.LocalSettings, task.DraftApiQuality);
             _images.ApplyParameters(pending, editor.Count.SelectedIndex + 1, editor.Remember.IsChecked == true);
+            if (scope != null) task.DraftApiQuality = ChoiceKey(editor.Quality) is { Length: > 0 } selectedQuality ? selectedQuality : null;
             if (!SaveImages(fromSettings))
             {
-                (task.DraftSettings, _images.Preferences, task.DraftCount, task.LocalSettings) = prior;
+                (task.DraftSettings, _images.Preferences, task.DraftCount, task.LocalSettings, task.DraftApiQuality) = prior;
                 notice = UiLanguage.Pick("保存失败，原参数未变。", "Save failed. Previous values retained.");
                 return;
             }

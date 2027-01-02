@@ -8,7 +8,10 @@ public sealed partial class ChatApiStore
 {
     // Version 1 was the unversioned .107 single connection. Never rewrite it while reading.
     private const int CatalogVersion = 2;
-    private sealed record ModelEntry(string Model, string ScopeId, ChatApiOptions Options);
+    private sealed record ModelEntry(string Model, string ScopeId, ChatApiOptions Options)
+    {
+        internal ApiModelEvidence Evidence { get; init; } = new();
+    }
 
     // A service is deliberately not a record: its key must never appear in ToString().
     private sealed class Service(string id, string revision, string name, ChatApiProtocol protocol,
@@ -25,7 +28,9 @@ public sealed partial class ChatApiStore
         public ChatApiProfile Profile(ModelEntry model) => new(Endpoint, model.Model, model.ScopeId)
         {
             ServiceId = this.ServiceId, Revision = this.Revision, ServiceName = this.ServiceName,
-            Protocol = this.Protocol, Options = model.Options
+            Protocol = this.Protocol, Options = model.Options, Evidence = model.Evidence,
+            ContextWindowTokens = model.Evidence.Declaration?.ContextWindowTokens,
+            AcceptsImages = model.Evidence.Declaration?.AcceptsImages
         };
     }
 
@@ -49,7 +54,7 @@ public sealed partial class ChatApiStore
                 using var document = JsonDocument.Parse(clear);
                 var root = document.RootElement;
                 if (!root.TryGetProperty("Version", out var version))
-                    return _workspace == WorkspaceKind.Chat ? [ReadLegacy(root)] : throw new JsonException();
+                    return _workspace == WorkspaceKind.Chat ? AttachEvidence([ReadLegacy(root)]) : throw new JsonException();
                 if (version.GetInt32() != CatalogVersion) throw new UnsupportedCatalogException();
                 RequireFields(root, "Version", "Services");
                 var services = new List<Service>();
@@ -62,7 +67,7 @@ public sealed partial class ChatApiStore
                     services.Add(service);
                 }
                 if (services.Count == 0) throw new JsonException();
-                return services;
+                return AttachEvidence(services);
             }
             finally { CryptographicOperations.ZeroMemory(clear); }
         }
@@ -154,13 +159,13 @@ public sealed partial class ChatApiStore
                 service.ApiKey, service.Models
             })
         });
-        try { WriteProtected(UserProtection.Transform(clear, protect: true)); }
+        try { WriteProtected(_path, UserProtection.Transform(clear, protect: true)); }
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
 
-    private void WriteProtected(byte[] ciphertext)
+    private static void WriteProtected(string path, byte[] ciphertext)
     {
-        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var created = false;
         try
         {
@@ -170,7 +175,7 @@ public sealed partial class ChatApiStore
                 stream.Write(ciphertext);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, _path, overwrite: true);
+            File.Move(temporary, path, overwrite: true);
             created = false;
         }
         finally

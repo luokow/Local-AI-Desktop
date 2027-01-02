@@ -79,32 +79,8 @@ public static class ImageBoardExporter
         }
     }
 
-    // This Windows picker reserves a new name by creating an empty file.
-    // Open it exclusively and check again on the same handle before writing.
-    public static async Task PublishAsync(string temporary, string target, DateTime pickerOpenedUtc)
-    {
-        if (!File.Exists(target))
-        {
-            File.Move(temporary,target);
-            return;
-        }
-        if (File.GetAttributes(target).HasFlag(FileAttributes.ReparsePoint))
-            throw new IOException("请选择一个新文件名。");
-        await using var slot = new FileStream(target,FileMode.Open,FileAccess.Write,FileShare.None,81920,true);
-        if (slot.Length != 0 || File.GetCreationTimeUtc(slot.SafeFileHandle) < pickerOpenedUtc)
-            throw new IOException("该文件已存在，请另存。");
-        await using var source = File.OpenRead(temporary);
-        try
-        {
-            await source.CopyToAsync(slot);
-            await slot.FlushAsync();
-        }
-        catch
-        {
-            slot.SetLength(0);
-            throw;
-        }
-    }
+    public static Task PublishAsync(string temporary, string target, DateTime pickerOpenedUtc)
+        => PickedFile.PublishNewAsync(temporary, target, pickerOpenedUtc);
 
     private static void Require(IReadOnlyList<ImageBoardExportSource> images)
     {

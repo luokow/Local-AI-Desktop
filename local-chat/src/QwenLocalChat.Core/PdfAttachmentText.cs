@@ -9,6 +9,19 @@ public static class PdfAttachmentText
     public static bool IsPdf(string? pathOrExtension)
         => string.Equals(ChatAttachmentPolicy.NormalizeExtension(pathOrExtension), ".pdf", StringComparison.Ordinal);
 
+    public static string ExtractPage(string path, int pageNumber, int maxChars, out bool truncated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (maxChars < 1) throw new ArgumentOutOfRangeException(nameof(maxChars));
+        using var document = PdfDocument.Open(path);
+        if (pageNumber < 1 || pageNumber > document.NumberOfPages)
+            throw new ArgumentOutOfRangeException(nameof(pageNumber));
+        var text = ExtractWithColumnBoundaries(document.GetPage(pageNumber)).Trim();
+        truncated = text.Length > maxChars;
+        if (truncated) text = text[..ChatAttachmentComposer.PrefixLength(text, maxChars)];
+        return text;
+    }
+
     public static string Extract(string path, int maxChars, out bool truncated)
     {
         truncated = false;
@@ -45,7 +58,7 @@ public static class PdfAttachmentText
 
     // A PDF can draw cells by column. Only replace runs of table rows, leaving
     // the author's reading order intact for prose, including two-column pages.
-    private static string ExtractWithColumnBoundaries(Page page)
+    internal static string ExtractWithColumnBoundaries(Page page)
     {
         var letters = page.Letters;
         var rows = new List<List<int>>();

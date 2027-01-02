@@ -322,6 +322,7 @@ public sealed partial class MainPage
             Add(ArtText("作品与往返…","Works and transfers…"), "StudioHomeWork", () => StudioAction_Click(anchor,args));
         var area = image ? WorkspaceKind.Image : video ? WorkspaceKind.Video : WorkspaceKind.Hanhua;
         Add(UiLanguage.Pick("API 连接…","API connections…"), "StudioHomeApi", () => OpenWorkspaceApi(area));
+        Add(PromptFieldCaption(CurrentStarterWorkspace), "HomePromptFields", OpenPromptFields);
         if (!imageDetails && ShowNewInHomeMenu)
             Add(NewChatRailLabel.Text, "StudioHomeNew", NewWorkspaceSession);
         if (!imageDetails && ShowHistoryInHomeMenu)
@@ -361,10 +362,13 @@ public sealed partial class MainPage
                 menu.Items.Add(select);
             }
             if (ImageContinueShortcut.Visibility != Visibility.Visible)
-                Add(ArtText("接着画", "Continue"), "ArtHomeStory", () => RunCreative("StoryIdea"));
-            Add(ArtText("换个视角", "Change view"), "ArtHomeAngle", () => RunCreative("ViewIdea"));
-            Add(ArtText("换个世界", "Change world"), "ArtHomeWorld", () => RunCreative("WorldIdea"));
-            Add(ArtText("只留场景", "Keep setting"), "ArtHomeScene", () => RunCreative("SceneIdea"));
+                Add(ArtText("另起画稿", "New image draft"), "ArtHomeStory", () => RunCreative("StoryIdea"));
+            if (!ImageIdeaIsDirect(ImageViewIdea))
+                Add(ArtText("换个视角", "Change view"), "ArtHomeAngle", () => RunCreative("ViewIdea"));
+            if (!ImageIdeaIsDirect(ImageWorldIdea))
+                Add(ArtText("换个世界", "Change world"), "ArtHomeWorld", () => RunCreative("WorldIdea"));
+            if (!ImageIdeaIsDirect(ImageSceneIdea))
+                Add(ArtText("只留场景", "Keep setting"), "ArtHomeScene", () => RunCreative("SceneIdea"));
         }
         if (image && !imageDetails && _images!.Sessions.Count > 1)
         {
@@ -372,6 +376,7 @@ public sealed partial class MainPage
             Add(UiLanguage.Pick("删除当前生图记录", "Delete this image record"), "StudioHomeDelete",
                 () => { if (_images.Active == session) DeleteImageSessionButton_Click(anchor, args); });
         }
+        if (!image && !video) Add(ArtText("文档翻译…", "Document translation…"), "StudioDocumentTranslation", OpenDocuments);
         if (!image && !video && !HasHomeStarterAction("hanhua-single-image")) Add(UiLanguage.Pick("选择单张图片…", "Choose an image…"), "StudioSingleImage",
             async () => await PickStudioSourceAsync(false, single: true));
         if (video && VideoPanel.Sessions.Count > 1)
@@ -398,6 +403,38 @@ public sealed partial class MainPage
 
     private string? StudioHomeSessionId => IsImageHome || IsImageDraftDetails || IsStudioHome || IsChatHome
         ? MenuSessionId : null;
+
+    // Video and translation hide their task panels on the landing page.
+    // Keep its warning associated with the draft and the command that raised it.
+    private QuickModelKind? _homeModelWarning;
+
+    private void ShowLandingWarning(string home, string message, QuickModelKind? model = null)
+    {
+        _homeModelWarning = model;
+        HistoryOpenError.Tag = home;
+        HistoryOpenError.Text = message;
+        HistoryOpenError.Visibility = Visibility.Visible;
+        ToolTipService.SetToolTip(HistoryOpenError, message);
+        UpdateChatLandingLayout();
+    }
+
+    private void ClearHomeModelWarning(QuickModelKind kind)
+    {
+        if (_homeModelWarning != kind || HistoryOpenError.Visibility != Visibility.Visible) return;
+        _homeModelWarning = null;
+        HistoryOpenError.Visibility = Visibility.Collapsed;
+        UpdateChatLandingLayout();
+    }
+
+    private void ShowStudioModelStatus(ModelCommand command, string? detail)
+    {
+        if (_disposed || command.Kind != CurrentModelKind || !IsStudioHome || StudioHomeSessionId is not string home)
+            return;
+        if (command.State == ModelLifecycleState.Failed && !string.IsNullOrWhiteSpace(detail))
+            ShowLandingWarning(home, ModelOperationDetail(command.Status, detail), command.Kind);
+        else if (command.Ready || command.Busy || command.State == ModelLifecycleState.Released)
+            ClearHomeModelWarning(command.Kind);
+    }
 
     private MenuFlyout? _workspaceCommands;
     private MenuFlyout? _workspaceHistory;
@@ -458,13 +495,7 @@ public sealed partial class MainPage
                 var message = history
                     ? UiLanguage.Pick("暂时无法打开历史记录，请重试。", "Couldn’t open history. Please try again.")
                     : UiLanguage.Pick("暂时无法打开菜单，请重试。", "Couldn’t open the menu. Please try again.");
-                if (StudioHomeSessionId is string id)
-                {
-                    HistoryOpenError.Tag = id;
-                    HistoryOpenError.Text = message;
-                    HistoryOpenError.Visibility = Visibility.Visible;
-                    UpdateChatLandingLayout();
-                }
+                if (StudioHomeSessionId is string id) ShowLandingWarning(id, message);
                 else if (ShowingImages) SetImageStatus(message);
                 else ShowQuickModelError(message);
             }

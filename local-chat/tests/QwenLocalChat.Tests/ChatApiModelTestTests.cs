@@ -29,6 +29,8 @@ internal static class ChatApiModelTestTests
     {
         const string events = "data: {\"choices\":[{\"delta\":{\"content\":\"received\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
         await Exchange(Streaming, events);
+        const string usage = """data: {"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":1}}""";
+        await Exchange(Streaming, events.Replace("data: [DONE]", usage + "\n\ndata: [DONE]"));
         await Exchange(Streaming with { Options = Streaming.Options with { Stream = null } }, events);
     }
 

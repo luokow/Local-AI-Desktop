@@ -29,7 +29,7 @@
 
 工具使用 [repak](https://github.com/trumank/repak) 读取未签名、未加密的 Pak。在源语言槽生成高优先级覆盖包，沿用原版文本的命名空间、键和源文哈希。标准项目语言表支持 LocRes v0–v3。缺少项目语言表时，当前已验证的回退范围是单个默认挂载的 UE4 V4 Pak、已配置的英语 Game 本地化路径，以及项目自身蓝图目录内可确认的基础 FText。工具在识别阶段检查加密、签名和资源优先级。IoStore 的验证范围见下文。
 
-首次读取 Oodle 压缩的游戏资源时，repak 会联网取得对应的解码库，校验下载文件并缓存在工具目录。本机已完成这一步。[repak 0.2.3 的解码库加载实现](https://github.com/trumank/repak/blob/v0.2.3/oodle_loader/src/lib.rs)
+随应用版从程序包取 repak 和 retoc，核对旧工具根及已有用户缓存里的解码库，匹配后在用户缓存中配对。首次读取 Oodle 压缩资源且从未配置解码库时，原生工具仍可按需下载并校验，旧库异常时保留原件并提示检查。安装包不分发该库。[repak 0.2.3 的解码库加载实现](https://github.com/trumank/repak/blob/v0.2.3/oodle_loader/src/lib.rs)
 
 ## Godot 3 发行版
 

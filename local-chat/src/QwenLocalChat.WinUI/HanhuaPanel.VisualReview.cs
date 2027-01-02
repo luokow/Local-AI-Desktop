@@ -47,36 +47,46 @@ public sealed partial class HanhuaPanel
     private async Task ShowResultPreviewAsync()
     {
         var job = DisplayedJob();
-        if (job is not { Kind: HanhuaKind.Image, Status: HanhuaJobStatus.Succeeded }) return;
-        var rendered = HanhuaImageFiles.FindResult(job.SourcePath, job.OutputPath);
+        if (!ImageResult(job)) return;
+        var session = _sessions.Active.Id;
+        bool StillSelected() => IsLoaded && _sessions.Active.Id == session &&
+            (job.HistoryOnly ? DisplayedJob() == job : DisplayedJob()?.Id == job.Id);
+        if (!await CheckComicViewAsync(job) || !StillSelected()) return;
+        var rendered = ComicImage(job);
         if (rendered is null)
         {
-            SetIdleStatus(MissingImageResult());
+            SetIdleStatus(job.HistoryOnly ? MissingComicImage(job) : MissingImageResult());
             return;
         }
         var reviewWork = ReviewAlbum(job);
-        var sourcePath = HanhuaImageFiles.IsSingleImage(job.SourcePath)
-            ? job.SourcePath : FindReviewSource(reviewWork, rendered) ?? job.SourcePath;
-        var source = await LoadHanhuaImageAsync(sourcePath);
+        var sourcePath = ComicSourceImage(job, rendered, reviewWork);
+        var source = sourcePath == null ? null : await LoadHanhuaImageAsync(sourcePath);
         var translated = await LoadHanhuaImageAsync(rendered);
-        if (!IsLoaded || DisplayedJob()?.Id != job.Id) return;
-        if (source is null || translated is null)
+        if (!StillSelected()) return;
+        if (translated is null || source is null && reviewWork != null)
         {
-            SetIdleStatus(UiLanguage.Pick("无法读取原图或译图，仍可点“复核图片”处理。", "Could not read the source or translated image. You can still open image review."));
+            SetIdleStatus(reviewWork == null ? MissingImageResult()
+                : UiLanguage.Pick("无法读取原图或译图，请核对文件后再试。", "Check the original and translated images, then try again."));
             return;
         }
 
         var lookup = _settings is null || reviewWork is null
-            ? new ImageReviewLookup(Array.Empty<ImageReviewLocation>(), null) : await LoadImageReviewLocationsAsync(_settings(), reviewWork);
+            ? new ImageReviewLookup(Array.Empty<ImageReviewLocation>(), null) : await LoadImageReviewLocationsAsync(ComicToolSettings(_settings(), job), reviewWork);
         var locations = lookup.Locations;
-        if (!IsLoaded || DisplayedJob()?.Id != job.Id) return;
+        if (!StillSelected()) return;
 
+        var clickable = reviewWork != null && locations.Any(item => SameReviewPage(item.File, Path.GetFileName(rendered)));
         var content = new StackPanel { Spacing = 8 };
         content.Children.Add(new TextBlock
         {
             Style = (Style)Application.Current.Resources["DialogBodyTextStyle"],
-            Text = UiLanguage.Pick("点击译图中的气泡可直接改译，也可以打开整页复核。",
-                "Select a bubble in the translation to revise it, or open the full page in review."),
+            Text = reviewWork == null ? (job.HistoryOnly ? ComicReviewStatus(job) :
+                UiLanguage.Pick("当前只能查看译图。请检查本机复核工具和原任务资料。",
+                    "Only viewing is available. Check the local review tools and original job files."))
+                : clickable
+                    ? UiLanguage.Pick("点击译图中的气泡可直接改译，也可以打开整页复核。",
+                        "Select a bubble in the translation to revise it, or open the full page in review.")
+                    : UiLanguage.Pick("可打开整页复核。", "Open the full page in review."),
             TextWrapping = TextWrapping.Wrap,
         });
         if (lookup.Error is { Length: > 0 })
@@ -95,14 +105,14 @@ public sealed partial class HanhuaPanel
             nextButton.Click += async (_, _) =>
             {
                 dialog?.Hide();
-                if (IsLoaded && DisplayedJob()?.Id == job.Id && HanhuaReviewButton is not null)
+                if (StillSelected() && HanhuaReviewButton is not null)
                     await ReviewGameAsync(HanhuaReviewButton, new RoutedEventArgs(), nextPending.File, nextPending.Id);
             };
             content.Children.Add(nextButton);
         }
         var compare = new Grid { ColumnSpacing = 10 };
         compare.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        compare.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (source != null) compare.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         void AddImage(int column, string caption, BitmapImage bitmap, bool showLocations)
         {
             var stack = new StackPanel { Spacing = 6 };
@@ -113,32 +123,36 @@ public sealed partial class HanhuaPanel
                 AddReviewLocationTargets(surface, bitmap, locations, Path.GetFileName(rendered), async location =>
                 {
                     dialog?.Hide();
-                    if (IsLoaded && DisplayedJob()?.Id == job.Id && HanhuaReviewButton is not null)
+                    if (StillSelected() && HanhuaReviewButton is not null)
                         await ReviewGameAsync(HanhuaReviewButton, new RoutedEventArgs(), Path.GetFileName(rendered), location.Id);
                 });
             stack.Children.Add(surface);
             Grid.SetColumn(stack, column);
             compare.Children.Add(stack);
         }
-        AddImage(0, UiLanguage.Pick("原图", "Source"), source, false);
-        AddImage(1, UiLanguage.Pick("译图（点气泡改译）", "Translated (select a bubble to revise)"), translated, true);
+        if (source != null) AddImage(0, UiLanguage.Pick("原图", "Source"), source, false);
+        AddImage(source == null ? 0 : 1, clickable
+            ? UiLanguage.Pick("译图（点气泡改译）", "Translated (select a bubble to revise)")
+            : UiLanguage.Pick("译图", "Translated"), translated, clickable);
         content.Children.Add(compare);
         dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = UiLanguage.Pick("原图与译图", "Source and translated image"),
+            Title = source == null ? UiLanguage.Pick("译图", "Translated image")
+                : UiLanguage.Pick("原图与译图", "Source and translated image"),
             Content = new ScrollViewer
             {
                 Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
                 Content = content,
                 MaxHeight = Math.Max(260, ActualHeight - 190)
             },
-            PrimaryButtonText = UiLanguage.Pick("定位到此页复核", "Review this page"),
+            PrimaryButtonText = reviewWork == null ? "" : UiLanguage.Pick("定位到此页复核", "Review this page"),
             CloseButtonText = UiLanguage.Pick("关闭", "Close"),
         };
         AutomationProperties.SetAutomationId(dialog, "HanhuaImageCompareDialog");
-        if (await DialogAppearance.AllowPreviewDismiss(dialog).ShowAsync() == ContentDialogResult.Primary && IsLoaded && DisplayedJob()?.Id == job.Id && HanhuaReviewButton is not null)
+        if (await DialogAppearance.AllowPreviewDismiss(dialog).ShowAsync() == ContentDialogResult.Primary
+            && StillSelected() && HanhuaReviewButton is not null)
             await ReviewGameAsync(HanhuaReviewButton, new RoutedEventArgs(), Path.GetFileName(rendered));
     }
 
@@ -222,7 +236,7 @@ public sealed partial class HanhuaPanel
                 item.GetProperty("id").GetString() ?? "", item.GetProperty("file").GetString() ?? "",
                 item.GetProperty("box").EnumerateArray().Select(value => value.GetInt32()).ToArray(),
                 item.GetProperty("source").GetString() ?? "", item.GetProperty("translation").GetString() ?? "",
-                item.TryGetProperty("ordinal", out var ordinal) && ordinal.TryGetInt32(out var number) ? number : 0,
+                item.TryGetProperty("ordinal", out var ordinal) && ordinal.ValueKind == JsonValueKind.Number && ordinal.TryGetInt32(out var number) ? number : 0,
                 item.TryGetProperty("needs_review", out var pending) && pending.ValueKind == JsonValueKind.True))
                 .Where(item => item.Id.Length > 0 && item.File.Length > 0).ToArray(), null);
         }

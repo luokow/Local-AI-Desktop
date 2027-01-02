@@ -3,7 +3,7 @@ import time
 
 import run
 from chat_continuity import find, fixture, named, pairs, restart, run_cases, session, wait_json
-from chat_reference import choose, read
+from chat_reference import check_selected_action, choose, read
 
 
 def visible(c, key, expected=True):
@@ -115,10 +115,10 @@ def long_passage(exe):
         assert maximum>650,maximum
         c.req("scroll-transcript-offset","",str(maximum/2))
         assert c.req("select-rich-range","",chosen)["selected"]==chosen
-        bounds=visible(c,"QuoteSelectedText")
-        viewport=c.req("rects")["bounds"]["TranscriptList"]
-        assert viewport["x"]<=bounds["x"] and bounds["x"]+bounds["w"]<=viewport["x"]+viewport["w"]
-        assert viewport["y"]<=bounds["y"] and bounds["y"]+bounds["h"]<=viewport["y"]+viewport["h"]
+        visible(c,"QuoteSelectedText")
+        boxes=c.req("rects")["bounds"]
+        viewport=boxes["TranscriptShell"]
+        bounds=check_selected_action(c,boxes,"QuoteSelectedText")
         c.req("scroll-transcript-top")
         visible(c,"QuoteSelectedText",False)
         c.req("scroll-transcript-offset","",str(maximum/2))

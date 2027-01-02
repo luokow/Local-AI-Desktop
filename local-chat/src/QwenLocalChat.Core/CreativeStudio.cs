@@ -17,6 +17,7 @@ public sealed record CreativePiece(StudioArea Area, string Session, string Item,
     string Text = "", string? Picture = null, ChatReference? Passage = null, string? Locator = null,
     CreativeTiming? Cue = null, string? Context = null, string? VersionLabel = null)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public int? OnlyChapter { get; init; }
     [JsonIgnore] public bool IsWorkNote => Area==StudioArea.Chat && Session.StartsWith("work/",StringComparison.Ordinal)
         && Item.StartsWith("note/",StringComparison.Ordinal);
     // Rich text offsets are local to a block. The picker already saves its block, start
@@ -98,7 +99,7 @@ public sealed record CreativeItem(string Id, List<CreativePick> Versions)
 {
     [JsonIgnore] public CreativePick Latest => Versions[^1];
 }
-public sealed record CreativeWork(string Id, string Name, List<CreativeItem> Items, int Number = 0);
+public sealed partial record CreativeWork(string Id, string Name, List<CreativeItem> Items, int Number = 0);
 public sealed record CreativeTrip(string Id, string? WorkId, CreativePiece Source, StudioArea Destination,
     string TargetSession, CreativePick[] Picks, string? PriorChoice, string Language = "", string Instruction = "",
     bool StructuredImage = false, CreativePiece[]? BoardSources = null);

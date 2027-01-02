@@ -74,6 +74,9 @@ public static class ChatApiProtocolInfo
         var url = endpoint.AbsoluteUri.TrimEnd('/');
         var suffix = OperationSuffix(protocol);
         var prefix = url[..^suffix.Length];
+        if (protocol == ChatApiProtocol.DashScopeVideo && endpoint.Scheme == "https" && endpoint.IsDefaultPort &&
+            IsBailian(endpoint.IdnHost) && prefix == endpoint.GetLeftPart(UriPartial.Authority) + "/api/v1")
+            return new Uri(prefix + "/models?capabilities=VG");
         // Never substitute a provider host for a user gateway, even when its path looks familiar.
         if (protocol is ChatApiProtocol.ChatCompletions or ChatApiProtocol.OpenAIChat or ChatApiProtocol.Responses
             or ChatApiProtocol.QwenMt or ChatApiProtocol.TranslationChat or ChatApiProtocol.OpenAIImages)

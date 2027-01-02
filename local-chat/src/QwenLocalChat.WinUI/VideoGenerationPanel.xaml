@@ -293,6 +293,10 @@
                             <Button x:Uid="EditVideoClipButton" x:Name="EditVideoClipButton" AutomationProperties.AutomationId="EditVideoClipButton"
                                     Content="剪辑" ToolTipService.ToolTip="截取片段或裁剪画面，另存为新版本"
                                     Click="EditVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Name="VideoSignEditButton" AutomationProperties.AutomationId="VideoSignEditButton"
+                                    Click="VideoSignEditButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
+                            <Button x:Name="VideoVoiceMixButton" AutomationProperties.AutomationId="VideoVoiceMixButton"
+                                    Click="VideoVoiceMixButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                             <Button x:Uid="ContinueVideoClipButton" x:Name="ContinueVideoClipButton" AutomationProperties.AutomationId="ContinueVideoClipButton"
                                     Content="从这里接拍" ToolTipService.ToolTip="取当前画面作下一镜首帧，先写入草稿"
                                     Click="ContinueVideoClipButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
@@ -715,6 +719,8 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="8">
+                                <Button x:Name="ApiReferenceVideoButton" AutomationProperties.AutomationId="ApiReferenceVideoButton"
+                                        Visibility="Collapsed" Click="ApiReferenceVideoButton_Click" Style="{StaticResource ToolbarButtonStyle}" />
                                 <ComboBox x:Uid="VideoGenerationPanelVideoGenerationPresetPicker" x:Name="VideoGenerationPresetPicker" AutomationProperties.AutomationId="VideoGenerationPresetPicker" AutomationProperties.Name="视频参数预设" SelectionChanged="VideoGenerationPresetPicker_SelectionChanged" MinWidth="0" HorizontalAlignment="Stretch" PlaceholderText="选择参数预设" />
                                 <local:ChipWrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                                     <Button x:Uid="VideoGenerationPanelSaveVideoGenerationPresetButton" Content="保存为预设" Click="SaveVideoGenerationPresetButton_Click" Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.AutomationId="SaveVideoGenerationPresetButton" AutomationProperties.Name="保存当前视频参数为预设" />

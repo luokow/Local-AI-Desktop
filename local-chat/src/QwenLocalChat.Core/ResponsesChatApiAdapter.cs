@@ -11,6 +11,7 @@ internal sealed class ResponsesChatApiAdapter : IChatApiAdapter
     private readonly Dictionary<int, string> _items = [];
     private string? _responseId;
     private bool _finished;
+    internal bool HasUsage { get; private set; }
 
     public HttpRequestMessage Build(ChatApiConnection connection, IReadOnlyList<ChatMessage> messages, bool stream)
     {
@@ -18,7 +19,11 @@ internal sealed class ResponsesChatApiAdapter : IChatApiAdapter
         var request = Post(profile.Endpoint, new
         {
             model = profile.Model,
-            input = messages.Select(message => new { role = message.Role, content = message.Content }),
+            input = messages.Select(message => new { role = message.Role, content = message.ApiImage is null ? (object)message.Content : new object[]
+            {
+                new { type = "input_text", text = message.Content },
+                new { type = "input_image", image_url = $"data:{message.ApiImage.MediaType};base64,{Convert.ToBase64String(message.ApiImage.Bytes)}" },
+            } }),
             store = false,
             stream,
             max_output_tokens = profile.Options.MaxTokens,
@@ -31,6 +36,7 @@ internal sealed class ResponsesChatApiAdapter : IChatApiAdapter
     public ChatApiFrame Read(JsonElement root, bool streaming)
     {
         if (_finished) throw Invalid();
+        HasUsage = false;
         CheckObject(root);
         if (!streaming) return Finish(root, null);
 
@@ -52,7 +58,7 @@ internal sealed class ResponsesChatApiAdapter : IChatApiAdapter
                 var pending = Child(root, "response");
                 if (pending.TryGetProperty("status", out _) && RequiredString(pending, "status") is not ("queued" or "in_progress"))
                     throw Invalid();
-                return default;
+                return Usage(pending);
             case "response.output_item.added":
             case "response.output_item.done":
                 ReadItem(Child(root, "item"), null, null);
@@ -138,15 +144,15 @@ internal sealed class ResponsesChatApiAdapter : IChatApiAdapter
             if (full.Length != _visible.Length) tail = full[_visible.Length..];
         }
         _finished = true;
-        if (tail is null && _visible.Length == 0) return default;
+        // A terminal response can consume the entire budget on reasoning. The client checks visible text separately.
+        return Usage(response) with { Text = tail, FinishReason = reason };
+    }
 
-        int? prompt = null, completion = null;
-        if (response.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-        {
-            prompt = Count(usage, "input_tokens");
-            completion = Count(usage, "output_tokens");
-        }
-        return new(tail, reason, prompt, completion);
+    private ChatApiFrame Usage(JsonElement response)
+    {
+        if (!response.TryGetProperty("usage", out var usage) || usage.ValueKind != JsonValueKind.Object) return default;
+        HasUsage = true;
+        return new(PromptTokens: Count(usage, "input_tokens"), CompletionTokens: Count(usage, "output_tokens"));
     }
 
     private static void ReadItem(JsonElement item, StringBuilder? text, string? finish)

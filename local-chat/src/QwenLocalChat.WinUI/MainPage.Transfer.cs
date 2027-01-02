@@ -63,6 +63,7 @@ public sealed partial class MainPage
 
     private bool CreateImageDraftFromChat(ConversationSession owner, CreativePiece source)
     {
+        if (RequiresSavedChat(owner)) return false;
         if (_disposed || !ReferenceEquals(owner, _sessions.Active) || source.Passage is null || string.IsNullOrWhiteSpace(source.Text)
             || ImageDockButton.Visibility != Visibility.Visible || !_reading.Workspaces.ImageVisible || _workspaceRecovery != null) return false;
         if (!LoadImages(out var problem))
@@ -89,6 +90,7 @@ public sealed partial class MainPage
 
     private bool CreateVideoDraftFromChat(ConversationSession owner, CreativePiece source)
     {
+        if (RequiresSavedChat(owner)) return false;
         if (_disposed || !ReferenceEquals(owner, _sessions.Active) || source.Passage is null || string.IsNullOrWhiteSpace(source.Text)) return false;
         if (VideoModeItem.Visibility != Visibility.Visible)
         {

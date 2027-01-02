@@ -11,9 +11,19 @@ public sealed partial class MainPage
 
     private static string ContinuationLabel(WorkspaceKind area) => area switch
     {
-        WorkspaceKind.Video => UiLanguage.Pick("接着拍", "Next shot"),
-        WorkspaceKind.Hanhua => UiLanguage.Pick("接着译", "Translate again"),
-        _ => UiLanguage.Pick("接着聊", "Branch chat"),
+        WorkspaceKind.Video => UiLanguage.Pick("另起视频稿", "New shot draft"),
+        WorkspaceKind.Hanhua => UiLanguage.Pick("另起译稿", "New translation"),
+        _ => UiLanguage.Pick("复制后续聊", "Branch chat"),
+    };
+
+    private static string ContinuationHelp(WorkspaceKind area) => area switch
+    {
+        WorkspaceKind.Chat => UiLanguage.Pick("把原对话复制到新会话继续聊。保留原记录，不自动发送。",
+            "Branch into a new chat. The original stays intact. Nothing is sent."),
+        WorkspaceKind.Video => UiLanguage.Pick("沿用上一稿，另开视频草稿。有可用成片时从片尾接拍，不自动生成。",
+            "Create a separate video draft. Continue from the last frame when available. Nothing is submitted."),
+        _ => UiLanguage.Pick("沿用原来的素材和术语，另开译稿。保留原任务，不自动翻译。",
+            "Reuse the source and glossary in a new draft. The original stays intact. Nothing is submitted.")
     };
 
     private bool CanContinue(RailHistoryItem item) => item.Workspace switch
@@ -66,15 +76,16 @@ public sealed partial class MainPage
         if (!string.IsNullOrWhiteSpace(cue) && !source.Title.Contains(cue))
             label += "  " + ConversationSession.ShortTitle(cue, 54);
         AutomationProperties.SetName(button, label);
-        ToolTipService.SetToolTip(button, HistoryToolTip(source, label) + "\n" + UiLanguage.Pick(
-            "另开一份可编辑的草稿，原稿保留。不会自动提交。", "Create a separate draft. Keep the original. Nothing is submitted."));
+        AutomationProperties.SetHelpText(button, ContinuationHelp(source.Workspace));
+        ToolTipService.SetToolTip(button, HistoryToolTip(source, label) + "\n" + ContinuationHelp(source.Workspace));
     }
 
     private MenuFlyoutItem ContinuationCommand(RailHistoryItem source, string text, string id)
     {
         var entry = new MenuFlyoutItem { Text = text, MaxWidth = 360 };
         AutomationProperties.SetAutomationId(entry, id);
-        ToolTipService.SetToolTip(entry, HistoryToolTip(source, text));
+        ToolTipService.SetToolTip(entry, HistoryToolTip(source, text) + "\n" + ContinuationHelp(source.Workspace));
+        AutomationProperties.SetHelpText(entry, ContinuationHelp(source.Workspace));
         entry.Click += (_, _) =>
         {
             var owner = MenuSessionId;
@@ -149,12 +160,7 @@ public sealed partial class MainPage
                 ? UiLanguage.Pick("无法读写草稿。请检查文件占用、保存位置和权限，再核对最近记录。",
                     "Could not read or save the draft. Check file locks, location and permissions, then review recent work.")
                 : UiLanguage.Pick("未能另开草稿。请先核对原稿、正在使用的窗口和保存位置。", "Could not create a draft. Check the source, other windows and save location.");
-            if (StudioHomeSessionId is string home)
-            {
-                HistoryOpenError.Tag = home;
-                HistoryOpenError.Text = message;
-                HistoryOpenError.Visibility = Visibility.Visible;
-            }
+            if (StudioHomeSessionId is string home) ShowLandingWarning(home, message);
             else SetNotice(message, WarningText);
         }
         finally

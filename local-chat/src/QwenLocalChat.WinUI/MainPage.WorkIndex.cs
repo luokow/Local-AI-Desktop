@@ -64,6 +64,7 @@ public sealed partial class MainPage
         var work=book.Works.Single(w=>w.Id==workId);
         panel.Children.Add(ArtNote(ArtText("只追加资料版本。正文、画面、镜头和译稿都保留原样。可从使用记录另起一稿。",
             "Only a new entry version will be added. Writing, images, clips and translations stay unchanged. Start a new draft from a transfer.")));
+        AddChapterUses(panel,work,pick.Id);
         foreach (var group in rows.GroupBy(x=>x.Proof).OrderBy(g=>g.Key))
         {
             panel.Children.Add(ArtNote(ProofLabel(group.Key)+"  "+group.Count(),"StudioImpact"+group.Key));
@@ -126,8 +127,11 @@ public sealed partial class MainPage
         sheet.Body.MinWidth=Math.Clamp(ActualWidth-128,0,456);
         var rows=WorkLocations(book,id,inspect,sheet.Body);
         if (inspect!=null)
+        {
+            AddChapterUses(sheet.Body,work,inspect.Id);
             sheet.Note(ArtText("带出记录按当时版本显示，画格按当前勾选或实际生成时的资料显示。同名仅供逐条核对。",
                 "Transfers show past versions. Images use draft selections or generation records. Check name matches individually."));
+        }
         else AddWorkBoard(sheet,book,id,rows);
         var filters=rows.Select(r=>r.Section).Distinct().OrderBy(s=>s).ToArray();
         var section=ImageChoice(ArtText("查看","View"),"StudioSection",new[]{("",ArtText("全部","All"))}

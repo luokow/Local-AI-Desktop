@@ -190,6 +190,7 @@ public sealed partial class MainPage
         var cloud = managed || api || IsCloudGameHanhua();
         // Image generation owns its progress. Never display a text service's state on an image draft.
         var image = CurrentApiArea == WorkspaceKind.Image;
+        RefreshModelLock();
         ModelCommand? command = image ? null : CurrentModelCommand(CurrentModelKind);
         var busy = !cloud && command is { Busy: true };
         var failed = !cloud && command is { State: ModelLifecycleState.Failed };

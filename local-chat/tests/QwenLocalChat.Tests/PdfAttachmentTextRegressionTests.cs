@@ -9,6 +9,33 @@ namespace QwenLocalChat.Tests;
 
 public static class PdfAttachmentTextRegressionTests
 {
+    public static void SelectedPageOnly()
+    {
+        var directory = Directory.CreateTempSubdirectory("chat-pdf-selected-");
+        var path = Path.Combine(directory.FullName, "chapters.pdf");
+        try
+        {
+            var pdf = new PdfDocumentBuilder();
+            var font = pdf.AddStandard14Font(Standard14Font.Helvetica);
+            pdf.AddPage(PageSize.A4).AddText("OTHER PAGE", 12, new PdfPoint(50, 770), font);
+            pdf.AddPage(PageSize.A4).AddText("CHOSEN PAGE", 12, new PdfPoint(50, 770), font);
+            File.WriteAllBytes(path, pdf.Build());
+            var selected = PdfAttachmentText.ExtractPage(path, 2, 1000, out var truncated);
+            if (truncated || !selected.Contains("CHOSEN PAGE", StringComparison.Ordinal)
+                || selected.Contains("OTHER PAGE", StringComparison.Ordinal))
+                throw new InvalidOperationException("Selected PDF text included another page or lost its page.");
+            var shortened = PdfAttachmentText.ExtractPage(path, 2, 6, out var clipped);
+            if (!clipped || shortened != "CHOSEN") throw new InvalidOperationException("Selected page limit was not reported.");
+            foreach (var invalid in new[] { 0, 3 })
+            {
+                try { PdfAttachmentText.ExtractPage(path, invalid, 1000, out _); }
+                catch (ArgumentOutOfRangeException) { continue; }
+                throw new InvalidOperationException("A nonexistent page was accepted.");
+            }
+        }
+        finally { File.Delete(path); directory.Delete(); }
+    }
+
     public static void ExactPageLimitReportsOnlyOmittedText()
     {
         var directory = Directory.CreateTempSubdirectory("chat-pdf-boundary-");

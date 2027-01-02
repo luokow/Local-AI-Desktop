@@ -30,7 +30,9 @@ public static class HanhuaErrorPresentation
     }
 
     public static string FormatFailed(string summary)
-        => $"{summary} 不用点右上角启动。点开始汉化可重试。";
+        => summary.Contains("API", StringComparison.OrdinalIgnoreCase)
+            ? $"{summary} 请先核对服务记录和已保存译文，再决定是否继续。"
+            : $"{summary} 不用点右上角启动。点开始汉化可重试。";
 
     public static string DisplayMessage(
         HanhuaKind kind,

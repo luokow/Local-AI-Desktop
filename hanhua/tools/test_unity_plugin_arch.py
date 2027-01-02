@@ -24,6 +24,7 @@ def package(path: Path, machine: int) -> None:
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("winhttp.dll", pe(machine))
         archive.writestr("BepInEx/core/BepInEx.Core.dll", b"fixture")
+        archive.writestr("BepInEx/core/BepInEx.Unity.IL2CPP.dll", b"fixture")
 
 
 class UnityPluginArchitectureTests(unittest.TestCase):
@@ -59,8 +60,10 @@ class UnityPluginArchitectureTests(unittest.TestCase):
             xuat = Path(tmp) / unity_xuat.IL2CPP_XUAT
             package(wrong, unity_xuat.PE_MACHINE_X64)
             with zipfile.ZipFile(xuat, "w") as archive:
-                archive.writestr("BepInEx/plugins/XUnity.AutoTranslator/x.dll", b"x")
-            with mock.patch.object(unity_xuat, "find_zip", side_effect=lambda name: wrong if "BepInEx-Unity" in name else xuat):
+                archive.writestr("BepInEx/plugins/XUnity.AutoTranslator/XUnity.AutoTranslator.Plugin.IL2CPP.dll", b"x")
+            with (mock.patch.object(unity_xuat, "vendor_dirs", return_value=[Path(tmp)]),
+                  mock.patch.object(unity_xuat, "_user_cache_dirs", return_value=[Path(tmp) / "cache"]),
+                  mock.patch.object(unity_xuat.urllib.request, "urlopen", side_effect=AssertionError("offline"))):
                 with self.assertRaisesRegex(FileNotFoundError, "架构"):
                     unity_xuat.ensure_plugin_zips("il2cpp", Path("game.exe"), x64=False)
 
@@ -82,7 +85,7 @@ class UnityPluginArchitectureTests(unittest.TestCase):
             xuat = Path(tmp) / unity_xuat.IL2CPP_XUAT
             package(be, unity_xuat.PE_MACHINE_X86)
             with zipfile.ZipFile(xuat, "w") as archive:
-                archive.writestr("BepInEx/plugins/XUnity.AutoTranslator/x.dll", b"new")
+                archive.writestr("BepInEx/plugins/XUnity.AutoTranslator/XUnity.AutoTranslator.Plugin.IL2CPP.dll", b"new")
             with mock.patch.object(unity_xuat, "ensure_plugin_zips", return_value=[be, xuat]):
                 unity_xuat.install_plugins(root, "il2cpp", root / "Game.exe")
 

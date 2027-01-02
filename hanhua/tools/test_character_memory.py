@@ -9,6 +9,7 @@ from unittest.mock import patch
 from PIL import Image
 
 import character_memory as cm
+import context_terms
 import image_text_review
 import local_qwen
 import review_quality
@@ -133,6 +134,39 @@ class CastTests(unittest.TestCase):
         fresh = self.open_game()
         self.assertEqual(fresh.state["overrides"],game.state["overrides"])
         self.assertTrue(any("译名" in item["kind"] for item in review_quality.inspect_game(fresh)["issues"]))
+
+    def test_character_suggestions_respect_the_effective_speaker_and_scene_term(self):
+        game = self.game()
+        rule = "#@context " + json.dumps(dict(source=self.line, speaker=self.name, scene="event:1:page:0",
+                                            target="我在此等候主人。"))
+        decisions, conflicts = context_terms.decisions(rule, game.locations, {self.line}, game.translations)
+        self.assertEqual((len(decisions), conflicts), (1, 0))
+        game.state["initial_context"] = decisions
+        game.save()
+        game.apply()
+        game = self.open_game()
+        role = self.person()
+        book = cm.Book(game)
+        first, second, other = [r for r in book.preview(role) if r["source"] == self.line]
+        self.assertEqual(first["translation"], "我在此等候主人。")
+        self.assertFalse(first["eligible"], first["proposal"])
+        self.assertEqual(first["reason"], "任务词表优先")
+        self.assertTrue(second["eligible"])
+        self.assertFalse(other["eligible"])
+        before = game.review_path.read_bytes()
+        with self.assertRaises(ValueError):
+            book.save(role, [first["id"], second["id"]])
+        self.assertEqual(game.review_path.read_bytes(), before)
+        book.save(role, [second["id"]])
+        fresh = self.open_game()
+        fresh.apply()
+        rows = [r for r in fresh.rows() if r["source"] == self.line]
+        self.assertEqual([r["translation"] for r in rows], ["我在此等候主人。", "本人在等少爷。", "我在等主人。"])
+        self.assertNotIn("角色称呼待核", rows[0]["warnings"])
+        self.assertEqual(cm.Book(fresh).context(first["id"], {}), {})
+        self.assertEqual(cm.Book(fresh).undo(), 1)
+        self.assertEqual([r["translation"] for r in self.open_game().rows() if r["source"] == self.line],
+                         ["我在此等候主人。", "我在等主人。", "我在等主人。"])
 
     def test_comic_manual_voice_and_another_work_and_stale_edit(self):
         state = self.album()

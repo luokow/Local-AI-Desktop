@@ -960,6 +960,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         HanhuaPackRootBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaPackRoot);
         HanhuaPythonExeBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaPythonExe);
         HanhuaMitRootBox.Text = LocalChatSettings.CoalesceHanhuaPath(settings.HanhuaMitRoot);
+        SelectTaggedItem(HanhuaEditorSourceBox, settings.HanhuaUseBundledEditors ? "bundled" : "directory");
         SelectTaggedItem(HanhuaDefaultKindBox, settings.HanhuaDefaultKind);
         SelectTaggedItem(HanhuaDefaultEngineBox, HanhuaEngineCodec.ToJson(HanhuaEngineCodec.Parse(settings.HanhuaEngine)));
         PopulateHanhuaFillProfile(settings.HanhuaFillProfileId);
@@ -1185,7 +1186,9 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             var isSelected = string.Equals(profile.Id, SelectedTextProfile?.Id, StringComparison.Ordinal);
             var hasLocalModel = HasLocalModel(profile);
             var status = hasLocalModel
-                ? UiLanguage.Pick("本地文件可用", "Local file ready")
+                ? TextModelProfileImport.IsSplitGguf(profile.Service.ModelPath)
+                    ? UiLanguage.Pick("已找到所选分片。点「检查模型环境」核对全部分片。", "Selected shard found. Use Check model environment to verify the full set.")
+                    : UiLanguage.Pick("本地文件可用", "Local file ready")
                 : UiLanguage.Pick("配置路径待检查", "Path needs checking");
             var fileLabel = new TextBlock
             {
@@ -1629,8 +1632,8 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         var capabilities = profile.Capabilities;
         VideoModelProfileDetails.Text = $"{profile.Adapter}  /  {profile.Service.BindHost}:{profile.Service.Port}  /  {capabilities.FramesPerSecond} fps";
         VideoCapabilityHint.Text = UiLanguage.Pick(
-            $"保存后用于下一次视频生成。宽高 {capabilities.MinimumDimension}–{capabilities.MaximumDimension}，步进 {capabilities.DimensionStep}；时长 {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} 秒；步数 {capabilities.MinimumSteps}–{capabilities.MaximumSteps}。",
-            $"Used for the next video. Dimensions {capabilities.MinimumDimension}–{capabilities.MaximumDimension}, step {capabilities.DimensionStep}; duration {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} seconds; steps {capabilities.MinimumSteps}–{capabilities.MaximumSteps}.");
+            $"保存为视频默认值。本稿已单独设置的参数优先。宽高 {capabilities.MinimumDimension}–{capabilities.MaximumDimension}，步进 {capabilities.DimensionStep}；时长 {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} 秒；步数 {capabilities.MinimumSteps}–{capabilities.MaximumSteps}。",
+            $"Save as video defaults. Settings for this draft take priority. Dimensions {capabilities.MinimumDimension}–{capabilities.MaximumDimension}, step {capabilities.DimensionStep}; duration {capabilities.MinimumDurationSeconds}–{capabilities.MaximumDurationSeconds} seconds; steps {capabilities.MinimumSteps}–{capabilities.MaximumSteps}.");
         VideoProfileDisplayNameBox.Text = profile.DisplayName;
         VideoProfileFpsBox.Value = capabilities.FramesPerSecond;
         VideoProfileAlignmentMultipleBox.Value = capabilities.AlignmentMultiple;
@@ -1759,6 +1762,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             Port = Whole(PortBox),
             AutoStartOnDemand = AutoStartOnDemandToggle.IsOn,
             HanhuaPackRoot = LocalChatSettings.CoalesceHanhuaPath(HanhuaPackRootBox.Text),
+            HanhuaUseBundledEditors = ReadTaggedItem(HanhuaEditorSourceBox, "directory") == "bundled",
             HanhuaPythonExe = LocalChatSettings.CoalesceHanhuaPath(HanhuaPythonExeBox.Text),
             HanhuaMitRoot = LocalChatSettings.CoalesceHanhuaPath(HanhuaMitRootBox.Text),
             HanhuaFillProfileId = (HanhuaFillProfileBox.SelectedItem as TextModelProfile)?.Id ?? "",
@@ -1905,7 +1909,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
                 SettingsSectionKind.Image => UiLanguage.Pick("保存只改新稿默认值", "Save applies to new drafts"),
                 SettingsSectionKind.Starter => UiLanguage.Pick("在模块内保存", "Save in the module"),
                 _ when pending => UiLanguage.Pick("有未保存的更改", "Unsaved changes"),
-                SettingsSectionKind.General => UiLanguage.Pick("启动项与排序需保存", "Save startup and sorting changes"),
+                SettingsSectionKind.General => UiLanguage.Pick("启动项与对话列表排序需保存", "Save startup and chat list sorting changes"),
                 _ => UiLanguage.Pick("修改后点保存", "Save after editing")
             };
             if (pending && HeaderSaveSettingsButton.Visibility == Visibility.Collapsed && CurrentSection != SettingsSectionKind.Image)
@@ -1937,7 +1941,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
         return false;
     }
 
-    private static string PhraseEditorLabel(VideoPromptPhraseEditor editor)
+    internal static string PhraseEditorLabel(VideoPromptPhraseEditor editor)
     {
         if (!UiLanguage.IsEnglish) return editor.Label;
         return editor.Key switch
@@ -2070,6 +2074,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             Populate(BuildDraft() with
             {
                 HanhuaPackRoot = "",
+                HanhuaUseBundledEditors = LocalChatSettings.SafeDefaults.HanhuaUseBundledEditors,
                 HanhuaPythonExe = "",
                 HanhuaMitRoot = "",
                 HanhuaFillProfileId = "",
@@ -2109,6 +2114,7 @@ public sealed partial class RuntimeSettingsPanel : UserControl
             AutoStartOnDemand = preservedVideo.AutoStartOnDemand,
             SelectedTextProfileId = preservedVideo.SelectedTextProfileId,
             HanhuaPackRoot = preservedVideo.HanhuaPackRoot,
+            HanhuaUseBundledEditors = preservedVideo.HanhuaUseBundledEditors,
             HanhuaPythonExe = preservedVideo.HanhuaPythonExe,
             HanhuaMitRoot = preservedVideo.HanhuaMitRoot,
             HanhuaFillProfileId = preservedVideo.HanhuaFillProfileId,

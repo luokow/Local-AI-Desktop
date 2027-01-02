@@ -111,6 +111,8 @@ public sealed partial class MainPage
         recovered.LoadRules([.. _sessions.ChatRules, .. recovered.ChatRules]);
         retry.Save(recovered);
         _sessions.ReplaceAll(recovered.Sessions, recovered.Active.Id);
+        _sessions.AdoptMemory(recovered);
+        _sessions.AdoptShelf(recovered);
         _sessions.LoadRules(recovered.ChatRules);
         _shared.SessionStore = retry;
         return null;

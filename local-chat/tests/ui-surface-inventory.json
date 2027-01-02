@@ -1751,14 +1751,6 @@
       "purpose": "查阅成片诊断，保留原片"
     },
     {
-      "id": "dialog-factory-call-d1b9b9979bd6",
-      "path": "HanhuaPanel.Api.cs",
-      "kind": "dialog-factory-call",
-      "locator": "WorkspaceConfirmation.AskAsync(\"HanhuaApiSend\")",
-      "group": "dialogs",
-      "purpose": "提交本稿的待译文字及术语给已选服务"
-    },
-    {
       "id": "dialog-factory-call-c3abf618ffb5",
       "path": "MainPage.ImageApi.cs",
       "kind": "dialog-factory-call",
@@ -1869,6 +1861,526 @@
       "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDeleteVideoPreset\")",
       "group": "dialogs",
       "purpose": "删除所选视频生成预设"
+    },
+    {
+      "id": "content-dialog-26ecfd86b0fa",
+      "path": "HanhuaApiApproval.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "purpose": "本稿译文、请求上限与 Qwen-MT 可选例句的外发确认"
+    },
+    {
+      "id": "content-dialog-3977d943771a",
+      "path": "HanhuaPanel.ApiReconcile.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "purpose": "逐项核对未确认的批译及本机保存位置"
+    },
+    {
+      "id": "dialog-factory-call-53349669e2ea",
+      "path": "HanhuaPanel.ApiReconcile.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"HanhuaApiDraftBatchConfirm\")",
+      "group": "dialogs",
+      "purpose": "只对本机唯一空位的多条手输译文逐条列出位置和内容，确认后依次保存。保留已存状态与未确认草稿，不重发请求。"
+    },
+    {
+      "id": "dialog-factory-call-c33d9ee40d55",
+      "path": "HanhuaPanel.ApiReconcile.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"HanhuaApiReconcileConfirm\")",
+      "group": "dialogs",
+      "purpose": "解除所选批译位置前再次确认影响与重复计费风险"
+    },
+    {
+      "id": "dialog-factory-call-1b07f6d5c22f",
+      "path": "MainPage.ApiUsage.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "查看当前稿、工作区、模型或试发的用量和请求状态"
+    },
+    {
+      "id": "dialog-factory-call-96abae2628e8",
+      "path": "MainPage.ChatApi.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "从当前稿明确选取本次要发送的文字"
+    },
+    {
+      "id": "dialog-factory-call-e50d7e20a8c6",
+      "path": "MainPage.ChatApi.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "仅提取指定 PDF 页文字"
+    },
+    {
+      "id": "dialog-factory-call-8518bdcbba86",
+      "path": "MainPage.ChatApi.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs",
+      "purpose": "从一份文件选取本次要发送的文字"
+    },
+    {
+      "id": "dialog-factory-call-b2bcc1b83a31",
+      "path": "MainPage.ChatApi.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 4]",
+      "group": "dialogs",
+      "purpose": "核对服务、提问、选段与视觉资料，只授权本次请求"
+    },
+    {
+      "id": "dialog-factory-call-88317ce4a53c",
+      "path": "MainPage.ChatApiContext.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "发送前核对上文及额度，可选下次不带上文"
+    },
+    {
+      "id": "dialog-factory-call-6ff929093729",
+      "path": "MainPage.ChatApiParameters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "参数调整后逐轮核对上文，单次接续"
+    },
+    {
+      "id": "content-dialog-7f412a067dae",
+      "path": "VideoGenerationPanel.ApiReference.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "purpose": "仅本次视频使用的公开参考地址、时长和比例"
+    },
+    {
+      "id": "dialog-factory-call-eb9bbb49cb88",
+      "path": "MainPage.HistoryManager.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "核对当前区归档、移除与恢复的稿件"
+    },
+    {
+      "id": "dialog-factory-call-27007ebcb9cd",
+      "path": "MainPage.HistoryManager.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "展示不改变历史的错误详情"
+    },
+    {
+      "id": "dialog-factory-call-45b54e9d6db4",
+      "path": "MainPage.MemorySources.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "查看已停用的记忆来源并允许恢复"
+    },
+    {
+      "id": "dialog-factory-call-205fe84330df",
+      "path": "MainPage.PortableArchive.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"ArchiveCenter\")",
+      "group": "dialogs",
+      "purpose": "选择备份全库、作品归集或导入历史"
+    },
+    {
+      "id": "dialog-factory-call-b270af3119ab",
+      "path": "MainPage.PortableArchive.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"ArchiveProblem\")",
+      "group": "dialogs",
+      "purpose": "显示包或副本无法完成的原因"
+    },
+    {
+      "id": "dialog-factory-call-7ba86c99cad7",
+      "path": "MainPage.PortableArchive.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"ArchiveProgress\")",
+      "group": "dialogs",
+      "purpose": "显示读写进度并允许取消"
+    },
+    {
+      "id": "dialog-factory-call-b79e653b2163",
+      "path": "MainPage.PortableArchive.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"ArchivePreview\")",
+      "group": "dialogs",
+      "purpose": "核对范围、冲突和缺件后再打包或恢复"
+    },
+    {
+      "id": "dialog-factory-call-0d28d0f5cba8",
+      "path": "MainPage.PortableArchive.cs",
+      "kind": "dialog-factory-call",
+      "locator": "StudioSheet(\"ArchiveSaved\")",
+      "group": "dialogs",
+      "purpose": "查看已保存的副本位置"
+    },
+    {
+      "id": "dialog-factory-call-5de63aca3b9a",
+      "path": "MainPage.PortableArchive.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"ArchiveReady\")",
+      "group": "dialogs",
+      "purpose": "查看或打开以独立数据目录恢复的副本"
+    },
+    {
+      "id": "dialog-factory-call-31b71456a5e0",
+      "path": "MainPage.PortablePreview.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"ArchiveChats\")",
+      "group": "dialogs",
+      "purpose": "按编号和日期选取要恢复的对话"
+    },
+    {
+      "id": "dialog-factory-call-f484f4870f70",
+      "path": "MainPage.Temporary.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "核对临时对话的保存范围和转存操作"
+    },
+    {
+      "id": "dialog-factory-call-0fe46c62bf6a",
+      "path": "MainPage.Temporary.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"ConfirmDiscardTemporary\")",
+      "group": "dialogs",
+      "purpose": "再次确认主动丢弃临时对话"
+    },
+    {
+      "id": "dialog-factory-call-a3d870fcecf4",
+      "path": "MainPage.Voice.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "口述先写到独立预览，由用户选择填入草稿"
+    },
+    {
+      "id": "preview-dismiss-26b5926b9e66",
+      "path": "MainPage.VoiceReading.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "离开朗读校稿时结束该段音频"
+    },
+    {
+      "id": "dialog-factory-call-190d71c8d558",
+      "path": "MainPage.VoiceReading.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "朗读当前选段并控制暂停和停止"
+    },
+    {
+      "id": "dialog-factory-call-771c5bc8f24a",
+      "path": "MainPage.WebRead.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "输入网址并选择联网读取或手动粘贴"
+    },
+    {
+      "id": "dialog-factory-call-db476da74a36",
+      "path": "MainPage.WebRead.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "核实网页选段或手动摘录的整理稿再加入草稿"
+    },
+    {
+      "id": "dialog-factory-call-1590ee46cf4e",
+      "path": "MainPage.WebRead.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs",
+      "purpose": "等待指定网页读取或取消访问"
+    },
+    {
+      "id": "dialog-factory-call-b68680409ef4",
+      "path": "MainPage.WebRead.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 4]",
+      "group": "dialogs",
+      "purpose": "手动粘贴原选段，读取失败时说明原因并保留来源地址"
+    },
+    {
+      "id": "dialog-factory-call-5328b05a57bd",
+      "path": "MainPage.WebRead.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 5]",
+      "group": "dialogs",
+      "purpose": "查看网页来源、时间和正文并选择摘录"
+    },
+    {
+      "id": "content-dialog-3f7a65c26577",
+      "path": "RuntimeSettingsPanel.LocalSetup.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "purpose": "按当前任务查看本机资源和缺件"
+    },
+    {
+      "id": "preview-dismiss-9cf5c66766ef",
+      "path": "RuntimeSettingsPanel.LocalSetup.cs",
+      "kind": "preview-dismiss",
+      "locator": "DialogAppearance.AllowPreviewDismiss(",
+      "group": "dialogs",
+      "purpose": "关闭本机检查时释放本次读取操作"
+    },
+    {
+      "id": "dialog-factory-call-4d2a3f35e8bd",
+      "path": "MainPage.ChapterAssembly.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "按选择顺序组稿并预览导出，保持原文分段和行尾"
+    },
+    {
+      "id": "dialog-factory-call-d74d7fee40fc",
+      "path": "MainPage.ChapterContext.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "定稿与前章、资料卡版本绑定"
+    },
+    {
+      "id": "dialog-factory-call-0798403b3c92",
+      "path": "MainPage.ChapterContext.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "上文或资料版本失效后的返回提示"
+    },
+    {
+      "id": "dialog-factory-call-cb7c46a6be8c",
+      "path": "MainPage.ChapterContext.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs",
+      "purpose": "本机写作前核对实际材料和写作要求"
+    },
+    {
+      "id": "dialog-factory-call-787694ba49e6",
+      "path": "MainPage.Chapters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "选择作品或新建作品后进入章节"
+    },
+    {
+      "id": "dialog-factory-call-52fe6c627df6",
+      "path": "MainPage.Chapters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "按作品查看章节、试稿、定稿和前情"
+    },
+    {
+      "id": "dialog-factory-call-7f289d251069",
+      "path": "MainPage.Chapters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs",
+      "purpose": "试稿保存失败保留输入和重试"
+    },
+    {
+      "id": "dialog-factory-call-89bc1b413fcc",
+      "path": "MainPage.Chapters.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 4]",
+      "group": "dialogs",
+      "purpose": "按标题拆章并核对预览后存为试稿"
+    },
+    {
+      "id": "dialog-factory-call-eb06cf477883",
+      "path": "MainPage.ChatApiComparison.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "同题对比未配齐两个模型时转入连接管理"
+    },
+    {
+      "id": "dialog-factory-call-9699819d8164",
+      "path": "MainPage.ChatApiComparison.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "分别确认两次发送、停止等待、保留回答与后续选择"
+    },
+    {
+      "id": "dialog-factory-call-bad97d1ea68b",
+      "path": "MainPage.DocumentLibrary.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "本机资料夹的查找、校正、原文与加入草稿"
+    },
+    {
+      "id": "dialog-factory-call-867890f418e6",
+      "path": "MainPage.PromptFields.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "没有可试填模板或模板库不可用的提示"
+    },
+    {
+      "id": "dialog-factory-call-c52c230e742c",
+      "path": "MainPage.PromptFields.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "四区模板试填、差异预览与应用到本稿"
+    },
+    {
+      "id": "dialog-factory-call-d166d904d8f4",
+      "path": "MainPage.StudioSubtitleExecution.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSrtRun\")",
+      "group": "dialogs",
+      "purpose": "逐段翻译前核对范围、上下文和称谓"
+    },
+    {
+      "id": "dialog-factory-call-094ed3b30e6d",
+      "path": "MainPage.StudioSubtitleExecution.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSrtSave\")",
+      "group": "dialogs",
+      "purpose": "整轨字幕导出前核对时间重叠、越界和采用情况"
+    },
+    {
+      "id": "dialog-factory-call-46b72dd69708",
+      "path": "MainPage.StudioSubtitles.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSrtImport\")",
+      "group": "dialogs",
+      "purpose": "核对 SRT 原件与目标语言后导入"
+    },
+    {
+      "id": "dialog-factory-call-3dce53095408",
+      "path": "MainPage.StudioSubtitles.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSrtReview\")",
+      "group": "dialogs",
+      "purpose": "查看字幕原句、候选、手改、采用和未决状态"
+    },
+    {
+      "id": "dialog-factory-call-3270248348c5",
+      "path": "MainPage.StudioSubtitles.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSrtEdit\")",
+      "group": "dialogs",
+      "purpose": "逐句编辑并锁定采用结果"
+    },
+    {
+      "id": "dialog-factory-call-25794e42fffa",
+      "path": "MainPage.StudioSubtitles.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"StudioSrtRestore\")",
+      "group": "dialogs",
+      "purpose": "核对位置后恢复原句"
+    },
+    {
+      "id": "content-dialog-921656a7b1c5",
+      "path": "VideoGenerationPanel.VoiceMix.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "purpose": "核对画面、现有音轨和独立录音来源版本"
+    },
+    {
+      "id": "content-dialog-subclass-191b0ecd8ada",
+      "path": "VideoSignDialog.cs",
+      "kind": "content-dialog-subclass",
+      "locator": "class VideoSignDialog : ContentDialog",
+      "group": "dialogs",
+      "purpose": "移动字牌与标志的关键帧、遮挡和起止校正"
+    },
+    {
+      "id": "dialog-factory-call-1aaef9c5facd",
+      "path": "HanhuaPanel.Coverage.cs",
+      "kind": "dialog-factory-call",
+      "locator": "GameDialogAsync(",
+      "group": "dialogs",
+      "purpose": "核对本次游戏汉化的提取、翻译、写入与未知范围，缺少对应回执时说明无法核对"
+    },
+    {
+      "id": "dialog-factory-call-75a8b322d3ea",
+      "path": "MainPage.DocumentTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"DocumentShelf\")",
+      "group": "dialogs",
+      "purpose": "文档翻译任务列表与源文件选择"
+    },
+    {
+      "id": "dialog-factory-call-d68aa7bf8557",
+      "path": "MainPage.DocumentTranslation.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ArtDialog(\"DocumentReview\")",
+      "group": "dialogs",
+      "purpose": "逐段翻译、审阅、锁定和另存副本"
+    },
+    {
+      "id": "tool-window-8e291e5e7443",
+      "path": "../hanhua/tools/image_proof_window.py",
+      "kind": "tool-window",
+      "locator": "Toplevel",
+      "group": "reviews",
+      "purpose": "漫画校对表的导出、回收和按气泡核对"
+    },
+    {
+      "id": "dialog-factory-call-ae1bde5485ae",
+      "path": "MainPage.ChapterApiSelection.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog(",
+      "group": "dialogs",
+      "purpose": "在已选 API 的对话中核对手选章节正文、本次要求和可选的固定卡版本。"
+    },
+    {
+      "id": "dialog-factory-call-cdb65b95e8b1",
+      "path": "MainPage.ChapterApiSelection.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 2]",
+      "group": "dialogs",
+      "purpose": "在发送前核对完整文字与服务身份，一次确认只提交一次。"
+    },
+    {
+      "id": "dialog-factory-call-a74a90c9e9eb",
+      "path": "MainPage.ChapterApiSelection.cs",
+      "kind": "dialog-factory-call",
+      "locator": "ChatDialog( [occurrence 3]",
+      "group": "dialogs",
+      "purpose": "取回未完成的选段要求，手选材料后重新核对。清除这份备份不影响当前聊天草稿。"
+    },
+    {
+      "id": "dialog-factory-call-e53b39e7994e",
+      "path": "HanhuaPanel.ApiReconcile.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"HanhuaApiReplyConfirm\")",
+      "group": "dialogs",
+      "purpose": "只在本机核对已收到且尚未写入的 RPG 译文。列出能填的空位，另行确认保存或清除暂存，保留已有手改和服务记录。"
+    },
+    {
+      "id": "content-dialog-6a022947936b",
+      "path": "HanhuaPanel.ApiDrafts.cs",
+      "kind": "content-dialog",
+      "locator": "new ContentDialog",
+      "group": "dialogs",
+      "purpose": "补译保存失败时保留本次输入，原任务和版本不变才允许返回编辑。记录已有变化时只供复制。"
+    },
+    {
+      "id": "dialog-factory-call-ba45c6908a01",
+      "path": "HanhuaPanel.ApiDrafts.cs",
+      "kind": "dialog-factory-call",
+      "locator": "WorkspaceConfirmation.AskAsync(\"HanhuaApiDiscardDrafts\")",
+      "group": "dialogs",
+      "purpose": "退出核对前查看尚未保存的补译，取消可返回编辑。"
     }
   ]
 }

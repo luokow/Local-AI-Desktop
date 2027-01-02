@@ -28,8 +28,30 @@ public sealed partial class HanhuaPanel
         return UiLanguage.Pick($"术语 {count} 项：{preview}", $"{count} glossary entr{(count == 1 ? "y" : "ies")}: {preview}");
     }
 
-    private static string FormLabel(string heading, HanhuaKind kind, HanhuaEngine engine, string sourcePath, string? glossary)
-        => $"{heading}　{KindLabel(kind)} / {EngineLabel(engine)} / {HanhuaSession.TitleFor(sourcePath)} / {GlossaryLabel(glossary)}";
+    // Resolve names only when a divergence needs explaining. A running queue
+    // locks catalog changes, so status refreshes need no repeated file reads.
+    private readonly Dictionary<string,string> _queueConnectionNames = new();
+
+    private string FormLabel(string heading, HanhuaKind kind, HanhuaEngine engine, string sourcePath,
+        string? glossary, string? scope)
+    {
+        var provider = EngineLabel(engine);
+        if (engine == HanhuaEngine.Aliyun && scope is not null)
+        {
+            if (!_queueConnectionNames.TryGetValue(scope, out var name))
+            {
+                try
+                {
+                    var profile = _apiCatalog?.Require(scope);
+                    name = profile == null ? null : $"{profile.ServiceName}  {profile.Model}";
+                }
+                catch (Exception error) when (error is IOException or InvalidOperationException) { name = null; }
+                _queueConnectionNames[scope] = name ??= UiLanguage.Pick("连接不可用", "Connection unavailable");
+            }
+            provider += " " + name;
+        }
+        return $"{heading}　{KindLabel(kind)} / {provider} / {HanhuaSession.TitleFor(sourcePath)} / {GlossaryLabel(glossary)}";
+    }
 
     private string QueueSummary(HanhuaQueuedStart queued, int position)
     {
@@ -44,6 +66,7 @@ public sealed partial class HanhuaPanel
     private void RefreshQueueNotice(bool updateStatus = true)
     {
         if (RestoreQueuedButton is null || _suppressEngine) return;
+        if (!HasQueuedWork) _queueConnectionNames.Clear();
         var queued = WaitingSubmission;
         var edited = queued is not null && queued.HasEdits(_sessions.Active);
         RestoreQueuedButton.Visibility = edited ? Visibility.Visible : Visibility.Collapsed;
@@ -54,7 +77,8 @@ public sealed partial class HanhuaPanel
                 $"Submitted  {queued!.SourcePath}\nDraft  {_sessions.Active.SourcePath}") : null);
         if (queued is null)
         {
-            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(HanhuaStatusBox, null);
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(HanhuaStatusBox,
+                DisplayedJob() is { Kind: HanhuaKind.Image, HistoryOnly: true } ? HanhuaStatusBox.Text : null);
             return;
         }
         if (!updateStatus || ViewingRunning) return;
@@ -77,12 +101,15 @@ public sealed partial class HanhuaPanel
                 (HanhuaEngine.LocalQwen, HanhuaEngine.Aliyun) =>
                     UiLanguage.Pick("更新队列后，待译文字将交给云端。未更新的修改会另存为草稿。",
                         "Updating the queue will send the text to the cloud. Unsubmitted edits stay in a draft."),
+                (HanhuaEngine.Aliyun, HanhuaEngine.Aliyun) when queued.ApiScopeId != _sessions.Active.ApiScopeId =>
+                    UiLanguage.Pick("仍按已提交的连接发送。要更换连接，请点“更新队列”并重新确认。",
+                        "The submitted connection is still in use. Update the queue and confirm to switch."),
                 _ => UiLanguage.Pick("更新队列才会替换原任务，否则另存为草稿。",
                         "Update the queue to replace the task, or keep these edits as a draft.")
             };
-            details = FormLabel(UiLanguage.Pick("已提交", "Submitted"), queued.Kind, queued.Engine, queued.SourcePath, queued.Glossary)
+            details = FormLabel(UiLanguage.Pick("已提交", "Submitted"), queued.Kind, queued.Engine, queued.SourcePath, queued.Glossary, queued.ApiScopeId)
                 + "\n" + FormLabel(UiLanguage.Pick("草稿", "Draft"), _sessions.Active.Kind, _sessions.Active.Engine,
-                    _sessions.Active.SourcePath, _sessions.Active.Glossary)
+                    _sessions.Active.SourcePath, _sessions.Active.Glossary, _sessions.Active.ApiScopeId)
                 + "\n" + handoff;
         }
         HanhuaStatusDetails.Text = details;

@@ -19,6 +19,7 @@ public sealed partial class MainPage
     private Task? _imageRun;
     private ImageSession? _runningImage;
     private string _imageProgress = "";
+    private readonly Stopwatch _imageElapsed = new();
     private bool _bindingImage;
     private int _previewVersion;
     private bool _imageShowsIdle;
@@ -250,16 +251,11 @@ public sealed partial class MainPage
         var task = _images.Active;
         if (task == _runningImage || !await WorkspaceConfirmation.AskAsync(this, "ConfirmDeleteImage",
             UiLanguage.Pick("删除生图记录？", "Delete image record?"),
-            UiLanguage.Pick($"将移除「{task.Title}」的记录和草稿，已生成的原图文件会保留。",
-                $"Remove the record and draft for “{task.Title}”? Generated files will be kept."),
+            UiLanguage.Pick($"将「{task.Title}」的记录和草稿移到回收站。",
+                $"Move the record and draft for “{task.Title}” to Trash. ") + RecoverLocation,
             UiLanguage.Pick("删除记录", "Delete record"))) return;
         if (_disposed || !ShowingImages || task != _images.Active || task == _runningImage) return;
-        if (!_images.DeleteAndSave(task, () => SaveImages())) return;
-        RestoreImageView();
-        var preferences = _reading.Workspaces;
-        if (preferences.IsPinned("image", task.Id))
-            ReadingLayoutChanged(_reading with { Workspaces = preferences.TogglePin("image", task.Id) });
-        BindImageTask();
+        MoveActiveImage(task.Id, deleted: true);
     }
 
     private void ImageHistory_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -290,8 +286,19 @@ public sealed partial class MainPage
         if (task.State == ImageState.Draft) task.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
+    private static string ImageReturnLabel => UiLanguage.Pick("返回生成", "View progress");
+
     private string ImageKeyHint => ChatInteractionPolicy.EnterHint(_reading.Workspaces.ImageCtrlEnter,
-        UiLanguage.Pick("生成图片", "generate image"), UiLanguage.Pick("换行", "new line"));
+        _runningImage == null ? UiLanguage.Pick("生成图片", "generate image") : ImageReturnLabel,
+        UiLanguage.Pick("换行", "new line"));
+
+    private void RefreshImageKeyHint()
+    {
+        // While the original is read-only only the button can cancel the job.
+        var key = ImagePrompt.IsReadOnly ? "" : _reading.Workspaces.ImageCtrlEnter ? "Ctrl+Enter" : "Enter";
+        AutomationProperties.SetAcceleratorKey(ImagePrompt, key);
+        ToolTipService.SetToolTip(ImagePrompt, ImagePrompt.IsReadOnly ? null : ImageKeyHint);
+    }
 
     private void ImagePrompt_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -328,6 +335,7 @@ public sealed partial class MainPage
     private void RefreshExpandedImageAction()
     {
         if (_expandedEditorMode != ExpandedEditorMode.Image || !ExpandedEditorOverlay.IsHitTestVisible) return;
+        ExpandedEditorHint.Text = ImageKeyHint;
         ExpandedEditorActionButton.Content = ImageSubmit.Content;
         ExpandedEditorActionButton.IsEnabled = _runningImage is not null
             ? ImageSubmit.IsEnabled
@@ -378,8 +386,7 @@ public sealed partial class MainPage
     {
         ArrangeImageTools();
         ImageBack.Visibility = ImageReturnTarget is null ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetAcceleratorKey(ImagePrompt, _reading.Workspaces.ImageCtrlEnter ? "Ctrl+Enter" : "Enter");
-        ToolTipService.SetToolTip(ImagePrompt, ImageKeyHint);
+        RefreshImageKeyHint();
         var home = IsImageHome;
         ImageIntroduction.Margin = home ? new Thickness(0, 12, 0, -12) : new Thickness(0);
         ImageResize.Opacity = home && !SharedComposerHeight.HasValue ? .27 : 1;
@@ -477,8 +484,9 @@ public sealed partial class MainPage
             ImageDraftDetails.ChangeView(null, 0, null, true);
         }
         ImageBusy.IsActive = active == _runningImage;
+        RefreshImageElapsed();
         if (active.State == ImageState.Draft) ShowImageIdle();
-        else SetImageStatus(ImageActivity(active).Text);
+        else SetImageStatus(active == _runningImage ? _imageProgress : ImageActivity(active).Text);
         var version = ++_previewVersion;
         RefreshCreativeContext(active, version);
         ArrangeImageTools();
@@ -531,6 +539,7 @@ public sealed partial class MainPage
     {
         var active = _images!.Active;
         ImagePrompt.IsReadOnly = active == _runningImage;
+        RefreshImageKeyHint();
         ImageMaterials.IsEnabled = ImageCompactParameters.IsEnabled = ImageParameters.IsEnabled = ImageGuide.IsEnabled = ExpandImagePrompt.IsEnabled = active != _runningImage;
         DeleteImageSessionButton.IsEnabled = active != _runningImage && _images.Sessions.Count > 1;
         if (ShowingImages) PlaceNewCommand();
@@ -565,7 +574,7 @@ public sealed partial class MainPage
         ImageOriginalPrompt.Text = changed ? UiLanguage.Pick("原提示词　", "Original prompt  ") + active.Prompt : "";
         ImageSubmit.Content = _runningImage == null ? UiWorkspaceText.ActionLabel("image") +
                 (active.DraftCount > 1 ? $" ×{active.DraftCount}" : "")
-            : active != _runningImage ? UiLanguage.Pick("返回生成", "View progress")
+            : active != _runningImage ? ImageReturnLabel
             : _imageStop!.IsCancellationRequested ? UiLanguage.Pick("正在取消", "Cancelling")
             : _runningImage.BatchSize > 1 ? UiLanguage.Pick("取消本组", "Cancel batch") : UiLanguage.Pick("取消生成", "Cancel");
         AutomationProperties.SetName(ImageSubmit, (string)ImageSubmit.Content);
@@ -694,6 +703,8 @@ public sealed partial class MainPage
             if (_images!.Active == _runningImage)
             {
                 _imageStop!.Cancel();
+                _imageProgress = BatchProgress(_runningImage) + UiLanguage.Pick("正在取消…", "Cancelling…");
+                SetImageStatus(_imageProgress);
                 UpdateImageAction();
             }
             else OpenImages(_runningImage.Id);
@@ -711,6 +722,11 @@ public sealed partial class MainPage
             ReviewStudioImage(next, ref review);
             if (review != null && !await review) return;
             if (!OwnsImage(next) || _runningImage != null || string.IsNullOrWhiteSpace(ImagePrompt.Text)) return;
+            if (next.ApiScopeId == null && ImageStartConflict() is { } conflict)
+            {
+                SetImageStatus(conflict);
+                return;
+            }
             if (next.ApiScopeId is { } scope)
             {
                 approved = await ConfirmImageApiAsync(next, scope);
@@ -731,6 +747,20 @@ public sealed partial class MainPage
                     return;
                 }
             }
+            if (next.ApiScopeId == null)
+            {
+                // A declined handoff is still the same draft. Do not create a
+                // failed history item, reset a batch or send after an edit.
+                var request = (ImagePrompt.Text, next.DraftSettings, next.DraftCount, next.DraftPlan, _previewVersion);
+                await InspectModelsAsync(Resident.All, CancellationToken.None);
+                if (!OwnsImage(next) || next.ApiScopeId != null || _runningImage != null || _creativeDialog ||
+                    request != (ImagePrompt.Text, next.DraftSettings, next.DraftCount, next.DraftPlan, _previewVersion)) return;
+                if (ImageStartConflict() is { } changed)
+                {
+                    SetImageStatus(changed);
+                    return;
+                }
+            }
         }
         catch (Exception error)
         {
@@ -738,12 +768,13 @@ public sealed partial class MainPage
             return;
         }
         finally { _reviewingImage = false; }
-        try { task = _images.BeginAndSave(ImagePrompt.Text, () => SaveImages()); }
+        try { task = _images.BeginAndSave(ImagePrompt.Text, () => SaveImages(), approved?.AsNewRequest == true); }
         catch (InvalidDataException error) { SetImageStatus(error.Message); return; }
         if (task == null) return;
         _imagePromptHistory.Record(task.Prompt);
         _runningImage = task;
         _imageStop = new();
+        _imageElapsed.Restart();
         _imageProgress = BatchProgress(task) + (approved == null
             ? UiLanguage.Pick("正在启动本机生图程序…", "Starting local image generator…")
             : UiLanguage.Pick("正在请求生图服务…", "Requesting image…"));
@@ -762,8 +793,26 @@ public sealed partial class MainPage
         if (ShowingImages && _images!.Active == task) SetImageStatus(_imageProgress);
     });
 
+    private string ImageTime => TaskTime(_imageElapsed.Elapsed);
+
+    private void RefreshImageElapsed()
+    {
+        if (_disposed || !ShowingImages) return;
+        var running = _runningImage != null && _images?.Active == _runningImage;
+        ImageElapsed.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        ImageElapsed.Text = running ? ImageTime : "";
+    }
+
     private async Task GenerateImageAsync(ImageSession task, CancellationToken token, ImageApiApproval? approval)
     {
+        // One clock per submission, across pictures, page switches and periods
+        // without callbacks. Keep ticks out of the live announcement region.
+        var clock = DispatcherQueue.CreateTimer();
+        clock.Interval = TimeSpan.FromSeconds(1);
+        clock.IsRepeating = true;
+        void Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args) => RefreshImageElapsed();
+        clock.Tick += Tick;
+        clock.Start();
         var stoppedForSave = false;
         bool SaveBatchStep()
         {
@@ -777,7 +826,7 @@ public sealed partial class MainPage
             {
                 var result = approval == null && task.ApiScopeId == null
                     ? await ImageGenerationClient.RunAsync(_shared.Paths!.LocalChatRoot, task.Plan.Prepare(task.Prompt),
-                        _imageStore!.Output(task.Id), task.Settings, ImageProgressFor(task, token), token)
+                        _imageStore!.Output(task.Id), task.Settings, ImageProgressFor(task, token), token, PrepareForLocalImageAsync)
                     : await RunImageApiAsync(task, approval ?? throw new InvalidOperationException(), token);
                 _images!.Finish(task.Id, ImageState.Completed, result);
                 if (token.IsCancellationRequested || _disposed || task.BatchIndex == task.BatchSize
@@ -795,11 +844,18 @@ public sealed partial class MainPage
                 }
             }
         }
-        catch (Exception) when (token.IsCancellationRequested) { _images!.Finish(task.Id, ImageState.Cancelled); }
+        catch (Exception) when (token.IsCancellationRequested && task.ApiOutcome != ImageApiOutcome.Rejected)
+        {
+            _images!.Finish(task.Id, ImageState.Cancelled);
+        }
         catch (Exception error) { _images!.Finish(task.Id, ImageState.Failed, error: error.Message); }
         finally
         {
+            clock.Stop();
+            clock.Tick -= Tick;
+            _imageElapsed.Stop();
             _runningImage = null;
+            RefreshImageElapsed();
             if (SettingsPanel.ShowingImageSettings) ShowImageSettings(ImageSettingsAction.Overview);
             _imageStop!.Dispose();
             _imageStop = null;
@@ -822,19 +878,23 @@ public sealed partial class MainPage
 
     private ActivityStatus ImageActivity(ImageSession task) => task.State switch
     {
-        ImageState.Running => new(_imageProgress, ActivityKind.Running),
-        ImageState.Failed => new(BatchProgress(task) + UiLanguage.Pick("生图失败。", "Generation failed. ") + task.Error, ActivityKind.Attention),
-        ImageState.Interrupted => new(BatchProgress(task) + UiLanguage.Pick("生成已中断，提示词已保留。", "Interrupted. Prompt saved."), ActivityKind.Attention),
-        ImageState.Cancelled => new(BatchProgress(task) + (task.ApiReceipt != null
-            ? UiLanguage.Pick("已停止等待，请向服务商核对结果和费用。","Stopped waiting. Check results and charges with the provider.")
-            : UiLanguage.Pick("已取消生成", "Cancelled"))),
+        ImageState.Running => new(task == _runningImage ? $"{_imageProgress}  {ImageTime}" : BatchProgress(task), ActivityKind.Running),
+        ImageState.Failed => new(BatchProgress(task) + UiLanguage.Pick("生图失败。", "Generation failed. ") + task.Error + ImageApiBatchNotice(task), ActivityKind.Attention),
+        ImageState.Interrupted => new(BatchProgress(task) + UiLanguage.Pick("生成已中断，提示词已保留。", "Interrupted. Prompt saved.") + ImageApiBatchNotice(task), ActivityKind.Attention),
+        ImageState.Cancelled when task.ApiOutcome is ImageApiOutcome.Unknown or ImageApiOutcome.Received =>
+            new(BatchProgress(task) + UiLanguage.Pick("已停止等待，请核对服务商记录。", "Stopped waiting. Check the provider record.")
+                + ImageApiBatchNotice(task), ActivityKind.Attention),
+        ImageState.Cancelled => new(BatchProgress(task) + UiLanguage.Pick("已取消生成", "Cancelled") + ImageApiBatchNotice(task)),
         ImageState.Completed when !MatchesOriginalFile(task) =>
             new(UiLanguage.Pick("原图已移走或发生变化，请核对。", "Original moved or changed. Check this image."), ActivityKind.Attention),
         ImageState.Completed when task.Local != null => new(PictureDescription(task)),
         ImageState.Completed => new(BatchProgress(task) + (task.ApiReceipt is { } label ? label + "  " : "") + PictureDescription(task) +
-            UiLanguage.Pick($"  {task.Result!.Elapsed:0.##} 秒", $"  {task.Result!.Elapsed:0.##} s")),
+            UiLanguage.Pick($"  {task.Result!.Elapsed:0.##} 秒", $"  {task.Result!.Elapsed:0.##} s") +
+            _images!.CopiedBatchNotice(task, !UiLanguage.IsEnglish)),
         _ => new(UiWorkspaceText.For(AppearanceController.Current, "image").Idle)
     };
+
+    private string ImageApiBatchNotice(ImageSession task) => _images!.ApiBatchNotice(task, !UiLanguage.IsEnglish);
 
     // The task drawer polls every second. Use metadata here, verify the full hash and
     // decode before preview or launch, and accept a timestamp change only after that.

@@ -12,7 +12,7 @@ public static class HanhuaCatchUp
 
     public static bool CanCatchUp(HanhuaJob? job)
     {
-        if (job is null || job.IsActive)
+        if (job is null || job.HistoryOnly || job.IsActive)
             return false;
         if (job.Kind == HanhuaKind.Game)
             return HanhuaCommand.LooksLikeUnity(job.SourcePath)
@@ -30,8 +30,23 @@ public static class HanhuaCatchUp
         => submission is { CatchUp: true, Kind: HanhuaKind.Image, CatchUpJobId.Length: > 0 }
             && pending is { Status: HanhuaJobStatus.Queued, Kind: HanhuaKind.Image }
             && submission.Engine == pending.Engine && SameSource(submission.SourcePath, pending.SourcePath)
+            && submission.ApiScopeId == pending.ApiScopeId
+            && (submission.ApiScopeId is null || submission.MatchesApiCatchUp(pending))
             && HasTranslations(submission.CatchUpWorkPath)
                 ? pending with { Id = submission.CatchUpJobId, WorkPath = submission.CatchUpWorkPath } : null;
+
+    public static string? ExecutionId(HanhuaJob target, string? scope, string? ownerJobId, HanhuaQueuedStart? queued)
+    {
+        if (target.HistoryOnly) return null;
+        if (scope is not null && target.ApiScopeId == scope)
+        {
+            // A same-source history entry can belong to a different draft.
+            // Its billing ID cannot be borrowed or replaced by a queue ID.
+            return ownerJobId == target.Id && (queued is null || queued.MatchesApiCatchUp(target)) ? target.Id : null;
+        }
+        if (queued is not null) return ownerJobId;
+        return scope == target.ApiScopeId ? target.Id : Guid.NewGuid().ToString("N")[..12];
+    }
 
     public static HanhuaJob? UnityFromSource(string sourcePath)
     {

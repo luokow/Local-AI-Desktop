@@ -290,6 +290,9 @@ def probe_inputs(names=GROUPS):
               Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"}
     fixtures = PROBE / "fixtures"
     common.add(fixtures / "service/ModelFixture.cs")
+    for group in per_group:
+        if modules["hanhua_queue"] in per_group[group]:
+            per_group[group].add(require(fixtures / "service/TranslationFixture.cs"))
     video = require(fixtures / "media/neutral-preview.mp4")
     if video.read_bytes()[4:8] != b"ftyp":
         raise ValueError(f"Invalid video fixture: {video}")

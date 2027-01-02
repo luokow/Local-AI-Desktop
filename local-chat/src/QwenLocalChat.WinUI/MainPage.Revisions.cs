@@ -256,6 +256,7 @@ public sealed partial class MainPage
             [("once",UiLanguage.Pick("仅这次修改", "This edit only")),
              ("project",UiLanguage.Pick("本项目的相似任务", "Similar tasks in this project")),
              ("global",UiLanguage.Pick("所有项目的相似任务", "Similar tasks in all chats"))],"once");
+        scope.IsEnabled = !owner.IsTemporary;
         body.Children.Add(ChatNote(plan.Reason));
         var advisor = new StackPanel { Spacing = 5 };
         body.Children.Add(advisor);

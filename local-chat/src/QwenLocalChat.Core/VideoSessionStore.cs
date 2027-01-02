@@ -11,7 +11,7 @@ public sealed record VideoSessionLoadResult(
     string? CorruptBackupPath);
 
 /// <summary>Persists video windows under data/video-sessions.json.</summary>
-public sealed class VideoSessionStore(string path)
+public sealed partial class VideoSessionStore(string path)
 {
     public const int CurrentVersion = 1;
 
@@ -41,22 +41,24 @@ public sealed class VideoSessionStore(string path)
     public bool HistoryReadPending { get; private set; }
     public bool HasIdentityConflict { get; private set; }
 
-    private (List<VideoSession> Sessions, string ActiveId) ReadHistory()
+    private (List<VideoSession> Sessions, string ActiveId, List<HistoryEntry<VideoSession>> Shelf) ReadHistory()
     {
         var document = JsonSerializer.Deserialize<SessionsDocument>(File.ReadAllText(Path), JsonOptions)
             ?? throw new JsonException("视频会话文件内容为空");
         if (document.Sessions is not { Count: > 0 }) throw new JsonException("视频会话列表为空");
-        HistoryIdentity.RequireUnique(document.Sessions.Select(s => s?.Id), "视频会话");
+        HistoryIdentity.RequireUnique(document.Sessions.Select(s => s?.Id).Concat((document.Shelved ?? []).Select(e => e?.Session?.Id)), "视频会话");
         var sessions = document.Sessions.Select(ToSession).ToList();
         var activeId = HistoryIdentity.ActiveId(sessions.Select(s => s.Id), document.ActiveId, "视频会话");
-        return (sessions, activeId);
+        return (sessions, activeId, (document.Shelved ?? []).Select(e => e.Map(ToSession)).ToList());
     }
 
     public VideoSessionLoadResult LoadInto(VideoSessionWorkspace workspace)
     {
         try
         {
-            var (sessions, activeId) = ReadHistory();
+            var (sessions, activeId, shelf) = ReadHistory();
+            workspace.Shelf.Clear();
+            workspace.Shelf.AddRange(shelf);
             workspace.ReplaceAll(sessions, activeId);
             HistoryReadPending = false;
             HasIdentityConflict = false;
@@ -111,6 +113,7 @@ public sealed class VideoSessionStore(string path)
 
         IReadOnlyList<VideoSession> sessions = workspace.Sessions;
         var activeId = workspace.Active.Id;
+        var shelf = workspace.Shelved;
         if (HistoryReadPending)
         {
             // Never publish a bootstrap window as a replacement for an unread file.
@@ -118,7 +121,12 @@ public sealed class VideoSessionStore(string path)
             // editor and a retry reads the latest file without duplicating any IDs.
             if (!sessions.Any(HasNewWork)) return;
             List<VideoSession> saved;
-            try { saved = ReadHistory().Sessions; }
+            try
+            {
+                var read = ReadHistory();
+                saved = read.Sessions;
+                shelf = [.. read.Shelf, .. shelf];
+            }
             catch (Exception error) when (error is JsonException or ArgumentException)
             {
                 throw new IOException("无法完整读取视频会话，已保留原记录。", error);
@@ -127,8 +135,9 @@ public sealed class VideoSessionStore(string path)
             saved.AddRange(sessions.Where(item => item.Id == activeId || HasNewWork(item)));
             sessions = saved;
         }
-        else HistoryIdentity.RequireUnique(sessions.Select(s => s?.Id), "视频会话");
-        foreach (var session in sessions)
+        var combined = sessions.Concat(shelf.Select(e => e.Session));
+        HistoryIdentity.RequireUnique(combined.Select(s => s?.Id), "视频会话");
+        foreach (var session in combined)
             HistoryIdentity.CheckVersions(session.Versions, session.SelectedVersionId, session.LastOutputPath);
 
         var document = new SessionsDocument
@@ -136,6 +145,7 @@ public sealed class VideoSessionStore(string path)
             Version = CurrentVersion,
             ActiveId = activeId,
             Sessions = sessions.Select(ToDto).ToList(),
+            Shelved = shelf.Count == 0 ? null : shelf.Select(e => e.Map(ToDto)).ToList(),
         };
 
         var directory = System.IO.Path.GetDirectoryName(Path)
@@ -149,6 +159,8 @@ public sealed class VideoSessionStore(string path)
             if (HistoryReadPending)
             {
                 workspace.ReplaceAll(sessions, activeId);
+                workspace.Shelf.Clear();
+                workspace.Shelf.AddRange(shelf);
                 HistoryReadPending = false;
                 HasIdentityConflict = false;
             }
@@ -309,6 +321,9 @@ public sealed class VideoSessionStore(string path)
 
         [JsonPropertyName("activeId"), JsonConverter(typeof(HistoryIdConverter))]
         public string ActiveId { get; set; } = string.Empty;
+
+        [JsonPropertyName("shelved")]
+        public List<HistoryEntry<SessionDto>>? Shelved { get; set; }
 
         [JsonPropertyName("sessions")]
         public List<SessionDto> Sessions { get; set; } = [];

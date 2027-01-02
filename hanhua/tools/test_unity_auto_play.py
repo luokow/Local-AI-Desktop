@@ -24,6 +24,119 @@ class _Game:
 
 
 class UnityAutoPlayTests(unittest.TestCase):
+    def test_legacy_launch_is_local_even_if_the_shell_has_an_api_engine(self):
+        private = {"HANHUA_API_KEY": "fake", "OPENAI_API_KEY": "fake", "API_KEY": "fake",
+                   "HANHUA_API_SCOPE": "fake", "HANHUA_CLOUD_CONFIG": "fake"}
+        local = {"HANHUA_LOCAL_MODEL": "旧本地模型", "HANHUA_LOCAL_PORT": "18137", "HANHUA_MIT_ROOT": "旧路径"}
+        selected = {**private, **local, "HANHUA_UNITY_ENGINE": "aliyun"}
+        observed = {}
+        def receive(root, exe):
+            observed.update(engine=unity_auto_play.one_click_unity.selected_engine(),
+                            cloud=unity_auto_play.one_click_unity.cloud_translation(),
+                            leaks=private.keys() & unity_auto_play.os.environ.keys(),
+                            kept={key: unity_auto_play.os.environ.get(key) for key in local},
+                            game=(root, exe))
+            return 0
+        with (patch.dict(unity_auto_play.os.environ, selected),
+              patch.object(unity_auto_play, "launch_and_watch", side_effect=receive)):
+            self.assertEqual(unity_auto_play.main(["--launch", "旧 游戏", "Demo.exe"]), 0)
+            self.assertEqual({key: unity_auto_play.os.environ.get(key) for key in selected}, selected)
+        self.assertEqual(observed, dict(engine="local", cloud=False, leaks=set(), kept=local,
+                                        game=(Path("旧 游戏"), "Demo.exe")))
+
+    def test_app_play_uses_selected_engine_without_passing_credentials_to_either_game_path(self):
+        private = {
+            "HANHUA_API_KEY": "fake", "DASHSCOPE_API_KEY": "fake", "OPENAI_API_KEY": "fake",
+            "HANHUA_API_BATCH": "fake", "HANHUA_API_SCOPE": "fake", "HANHUA_GLOSSARY": "fake",
+            "HANHUA_CLOUD_CONFIG": "fake", "HANHUA_UNITY_ENGINE": "aliyun",
+        }
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(unity_auto_play.os.environ, private):
+            root = Path(tmp) / "实际 入口"
+            (root / "Demo_Data").mkdir(parents=True)
+            (root / "Demo.exe").write_bytes(b"fixture")
+            child = Mock(pid=42)
+            child.poll.return_value = child.wait.return_value = 0
+            endpoint = Mock(url="http://127.0.0.1:1/fixture")
+            seen = []
+            def receive(args, *, cwd, env):
+                seen.append((args, cwd, env, unity_auto_play.one_click_unity.cloud_translation()))
+                return child
+            with (patch.object(unity_auto_play, "RuntimeEndpoint", return_value=endpoint),
+                  patch.object(unity_auto_play.subprocess, "Popen", side_effect=receive)):
+                rc = unity_auto_play.one_click_unity.main(["--play", str(root), "--", "-screen-width", "960"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(seen[0][0], [str(root / "Demo.exe"), "-screen-width", "960"])
+            self.assertEqual(seen[0][1], root)
+            self.assertTrue(seen[0][3])
+            for env in (seen[0][2], unity_auto_play.community_game_env(root)):
+                self.assertFalse(private.keys() & env.keys(), private.keys() & env.keys())
+            self.assertEqual({k: unity_auto_play.os.environ[k] for k in private}, private)
+
+    def test_temporary_endpoint_does_not_block_the_next_managed_upgrade(self):
+        xu = unity_auto_play.unity_xuat
+        for failed in (False, True):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "已准备"
+                (root / "Demo_Data/Managed").mkdir(parents=True)
+                (root / "Demo.exe").write_bytes(b"fixture")
+                child = Mock(pid=42)
+                child.poll.return_value = child.wait.return_value = 0
+                endpoint = Mock(url="http://127.0.0.1:1/session-token")
+                with (patch.dict(unity_auto_play.os.environ, {"LOCALAI_UNITY_STATE_ROOT": str(Path(tmp) / "state")}),
+                      patch.object(unity_auto_play, "RuntimeEndpoint", return_value=endpoint),
+                      patch.object(unity_auto_play.subprocess, "Popen", return_value=child,
+                                   side_effect=OSError("offline fixture") if failed else None)):
+                    before = xu.capture_managed_snapshot(root)
+                    config = xu.write_translator_config(root, "mono")
+                    original = config.read_bytes()
+                    xu.record_managed_install(root, before)
+                    self.assertTrue(xu.installation_preflight(root)[0])
+                    self.assertEqual(unity_auto_play.one_click_unity.main(["--play", str(root)]), int(failed))
+                    self.assertEqual(config.read_bytes(), original)
+                    self.assertTrue(xu.installation_preflight(root)[0])
+                    endpoint.close.assert_called_once()
+
+    def test_endpoint_cleanup_keeps_concurrent_user_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "BepInEx/config/AutoTranslatorConfig.ini"
+            config.parent.mkdir(parents=True)
+            config.write_text("[Service]\nEndpoint=Previous\n[Custom]\nUrl=original\n", encoding="utf8")
+            url = "http://127.0.0.1:1/fixture"
+            cfg, previous = unity_auto_play.configure_runtime_endpoint(root, url)
+            unity_auto_play.unity_xuat.set_ini_key(cfg, "Behaviour", "OverrideFont", "Player choice")
+            unity_auto_play.restore_runtime_endpoint(cfg, url, previous)
+            self.assertEqual(unity_auto_play.ini_value(cfg, "Behaviour", "OverrideFont"), "Player choice")
+            self.assertEqual(unity_auto_play.ini_value(cfg, "Service", "Endpoint"), "Previous")
+            self.assertEqual(unity_auto_play.ini_value(cfg, "Custom", "Url"), "original")
+
+    def test_legacy_launch_cleans_up_on_failure_before_game_start(self):
+        xu = unity_auto_play.unity_xuat
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp) / "旧 游戏"
+            (game / "Demo_Data/Managed").mkdir(parents=True)
+            (game / "Demo.exe").write_bytes(b"fixture")
+            config = xu.write_translator_config(game, "mono")
+            old = config.read_bytes()
+            real_set = xu.set_ini_key
+            def fail_on_url(path, section, key, value):
+                if key == "Url":
+                    raise OSError("fixture URL write denied")
+                return real_set(path, section, key, value)
+            endpoint = Mock(url="http://127.0.0.1:1/fixture")
+            with (patch.object(unity_auto_play, "RuntimeEndpoint", return_value=endpoint),
+                  patch.object(xu, "set_ini_key", side_effect=fail_on_url),
+                  patch.object(unity_auto_play.subprocess, "Popen") as spawn):
+                with self.assertRaisesRegex(OSError, "URL write denied"):
+                    unity_auto_play.main(["--launch", str(game), "Demo.exe"])
+            spawn.assert_not_called()
+            with self.subTest(resource="endpoint"):
+                endpoint.close.assert_called_once()
+            with self.subTest(resource="config"):
+                self.assertEqual(config.read_bytes(), old)
+            self.assertFalse(list(config.parent.glob("*.tmp")))
+
     def test_native_launch_translates_pending_lines_after_spawning_game(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

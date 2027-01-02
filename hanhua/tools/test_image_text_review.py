@@ -95,6 +95,29 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertTrue(rows[edit_target["id"]]["unpublished_edit"])
         self.assertEqual(rows[edit_target["id"]]["review_state"], "unpublished_edit")
 
+    def test_first_open_of_old_pages_keeps_the_dictionary_as_a_reference(self):
+        self.state.review_path.unlink()
+        review.record_outputs(self.work, list((self.work / "typeset_in").glob("*.png")))
+        table = self.work / "translations.json"
+        table.write_text(json.dumps({**self.state.translations, "いいよ": "行"}), "utf8")
+        notice = "自动底稿用字未确认，译文待核"
+        reader = review.ImageReview(self.work, readonly=True)
+        self.assertFalse(reader.review_path.exists())
+        self.assertFalse(any(reader.pending(name) for name in reader.pages))
+        self.assertEqual([page["problems"].count(notice) for page in reader.pages.values()], [1, 1, 0])
+        self.assertFalse(reader.rows(problems_only=True))
+        self.reopen()
+        self.assertEqual([row["translation"] for row in self.lines], ["行"] * 3)
+        self.assertFalse(self.state.state.get("automatic_text"))
+        self.assertFalse(self.state.state["overrides"])
+        self.state.protect_here(self.lines[0]["id"])
+        self.state.edit(self.lines[-1]["id"], "行")
+        self.reopen()
+        self.assertEqual([name for name in self.state.pages if self.state.pending(name)], ["b.png"])
+        self.assertFalse(self.state.state.get("automatic_text"))
+        self.assertTrue(self.lines[0]["pinned"])
+        self.assertFalse(self.lines[1]["locked"])
+
     def test_host_focus_page_and_bubble_id_reaches_review_window_selection(self):
         class Var:
             def __init__(self, value=""):
@@ -434,6 +457,47 @@ class ImageMemoryTests(unittest.TestCase):
         self.assertEqual(len(self.state.unmatched), 2)
         self.assertFalse(self.state.memory_records())
 
+    def test_replaced_page_in_open_review_cannot_change_or_drop_its_existing_edit(self):
+        first, _, second = self.lines
+        key = second["id"]
+        source = self.work / "typeset_in/b.png"
+        original = source.read_bytes()
+        for action in ("edit", "keep_here", "protect_here", "revert"):
+            with self.subTest(action=action):
+                source.write_bytes(original)
+                self.state.edit(key, "第二页手改", note="保留此稿")
+                before = self.state.review_path.read_bytes()
+                Image.new("RGB", (360, 420), "navy").save(source)
+                with self.assertRaisesRegex(ValueError, "原图"):
+                    if action == "edit":
+                        self.state.edit(key, "另一页的新译")
+                    else:
+                        getattr(self.state, action)(key)
+                self.assertEqual(self.state.review_path.read_bytes(), before)
+        self.state.edit(first["id"], "第一页手改")
+        self.reopen()
+        self.assertIn(key, self.state.unmatched)
+        self.assertEqual(self.state.unmatched[key]["translation"], "第二页手改")
+        self.assertEqual(self.lines[-1]["translation"], "好")
+        source.write_bytes(original)
+        self.reopen()
+        self.assertEqual([r["translation"] for r in self.lines], ["第一页手改", "好", "第二页手改"])
+        self.assertEqual(self.lines[-1]["note"], "保留此稿")
+        self.assertFalse(self.lines[-1]["pinned"])
+
+    def test_renumber_during_edit_requires_refresh_before_recording_the_new_origin(self):
+        key = self.lines[-1]["id"]
+        path = self.work / "ocr_sidecars/b_translations.txt"
+        path.write_text(path.read_text("utf8").replace("-- 2 --", "-- 7 --"), "utf8")
+        with self.assertRaisesRegex(ValueError, "框号"):
+            self.state.edit(key, "新编号时确认")
+        self.reopen()
+        self.assertEqual(self.lines[-1]["id"], key)
+        self.state.edit(key, "新编号时确认")
+        self.reopen()
+        entry, = self.state.memory_records()
+        self.assertEqual(entry["origin"]["position"], {"file": "b.png", "page_number": 2, "box_number": 7})
+
     def test_ocr_enumeration_change_keeps_exact_positions_and_pinned_chinese(self):
         a, b, c = self.lines
         self.state.edit(a["id"], "好啊")
@@ -497,6 +561,71 @@ class ImageMemoryTests(unittest.TestCase):
             self.state.commit_preview(self.state.preview("a.png"))
             self.assertEqual(dest.read_bytes(), snapshots[-1])
         self.assertNotEqual(*snapshots)
+
+    def test_partial_retypeset_retires_only_the_replaced_pages_context_receipts(self):
+        first, _, second = (r["id"] for r in self.lines)
+        self.state.state["initial_context"] = {
+            first: {"base": "好", "translation": "好呀"},
+            second: {"base": "好", "translation": "没事"},
+        }
+        self.state.save()
+        source = self.work / "typeset_in"
+        review.record_outputs(self.work, [source / "a.png", source / "b.png"],
+                              matches={first: "好呀", second: "没事"})
+        self.reopen()
+        self.assertEqual([r["translation"] for r in self.lines], ["好呀", "好", "没事"])
+        table = self.work / "translations.json"
+        original = table.read_bytes()
+        table.write_text(json.dumps({**self.state.translations, "いいよ": "行呀"}), "utf8")
+        Image.new("RGB", (360, 420), "navy").save(self.work / "out/b.png")
+        review.record_outputs(self.work, [source / "b.png"], matches={})
+        self.reopen()
+        self.assertEqual((self.lines[0]["translation"], self.lines[-1]["translation"]), ("好呀", "行呀"))
+        table.write_bytes(original)
+        self.reopen()
+        self.assertTrue(self.lines[0]["contextual"])
+        self.assertFalse(self.lines[-1]["contextual"])
+        self.assertEqual([r["translation"] for r in self.lines], ["好呀", "好", "行呀"])
+        self.assertIn("待核", "".join(self.lines[-1]["warnings"]))
+
+    def test_portable_unknown_word_is_local_to_one_box_and_distinct_from_known_empty(self):
+        unknown, known, empty = (r["id"] for r in self.lines)
+        matches = {unknown: "好呀", known: "没关系"}
+        self.state.state["initial_context"] = {k: {"base": "好", "translation": v} for k, v in matches.items()}
+        self.state.save()
+        source = self.work / "typeset_in"
+        review.record_outputs(self.work, [source / "a.png", source / "b.png"], matches=matches)
+        self.reopen()
+        self.assertTrue(self.lines[0]["contextual"])
+        state = self.state.state
+        state["portable"] = True
+        words = state["automatic_text"]
+        words[self.state.pages["a.png"]["hash"]]["words"][unknown] = None
+        words[self.state.pages["b.png"]["hash"]]["words"][empty] = ""
+        self.state.save()
+        self.reopen()
+        reference, contextual, blank = self.lines
+        self.assertEqual([r["translation"] for r in self.lines], ["好", "没关系", ""])
+        self.assertEqual([r["global_translation"] for r in self.lines], ["好"] * 3)
+        self.assertFalse(reference["contextual"])
+        self.assertIn("待核", "".join(reference["warnings"]))
+        self.assertEqual((contextual["contextual"], contextual["warnings"]), (True, []))
+        self.assertEqual(blank["warnings"], ["待翻译"])
+        self.assertFalse(any(self.state.pending(page) for page in self.state.pages))
+        self.state.protect_here(known)
+        self.assertFalse(self.state.pending("a.png"))
+        self.state.edit(unknown, "好")
+        self.state.edit(empty, "好")
+        self.reopen()
+        self.assertEqual([r["translation"] for r in self.lines], ["好", "没关系", "好"])
+        self.assertEqual([r["status"] for r in self.lines], ["needs_review", "translated", "translated"])
+        self.assertTrue(self.state.pending("a.png") and self.state.pending("b.png"))
+        self.state.revert(unknown)
+        self.reopen()
+        self.assertEqual(self.state.state["automatic_text"], words)
+        self.assertFalse(self.state.pending("a.png"))
+        self.assertTrue(self.lines[1]["pinned"])
+        self.assertTrue(self.state.pending("b.png"))
 
     def test_changed_restore_source_never_overwrites_the_page(self):
         dest = self.work / "out/a.png"

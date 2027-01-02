@@ -4,6 +4,19 @@ namespace QwenLocalChat.Core;
 
 internal static class LocalServicePort
 {
+    // Process exit and socket teardown do not necessarily complete together.
+    // Observe only. A replacement listener is never ours to stop.
+    public static async Task<bool> WaitForReleaseAsync(int port, CancellationToken cancellationToken)
+    {
+        if (HasNoListener(port)) return true;
+        for (var retry = 0; retry < 20; retry++)
+        {
+            await Task.Delay(100, cancellationToken);
+            if (HasNoListener(port)) return true;
+        }
+        return false;
+    }
+
     public static bool HasNoListener(int port)
     {
         try

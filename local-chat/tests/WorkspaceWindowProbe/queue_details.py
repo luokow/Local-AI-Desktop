@@ -34,7 +34,8 @@ def queue_details(exe, out):
             # form.  This is the factual submitted state shown in the queue.
             running_id = queue.select_new_task(client)
             queue.choose_folder(client, source_a)
-            client.click("HanhuaComposerStartButton")
+            queue.select_connection(client)
+            queue.submit_cloud(client)
             queue.wait_until(lambda: client.info("HanhuaPickFolderSurface")["enabled"] is False)
             queued_id = queue.select_new_task(client)
             queue.choose_folder(client, source_b)

@@ -1,11 +1,14 @@
 """Local AI short-clip worker. Read a single local file, write one new file, never call ComfyUI."""
 import json
+import hashlib
 import os
 import sys
+from contextlib import ExitStack
 from itertools import chain
 from fractions import Fraction
 
 import av
+from PIL import Image, ImageDraw, ImageFont
 
 
 def open_media(path):
@@ -175,6 +178,123 @@ def before_cut(at, boundary):
     return at < boundary - 1e-8
 
 
+def sign_box(box):
+    if not isinstance(box, dict):
+        raise ValueError("bad-sign")
+    values = [float(box[k]) for k in ("x", "y", "width", "height")]
+    x, y, w, h = values
+    if not all(__import__('math').isfinite(v) for v in values) or min(x, y) < 0 or min(w, h) <= 0 or x+w > 1 or y+h > 1:
+        raise ValueError("bad-sign")
+    return values
+
+
+def sign_at(keys, seconds):
+    if seconds <= keys[0][0]: return keys[0][1:]
+    if seconds >= keys[-1][0]: return keys[-1][1:]
+    for left, right in zip(keys, keys[1:]):
+        if seconds <= right[0]:
+            ratio = (seconds-left[0])/(right[0]-left[0])
+            mix = lambda a, b: [u+(v-u)*ratio for u, v in zip(a, b)]
+            shape = mix(left[1],right[1])
+            occlusion = mix(left[2],right[2]) if left[2] is not None and right[2] is not None else (left[2] if ratio < .5 else right[2])
+            return shape, occlusion
+    raise ValueError("bad-sign")
+
+
+def sign_edit(path, source, dest, spec, audio_path=None):
+    info = describe(source)
+    start, end = float(spec['start']), float(spec['end'])
+    text, logo_path = spec.get('text'), spec.get('logoPath')
+    if not 0 <= start < end <= info['durationSeconds'] + .001 or bool(text) == bool(logo_path):
+        raise ValueError('bad-sign')
+    if text and (len(text) > 80 or any(ord(c) < 32 for c in text)):
+        raise ValueError('bad-sign')
+    keys = [(float(k['seconds']), sign_box(k['box']), sign_box(k['occlusion']) if k.get('occlusion') else None) for k in spec['keys']]
+    if not 1 <= len(keys) <= 32 or any(not start <= k[0] <= end for k in keys) or any(a[0] >= b[0] for a,b in zip(keys,keys[1:])):
+        raise ValueError('bad-sign')
+    logo = None
+    if logo_path:
+        if not os.path.isabs(logo_path) or not os.path.isfile(logo_path): raise ValueError('bad-sign')
+        with open(logo_path,'rb') as f:
+            data = f.read(20_000_001)
+        if len(data) > 20_000_000 or hashlib.sha256(data).hexdigest().lower() != spec.get('logoSha256','').lower():
+            raise ValueError('source-changed')
+        import io
+        with Image.open(io.BytesIO(data)) as image:
+            if image.format != 'PNG' or image.width * image.height > 16_777_216: raise ValueError('bad-sign')
+            logo = image.convert('RGBA')
+    video = source.streams.video[0]
+    rate = video.average_rate or video.guessed_rate
+    if not rate: raise ValueError('invalid-video')
+    origin = (video.start_time or 0)*video.time_base
+    def pixelbox(box):
+        x,y,w,h = box
+        left,top = min(video.width-1,round(x*video.width)),min(video.height-1,round(y*video.height))
+        return left,top,min(video.width,max(left+1,round((x+w)*video.width))),min(video.height,max(top+1,round((y+h)*video.height)))
+    # Repainting a sign after a voice mix needs two independent sources. Keep
+    # the already mixed packets and their delay relative to their own picture.
+    with open_media(audio_path or path) as original_audio, ExitStack() as output:
+        tracks = original_audio.streams.audio
+        if len(source.streams.video) != 1 or len(original_audio.streams.video) != 1 or len(tracks) > 1:
+            raise ValueError('sign-streams')
+        reference = original_audio.streams.video[0]
+        if audio_path and (not tracks or (reference.width,reference.height) != (video.width,video.height) or
+                           reference.average_rate != video.average_rate or reference.frames != video.frames or
+                           not reference.duration or abs(reference.duration*reference.time_base -
+                                                         video.duration*video.time_base) > .001):
+            raise ValueError('sign-audio-sync')
+        audio_origin = (reference.start_time or 0)*reference.time_base
+        out_file = output.enter_context(open(dest,'xb'))
+        out = output.enter_context(av.open(out_file,'w',format='mp4',options={'movie_timescale':'48000'}))
+        target = out.add_stream('libx264',rate=rate,options={'crf':'16','preset':'veryfast'})
+        target.width,target.height,target.pix_fmt = video.width,video.height,'yuv420p'
+        target.codec_context.time_base = video.time_base
+        sound = out.add_stream_from_template(tracks[0]) if tracks else None
+        for frame in source.decode(video=0):
+            at = float(frame.pts * frame.time_base - origin)
+            if start <= at < end:
+                box, occlusion = sign_at(keys,at)
+                rect = pixelbox(box)
+                base = frame.to_image().convert('RGBA')
+                prior = base.copy()
+                layer = Image.new('RGBA',(rect[2]-rect[0],rect[3]-rect[1]),(0,0,0,255) if spec.get('backplate') else (0,0,0,0))
+                if logo:
+                    item = logo.copy(); item.thumbnail(layer.size,Image.Resampling.LANCZOS)
+                    layer.alpha_composite(item,((layer.width-item.width)//2,(layer.height-item.height)//2))
+                else:
+                    font_path = os.path.join(os.environ.get('WINDIR',r'C:\Windows'),'Fonts','msyhbd.ttc')
+                    if not os.path.isfile(font_path): raise ValueError('no-font')
+                    draw = ImageDraw.Draw(layer)
+                    font = None
+                    for size in range(max(8,layer.height),7,-1):
+                        candidate = ImageFont.truetype(font_path,size)
+                        bounds = draw.textbbox((0,0),text,font=candidate,stroke_width=1)
+                        if bounds[2]-bounds[0] <= layer.width-4 and bounds[3]-bounds[1] <= layer.height-4:
+                            font = candidate; break
+                    if font is None: raise ValueError('sign-text-too-long')
+                    draw.text(((layer.width-(bounds[2]-bounds[0]))/2-bounds[0],(layer.height-(bounds[3]-bounds[1]))/2-bounds[1]),
+                              text,font=font,fill='white',stroke_width=1,stroke_fill='black')
+                base.alpha_composite(layer,(rect[0],rect[1]))
+                if occlusion:
+                    r = pixelbox(occlusion)
+                    base.paste(prior.crop(r),r)
+                frame = av.VideoFrame.from_image(base.convert('RGB'))
+                frame.pts = round((at) / video.time_base); frame.time_base = video.time_base
+            else:
+                frame.pts = round(at/video.time_base); frame.time_base = video.time_base
+            frame.pict_type = 0
+            out.mux(target.encode(frame))
+        out.mux(target.encode())
+        if sound:
+            for packet in original_audio.demux(tracks[0]):
+                if packet.size:
+                    offset = round(audio_origin / packet.time_base)
+                    if packet.pts is not None: packet.pts -= offset
+                    if packet.dts is not None: packet.dts -= offset
+                    packet.stream = sound
+                    out.mux(packet)
+
+
 def edit(path, source, dest, change):
     info = describe(source)
     video = source.streams.video[0]
@@ -289,7 +409,10 @@ def run(path, dest, change):
             return snapshot(source, dest, change["startSeconds"], change["previewEdge"], change["endSeconds"])
         if "positionSeconds" in change:
             return snapshot(source, dest, change["positionSeconds"])
-        edit(path, source, dest, change)
+        if change.get("sign"):
+            sign_edit(path, source, dest, change["sign"], change.get("signAudioPath"))
+        else:
+            edit(path, source, dest, change)
     with open_media(dest) as output:
         return describe(output)
 

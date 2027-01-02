@@ -1,78 +1,79 @@
 """Play and stop scanning are different actions. Exercise both states in the real panel."""
 import argparse
-import json
 from pathlib import Path
-import sys
 import time
 
 import run
-from hanhua_queue import choose_folder, read_snapshot, wait_until
+from hanhua_queue import choose_folder, compile_receiver, read_snapshot, seed_services, select_connection, submit_cloud, wait_until
 from operations import wait_for_workspace
 
-WORKER = r"""
-from pathlib import Path
-import json, time, sys
-pack=Path(__file__).parents[1]
-source=Path(sys.argv[-1])
-output=pack/"demo-cn"
-(output/"data").mkdir(parents=True,exist_ok=True)
-(output/"data/System.json").write_text('{"gameTitle":"中文"}',encoding="utf8")
-(output/"来源.txt").write_text(str(source),encoding="utf8")
-(output/"Game.exe").write_bytes((source/"Game.exe").read_bytes())
-def send(kind,outcome):
-    message="QA ready" if outcome=="game_ready" and (pack/"busy-reader").is_file() else "QA"
-    print(json.dumps(dict(type=kind,phase="inject",outcome=outcome,output=str(output),message=message)),flush=True)
-def wait(name):
-    for _ in range(750):
-        if (pack/name).is_file():return
-        time.sleep(.1)
-    raise RuntimeError(name)
-if (pack/"progress").is_file():
-    print("="*60,flush=True)
-    print(f"正在复制游戏到: {output}",flush=True)
-    print("翻译走填字口 127.0.0.1:7770。先开 Local AI，不要同时开 MiniMax H3。",flush=True)
-    print("开始翻译 32 句，可以去干别的，别关这个窗口。",flush=True)
-    print(json.dumps(dict(type="phase",phase="translate",total=32,message="开始翻译 32 句")),flush=True)
-    print("translate 32/743 empty keys engine=local model=unit-test",flush=True)
-    print("batch failed, trying one by one: GaltranslLineCountError: unexpected galtransl reply length",flush=True)
-    for n in (8,16,24,32):
-        text=f"已处理 {n}/32，有效 1，待复核 0，同形短词 {n-1}"
-        if n==32:text+="，预计剩余 0 秒"
-        print(json.dumps(dict(type="progress",phase="translate",done=n,total=32,message=text)),flush=True)
-    print("done filled=1 attention=31 total=743",flush=True)
-    print("正在写回游戏文件…",flush=True)
-    print(json.dumps(dict(type="phase",phase="inject",message="正在写回游戏文件")),flush=True)
-    print("已保留原文，有 2 处需要确认。",flush=True)
-send("phase","not_ready")
-wait("ready")
-if (pack/"unverified").is_file():
-    send("done","writeback_review")
-    raise SystemExit(0)
-send("phase","game_ready")
-if (pack/"busy-reader").is_file():
-    wait("released")
-    for index in range(1,32):
-        print(json.dumps(dict(type="phase",phase="inject",message=f"正在本机识别第 {index} 张游戏贴图")),flush=True)
-    (pack/"counters").touch()
-    wait("checked")
-print(json.dumps(dict(type="phase",phase="inject",message="正在识别第 2 张贴图")),flush=True)
-wait("end")
-send("done","writeback_complete")
-"""
+def inspect_coverage(client, pack, job, receipt, english):
+    """Exercise the two producers, including a reused output folder from a previous run."""
+    summary = pack / "work/demo-cn/coverage-summary.json"
+    direct = pack / "demo-cn/LocalAI-翻译结果.json"
+    rpg = run.get(summary)
+    assert rpg["run_id"] and rpg["run_id"] == job["coverage_run_id"]
+    assert rpg["job_id"] and rpg["job_id"] == job["id"]
+    states = receipt["coverage"] = []
+    missing = "No verified breakdown" if english else "此任务没有可核对的分项统计"
+    def inspect(name, *checks):
+        button = "HanhuaComposerMoreButton" if "HanhuaComposerMoreButton" in client.req("rects")["bounds"] else "HanhuaMoreButton"
+        client.click(button)
+        wait_until(lambda: "HanhuaCoverageItem" in client.req("interactive-rects")["bounds"])
+        assert client.info("HanhuaCoverageItem")["enabled"]
+        client.click("HanhuaCoverageItem")
+        wait_until(lambda: client.req("dialog-surface", "count")["count"] == 1)
+        for text in [*checks, "unvisited branches" if english else "未走过的分支"]:
+            assert client.req("contains", text)["contains"], (name, text)
+        if missing in checks:
+            assert not client.req("contains", "Extracted:" if english else "已提取：")["contains"]
+        if not states:
+            client.shot(pack.parents[1]/"coverage.png")
+        states.append(dict(case=name, observed=checks))
+        assert client.req("dialog-choice", "cancel")["result"] == "None"
+        wait_until(lambda: client.req("dialog-surface", "count")["count"] == 0)
+
+    inspect("rpg", "Extracted: 32" if english else "已提取：32",
+            "Translated: 17" if english else "已有译文：17",
+            "18 keys, locations: 29" if english else "18 条，位置：29 处")
+    run.put(summary, dict(rpg, run_id="older"))
+    inspect("previous-run", missing)
+    run.put(summary, dict(rpg, job_id="neighbor"))
+    inspect("neighbor", missing)
+    report = dict(version=1, job_id=job["id"], run_id=job["coverage_run_id"], unit="distinct_source_keys",
+                  extracted=9, translated=8, written_keys=8, written_locations=None)
+    run.put(direct, dict(coverage=report))
+    inspect("direct", "Extracted: 9" if english else "已提取：9",
+            "8 keys, locations: Unknown" if english else "8 条，位置：未知")
+    run.put(direct, dict(coverage=dict(report, extracted=-3)))
+    inspect("invalid-total", missing)
+    run.put(direct, dict(coverage=dict(report, translated=10)))
+    inspect("out-of-range", missing)
+    run.put(direct, dict(coverage=dict(report, unit="file_count")))
+    inspect("wrong-unit", missing)
+    run.put(direct, dict(coverage=dict(report, extracted=0, translated=0, written_keys=0)))
+    inspect("empty", "Extracted: 0" if english else "已提取：0")
+    run.put(summary, rpg)
+    run.put(direct, dict(coverage=dict(report, run_id="older")))
+    inspect("rpg-with-unrelated-report", "Extracted: 32" if english else "已提取：32")
 
 
-def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=False, busy_reader=False, brief_reader=False):
+def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=False, busy_reader=False, brief_reader=False, coverage=False):
     assert not (busy_reader and brief_reader)
     reader = busy_reader or brief_reader
     pack = out/"private"/"pack"
     (pack/"tools").mkdir(parents=True)
+    if coverage:
+        (pack/"coverage").touch()
     if unverified:
         (pack/"unverified").touch()
     if reader:
         (pack/"busy-reader").touch()
     if not (english or unverified or custom or reader):
         (pack/"progress").touch()
-    (pack/"tools/one_click_rm.py").write_text(WORKER, "utf8")
+    (pack/"game-status-fixture").touch()
+    worker = compile_receiver(pack, "GameStatusFixture")
+    (pack/"tools/one_click_rm.py").touch()
     (pack/"tools/one_click_unity.py").write_text("", "utf8")
     source = out/"demo"
     (source/"data").mkdir(parents=True)
@@ -83,8 +84,9 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
 
     def configure(root):
         settings = root/"local-chat/data/settings.json"
+        seed_services(root)
         options = run.get(settings)
-        options.update(hanhua_engine="aliyun",hanhua_pack_root=str(pack),hanhua_python_exe=sys.executable)
+        options.update(hanhua_engine="aliyun",hanhua_pack_root=str(pack),hanhua_python_exe=str(worker))
         if english:
             (settings.parent/"ui-language.txt").write_text("en-US",encoding="utf8")
         run.put(settings,options)
@@ -108,7 +110,8 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
         wait_for_workspace(client)
         client.click("HanhuaModeItem")
         choose_folder(client,source)
-        client.click("HanhuaComposerStartButton")
+        select_connection(client)
+        submit_cloud(client, english=english)
         wait_until(lambda:job().get("message")=="QA")
         before = client.req("rects")["bounds"]
         assert "HanhuaComposerStartButton" in before and "OpenHanhuaOutputButton" not in before, before
@@ -198,6 +201,12 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
         wait_until(lambda:button()["enabled"])
         assert button()["label"]==expected
         client.stop()
+        if coverage and english:
+            # Simulate the bounded job history aging out the entry, leaving the saved session intact.
+            disk = read_snapshot(path)
+            assert len(disk["jobs"]) == 1
+            run.put(path, dict(disk, jobs=[]))
+            receipt["pruned"] = True
         client=run.Client(exe,out/"private",cancel)
         client.start(configure=configure,preserve_settings=True)
         wait_for_workspace(client)
@@ -216,10 +225,12 @@ def exercise(exe, out, *, cancel=False, english=False, unverified=False, custom=
             # Restored jobs with a log show the result canvas, not the empty landing.
             assert "HanhuaJobLog" in restored_bounds and "HanhuaJobStatus" in restored_bounds,restored_bounds
             receipt["restoredStatus"]=client.req("value","HanhuaJobStatus")["value"]
-            assert receipt["restoredStatus"] == job()["message"].splitlines()[0] and job().get("game_ready") is True,receipt
+            assert receipt["restoredStatus"] == receipt["terminal"]["message"].splitlines()[0] and receipt["terminal"].get("game_ready") is True,receipt
         again=client.req("info","HanhuaComposerStartButton")
         assert again["label"]==("Retranslate" if english else "重新汉化"),again
         client.shot(out/"restored.png")
+        if coverage:
+            inspect_coverage(client, pack, receipt["terminal"], receipt, english)
         if custom:
             client.click("NewSessionButton")
             wait_until(lambda:"ChapterTitle" in client.req("rects")["bounds"])
@@ -241,7 +252,13 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--exe",type=Path,required=True)
     parser.add_argument("--out",type=Path,required=True)
+    parser.add_argument("--coverage", action="store_true")
+    parser.add_argument("--english", action="store_true")
     args=parser.parse_args()
+    if args.coverage:
+        exercise(args.exe, args.out, english=args.english, coverage=True)
+        print("PASS coverage identity, report precedence and unknowns")
+        raise SystemExit(0)
     exercise(args.exe,args.out/"complete")
     exercise(args.exe,args.out/"cancel",cancel=True)
     exercise(args.exe,args.out/"english",english=True)

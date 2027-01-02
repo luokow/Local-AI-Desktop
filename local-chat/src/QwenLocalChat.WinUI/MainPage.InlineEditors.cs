@@ -16,6 +16,8 @@ public sealed partial class MainPage
         ChatIntroduction.ConnectHomeEditor(() => OpenHomeEditor(ChatIntroduction, "chat"),
             async () => await EditHomeShortcutAsync(null));
 
+        AttachPromptFields(MoreButton, StarterWorkspace.Chat);
+        AttachPromptFields(VideoSessionMenuButton, StarterWorkspace.Video);
         if (MoreButton.Flyout is MenuFlyout actions)
         {
             var reading = Identify(new MenuFlyoutItem
@@ -23,7 +25,8 @@ public sealed partial class MainPage
                 Text = UiLanguage.Pick("调整阅读与排版…", "Adjust reading layout…")
             }, "EditReadingHere");
             reading.Click += (_, _) => DispatcherQueue.TryEnqueue(() => ShowReadingTools(MoreButton));
-            actions.Items.Insert(0, reading);
+            actions.Items.Add(reading);
+            ConnectVoiceCommands(actions);
         }
     }
 

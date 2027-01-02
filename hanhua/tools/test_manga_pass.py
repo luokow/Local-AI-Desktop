@@ -111,7 +111,9 @@ class ManuscriptTests(unittest.TestCase):
         self.assertFalse(self.ticket.exists())
         self.write_table("")
         self.write_boxes(self.source, self.source)
-        self.start()
+        # Repeated text also takes the per-position path, outside _translate_batch.
+        with patch.object(llm, "translate_chat", return_value=[self.draft]):
+            self.start()
         self.assertFalse(self.ticket.exists())
 
     def test_existing_output(self):

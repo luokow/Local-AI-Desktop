@@ -5,13 +5,16 @@
 # No per-game hardcoded lines.
 from __future__ import annotations
 
+import ast
 import base64
 import bisect
 import csv
 import hashlib
+import http.client
 import io
 import os
 import json
+import mmap
 import re
 import shutil
 import struct
@@ -21,6 +24,7 @@ import tempfile
 import urllib.request
 import uuid
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,8 +106,10 @@ UNMATCHED_PREFIX = "unmatched "
 RUNTIME_UNMATCHED_LEDGER = "AutoTranslator.BruteForceFix.unmatched-v1.tsv"
 MANAGED_STATE_NAME = ".localai-unity-managed.json"
 MANAGED_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024
-MANAGED_ROOT_FILES = frozenset({
-    "winhttp.dll", "doorstop_config.ini", "doorstop_version", "changelog.txt",
+BEPINEX_ROOT_FILES = frozenset({
+    "winhttp.dll", "doorstop_config.ini", "doorstop_version", ".doorstop_version", "changelog.txt",
+})
+MANAGED_ROOT_FILES = BEPINEX_ROOT_FILES | frozenset({
     "hanhua_unity.txt", ".hanhua-unity-runtime.json", "点我启动汉化版.bat",
 })
 ELLIPSIS_PREFIXES = ("……", "…", "⋯", "...")
@@ -378,7 +384,14 @@ IL2CPP_BEPINEX_X64 = "BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.785+6abdba4.zip"
 IL2CPP_BEPINEX_X86 = "BepInEx-Unity.IL2CPP-win-x86-6.0.0-be.785+6abdba4.zip"
 IL2CPP_XUAT = "XUnity.AutoTranslator-BepInEx-IL2CPP-5.6.2.zip"
 MONO_BEPINEX = "BepInEx_win_x64_5.4.23.2.zip"
+MONO_BEPINEX_X86 = "BepInEx_win_x86_5.4.23.2.zip"
 MONO_XUAT = "XUnity.AutoTranslator-BepInEx-5.6.2.zip"
+XUAT_PLUGIN_DIR = "BepInEx/plugins/XUnity.AutoTranslator"
+XUAT_ENTRIES = {
+    "mono": ("XUnity.AutoTranslator.Plugin.BepInEx.dll",),
+    "il2cpp": ("XUnity.AutoTranslator.Plugin.BepInEx-IL2CPP.dll", "XUnity.AutoTranslator.Plugin.IL2CPP.dll"),
+}
+BEPINEX_CORE = {"mono": "BepInEx/core/BepInEx.dll", "il2cpp": "BepInEx/core/BepInEx.Unity.IL2CPP.dll"}
 # Kept out of this repository: this is an optional, upstream-hosted TMP SDF
 # package. The installer fetches it from the publisher only for the old Unity
 # formats it contains, then copies just the matching asset bundle into a game.
@@ -402,7 +415,7 @@ PLUGIN_DOWNLOADS = {
         "https://github.com/BepInEx/BepInEx/releases/download/"
         "v5.4.23.2/BepInEx_win_x64_5.4.23.2.zip"
     ),
-    "BepInEx_win_x86_5.4.23.2.zip": (
+    MONO_BEPINEX_X86: (
         "https://github.com/BepInEx/BepInEx/releases/download/"
         "v5.4.23.2/BepInEx_win_x86_5.4.23.2.zip"
     ),
@@ -698,27 +711,64 @@ def log(msg: str) -> None:
 
 
 def vendor_dirs() -> list[Path]:
-    extra = str(os.environ.get("HANHUA_UNITY_VENDOR") or "").strip()
-    dirs = [TOOLS / "vendor" / "unity", Path(r"D:\grok\circlemate_hanhua\dl")]
-    if extra:
-        dirs.insert(0, Path(extra))
-    return dirs
+    """Only read assets here. The selected work pack is never an import path."""
+    vendor = os.environ.get("HANHUA_UNITY_VENDOR", "").strip()
+    pack = os.environ.get("HANHUA_PACK_ROOT", "").strip()
+    dirs = []
+    if vendor:
+        dirs.append(Path(vendor))
+    if pack:
+        dirs.append(Path(pack) / "tools" / "vendor" / "unity")
+    dirs.append(TOOLS / "vendor" / "unity")
+    return list(dict.fromkeys(dirs))
 
 
 def find_zip(name: str) -> Path | None:
-    for folder in vendor_dirs():
-        hit = folder / name
-        if hit.is_file():
-            return hit
+    names = [name]
+    if name in {IL2CPP_BEPINEX_X64, IL2CPP_BEPINEX_X86}:
+        # Older standalone packs used an architecture-neutral filename.
+        names.append(IL2CPP_BEPINEX)
+    problem = ""
+    caches = _user_cache_dirs("unity-cache")
+    for folder in [*vendor_dirs(), *caches]:
+        for candidate in names:
+            hit = folder / candidate
+            if not hit.is_file():
+                continue
+            reason = _plugin_problem(hit, name)
+            if not reason:
+                return hit
+            if candidate == name and folder in caches:
+                log(f"忽略无效插件缓存 {hit}：{reason}")
+            elif candidate == name:
+                problem = problem or f"{hit}：{reason}"
+    if problem:
+        raise FileNotFoundError(f"{problem}。请更换插件包，或把正确的 {name} 放到 {unity_cache_dir()}。")
     return None
+
+
+def _user_cache_dirs(name: str) -> list[Path]:
+    local = Path(os.environ.get("LOCALAPPDATA", "").strip())
+    paths = [local / "LocalAI" / name] if local.is_absolute() else []
+    paths.append(Path.home() / ".local-ai" / name)
+    scripts = TOOLS.resolve()
+    return [p for p in paths if p.is_absolute() and not p.resolve().is_relative_to(scripts)]
+
+
+def _user_cache(name: str) -> Path:
+    paths = _user_cache_dirs(name)
+    if not paths:
+        raise FileNotFoundError("找不到独立于脚本目录的用户缓存，请检查 LOCALAPPDATA 和用户目录。")
+    return paths[0]
+
+
+def unity_cache_dir() -> Path:
+    return _user_cache("unity-cache")
 
 
 def tmp_font_cache_dir() -> Path:
     """Per-user cache for upstream font bundles; never a repository asset."""
-    local = str(os.environ.get("LOCALAPPDATA") or "").strip()
-    if local:
-        return Path(local) / "LocalAI" / "font-cache"
-    return Path.home() / ".local-ai" / "font-cache"
+    return _user_cache("font-cache")
 
 
 def find_tmp_font_archive() -> Path | None:
@@ -759,41 +809,118 @@ def pe_machine(exe: Path) -> int | None:
 
 def pe_is_64bit(exe: Path) -> bool:
     # Keep the earlier conservative behavior for unknown/non-PE executables.
-    return pe_machine(exe) != PE_MACHINE_X86
+    machine = pe_machine(exe)
+    if machine not in (None, PE_MACHINE_X86, PE_MACHINE_X64):
+        raise RuntimeError(f"不支持游戏架构 0x{machine:04X}，当前仅有 x86 和 x64 插件包。")
+    return machine != PE_MACHINE_X86
+
+
+def _proxy_matches(archive: zipfile.ZipFile, x64: bool) -> bool:
+    expected = PE_MACHINE_X64 if x64 else PE_MACHINE_X86
+    members = [item for item in archive.infolist() if item.filename.casefold() == "winhttp.dll"]
+    if len(members) != 1:
+        return False
+    with archive.open(members[0]) as stream:
+        return pe_machine_bytes(stream.read(0x1000)) == expected
 
 
 def bepinex_archive_matches_architecture(path: Path, *, x64: bool) -> bool:
     """Validate the proxy DLL in an upstream BepInEx archive before extraction."""
-    expected = PE_MACHINE_X64 if x64 else PE_MACHINE_X86
     try:
         with zipfile.ZipFile(path) as archive:
-            members = [
-                item for item in archive.infolist()
-                if Path(item.filename).name.casefold() == "winhttp.dll"
-            ]
-            if not members:
-                return False
-            member = next((item for item in members if "/" not in item.filename.rstrip("/")), members[0])
-            with archive.open(member) as stream:
-                return pe_machine_bytes(stream.read(0x1000)) == expected
-    except (OSError, zipfile.BadZipFile):
+            return _proxy_matches(archive, x64)
+    except (OSError, RuntimeError, ValueError, EOFError, zipfile.BadZipFile, zlib.error):
         return False
 
 
+def _check_plugin_layout(archive: zipfile.ZipFile, name: str) -> None:
+    """Check actual entry points and avoid installing files outside the package's role."""
+    xuat = name in {MONO_XUAT, IL2CPP_XUAT}
+    backend = "mono" if name in {MONO_XUAT, MONO_BEPINEX, MONO_BEPINEX_X86} else "il2cpp"
+    other = "il2cpp" if backend == "mono" else "mono"
+    plugin_dir = XUAT_PLUGIN_DIR.casefold()
+    redirector = "bepinex/plugins/xunity.resourceredirector"
+    incompatible = {entry.casefold() for entry in XUAT_ENTRIES[other]}
+    if not xuat:
+        x64 = name not in {MONO_BEPINEX_X86, IL2CPP_BEPINEX_X86} and "win-x86-" not in name
+        if not _proxy_matches(archive, x64):
+            raise ValueError(f"BepInEx 包架构不匹配或代理 DLL 无效，需要 {'x64' if x64 else 'x86'}")
+    files = {}
+    for info in archive.infolist():
+        key = info.filename.replace("\\", "/").casefold()
+        parts = key.removesuffix("/").split("/")
+        if (any(not p or p.endswith((" ", ".")) or re.search(r'[:*?"<>|]', p) for p in parts)
+                or (info.external_attr >> 16) & 0o170000 == 0o120000 or key in files):
+            raise ValueError("插件包包含不安全或重复的路径")
+        if info.is_dir():
+            continue
+        if xuat:
+            parent, _, filename = key.rpartition("/")
+            allowed = (key == "bepinex/plugins/readme (autotranslator).md"
+                       or key.startswith((plugin_dir + "/", redirector + "/", "bepinex/core/xunity.")))
+            if filename.endswith(".dll") and parent in {plugin_dir, redirector}:
+                allowed = filename.startswith("xunity.") or filename == "exini.dll"
+            if filename in incompatible:
+                allowed = False
+        else:
+            allowed = (key in BEPINEX_ROOT_FILES
+                       or key.startswith("bepinex/core/") or backend == "il2cpp" and key.startswith("dotnet/"))
+        if not allowed or key.endswith((".py", ".pyc", ".bat", ".cmd", ".ps1")):
+            raise ValueError(f"插件包包含非预期文件 {info.filename}")
+        files[key] = info.file_size
+    entries = ([f"{XUAT_PLUGIN_DIR}/{entry}" for entry in XUAT_ENTRIES[backend]] if xuat else [BEPINEX_CORE[backend]])
+    if not any(files.get(entry.casefold()) for entry in entries):
+        raise ValueError(f"缺少 {backend} 插件入口 {entries[0]}")
+
+
+def _plugin_problem(path: Path, name: str) -> str:
+    if name not in PLUGIN_DOWNLOADS:
+        return ""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            _check_plugin_layout(archive, name)
+            if archive.testzip() is not None:
+                return "插件包校验失败"
+    except (OSError, RuntimeError, ValueError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
+        return f"插件包无效（{exc}）"
+    return ""
+
+
 def download_vendor_zip(name: str, url: str) -> Path:
-    dest = TOOLS / "vendor" / "unity" / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.is_file():
-        return dest
-    log(f"下载 {name}")
-    req = urllib.request.Request(url, headers={"User-Agent": "hanhua-unity"})
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
-        shutil.copyfileobj(resp, out)
-    if not zipfile.is_zipfile(tmp):
+    if not url or PLUGIN_DOWNLOADS.get(name) != url:
+        raise ValueError("只支持已配置的 Unity 插件包及发布地址。")
+    folders = _user_cache_dirs("unity-cache")
+    for folder in folders:
+        dest = folder / name
+        if dest.is_file() and not _plugin_problem(dest, name):
+            return dest
+    # Fall back only before starting the transfer. A failed request must not
+    # be retried against the network just because two local targets exist.
+    for folder in folders:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            out = tempfile.NamedTemporaryFile(dir=folder, prefix=name + ".", suffix=".part", delete=False)
+            break
+        except OSError as exc:
+            log(f"插件缓存不可写 {folder}（{exc}）")
+    else:
+        raise FileNotFoundError(f"没有可写的用户缓存，无法保存 {name}。请检查 LOCALAPPDATA 和用户目录。")
+    dest = folder / name
+    tmp = Path(out.name)
+    try:
+        with out:
+            log(f"下载 {name} 到 {folder}")
+            req = urllib.request.Request(url, headers={"User-Agent": "hanhua-unity"})
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                shutil.copyfileobj(resp, out)
+        reason = _plugin_problem(tmp, name)
+        if reason:
+            raise OSError(reason)
+        tmp.replace(dest)
+    except (OSError, http.client.HTTPException) as exc:
+        raise FileNotFoundError(f"获取插件包 {name} 失败（{exc}）。可离线放到 {dest.parent} 后重试。") from exc
+    finally:
         tmp.unlink(missing_ok=True)
-        raise FileNotFoundError(f"下载的 {name} 不是 zip: {url}")
-    os.replace(tmp, dest)
     return dest
 
 
@@ -1001,7 +1128,7 @@ def plugin_zip_names(
             (IL2CPP_XUAT, PLUGIN_DOWNLOADS.get(IL2CPP_XUAT)),
         ]
     if backend == "mono":
-        be = MONO_BEPINEX if x64 else "BepInEx_win_x86_5.4.23.2.zip"
+        be = MONO_BEPINEX if x64 else MONO_BEPINEX_X86
         return [
             (be, PLUGIN_DOWNLOADS.get(be)),
             (MONO_XUAT, PLUGIN_DOWNLOADS.get(MONO_XUAT)),
@@ -1012,43 +1139,17 @@ def plugin_zip_names(
 def ensure_plugin_zips(
     backend: str, exe: Path | None = None, *, x64: bool | None = None
 ) -> list[Path]:
-    x64 = (True if exe is None else pe_is_64bit(exe)) if x64 is None else x64
-    be_path: Path | None = None
-    xuat_path: Path | None = None
+    paths = []
     for name, url in plugin_zip_names(backend, exe, x64=x64):
-        is_xuat = "AutoTranslator" in name
-        if is_xuat and xuat_path is not None:
-            continue
-        if not is_xuat and be_path is not None:
-            continue
         hit = find_zip(name)
         if hit is None and url:
             hit = download_vendor_zip(name, url)
         if hit is None:
-            continue
-        if backend == "il2cpp" and not is_xuat and not bepinex_archive_matches_architecture(hit, x64=x64):
-            requested = "x64" if x64 else "x86"
-            raise FileNotFoundError(
-                f"BepInEx 包架构不匹配：需要 {requested}，请替换 {hit.name}。"
-            )
-        if is_xuat:
-            xuat_path = hit
-        else:
-            be_path = hit
-        if be_path and xuat_path:
-            break
-    if be_path is None or xuat_path is None:
-        missing = []
-        if be_path is None:
-            missing.append("BepInEx")
-        if xuat_path is None:
-            missing.append("XUnity.AutoTranslator")
-        raise FileNotFoundError(
-            "缺少插件包: "
-            + ", ".join(missing)
-            + f"。放到 {TOOLS / 'vendor' / 'unity'} 后再拖一次。"
-        )
-    return [be_path, xuat_path]
+            raise FileNotFoundError(f"缺少插件包 {name}。放到 {unity_cache_dir()} 后再拖一次。")
+        paths.append(hit)
+    if len(paths) != 2:
+        raise FileNotFoundError(f"没有适用于 {backend} 的 BepInEx 和 XUnity.AutoTranslator 插件包。")
+    return paths
 
 
 def find_unity_root(path: Path) -> Path | None:
@@ -1156,6 +1257,8 @@ def managed_registry_path(root: Path) -> Path:
         state_root = Path(base)
     else:
         state_root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "LocalAI" / "unity-install-state"
+        if not state_root.is_absolute() or state_root.resolve().is_relative_to(TOOLS.resolve()):
+            state_root = _user_cache("unity-install-state")
     key = hashlib.sha256(str(root.resolve()).casefold().encode("utf-8")).hexdigest()
     return state_root / f"{key}.json"
 
@@ -1215,12 +1318,13 @@ def _managed_digest(path: Path) -> str:
 
 
 class ManagedSnapshot(dict):
-    """Before-image plus the one directory-ownership fact needed for cleanup."""
+    """Before-images plus ownership information for runtime cleanup."""
 
     bepinex_existed_before: bool
+    created_runtime: set[Path]
 
 
-def capture_managed_snapshot(root: Path) -> dict[str, dict[str, str | None]]:
+def capture_managed_snapshot(root: Path) -> ManagedSnapshot:
     """Keep an in-memory, bounded before-image for a forthcoming setup_game call.
 
     This is deliberately not a game backup.  Unchanged files never enter the
@@ -1229,6 +1333,7 @@ def capture_managed_snapshot(root: Path) -> dict[str, dict[str, str | None]]:
     root = root.resolve()
     snapshot = ManagedSnapshot()
     snapshot.bepinex_existed_before = (root / "BepInEx").exists()
+    snapshot.created_runtime = set()
     for path in _managed_candidate_files(root):
         relative = path.relative_to(root).as_posix()
         size = path.stat().st_size
@@ -1243,6 +1348,10 @@ def record_managed_install(root: Path, before: dict[str, dict[str, str | None]])
     """Persist exact changed files so a later restore cannot touch user changes."""
     root = root.resolve()
     after = {path.relative_to(root).as_posix(): path for path in _managed_candidate_files(root)}
+    if isinstance(before, ManagedSnapshot):
+        for path in before.created_runtime:
+            if path.is_file() and not _managed_reparse_point(path):
+                after[path.relative_to(root).as_posix()] = path
     prior_state = trusted_managed_state(root)
     prior_entries = {
         entry.get("path"): entry for entry in (prior_state or {}).get("entries", [])
@@ -1286,6 +1395,10 @@ def record_managed_install(root: Path, before: dict[str, dict[str, str | None]])
         ),
         "entries": entries,
     }
+    if not entries:
+        # A missing package may fail before any plugin is written. An empty
+        # record must not authorize a future install over someone else's Mod.
+        return state
     rendered = json.dumps(state, ensure_ascii=False, indent=2) + "\n"
     write_utf8_atomic(managed_state_path(root), rendered)
     registry = managed_registry_path(root)
@@ -1317,11 +1430,31 @@ def trusted_managed_state(root: Path) -> dict | None:
         return None
     if state.get("root") != str(root) or record.get("root") != str(root):
         return None
-    if not isinstance(state.get("entries"), list) or state.get("install_id") != record.get("install_id"):
+    if not isinstance(state.get("entries"), list) or not state["entries"] or state.get("install_id") != record.get("install_id"):
         return None
     if hashlib.sha256(raw).hexdigest() != record.get("manifest_sha256"):
         return None
     return state
+
+
+def _installed_digest(root: Path, path: Path) -> str | None:
+    relative = path.relative_to(root).as_posix()
+    state = trusted_managed_state(root) or {}
+    return next((item.get("after_sha256") for item in state.get("entries", [])
+                 if isinstance(item, dict) and item.get("path") == relative), None)
+
+
+def _before_legacy_play(config: Path, expected: str | None) -> bytes | None:
+    """The old launcher left an empty Custom section. Require an exact prior hash."""
+    if not expected or not config.is_file():
+        return None
+    data = config.read_bytes()
+    for suffix in (b"\r\n[Custom]\r\nUrl=\r\n", b"\n[Custom]\nUrl=\n"):
+        if data.endswith(suffix):
+            original = data[:-len(suffix)]
+            if hashlib.sha256(original).hexdigest() == expected:
+                return original
+    return None
 
 
 def installation_preflight(root: Path) -> tuple[bool, str]:
@@ -1349,6 +1482,9 @@ def installation_preflight(root: Path) -> tuple[bool, str]:
             path = root / relative
             expected = entry.get("after_sha256")
             if path.is_file() and isinstance(expected, str) and _managed_digest(path) != expected:
+                if (relative == "BepInEx/config/AutoTranslatorConfig.ini"
+                        and _before_legacy_play(path, expected) is not None):
+                    continue
                 return False, "检测到安装后人工修改的受管配置或启动文件；为保护用户设置，未覆盖。请先保留副本或手动处理。"
     return True, "预检通过。"
 
@@ -3291,53 +3427,149 @@ def trace_text(root: Path, source: str) -> dict:
     }
 
 
-def extract_zip(zip_path: Path, dest: Path) -> None:
-    dest.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(zip_path) as zf:
-        zf.extractall(dest)
+def xuat_installed(root: Path, backend: str | None = None) -> bool:
+    plugin = root / XUAT_PLUGIN_DIR
+    entries = XUAT_ENTRIES.get(backend or detect_backend(root), ())
+    return any(path.is_file() and path.stat().st_size for path in (plugin / entry for entry in entries))
 
 
-def xuat_installed(root: Path) -> bool:
-    plugin = root / "BepInEx" / "plugins" / "XUnity.AutoTranslator"
-    return plugin.is_dir() and any(plugin.glob("XUnity.AutoTranslator.Plugin.*.dll"))
+def _is_bruteforce_image(data: mmap.mmap) -> bool:
+    """Check the managed metadata of our helper without importing or executing it."""
+    from unity_managed_strings import _metadata_root
+
+    try:
+        start, size = _metadata_root(data)
+    except ValueError:
+        return False
+    # Check identifiers in the ECMA-335 #Strings stream. Names appearing
+    # only in arbitrary string literals or in an appended blob do not count.
+    header = data.find(b"#Strings\0", start, start + size)
+    if data[start:start + 4] != b"BSJB" or header < start + 8:
+        return False
+    offset, length = struct.unpack_from("<II", data, header - 8)
+    if offset + length > size:
+        return False
+    return all(
+        data.find(marker, start + offset, start + offset + length) >= 0 for marker in (
+            b"AutoTranslator.IL2CPP.BruteForceFix\0", b"AutoTranslatorBruteForceFixPlugin\0",
+            b"BepInEx.Unity.IL2CPP\0",
+        )
+    )
 
 
-def install_bruteforce_fix(root: Path, backend: str) -> None:
+def install_bruteforce_fix(root: Path, backend: str) -> str:
     """The helper DLL references BepInEx.Unity.IL2CPP and cannot load on Mono."""
     if backend != "il2cpp":
-        return
-    src = TOOLS / "vendor" / "unity" / "bruteforce" / "bin" / "BruteForceFix.dll"
-    if not src.is_file():
-        return
-    dest = root / "BepInEx" / "plugins" / "AutoTranslator.IL2CPP.BruteForceFix.dll"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
+        return ""
+    dest = root / "BepInEx" / "plugins" / BRUTEFORCE_DLL
+    if dest.is_file() and _installed_digest(root, dest) != _managed_digest(dest):
+        warning = "已有 BruteForceFix 显示补丁经过修改或归属不明，已保留原文件，未替换。"
+        log(warning)
+        return warning
+    relative = Path("bruteforce/bin/BruteForceFix.dll")
+    reason = f"未找到 {relative}"
+    for folder in vendor_dirs():
+        src = folder / relative
+        try:
+            if not src.is_file():
+                continue
+            if src.resolve() != folder.resolve() / relative:
+                reason = f"忽略链接到其他位置的 {src}"
+                continue
+            with src.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                if not _is_bruteforce_image(data):
+                    reason = f"文件与预期的 IL2CPP 补丁不符（{src}）"
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                handle, temporary = tempfile.mkstemp(dir=dest.parent, suffix=".tmp")
+                try:
+                    with os.fdopen(handle, "wb") as output:
+                        shutil.copyfileobj(data, output)
+                    os.replace(temporary, dest)
+                finally:
+                    Path(temporary).unlink(missing_ok=True)
+            log(f"已安装 IL2CPP 显示补丁 {src}")
+            return ""
+        except (ImportError, ValueError, OSError) as exc:
+            reason = f"无法使用 {src}（{exc}）"
+    if dest.is_file():
+        log(f"{reason}，保留已有的 {BRUTEFORCE_DLL}。")
+        return ""
+    warning = f"可选显示补丁 BruteForceFix 未安装，部分 IL2CPP 对白可能仍显示原文。{reason}。"
+    log(warning)
+    return warning
 
 
-def install_plugins(root: Path, backend: str, exe: Path | None = None) -> None:
-    selected_exe = exe or find_game_exe(root)
-    if backend == "il2cpp":
-        expected_x64 = pe_is_64bit(selected_exe) if selected_exe is not None else True
-        expected_machine = PE_MACHINE_X64 if expected_x64 else PE_MACHINE_X86
-        runtime_ok = pe_machine(root / "winhttp.dll") == expected_machine
-    elif backend == "mono":
-        runtime_ok = (root / "BepInEx" / "core").is_dir()
-    else:
-        runtime_ok = False
-    if xuat_installed(root) and (
-        runtime_ok
-    ):
-        log("插件已在，跳过解压。")
-        install_bruteforce_fix(root, backend)
-        return
-    if backend not in {"il2cpp", "mono"}:
+def _check_repair_targets(root: Path, *archives: zipfile.ZipFile) -> None:
+    """A missing proxy may trigger full extraction, including manual plugin edits."""
+    state = trusted_managed_state(root)
+    if state is None:
+        return  # Fresh installations have already rejected foreign Mod directories.
+    owned = {item["path"].casefold(): item.get("after_sha256") for item in state["entries"]}
+    for archive in archives:
+        for item in archive.infolist():
+            relative = item.filename.replace("\\", "/")
+            if item.is_dir() or relative.casefold().startswith("dotnet/"):
+                continue  # Shared .NET files have their own byte-for-byte check.
+            target = root / relative
+            if target.exists() and (not target.is_file()
+                                    or owned.get(relative.casefold()) != _managed_digest(target)):
+                raise RuntimeError(f"重新安装会覆盖已修改或未托管的文件，已停止：{target}")
+
+
+def _install_runtime(root: Path, runtime: zipfile.ZipFile, created: set[Path] | None) -> None:
+    # A game may already ship .NET. Check collisions before extracting either
+    # package and track only the files we actually create in the shared folder.
+    regular = []
+    additions = []
+    for item in runtime.infolist():
+        if item.is_dir():
+            continue
+        target = root / item.filename
+        if not item.filename.replace("\\", "/").casefold().startswith("dotnet/"):
+            regular.append(item)
+        elif not target.exists():
+            additions.append((item, target))
+        else:
+            with runtime.open(item) as stream:
+                expected = hashlib.file_digest(stream, "sha256").hexdigest()
+            if not target.is_file() or _managed_digest(target) != expected:
+                raise RuntimeError(f"游戏已有不同的运行库文件，未覆盖：{target}")
+    for item, target in additions:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with runtime.open(item) as source, target.open("xb") as output:
+            if created is not None:
+                created.add(target)
+            shutil.copyfileobj(source, output)
+    runtime.extractall(root, members=regular)
+
+
+def install_plugins(root: Path, backend: str, exe: Path | None = None, *, created_runtime: set[Path] | None = None) -> str:
+    if backend not in BEPINEX_CORE:
         raise RuntimeError(f"unrecognized Unity backend: {backend}")
-    be, xuat = ensure_plugin_zips(backend, selected_exe)
-    log(f"解压 {be.name}")
-    extract_zip(be, root)
-    log(f"解压 {xuat.name}")
-    extract_zip(xuat, root)
-    install_bruteforce_fix(root, backend)
+    selected_exe = exe or find_game_exe(root)
+    x64 = selected_exe is None or pe_is_64bit(selected_exe)
+    core = root / BEPINEX_CORE[backend]
+    if (pe_machine(root / "winhttp.dll") == (PE_MACHINE_X64 if x64 else PE_MACHINE_X86)
+            and core.is_file() and core.stat().st_size and xuat_installed(root, backend)):
+        log("插件已在，跳过解压。")
+    else:
+        be, xuat = ensure_plugin_zips(backend, selected_exe, x64=x64)
+        names = plugin_zip_names(backend, x64=x64)
+        try:
+            # Recheck both open handles before writing: the selected pack may
+            # have changed during a download of the other package.
+            with zipfile.ZipFile(be) as runtime, zipfile.ZipFile(xuat) as translator:
+                _check_plugin_layout(runtime, names[0][0])
+                _check_plugin_layout(translator, names[1][0])
+                _check_repair_targets(root, runtime, translator)
+                log(f"解压 {be}")
+                _install_runtime(root, runtime, created_runtime)
+                log(f"解压 {xuat}")
+                translator.extractall(root, members=(m for m in translator.infolist() if not m.is_dir()))
+        except (ValueError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
+            raise RuntimeError(f"无法安装 Unity 插件包（{exc}）。") from exc
+    return install_bruteforce_fix(root, backend)
 
 
 def set_ini_key(path: Path, section: str, key: str, value: str) -> None:
@@ -3378,6 +3610,10 @@ def set_ini_key(path: Path, section: str, key: str, value: str) -> None:
 
 def write_translator_config(root: Path, backend: str | None = None) -> Path:
     cfg = root / "BepInEx" / "config" / "AutoTranslatorConfig.ini"
+    if cfg.is_file():
+        original = _before_legacy_play(cfg, _installed_digest(root, cfg))
+        if original is not None:
+            cfg.write_bytes(original)
     defaults = {
         ("Service", "Endpoint"): "",
         ("Service", "FallbackEndpoint"): "",
@@ -3566,6 +3802,13 @@ def fill_term_dests(folder: Path, mapping: dict[str, str], translate, pending: l
         pending = pending_terms(folder, contextual_only_string_table_keys(folder), False)
     if not pending:
         return 0
+    positions = None
+    if "HANHUA_API_BATCH" in os.environ:
+        from workspace_api import positions_for
+        positions = positions_for(folder, os.environ.get("HANHUA_API_SCOPE", ""), "Japanese", shared_unity=True)
+        pending = positions.pending(pending)
+        if not pending:
+            return 0
     import local_qwen
 
     chunk = local_qwen.fill_chunk()
@@ -3573,13 +3816,30 @@ def fill_term_dests(folder: Path, mapping: dict[str, str], translate, pending: l
     updates: dict[str, str] = {}
     for start in range(0, len(pending), chunk):
         batch = pending[start:start + chunk]
-        for src, dst in zip(batch, translate(batch)):
+        batch_updates: dict[str, str] = {}
+        if positions:
+            positions.change(batch, "unknown")
+        try:
+            results = translate(batch)
+        except Exception as exc:
+            if positions:
+                positions.failed(batch, exc)
+            raise
+        for src, dst in zip(batch, results):
             text = polish_filled_dest(src, str(dst or "").strip(), terms=terms)
             if text and text != src and not HIRA_RE.search(text) and safe_body(src,text):
                 updates[src] = text
+                batch_updates[src] = text
                 mapping[src] = text
+        if positions:
+            if batch_updates:
+                upsert_terms(folder, batch_updates)
+            from workspace_api import saved_batch
+            saved_batch(len(batch_updates) == len(batch))
+            positions.change(batch, "saved")
     if updates:
-        upsert_terms(folder, updates)
+        if not positions:
+            upsert_terms(folder, updates)
         log(f"术语预填 {len(updates)}/{len(pending)}")
     return len(updates)
 
@@ -4085,12 +4345,40 @@ def launcher_bytes(
         python_command = "py -3"
     body = (
         "@echo off\r\n"
-        'cd /d "%~dp0"\r\n'
+        "setlocal DisableDelayedExpansion\r\n"
+        'cd /d "%~dp0" || exit /b 1\r\n'
         # The bridge lives below the game root.  Keeping this batch ASCII makes
         # it work when the trusted tool directory itself has Chinese characters.
-        f'start "" /b {python_command} -u "BepInEx\\config\\hanhua_unity_play.py" --play .\r\n'
+        f'start "" /b {python_command} -B -X utf8 -E -P -u "BepInEx\\config\\hanhua_unity_play.py" --play .\r\n'
     )
     return body.encode("ascii")
+
+
+PLAY_BRIDGE = "BepInEx/config/hanhua_unity_play.py"
+
+
+def _previous_local_selection(root: Path) -> dict[str, str]:
+    """Recover only the two local literals from an unchanged, externally bound bridge."""
+    path = root / PLAY_BRIDGE
+    if not path.is_file():
+        return {}
+    expected = _installed_digest(root, path)
+    if not expected:
+        return {}
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        return {}
+    settings = {}
+    for line in raw.decode("utf-8-sig", errors="replace").splitlines():
+        match = re.fullmatch(r'os\.environ\["(HANHUA_LOCAL_MODEL|HANHUA_LOCAL_PORT)"\] = (.+)', line)
+        if match:
+            try:
+                value = ast.literal_eval(match[2])
+            except (ValueError, SyntaxError):
+                continue
+            if isinstance(value, str):
+                settings[match[1]] = value
+    return settings
 
 
 def write_launcher(
@@ -4102,14 +4390,16 @@ def write_launcher(
     local_port: str | int | None = None,
 ) -> Path:
     selected_python = str(python_exe or sys.executable or "python").strip()
-    selected_model = str(
-        os.environ.get("HANHUA_LOCAL_MODEL", "") if local_model is None else local_model
-    ).strip()
-    selected_port = str(
-        os.environ.get("HANHUA_LOCAL_PORT", "") if local_port is None else local_port
-    ).strip()
-    if not selected_model or not selected_port.isdigit() or not 0 < int(selected_port) <= 65535:
-        selected_port = ""
+    previous = _previous_local_selection(root)
+    previous_model = previous.get("HANHUA_LOCAL_MODEL", "")
+    if local_model is None:
+        local_model = os.environ.get("HANHUA_LOCAL_MODEL") or previous_model
+    selected_model = local_model.strip()
+    if local_port is None:
+        local_port = os.environ.get("HANHUA_LOCAL_PORT")
+        if not local_port and selected_model == previous_model:
+            local_port = previous.get("HANHUA_LOCAL_PORT")
+    selected_port = str(local_port or "").strip()
     write_play_bridge(root, local_model=selected_model, local_port=selected_port)
     path = root / "点我启动汉化版.bat"
     path.write_bytes(launcher_bytes(exe.name, python_exe=selected_python))
@@ -4118,30 +4408,41 @@ def write_launcher(
 
 def write_play_bridge(root: Path, *, local_model: str = "", local_port: str = "") -> Path:
     """Create an ASCII-only launcher bridge for a Unicode Local AI tool path."""
-    target = root / "BepInEx" / "config" / "hanhua_unity_play.py"
+    target = root / PLAY_BRIDGE
     target.parent.mkdir(parents=True, exist_ok=True)
-    encoded_tools = str(TOOLS).encode("unicode_escape").decode("ascii")
+    # Standalone forwarding preserves the registered entry through regeneration.
+    # A plain user-selected work pack is never an import path.
+    from local_qwen import launcher_path
+    entry_tools = launcher_path(TOOLS / "one_click_unity.py").parent
+    settings = {"HANHUA_UNITY_ENGINE": "local"}
+    for key in ("HANHUA_PACK_ROOT", "LOCAL_AI_HANHUA_WORK_ROOT", "HANHUA_UNITY_VENDOR",
+                "HANHUA_MIT_ROOT", "HANHUA_UNITY_FONT_CACHE"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            settings[key] = str(Path(value).absolute())
+    if "HANHUA_PACK_ROOT" in settings:
+        settings.setdefault("LOCAL_AI_HANHUA_WORK_ROOT", str(Path(settings["HANHUA_PACK_ROOT"]) / "work"))
+    if local_model:
+        settings["HANHUA_LOCAL_MODEL"] = local_model
+    if re.fullmatch(r"[0-9]{1,5}", local_port) and 0 < int(local_port) <= 65535:
+        settings["HANHUA_LOCAL_PORT"] = local_port
+    assignments = "".join(f'os.environ["{key}"] = {ascii(value)}\n' for key, value in settings.items())
+    missing = "找不到原汉化工具，请在 Local AI 对这个游戏再点一次“开始汉化”以更新启动器。"
     source = (
         "# Generated by Local AI. This file only imports the trusted tool folder.\n"
-        "from __future__ import annotations\n"
         "import os\n"
         "import sys\n"
-        f"sys.path.insert(0, \"{encoded_tools}\")\n"
-        # A launcher is an offline local play path.  Do not persist or recover
-        # cloud settings from the game directory.
-        'os.environ["HANHUA_UNITY_ENGINE"] = "local"\n'
-        'os.environ.pop("HANHUA_CLOUD_CONFIG", None)\n'
-        'os.environ.pop("HANHUA_API_SCOPE", None)\n'
+        f"tools = {ascii(str(entry_tools))}\n"
+        'if not os.path.isfile(os.path.join(tools, "one_click_unity.py")):\n'
+        f"    raise SystemExit({ascii(missing)})\n"
+        "sys.path.insert(0, tools)\n"
+        "for key in list(os.environ):\n"
+        '    if key.startswith("HANHUA_API_") or key.endswith("_API_KEY") or key in ("HANHUA_CLOUD_CONFIG", "API_KEY"):\n'
+        "        os.environ.pop(key)\n"
+        f"{assignments}"
         "import one_click_unity\n"
         "raise SystemExit(one_click_unity.main(sys.argv[1:]))\n"
     )
-    if local_model:
-        source = source.replace(
-            "import one_click_unity\n",
-            f"os.environ[\"HANHUA_LOCAL_MODEL\"] = {json.dumps(local_model, ensure_ascii=True)}\n"
-            + (f"os.environ[\"HANHUA_LOCAL_PORT\"] = {json.dumps(local_port, ensure_ascii=True)}\n" if local_port else "")
-            + "import one_click_unity\n",
-        )
     write_utf8_atomic(target, source)
     return target
 
@@ -4691,11 +4992,24 @@ def fill_dump(
         chunk = local_qwen.fill_chunk()
         for i in range(0, len(pending), chunk):
             batch = pending[i : i + chunk]
+            positions = None
+            if "HANHUA_API_BATCH" in os.environ:
+                from workspace_api import positions_for
+                positions = positions_for(folder, os.environ.get("HANHUA_API_SCOPE", ""), "Japanese", shared_unity=True)
+                batch = positions.pending(batch)
+                if not batch:
+                    continue
+                positions.change(batch, "unknown")
             translated_batch = [
                 japanese_ruby_visible_text(src) if src in ruby_source_keys else src
                 for src in batch
             ]
-            out = translate(translated_batch)
+            try:
+                out = translate(translated_batch)
+            except Exception as exc:
+                if positions:
+                    positions.failed(batch, exc)
+                raise
             for src, dst in zip(batch, out):
                 text = polish_filled_dest(
                     src,
@@ -4719,8 +5033,14 @@ def fill_dump(
                     accept_same_form_string_table_translation(folder, src)
                     accepted_same_form.add(src)
             done = min(i + chunk, len(pending))
-            if on_batch_saved is not None or done % 64 == 0 or done == len(pending):
+            if on_batch_saved is not None or done % 64 == 0 or done == len(pending) or "HANHUA_API_BATCH" in os.environ:
                 persist()
+                if "HANHUA_API_BATCH" in os.environ:
+                    from workspace_api import saved_batch
+                    saved_batch(len(out) == len(batch) and all(
+                        (mapping.get(src) and mapping[src] != src and not HIRA_RE.search(mapping[src])
+                         and safe_body(src, mapping[src])) or src in accepted_same_form for src in batch))
+                    positions.change(batch, "saved")
                 if on_batch_saved is not None:
                     on_batch_saved()
             if on_progress is not None:
@@ -4740,14 +5060,14 @@ def fill_dump(
     return filled, total
 
 
-def setup_game(root: Path) -> dict[str, str]:
+def setup_game(root: Path, *, created_runtime: set[Path] | None = None) -> dict[str, str]:
     backend = detect_backend(root)
     if backend not in {"il2cpp", "mono"}:
         raise RuntimeError("不是可识别的 Unity 目录（需要 GameAssembly.dll 或 *_Data\\Managed）。")
     exe = find_game_exe(root)
     if exe is None:
         raise RuntimeError("这一层找不到游戏 exe。")
-    install_plugins(root, backend, exe)
+    plugin_warning = install_plugins(root, backend, exe, created_runtime=created_runtime)
     write_translator_config(root, backend)
     silence_bepinex_console(root)
     text_dir(root).mkdir(parents=True, exist_ok=True)
@@ -4763,6 +5083,7 @@ def setup_game(root: Path) -> dict[str, str]:
     write_runtime_marker(root)
     return {
         "backend": backend,
+        "plugin_warning": plugin_warning,
         "exe": exe.name,
         "launcher": str(launcher),
         "identities_removed": str(removed),

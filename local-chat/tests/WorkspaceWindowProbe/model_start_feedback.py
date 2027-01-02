@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import tempfile
 import time
 import traceback
@@ -97,6 +98,30 @@ def wait_starting(client, role):
         return None
 
     return wait_until(observed, diagnostic=lambda: state(client))
+
+
+def preparation_clock(client, request):
+    """While the model health check is held, observe two live ticks and no delivery."""
+    def read():
+        text = client.info("ChatWorkspaceStatus")["text"]
+        if request.exists():
+            raise AssertionError("Chat was sent before the model was ready")
+        match = re.fullmatch(r"正在准备回复… +([0-9]{2,}):([0-5][0-9]):([0-5][0-9])", text)
+        if not match:
+            raise AssertionError(f"Expected preparation and elapsed time, got {text!r}")
+        hours, minutes, seconds = map(int, match.groups())
+        return text, hours * 3600 + minutes * 60 + seconds
+
+    initial, start = read()
+
+    def next_tick():
+        text, elapsed = read()
+        if elapsed < start:
+            raise AssertionError(f"Preparation clock went backwards: {initial!r} -> {text!r}")
+        return text if elapsed > start else None
+
+    return {"initial": initial, "later": wait_until(next_tick, seconds=5, diagnostic=read),
+            "submittedWhileStarting": False}
 
 
 def click_again_while_disabled(client):
@@ -222,7 +247,7 @@ def first_turn_recovery(executable, output, case):
             pid = wait_until(lambda: next(root.glob("listener-*.pid"), None), seconds=12)
             waiting = wait_starting(client, "聊天")
             assert not design_parity.session_header_errors("chat", client.req("rects")["bounds"], expect_notice=True)
-            assert client.info("ChatWorkspaceStatus")["text"] == "正在准备回复…"
+            waiting["clock"] = preparation_clock(client, request)
             if case == "cancel":
                 client.click("SendButton")
             else:

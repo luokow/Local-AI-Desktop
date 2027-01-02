@@ -177,7 +177,11 @@ public sealed record ChatCompletionResult(
     string? FinishReason,
     int? PromptTokens,
     int? CompletionTokens,
-    int ReasoningChars = 0);
+    int ReasoningChars = 0)
+{
+    public decimal? ApiCost { get; init; }
+    public InterimApiUsage Interim { get; init; }
+}
 
 public interface IPromptTokenCounter
 {
@@ -187,6 +191,8 @@ public interface IPromptTokenCounter
 public sealed class QwenChatClient(Uri endpoint, HttpClient? httpClient = null) : ILocalChatClient, IPromptTokenCounter
 {
     private readonly HttpClient _http = httpClient ?? new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+
+    internal bool UsesLoopback => endpoint.IsLoopback;
 
     private void RequireLocalImages(ChatGenerationOptions options)
     {

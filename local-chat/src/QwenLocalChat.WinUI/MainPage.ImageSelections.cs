@@ -354,7 +354,7 @@ public sealed partial class MainPage
         var geometry = previous;
         var source = create ? task : await RepairSourceAsync(origin);
         if (!OwnsImage(task) || !create && task.DraftPlan != plan) return;
-        if (!create && !source.Settings.IsValid)
+        if (!create && !(task.ApiScopeId != null ? source.Settings.IsApiValid : source.Settings.IsValid))
         {
             if (source.Local == null) throw new InvalidDataException(RepairOriginalChanged);
             if (await FitForRepairAsync(source,task) is not { } fitted || !OwnsImage(fitted)) return;

@@ -44,10 +44,20 @@ public sealed partial class ImageWorkspace
         var index = Sessions.IndexOf(task);
         if (index < 0 || Sessions.Count < 2 || ActiveId != task.Id) return false;
         var order = FrameOrder;
+        // The recoverable shelf keeps the row itself. Only a permanent removal
+        // needs a numeric boundary, committed in the same history transaction.
+        var retired = Shelved.Any(e => e.Session == task) ? [] :
+            BatchPeers(task).Select(row => (Row: row, Prior: row.BatchRetiredThrough)).ToArray();
         Sessions.RemoveAt(index);
         var saved = false;
         try
         {
+            foreach (var (row, prior) in retired)
+            {
+                var through = task.UnsentContinuationId != null || task.BatchSize != row.BatchSize || task.BatchRetiredThrough < 0
+                    ? row.BatchSize : Math.Max(task.BatchIndex, task.BatchRetiredThrough);
+                if (through >= row.BatchIndex) row.BatchRetiredThrough = Math.Max(prior, through);
+            }
             // Remember even an untouched collision in the existing per-board
             // order. A removed frame is ignored when displaying a sequence.
             if (Shared(task.Series, task.Frame) && !Versions(task.Series, task.Frame).Any())
@@ -62,6 +72,7 @@ public sealed partial class ImageWorkspace
         {
             if (!saved)
             {
+                foreach (var (row, prior) in retired) row.BatchRetiredThrough = prior;
                 FrameOrder = order;
                 Sessions.Insert(index,task);
                 ActiveId = task.Id;
@@ -236,8 +247,11 @@ public sealed partial class ImageWorkspace
         {
             Id = id, SeriesId = borrow ? id : source.Series, FrameId = revise ? source.Frame : id,
             DraftPlan = newPlan, ParentId = source.Id, ChatSource = borrow ? null : source.ChatSource,
-            DraftSettings = (borrow ? Preferences : source.Settings.IsValid ? source.Settings : source.DraftSettings) with { Seed = -1 }, LocalSettings = true
+            DraftSettings = (borrow ? Preferences : source.Settings.IsValid ? source.Settings : source.DraftSettings.IsValid ? source.DraftSettings :
+                ImageLocalSource.WorkingSize(source.Settings.Width, source.Settings.Height)) with { Seed = -1 }, LocalSettings = true
         };
+        if (!borrow && source.ApiReceipt != null && !source.Settings.IsValid && source.Settings.IsApiValid)
+            draft.InactiveParameters = new(source.Settings, true);
         if (action == ImageDestination.Next)
         {
             var order = Sequence(source.Series).Select(s => s.Frame).ToList();
@@ -254,7 +268,8 @@ public sealed partial class ImageWorkspace
         var branch = CreateFrom(source, ImageDestination.Borrow, source.NextMaterials);
         if (linkComposition)
             branch.DraftPlan = branch.DraftPlan with { Canvas = new(source.Id,source.PictureHash!) };
-        branch.DraftSettings = (source.Settings.IsValid ? source.Settings : source.DraftSettings) with { Seed = -1 };
+        branch.DraftSettings = (source.Settings.IsValid ? source.Settings : source.DraftSettings.IsValid ? source.DraftSettings :
+            ImageLocalSource.WorkingSize(source.Settings.Width, source.Settings.Height)) with { Seed = -1 };
         return branch;
     }
 }

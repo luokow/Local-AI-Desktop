@@ -569,8 +569,8 @@ def crop_content_from_canvas(image, content_size: tuple[int, int]):
 
 def crop_mit_config() -> dict:
     """Official small-crop knobs: lower detection_size, lower ocr.prob."""
-    base = next((path for path in typeset_ocr_local.CONFIG_CANDIDATES if path.is_file()), None)
-    cfg = json.loads(base.read_text(encoding="utf-8")) if base is not None else {}
+    base = typeset_ocr_local.typeset_config()
+    cfg = json.loads(base.read_text(encoding="utf-8-sig")) if base is not None else {}
     detector = dict(cfg.get("detector") or {})
     detector["detection_size"] = CROP_DETECT_SIZE
     cfg["detector"] = detector

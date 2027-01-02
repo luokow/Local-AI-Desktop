@@ -12,6 +12,8 @@ public sealed record VideoFinish(
     string? MusicSha256 = null, bool KeepLevel = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VoiceEngine = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrictSourceLevel { get; init; }
     // No engine field means an older system-voice take, or a new request awaiting binding.
     public const string SystemVoice = "system";
     public const string Neural = "kokoro-zh-19";

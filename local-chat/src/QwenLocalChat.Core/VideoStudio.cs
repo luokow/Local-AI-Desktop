@@ -19,7 +19,11 @@ public sealed record VideoReview(int Width, int Height, double DurationSeconds, 
     int FaceFrames = 0, int? MaximumFaces = null, double MotionAt = 0, double MotionPeak = 0,
     int SubjectChecks = 0, int SubjectVisible = 0, int SubjectPeak = 0, string? Subject = null,
     int PoseSamples = 0, int FootSamples = 0, string? PoseStatus = null, double PoseSeconds = 0,
-    int RepairedFrames = 0, double RepairSeconds = 0, VideoReview? VerifiedRepair = null);
+    int RepairedFrames = 0, double RepairSeconds = 0, VideoReview? VerifiedRepair = null)
+{
+    [JsonIgnore] public bool AudioCheckPending { get; init; }
+    public double? AudioPeakSeconds { get; init; }
+}
 
 /// <summary>Same local Python as clip editing. Arguments are fixed. User text, paths and cues are JSON data.</summary>
 public sealed class VideoStudio(string root)
@@ -97,7 +101,17 @@ public sealed class VideoStudio(string root)
             inputs.Add(captionMaster);
         }
         if (finish.MusicPath is { } music) inputs.Add(new(music, finish.MusicSha256));
-        inputs.AddRange(voices.Select(c => new VideoInput(c.Path ?? throw new InvalidDataException("missing-script"), null)));
+        VideoVoiceLine[]? takes = null;
+        if (priorMovie == null && finish is { StrictSourceLevel: true, HasVoice: true, VoiceEngine: VideoFinish.RecordedH3 })
+        {
+            if (!film.HasRecordingFor(finish)) throw new InvalidDataException("missing-recording");
+            var expected = film.Cues(finish.Narration ?? finish.Captions);
+            if (!voices.Select(c => c with { Path = null }).SequenceEqual(expected))
+                throw new InvalidDataException("audio-sync");
+            // The UI passes private WAV copies. Bind each one to the selected recording, not its temporary name.
+            takes = film.H3Recordings;
+        }
+        inputs.AddRange(voices.Select((c,i) => new VideoInput(c.Path ?? throw new InvalidDataException("missing-script"), takes?[i].Sha256)));
         return InvokeAsync<VideoMetadata>(new { operation = "export", destination, sources, finish, fps = film.Fps,
             subtitles, voices, allowGpu, captionMaster, priorCaptions, sourceTiming,
             weights = finish.Upscale ? WeightsPath : null }, inputs, token);

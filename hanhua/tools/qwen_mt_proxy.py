@@ -14,11 +14,12 @@ import re
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+
+import local_qwen
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("QWEN_MT_PROXY_PORT", "18765"))
-CONF = Path(r"D:\grok\MTool\Tool\plugins\deepseek_config.json")
+CONF = local_qwen.mtool_config()
 JSONLINE_RE = re.compile(r"\{.*\}")
 
 

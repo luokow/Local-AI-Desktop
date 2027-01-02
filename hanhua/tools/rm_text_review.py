@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import tempfile
+from contextlib import nullcontext
 from copy import deepcopy
 import threading
 from datetime import datetime
@@ -177,7 +178,7 @@ def _source_from_copy(dest: Path) -> Path:
 class TextReview(tm.WorkMemory, player_address.PlayerEdits):
     validate = staticmethod(validate_translation)
 
-    def __init__(self, source: Path, dest: Path, work: Path):
+    def __init__(self, source: Path, dest: Path, work: Path, *, persist_baseline: bool = True):
         self.source = source.resolve()
         self.dest = dest.resolve()
         self.work = work.resolve()
@@ -204,6 +205,8 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         self.locations = locations.get("locations", {})
         self.actions = rm_choice_review.inspect_choices(self.source_data, self.locations)
         self._source_revision = {p.name: tm.file_revision(p) for p in self.source_data.glob("*.json")}
+        self._game_version = tm.fingerprint(self._source_revision)
+        self._dialogue_cache = {"version": self._game_version}
         self.state = _read_json(
             self.review_path,
             {"version": 1, "source": str(self.source), "dest": str(self.dest), "overrides": {}, "kept": [], "global_locks": [], "global_previous": {}},
@@ -222,26 +225,246 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         # Inserting an earlier map can renumber equal lines. Only a unique
         # match of the original evidence may move a saved correction.
         restored = {}
+        legacy_revisions = {}
         for key, edit in self.state["overrides"].items():
             source = edit.get("source")
             if source and edit.get("evidence"):
-                candidates = [i for i, row in enumerate(self._locations(source))
+                rows = self._locations(source)
+                candidates = [i for i, row in enumerate(rows)
                               if self._same_evidence(row, edit["evidence"])]
                 if len(candidates) == 1:
-                    key = _location_id(source, candidates[0])
-                    edit["evidence"] = self._location_evidence(self._locations(source)[candidates[0]])
+                    ordinal = candidates[0]
+                    loc = rows[ordinal]
+                    if loc.get("kind") == "message" and not self._same_dialogue(edit, loc, ordinal, rows):
+                        self._detach(key, edit, changed=True)
+                        continue
+                    key = _location_id(source, ordinal)
+                    current = self._location_evidence(loc)
+                    if ("example_origin" not in edit and not edit.get("inherited_version")
+                            and current.get("speaker") != edit["evidence"].get("speaker")):
+                        edit["example_origin"] = {"position": self._example_place(edit["evidence"])}
+                    edit["evidence"] = current
+                    if loc.get("kind") == "message" and "dialogue_context" not in edit:
+                        # Keep the proof outside the legacy edit so batch undo and
+                        # transfer receipts still see the original decision.
+                        legacy_revisions[tm.fingerprint(edit)] = self._source_revision[loc["file"]]
                 else:
-                    self.state.setdefault("unmatched", {})[key] = edit
+                    slot = self._message_slot(edit["evidence"])
+                    changed = slot and any(self._message_slot(row) == slot for row in rows)
+                    self._detach(key, edit, changed=changed)
                     continue
             if key in restored:
                 raise ValueError("两处旧改译指向同一位置，请先复核。")
             restored[key] = edit
         self.state["overrides"] = restored
+        if legacy_revisions or "legacy_dialogue_revisions" in self.state:
+            self.state["legacy_dialogue_revisions"] = legacy_revisions
         self.state.setdefault("dest_hashes", None)
         if self.state["dest_hashes"] is None:
             self.state["dest_hashes"] = self._destination_hashes()
-            self.save()
+            if persist_baseline:
+                self.save()
 
+    def _detach(self, key, edit, *, changed):
+        unmatched = self.state.setdefault("unmatched", {})
+        if key in unmatched and unmatched[key] != edit:
+            key = tm.fingerprint([key, edit])
+        unmatched[key] = dict(edit, changed_dialogue=True) if changed else edit
+
+    @staticmethod
+    def _dialogue_page(data, loc, cache):
+        """Capture the original page before translated names or extra headers shift it."""
+        from review_quality import _commands
+        name, owner = tm.source_file(loc.get("file")), loc.get("owner")
+        if not name.lower().endswith(".json") or not isinstance(owner, str):
+            return [], {}
+        path = data / name
+        key = path, owner
+        if key not in cache:
+            try:
+                if path.resolve().parent != data.resolve() or path.is_symlink():
+                    return [], {}
+                if path not in cache:
+                    cache[path] = rm_embed.load_json(path)
+                commands = _commands(cache[path], owner)
+                cache[key] = commands, rm_choice_review._dialogue_branches(commands)
+            except (KeyError, IndexError, ValueError, OSError, TypeError, AttributeError, StopIteration):
+                return [], {}
+        return cache[key]
+
+    @staticmethod
+    def _context_at(loc, commands, routes, source):
+        from review_quality import _block
+        i = loc.get("index")
+        if not isinstance(i, int) or not 0 <= i < len(commands) or commands[i].get("code") != 101:
+            return None
+        name, face = rm_embed._voice(commands[i].get("parameters") or [])
+        speaker = loc.get("speaker")
+        if ("speaker" in loc and (speaker.strip() if isinstance(speaker, str) else "") != name
+                or "face" in loc and loc["face"] != list(face or ())):
+            return None
+        try:
+            if loc.get("kind") == "speaker":
+                if name != source.strip():
+                    return None
+            elif "\n".join(_block(commands, i)[1]) != source:
+                return None
+        except (AttributeError, KeyError, IndexError, TypeError):
+            return None
+        return tm.fingerprint([name, face, routes.get(i)])
+
+    def _dialogue_context(self, loc, source):
+        if tm.source_file(loc.get("file")) not in self._source_revision:
+            return None
+        return self._context_at(loc, *self._dialogue_page(self.source_data, loc, self._dialogue_cache), source)
+
+    def _bind_dialogue(self, edit, loc):
+        if loc.get("kind") == "message":
+            context = self._dialogue_context(loc, edit["source"])
+            if context is None or edit.get("dialogue_context", context) != context:
+                raise ValueError("原游戏事件已改变，请先重新提取并核对改译。")
+            edit["dialogue_context"] = context
+            # Also covers "keep original" and unlocked edits, which have no
+            # example origin. Undo may leave the copy one decision behind.
+            edit["dialogue_revision"] = self._source_revision[loc["file"]]
+        return edit
+
+    def make_edit(self, row, text, **options):
+        return self._bind_dialogue(super().make_edit(row, text, **options), row["location"])
+
+    @staticmethod
+    def _prior_text(state, translations, locations):
+        """Project the same position-specific names and text as the previous writer."""
+        prior = {}
+        if state.get("initial_context"):
+            for src, rows in locations.items():
+                if not isinstance(rows, list):
+                    continue
+                for loc in rows:
+                    if not isinstance(loc, dict) or loc.get("kind") not in ("speaker", "message"):
+                        continue
+                    item = TextReview._saved_initial(src, loc, state, translations)
+                    if (item.get("translation") and type(loc.get("index")) is int
+                            and isinstance(loc.get("file"), str) and isinstance(loc.get("owner"), str)):
+                        prior[loc["file"], loc["owner"], loc["index"], loc["kind"], src] = item["translation"]
+        for edit in state["overrides"].values():
+            if not isinstance(edit, dict) or not isinstance(edit.get("evidence"), dict):
+                continue
+            loc = edit["evidence"]
+            if (loc.get("kind") in ("speaker", "message") and type(loc.get("index")) is int
+                    and isinstance(loc.get("file"), str) and isinstance(loc.get("owner"), str)
+                    and isinstance(edit.get("source"), str) and isinstance(edit.get("translation"), str)):
+                prior[loc["file"], loc["owner"], loc["index"], loc["kind"], edit["source"]] = edit["translation"]
+        return prior
+
+    def _same_dialogue(self, edit, target, ordinal, rows, *, previous=None):
+        source = edit["source"]
+        context = self._dialogue_context(target, source)
+        if context is None:
+            return False
+        if previous is None:
+            previous = target, self.source_data, self.state, self.translations, self.locations, self.work, self._dialogue_cache
+        loc, data, state, translations, locations, work, cache = previous
+        renumbered = state["overrides"].get(_location_id(source, ordinal)) is not edit
+        if "dialogue_context" in edit:
+            if edit["dialogue_context"] != context:
+                return False
+            if (edit.get("dialogue_revision") == self._source_revision[target["file"]]
+                    and self._same_evidence(target, edit["evidence"])):
+                return True
+            # Re-extraction can reuse the offset of an identical line. Check
+            # the old version/copy if the ordinal changed or a twin remains.
+            if not renumbered and not any(
+                    i != ordinal and self._same_evidence(row, dict(edit["evidence"], index=row.get("index")))
+                    and self._context_at(row, *self._dialogue_page(data, row, cache), source) == context
+                    for i, row in enumerate(rows)):
+                return True
+        else:
+            # A later saved draft on another line may not have been written
+            # into the protected copy yet. Reuse only an already verified map.
+            revisions = state.get("legacy_dialogue_revisions")
+            if (isinstance(revisions, dict) and revisions.get(tm.fingerprint(edit)) == self._source_revision[target["file"]]
+                    and self._same_evidence(target, edit["evidence"])):
+                return True
+        # Older decisions can prove the original version, or use that task's
+        # protected copy. Never infer the old branch from the target copy.
+        live, routes = self._dialogue_page(data, loc, cache)
+        if self._context_at(loc, live, routes, source) != context:
+            return False
+        origin = edit.get("example_origin") or {}
+        if not isinstance(origin, dict):
+            return False
+        if origin.get("version") and not edit.get("inherited_version"):
+            if "version" not in cache:
+                cache["version"] = tm.fingerprint({p.name: tm.file_revision(p) for p in data.glob("*.json")})
+            if origin["version"] == cache["version"]:
+                return True
+        from review_quality import _block, _commands
+        name, owner, index = loc["file"], loc["owner"], loc["index"]
+        try:
+            if ("prior", name) not in cache:
+                dest = Path(state["dest"])
+                if not dest.is_absolute() or not dest.is_dir() or dest.is_symlink():
+                    return False
+                prior = self._copy_file(dest, rm_embed.find_data_dir(dest), name)
+                digest = (state.get("dest_hashes") or {}).get(name)
+                if not digest or digest != tm.file_revision(prior):
+                    return False
+                cache["prior", name] = rm_embed.load_json(prior)
+            before = _commands(cache["prior", name], owner)
+            # Account for extra pages, per-character terms and translated speakers.
+            if "prior_text" not in cache:
+                cache["prior_text"] = self._prior_text(state, translations, locations)
+            key = "expected", name, owner
+            if key not in cache:
+                expected, speakers = {}, {}
+
+                def projected(i, kind, src):
+                    if src in state.get("kept", ()):
+                        return src
+                    return cache["prior_text"].get((name, owner, i, kind, src)) or translations.get(src) or src
+
+                for i, command in enumerate(live):
+                    if command.get("code") == 101:
+                        params = command.get("parameters") or []
+                        speaker = params[4] if len(params) > 4 and isinstance(params[4], str) else ""
+                        speakers[i] = projected(i, "speaker", speaker).strip()
+                        expected[i] = projected(i, "message", "\n".join(_block(live, i)[1]))
+                cache[key] = expected, speakers
+            expected, speakers = cache[key]
+            def original_map():
+                # An older editor may have undone a name already printed in the
+                # copy. Only the first, untouched map can prove that lost name.
+                if renumbered or "dialogue_context" in edit:
+                    return False
+                if ("original", name) not in cache:
+                    backups = work / "正文复核备份"
+                    if not backups.is_dir() or backups.resolve() != backups:
+                        return False
+                    first = min((p for p in backups.iterdir() if re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9]{6}", p.name)),
+                                default=None)
+                    if not first or first.resolve() != first or not first.is_dir():
+                        return False
+                    saved = self._copy_file(work, first, name)
+                    cache["original", name] = saved.is_file() and tm.file_revision(saved) == tm.file_revision(data / name)
+                return cache["original", name]
+
+            return rm_version_bridge.prior_dialogue_matches(
+                live, before, index, index in routes, expected, renumbered=renumbered,
+                speakers=speakers, translations=translations, original_map=original_map)
+        except (KeyError, ValueError, TypeError, AttributeError, StopIteration, IndexError, OSError):
+            return False
+
+    @staticmethod
+    def _message_slot(loc):
+        if loc.get("kind") == "message":
+            return loc.get("file"), loc.get("owner"), loc.get("index")
+
+    def check_dialogue_edits(self):
+        confirmed = {self._message_slot(e.get("evidence", {})) for e in self.state["overrides"].values()}
+        for edit in self.state.get("unmatched", {}).values():
+            if edit.get("changed_dialogue") and self._message_slot(edit["evidence"]) not in confirmed:
+                raise ValueError("旧改译与当前对白的说话人、头像或分支无法核对，未写回。请核对原游戏版本或重新确认该处译文。")
     def check_review_inputs(self):
         self.check_current()
         if (tm.file_revision(self.locations_path) != self._locations_revision
@@ -269,13 +492,17 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             raise ValueError("原游戏的事件或分支已经变化，请重新提取。")
 
     def _safe_destination_file(self, name: str) -> Path:
+        return self._copy_file(self.dest, self.dest_data, name)
+
+    @staticmethod
+    def _copy_file(dest: Path, data: Path | None, name: str) -> Path:
         if Path(name).name != name or not name.lower().endswith(".json"):
             raise ValueError("不安全的游戏数据文件名。")
-        if (self.dest_data.is_symlink() or getattr(self.dest_data, "is_junction", lambda: False)()
-                or not self.dest_data.resolve().is_relative_to(self.dest)):
+        if (data is None or data.is_symlink() or getattr(data, "is_junction", lambda: False)()
+                or not data.resolve().is_relative_to(dest)):
             raise ValueError("中文副本 data 目录是链接，拒绝写入。")
-        candidate = self.dest_data / name
-        if (candidate.is_symlink() or not candidate.resolve().is_relative_to(self.dest_data.resolve())
+        candidate = data / name
+        if (candidate.is_symlink() or not candidate.resolve().is_relative_to(data.resolve())
                 or (candidate.exists() and candidate.stat().st_nlink > 1)):
             raise ValueError("中文副本数据文件指向目录外，拒绝写入。")
         return candidate
@@ -313,17 +540,31 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         rows = self.locations.get(source, [])
         return rows if isinstance(rows, list) else []
 
+    def manually_covered(self, source: str) -> bool:
+        """Use only edits rebound to the freshly extracted, unique occurrences."""
+        rows = self._locations(source)
+        for ordinal in range(len(rows)):
+            edit = self.state["overrides"].get(_location_id(source, ordinal))
+            if (not edit or not edit.get("evidence") or edit.get("automatic")
+                    or not (edit.get("keep") or writable(source, edit.get("translation")))):
+                return False
+        return bool(rows)
+
     def _initial(self, source, loc):
-        saved = self.state.get("initial_context")
-        if (not saved or source in self.state["global_locks"]
-                or source in self.state["global_previous"] or source in self.state["kept"]):
+        return self._saved_initial(source, loc, self.state, self.translations)
+
+    @staticmethod
+    def _saved_initial(source, loc, state, translations):
+        saved = state.get("initial_context")
+        if (not saved or source in state.get("global_locks", ())
+                or source in state.get("global_previous", ()) or source in state.get("kept", ())):
             return {}
         result = saved.get(position_translation.game_key(source, loc), {})
         if loc.get("kind") != "message" and result.get("origin") not in (
-                "rm_template", "character", "rm_adjacent_choice_term", "rm_button_bound_choice",
+                "rm_template", "character", "context_term", "rm_adjacent_choice_term", "rm_button_bound_choice",
                 "rm_scene_deferred_action", "rm_choice_missing_action", "rm_name", "rm_review", "rm_second"):
             return {}
-        if result.get("base") != self.translations.get(source):
+        if result.get("base") != translations.get(source):
             return {}
         return result
 
@@ -423,6 +664,70 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             actual.update(before=saved["before"], speaker=saved.get("speaker"))
         return actual == saved
 
+    @staticmethod
+    def _example_place(loc):
+        # A compact immutable subset. The normal evidence still owns matching.
+        position = {k: loc[k] for k in ("kind", "owner", "index", "choice", "field", "id",
+                                        "eventId", "group", "key", "speaker")
+                    if isinstance(loc.get(k), (str, int))}
+        position["file"] = tm.source_file(loc.get("file"))
+        return position
+
+    def _capture_origin(self, row):
+        return {"version": self._game_version, "position": self._example_place(row["location"])}
+
+    def _read_origin(self, row, edit, saved, detached):
+        inherited = bool(edit.get("inherited_version") or saved.get("inherited"))
+        version = tm.revision_id(saved.get("version"))
+        if row.get("global_example"):
+            if not saved.get("text"):
+                version = ""
+            return dict(version=version, current_version=self._game_version, inherited=inherited,
+                        position={}, verified=False)
+        # Before this field existed, an inherited edit's evidence was replaced
+        # with the new position. It cannot tell us where the old line was.
+        prior = saved.get("position", {} if inherited else edit.get("evidence"))
+        position = self._example_place(prior if isinstance(prior, dict) else {})
+        current = self._example_place(row["location"]) if not detached else {}
+        moved = bool(position["file"] and current and position != current)
+        verified = bool(version == self._game_version and position["file"] in self._source_revision
+                        and position == current and edit.get("evidence") and not detached)
+        return dict(position=position, current=current, moved=moved, version=version, inherited=inherited,
+                    verified=verified, current_version=self._game_version)
+
+    def _invalid_example_ids(self, rows):
+        """Verify the actual event or field, not just a possibly stale locations.json."""
+        try:
+            self.check_review_inputs()
+        except (ValueError, OSError):
+            return {row["id"] for row in rows}
+        invalid, grouped = set(), {}
+        for row in rows:
+            name = tm.source_file(row["location"].get("file"))
+            if not name or name not in self._source_revision:
+                invalid.add(row["id"])
+                continue
+            grouped.setdefault(name, []).append(row)
+        for name, group in grouped.items():
+            path = self.source_data / name
+            if path.is_symlink() or not path.resolve().is_relative_to(self.source_data.resolve()):
+                invalid.update(row["id"] for row in group)
+                continue
+            locations = {}
+            if name in rm_embed.DB_FIELDS:
+                rm_embed.extract_db_array(path, rm_embed.DB_FIELDS[name], {}, locations)
+            elif name == "System.json":
+                rm_embed.extract_system(path, {}, locations)
+            elif name == "CommonEvents.json" or re.fullmatch(r"Map\d+\.json", name):
+                extract = rm_embed.extract_common if name == "CommonEvents.json" else rm_embed.extract_map
+                extract(path, {}, locations)
+                rm_choice_review.inspect_choices(self.source_data, locations)
+            for row in group:
+                expected = self._location_evidence(row["location"])
+                if sum(self._same_evidence(loc, expected) for loc in locations.get(row["source"], [])) != 1:
+                    invalid.add(row["id"])
+        return invalid
+
     def checks(self, row, text):
         terms = local_qwen.local_terms(os.getenv("HANHUA_GLOSSARY", ""))
         return tm.warnings(row["source"], text) + rm_choice_review.check_action(row["action"], text, terms)
@@ -434,6 +739,9 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             raise ValueError("原游戏提问或分支已经变化，请先重新提取。")
         previous = self.state["overrides"].get(key, self._initial(source, loc)).get("translation", self.translations.get(source, ""))
         row = {"source": source, "translation": previous, "location": loc}
+        if self.state.get("characters") and lock and not keep:
+            current = self._current_rows()[key]
+            row.update(character_id=current.get("character_id"), character_name=current.get("character_name"))
         if source in self.state["kept"] and not keep:
             raise ValueError("这句已整句保留原文，请先撤回整句。")
         former = self.state["overrides"].get(key, {})
@@ -444,8 +752,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             if (rule and lock and player_address.replacement(dict(row, translation=text),
                                                             rule["new"], rule["old"])):
                 edit["address"] = rule
-        self.state["overrides"][key] = edit
-        self.save()
+        self._save_examples({key: edit})
 
     def keep_here(self, source, *, location=0):
         self._local_decision(source, location, source, keep=True)
@@ -455,20 +762,27 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         if source not in self.translations:
             raise ValueError("原文不在当前任务中。")
         validate_translation(source, translation)
-        if scope == "all":
-            self.state["forgotten_global"] = [v for v in self.state.get("forgotten_global", []) if v != source]
-            if source not in self.state["global_locks"]:
-                self.state["global_previous"][source] = self.translations.get(source, "")
-            self.translations[source] = translation
-            self.state["kept"] = [value for value in self.state["kept"] if value != source]
-            if lock and source not in self.state["global_locks"]:
-                self.state["global_locks"].append(source)
-            _atomic_json(self.translation_path, self.translations)
-        elif scope == "location":
+        if scope == "location":
             return self._local_decision(source, location, translation, note=note, lock=lock)
-        else:
+        if scope != "all":
             raise ValueError("scope 只能是 all 或 location。")
-        self.save()
+        # A shared example lives in two files. Use the same recoverable pair
+        # as version transfer so a failed save cannot attest to another text.
+        updated = dict(self.state, global_locks=list(self.state["global_locks"]),
+                       global_previous=self.state["global_previous"].copy(),
+                       global_origins=self.state.get("global_origins", {}).copy())
+        updated["forgotten_global"] = [v for v in self.state.get("forgotten_global", []) if v != source]
+        updated["kept"] = [v for v in self.state["kept"] if v != source]
+        if source not in updated["global_locks"]:
+            updated["global_previous"][source] = self.translations[source]
+            if lock:
+                updated["global_locks"].append(source)
+        if lock:
+            updated["global_origins"][source] = {
+                "version": self._game_version, "text": tm.fingerprint([source, translation])}
+        else:
+            updated["global_origins"].pop(source, None)
+        rm_version_bridge.commit_work(self, {**self.translations, source: translation}, updated)
 
     def keep(self, source: str) -> None:
         if source not in self.translations:
@@ -484,6 +798,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 self.translations[source] = self.state["global_previous"].pop(source)
                 _atomic_json(self.translation_path, self.translations)
             self.state["global_locks"] = [v for v in self.state["global_locks"] if v != source]
+            self.state.get("global_origins", {}).pop(source, None)
             for ordinal in range(len(self._locations(source))):
                 self.state["overrides"].pop(_location_id(source, ordinal), None)
             self.state["kept"] = [value for value in self.state["kept"] if value != source]
@@ -504,6 +819,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
 
     def unlock_global(self, source: str) -> None:
         self.state["global_locks"] = [value for value in self.state["global_locks"] if value != source]
+        self.state.get("global_origins", {}).pop(source, None)
         self.save()
 
     def save(self) -> None:
@@ -571,10 +887,21 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             raise ValueError("重译检查目录不在当前任务下。")
         output = folder / _RETRY_RESULTS
         staged = {source: "" for source in request["eligible_keys"]}
-        translate_direct.translate_mapping(
-            staged, output, engine=engine, eligible_keys=set(staged), contexts=contexts,
-            defer_control_errors=engine == "local", retry_controls=controls, game_locations=self.locations,
-        )
+        # Anchor recovery to the original text table. The selected subset and
+        # its staging file can change on each explicit retry in this window.
+        position_options = {}
+        lease = nullcontext()
+        if engine == "mt" and "HANHUA_API_BATCH" in os.environ:
+            from api_reply_recovery import managed_table
+            from workspace_api_positions import source_version
+            position_options["position_version"] = source_version(self.translations)
+            lease = managed_table(self.work, self.source, self.dest, selected=staged)
+        with lease:
+            translate_direct.translate_mapping(
+                staged, output, engine=engine, eligible_keys=set(staged), contexts=contexts,
+                defer_control_errors=engine == "local", retry_controls=controls, game_locations=self.locations,
+                **position_options,
+            )
         return staged
 
     def run_retry(self, sources: list[str], *, engine: str, locations: dict[str, int] | None = None) -> Path:
@@ -644,11 +971,27 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         title = system.get("gameTitle")
         return str(title).strip() if isinstance(title, str) and title.strip() else None
 
+    def _term_conflict(self, source, destinations, fallback, scoped):
+        """Only compare positions the proposed import would actually replace."""
+        for ordinal, loc in enumerate(self._locations(source)):
+            target = destinations.get(ordinal, {}).get("translation", fallback)
+            if target is None:
+                continue
+            rule = scoped.get(position_translation.game_key(source, loc)) if scoped else None
+            rule = rule or self._initial(source, loc)
+            if rule.get("origin") == "context_term" and rule.get("translation") != target:
+                return True
+        return False
+
     def _inheritance_plan(self, older_work: Path) -> dict[str, Any]:
         """Build a no-write upgrade plan. Every proposed transfer is explicit."""
+        import context_terms
         from game_texture_files import linked
         from review_quality import glossary,missing_terms
         terms=glossary()
+        raw_terms = os.environ.get("HANHUA_GLOSSARY", "")
+        names = {r["source"] for r in context_terms.parse(raw_terms)}
+        scoped, _ = context_terms.decisions(raw_terms, self.locations, names, self.translations)
         if linked(Path(older_work)):
             raise ValueError("旧工作目录不能是链接。")
         old = Path(older_work).resolve()
@@ -661,12 +1004,15 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         old_source_text = (old / "source.txt").read_text(encoding="utf-8-sig").strip() if (old / "source.txt").is_file() else ""
         old_identity = rm_version_bridge.project_identity(Path(old_source_text)) if old_source_text else None
         old_actions = {}
+        current_actions = {}
         old_data = None
         tables = {}
         if old_identity:
             old_data = rm_embed.find_data_dir(Path(old_source_text))
             if old_data:
-                old_actions = rm_choice_review.inspect_choices(old_data, locations)
+                old_actions = rm_choice_review.inspect_choices(old_data, locations, include_dialogue_branches=True)
+                current_actions = rm_choice_review.inspect_choices(self.source_data, self.locations,
+                                                                   include_dialogue_branches=True)
         same_project = rm_version_bridge.same_project(old_identity, rm_version_bridge.project_identity(self.source))
         safe: list[str] = []
         moved: list[str] = []
@@ -704,9 +1050,10 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             if not same_project or (source in automatic and source not in edited and source not in whole):
                 review.append(source)
                 continue
+            local = edited.get(source, [])
             if (any(local_qwen.matched_terms(source,terms)) or
-                    any(not isinstance(v.get("translation"),str) or not v.get("evidence")
-                        or not preserves_controls(source,v["translation"]) for v in edited.get(source,[])) or
+                    any(not isinstance(v.get("translation"),str) or not isinstance(v.get("evidence"),dict)
+                        or not v["evidence"] or not preserves_controls(source,v["translation"]) for v in local) or
                     source not in local_only and translation and not preserves_controls(source,translation)):
                 review.append(source)
                 continue
@@ -715,30 +1062,72 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 continue
             old_rows = locations.get(source, [])
             current_rows = self._locations(source)
-            if not isinstance(old_rows, list) or not old_rows:
+            if not isinstance(old_rows, list) or not old_rows or any(not isinstance(row, dict) for row in old_rows):
                 review.append(source)
                 continue
-            if (any(not isinstance(point,dict) for point in old_rows) or
-                    not rm_version_bridge.check_portraits(old_data,self.source_data,old_rows,current_rows,tables)):
+            by_old = {}
+            for edit in local:
+                hits = [j for j, row in enumerate(old_rows) if self._same_evidence(row, edit["evidence"])]
+                if len(hits) != 1 or hits[0] in by_old:
+                    break
+                by_old[hits[0]] = edit
+            if len(by_old) != len(local):
+                review.append(source)
+                continue
+            portraits = old_rows
+            unique_contexts = False
+            if source in local_only and all(e["evidence"].get("kind") == "message"
+                                            and tm.revision_id(e.get("dialogue_context")) for e in local):
+                # An in-place update can move even the old map's offsets.
+                # Use the captured faces and only routes proved by a saved
+                # context. The normal one-to-one match still owns the move.
+                # A captured empty face is evidence too. The old offset can
+                # now belong to a different character with a portrait.
+                portraits = [r for j, r in enumerate(old_rows) if j not in by_old and not r.get("face")]
+                routes = {}
+                for row in current_rows:
+                    if row.get("kind") == "message":
+                        context = self._dialogue_context(row, source)
+                        routes.setdefault(context, []).append(row)
+                unique_contexts = None not in routes
+                for j, edit in by_old.items():
+                    matches = routes.get(edit["dialogue_context"], ())
+                    if len(matches) == 1:
+                        match = matches[0]
+                        old_actions[id(old_rows[j])] = current_actions.get(id(match))
+                        # A reconfirmed pre-portrait extraction still has the
+                        # face in its saved context. Fill only this local copy.
+                        if "face" not in old_rows[j] and match.get("face"):
+                            old_rows[j]["face"] = list(match["face"])
+                    else:
+                        unique_contexts = False
+            if not rm_version_bridge.check_portraits(old_data, self.source_data, portraits, current_rows, tables,
+                                                     unique_contexts=unique_contexts):
                 review.append(source)
                 continue
             matched = rm_version_bridge.match_locations(source, old_rows, current_rows,
-                                                        old_actions=old_actions, current_actions=self.actions)
+                                                        old_actions=old_actions, current_actions=current_actions)
             verified = [pair for pair in matched["safe"]
                         if self._same_database_record(old_data,old_rows[pair[0]],current_rows[pair[1]],tables)]
             if len(verified)!=len(matched["safe"]):
                 review.append(source)
                 continue
+            # A character's voice anchor cannot use a pair that failed the
+            # saved dialogue check. Other characters keep their own anchors.
+            if by_old:
+                verified = [(j, i, kind) for j, i, kind in verified
+                            if j not in by_old or old_rows[j].get("kind") != "message"
+                            or self._same_dialogue(by_old[j], current_rows[i], j, old_rows,
+                                                   previous=(old_rows[j], old_data, decisions, translations, locations, old, tables))]
             mappings[source] = verified
             # The preview groups by source. Do not offer the whole row if
             # a local edit would be dropped, duplicated or sent elsewhere.
             destinations={}
             manually_moved=False
-            for edit in edited.get(source,[]):
-                hits=[(i,kind) for j,i,kind in verified if self._same_evidence(old_rows[j],edit["evidence"])]
-                if len(hits)!=1 or hits[0][0] in destinations:
-                    break
-                i,kind=hits[0]
+            for j, i, kind in verified:
+                if j not in by_old:
+                    continue
+                edit = by_old[j]
                 if "address_context" in edit:
                     if address_rows is None:
                         address_rows = self._current_rows()
@@ -748,20 +1137,18 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                         break
                 destinations[i]=edit
                 manually_moved |= kind=="moved"
-            if len(destinations)!=len(edited.get(source,[])):
+            if len(destinations)!=len(local):
+                review.append(source)
+                continue
+            exact = (not matched["review"] and len(matched["safe"]) == len(old_rows) == len(current_rows)
+                     and all(kind == "exact" for _, _, kind in verified))
+            fallback = (source if source in kept else translation) if exact and source not in local_only else None
+            if (not exact and not manually_moved) or self._term_conflict(source, destinations, fallback, scoped):
                 review.append(source)
                 continue
             if destinations:
                 assignments[source]=destinations
-            if (not matched["review"] and len(matched["safe"]) == len(old_rows)
-                    and len(old_rows) == len(current_rows)
-                    and all(kind == "exact" for _, _, kind in verified)):
-                safe.append(source)
-                continue
-            if manually_moved:
-                moved.append(source)
-            else:
-                review.append(source)
+            (safe if exact else moved).append(source)
         # These are report categories only.  Copying never happens until the
         # caller names candidates explicitly through accept_inheritance().
         protected = set(self.state["kept"]) | set(self.state["global_locks"]) | set(self.state.get("global_previous", {}))
@@ -773,12 +1160,17 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         moved = [source for source in moved if source not in protected]
         profiles = decisions.get("characters", {}) if isinstance(decisions, dict) else {}
         anchors: dict[str, str] = {}
-        faces={}
         for source, pairs in (mappings.items() if profiles else ()):
             old_rows, current_rows = locations.get(source, []), self._locations(source)
             for old_index, current_index, _ in pairs:
-                before_face=rm_version_bridge.portrait(old_data,old_rows[old_index],faces)
-                after_face=rm_version_bridge.portrait(self.source_data,current_rows[current_index],faces)
+                prior, current = old_rows[old_index], current_rows[current_index]
+                # A captured edit is not proof of a character's live anchor.
+                if prior.get("kind") in ("message", "speaker"):
+                    saved = self._context_at(prior, *self._dialogue_page(old_data, prior, tables), source)
+                    if not saved or saved != self._dialogue_context(current, source):
+                        continue
+                before_face=rm_version_bridge.portrait(old_data,prior,tables)
+                after_face=rm_version_bridge.portrait(self.source_data,current,self._dialogue_cache)
                 if before_face is None or before_face!=after_face:continue
                 anchors[tm.fingerprint([source, self._location_evidence(old_rows[old_index]), before_face])] = tm.fingerprint(
                     [source, self._location_evidence(current_rows[current_index]), after_face]
@@ -808,7 +1200,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             "_whole":whole,
             "_characters": characters,
             "_stamp": tm.fingerprint([str(old),old_source_text,translations,locations,decisions,mappings,characters,terms,
-                                      self.translations,self.state]),
+                                      self.translations,self.state,scoped]),
             "_locations":locations,
         }
 
@@ -834,13 +1226,17 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         # Scope the undo to the selected originals, not to a snapshot of the entire work.
         sources=set(sources)
         people=set(people)
-        return dict(translations={s:table[s] for s in sources},
+        result = dict(translations={s:table[s] for s in sources},
                     overrides={k:v for k,v in state["overrides"].items() if v.get("source") in sources},
                     global_previous={s:v for s,v in state["global_previous"].items() if s in sources},
                     kept=sorted(sources.intersection(state["kept"])),
                     global_locks=sorted(sources.intersection(state["global_locks"])),
                     forgotten_global=sorted(sources.intersection(state.get("forgotten_global",()))),
                     characters={k:v for k,v in state.get("characters",{}).items() if k in people})
+        origins = {s:v for s,v in state.get("global_origins", {}).items() if s in sources}
+        if origins:  # Preserve existing undo fingerprints for legacy decisions.
+            result["global_origins"] = origins
+        return result
 
     def accept_inheritance(self, older_work: Path, sources: list[str], *, character_ids=(),expected=None) -> None:
         """Validate the user selection against both works and stage just those decisions."""
@@ -872,6 +1268,10 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                     validate_translation(source,old[source])
                     table[source]=old[source]
                 updated["global_previous"][source]=self.translations[source]
+                if source in decisions.get("global_locks", []):
+                    prior = decisions.get("global_origins", {}).get(source)
+                    updated.setdefault("global_origins", {})[source] = dict(
+                        prior if isinstance(prior, dict) else {}, inherited=True)
                 for field in ("kept","global_locks","forgotten_global"):
                     if source in decisions.get(field,[]) and source not in updated.setdefault(field,[]):
                         updated[field].append(source)
@@ -883,8 +1283,10 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                     raise ValueError("旧版原文保留决定不一致。")
                 copy=dict(edit,evidence=self._location_evidence(self._locations(source)[i]),
                           previous=self.translations[source],inherited_version=str(plan["_old"]))
+                if "example_origin" not in edit and not edit.get("inherited_version"):
+                    copy["example_origin"] = {"position": self._example_place(edit["evidence"])}
                 copy.pop("story_batch",None)
-                pending[key]=copy
+                pending[key]=self._bind_dialogue(copy, self._locations(source)[i])
         updated["overrides"].update(pending)
         if people:
             updated.setdefault("characters",{}).update({key:plan["_characters"][key] for key in people})
@@ -917,6 +1319,10 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         for field in ("overrides","characters","global_previous"):
             for k in actual[field]:updated[field].pop(k,None)
             if prior[field]:updated.setdefault(field,{}).update(prior[field])
+        for s in keys:
+            updated.get("global_origins", {}).pop(s, None)
+        if prior.get("global_origins"):
+            updated.setdefault("global_origins", {}).update(prior["global_origins"])
         for field in ("global_locks","kept","forgotten_global"):
             if field in updated or prior[field]:
                 updated[field]=[s for s in updated.get(field,()) if s not in keys]+prior[field]
@@ -1001,6 +1407,12 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
         if kind == "message":
             if command.get("code") != 101:
                 raise ValueError("原游戏事件已改变，停止按位置写回。")
+            # On reopen the index and the edit can both predate a change to the MZ name.
+            speaker = loc.get("speaker")
+            saved_name = speaker.strip() if isinstance(speaker, str) else ""
+            live_name, _ = rm_embed._voice(command.get("parameters") or [])
+            if "speaker" in loc and saved_name != live_name:
+                raise ValueError("原游戏对白的说话人已改变，未写回。请重新提取并核对改译。")
             count = int(loc.get("count", 0))
             lines = [commands[index + offset]["parameters"][0] for offset in range(1, count + 1)]
             if "\n".join(lines) != source:
@@ -1031,6 +1443,7 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
 
     def apply(self) -> dict[str, int]:
         self.check_current()
+        self.check_dialogue_edits()
         self.assert_destination_pristine()
         if self._source_revision != {p.name: tm.file_revision(p) for p in self.source_data.glob("*.json")}:
             raise ValueError("打开后原游戏数据有变化，未覆盖中文副本。请重新提取并核对修改。")
@@ -1076,7 +1489,11 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
             overrides.append((key, override, source, ordinal, location))
         # Replacing a multi-line command shortens its command list.  Work from
         # the back so independent identical blocks retain their recorded range.
-        for key, override, source, ordinal, location in sorted(overrides, key=lambda item: (str(item[4]["file"]), -int(item[4].get("index", 0)))):
+        # Check the body against the original 101 name before replacing that same name.
+        for key, override, source, ordinal, location in sorted(
+            overrides, key=lambda item: (str(item[4]["file"]), -int(item[4].get("index", 0)),
+                                         item[4].get("kind") == "speaker")
+        ):
             path = self.source_data / str(location["file"])
             if path not in data_files:
                 data_files[path] = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -1106,6 +1523,10 @@ class TextReview(tm.WorkMemory, player_address.PlayerEdits):
                 shutil.copy2(saved, self._safe_destination_file(saved.name))
             raise
         rm_embed.sync_window_titles(self.source, self.dest, backup)
+        # Every changed slot has now been confirmed and written. Undoing
+        # the new decision later must not reactivate the old warning.
+        for detached in self.state.get("unmatched", {}).values():
+            detached.pop("changed_dialogue", None)
         self.refresh_destination_baseline()
         originals = {_sentinel(key): source for key, _, source, _, _ in overrides}
         # A sentinel restoring a plugin lookup key preserves the original
@@ -1127,7 +1548,7 @@ def publish(source: Path, dest: Path, work: Path, *, engine: str = "local") -> P
     state = TextReview(source, dest, work)
     state.refresh_destination_baseline()
     bat = dest / "复核游戏正文.bat"
-    script = Path(__file__).resolve()
+    script = local_qwen.launcher_path(Path(__file__))
     # Start in UTF-8 before the first non-ASCII path and escape literal percent signs.
     args = [sys.executable, script, "--review", dest, "--work", work, "--engine", engine]
     command = " ".join('"' + str(arg).replace("%", "%%") + '"' for arg in args)

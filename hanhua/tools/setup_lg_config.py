@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import local_qwen
 
-ROOT = Path(__file__).resolve().parent.parent
-MT = Path(r"D:\grok\MTool\Tool\plugins\deepseek_config.json")
+ROOT = local_qwen.selected_pack_root() or local_qwen.pack_root()
+MT = local_qwen.mtool_config()
 LG_ROOT = ROOT / "LinguaGacha"
 CUSTOM_ID = "custom-qwen-mt-plus"
 LOCAL_ID = "custom-qwen-local-chat"
@@ -86,6 +85,8 @@ def local_entry() -> dict:
 
 
 def main() -> None:
+    if (ROOT.parent.parent / "release-manifest.json").is_file() and ROOT == local_qwen.pack_root():
+        raise ValueError("请用原工具目录的入口配置 LinguaGacha，或指定 HANHUA_PACK_ROOT。")
     cfg = json.loads(MT.read_text(encoding="utf-8"))
     userdata = LG_ROOT / "userdata"
     userdata.mkdir(parents=True, exist_ok=True)

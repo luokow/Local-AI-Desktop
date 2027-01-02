@@ -72,6 +72,10 @@ def prepare_launch_executable(executable, temporary_root):
 
 
 class InstalledClient:
+    # Both clients use req() for visible flyout controls. Keep one menu map.
+    expand = run.Client.expand
+    expose_chat_menu_item = run.Client.expose_chat_menu_item
+
     def __init__(self, executable, control_root, user_root, desktop):
         self.exe, self.dir, self.user_root = executable, control_root, user_root
         self.dname, self.desk = desktop

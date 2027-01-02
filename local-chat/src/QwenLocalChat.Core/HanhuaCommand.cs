@@ -2,6 +2,7 @@ namespace QwenLocalChat.Core;
 
 public static class HanhuaCommand
 {
+    public const string PackRootEnv = "HANHUA_PACK_ROOT";
     public const string MitRootEnv = "HANHUA_MIT_ROOT";
     public const string LocalModelEnv = "HANHUA_LOCAL_MODEL";
     public const string LocalPortEnv = "HANHUA_LOCAL_PORT";
@@ -13,9 +14,6 @@ public static class HanhuaCommand
     public const string UnityRuntimeMarker = ".hanhua-unity-runtime.json";
     public const string ElectronRuntimeMarker = ".hanhua-electron-runtime.json";
 
-    private static string ToolPack(LocalChatSettings settings) =>
-        settings.HanhuaApiPack ?? settings.HanhuaPackRoot;
-
     public static string? ResolveFillModel(LocalChatSettings settings, string? localModel = null)
     {
         if (!string.IsNullOrWhiteSpace(localModel))
@@ -23,7 +21,7 @@ public static class HanhuaCommand
         return string.IsNullOrWhiteSpace(settings.HanhuaFillProfileId) ? null : settings.HanhuaFillProfileId.Trim();
     }
 
-    public static string? Validate(LocalChatSettings settings, HanhuaKind kind)
+    public static string? Validate(LocalChatSettings settings, HanhuaKind kind, string? gamePath = null)
     {
         if (string.IsNullOrWhiteSpace(settings.HanhuaPackRoot) || string.IsNullOrWhiteSpace(settings.HanhuaPythonExe))
             return "请先在设置里填写汉化工具包和 Python 路径。";
@@ -31,11 +29,24 @@ public static class HanhuaCommand
             return "设置里的 Python 可执行文件不存在。";
         if (!Directory.Exists(settings.HanhuaPackRoot))
             return "设置里的汉化工具包目录不存在。";
-        var tools = Path.Combine(ToolPack(settings), "tools");
-        if (!File.Exists(Path.Combine(tools, "one_click_rm.py")))
-            return "汉化工具包缺少 tools/one_click_rm.py。";
-        if (!File.Exists(Path.Combine(tools, "one_click_unity.py")))
-            return "汉化工具包缺少 tools/one_click_unity.py。";
+        var tools = Path.Combine(HanhuaReviewTools.Root(settings), "tools");
+        if (kind == HanhuaKind.Game && settings.HanhuaApiPack is null && settings.HanhuaUseBundledEditors
+            && HanhuaEngineCodec.Parse(settings.HanhuaEngine) == HanhuaEngine.LocalQwen
+            && gamePath is not null && !LooksLikeUnity(gamePath) && !UsesTextInspector(settings, gamePath))
+        {
+            if (HanhuaReviewTools.MissingBundledRpgScript is { } script)
+                return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "en"
+                        ? $"Bundled RPG tools are missing {script}. Check the installation or select the tool folder in Translation settings."
+                        : $"随应用的 RPG 工具缺少 {script}。请检查安装，或在汉化设置中改回工具目录。";
+            return null;
+        }
+        if (kind == HanhuaKind.Game)
+        {
+            if (!File.Exists(Path.Combine(tools, "one_click_rm.py")))
+                return "汉化工具包缺少 tools/one_click_rm.py。";
+            if (!File.Exists(Path.Combine(tools, "one_click_unity.py")))
+                return "汉化工具包缺少 tools/one_click_unity.py。";
+        }
         if (kind == HanhuaKind.Image)
         {
             if (string.IsNullOrWhiteSpace(settings.HanhuaMitRoot))
@@ -60,7 +71,7 @@ public static class HanhuaCommand
     {
         var missing = Validate(settings, HanhuaKind.Game);
         if (missing is not null) return missing;
-        var tools = Path.Combine(ToolPack(settings), "tools");
+        var tools = Path.Combine(HanhuaReviewTools.Root(settings), "tools");
         if (!File.Exists(Path.Combine(tools, "one_click_electron.py")))
             return "汉化工具包缺少 tools/one_click_electron.py。";
         var root = ResolveElectronCandidateRoot(gamePath);
@@ -73,11 +84,15 @@ public static class HanhuaCommand
 
     public static string ImageWorkPath(string packRoot, string jobId)
     {
+        return Path.Combine(WorkRoot(packRoot), "_local_ai", jobId);
+    }
+
+    private static string WorkRoot(string packRoot)
+    {
         var configured = Environment.GetEnvironmentVariable(WorkRootEnv);
-        var root = string.IsNullOrWhiteSpace(configured)
+        return string.IsNullOrWhiteSpace(configured)
             ? Path.Combine(packRoot, "work")
             : Path.GetFullPath(configured);
-        return Path.Combine(root, "_local_ai", jobId);
     }
 
     public static bool LooksLikeUnity(string path)
@@ -137,7 +152,7 @@ public static class HanhuaCommand
     }
 
     private static bool HasTextTool(LocalChatSettings settings)
-        => File.Exists(Path.Combine(ToolPack(settings), "tools", "one_click_game_text.py"));
+        => File.Exists(Path.Combine(HanhuaReviewTools.Root(settings), "tools", "one_click_game_text.py"));
 
     public static HanhuaLaunch TextInspect(LocalChatSettings settings, string gamePath)
         => HasTextTool(settings)
@@ -169,9 +184,9 @@ public static class HanhuaCommand
             "one_click_rm.py",
             engine == HanhuaEngine.LocalQwen
                 ? ["--local", "--progress-jsonl", gamePath]
-                : ["--progress-jsonl", gamePath]);
+                : ["--progress-jsonl", gamePath], includeMit: true);
         var configured = engine != HanhuaEngine.LocalQwen ? WithCloudConfig(launch, settings) : WithFillModel(launch, settings, localModel, localPort);
-        return WithGlossary(configured, glossary);
+        return WithGlossary(configured, glossary, localRpg: engine == HanhuaEngine.LocalQwen && settings.HanhuaApiPack is null);
     }
 
     public static HanhuaLaunch Electron(LocalChatSettings settings, HanhuaEngine engine, string gamePath,
@@ -268,7 +283,7 @@ public static class HanhuaCommand
             "fill_ocr_local.py",
             engine == HanhuaEngine.Aliyun
                 ? ["--mt", "--progress-jsonl", workPath]
-                : ["--progress-jsonl", workPath]);
+                : ["--progress-jsonl", workPath], includeMit: true);
         return WithGlossary(engine == HanhuaEngine.Aliyun ? WithCloudConfig(launch, settings) : WithFillModel(launch, settings, localModel, localPort), glossary);
     }
 
@@ -399,8 +414,19 @@ public static class HanhuaCommand
     }
 
     public static HanhuaLaunch WithGlossary(HanhuaLaunch launch, string? glossary)
+        => WithGlossary(launch, glossary, localRpg: false);
+
+    private static HanhuaLaunch WithGlossary(HanhuaLaunch launch, string? glossary, bool localRpg)
     {
         var value = (glossary ?? "").Trim();
+        // An independent script can predate scoped terms. Withhold notes before starting
+        // any worker other than the two local RPG entry points that consume these rules.
+        if (!localRpg && value.Contains("#@context ", StringComparison.Ordinal))
+        {
+            var lines = value.ReplaceLineEndings("\n").Split('\n');
+            if (lines.Any(IsScoped)) value = string.Join("\n", lines.Where(line => !IsScoped(line))).Trim();
+        }
+        static bool IsScoped(string line) => line.TrimStart().StartsWith("#@context ", StringComparison.Ordinal);
         if (value.Length == 0) return launch;
         var env = new Dictionary<string, string>(launch.Environment, StringComparer.Ordinal) { [GlossaryEnv] = value };
         return launch with { Environment = env };
@@ -430,7 +456,7 @@ public static class HanhuaCommand
     }
 
     public static string ReviewWork(LocalChatSettings settings, string output)
-        => Path.Combine(Path.GetFullPath(settings.HanhuaPackRoot), "work", new DirectoryInfo(output).Name);
+        => HanhuaReviewTools.WorkFolder(settings.HanhuaPackRoot, output);
 
     public static HanhuaLaunch ReviewScreenshot(LocalChatSettings settings, string glossary)
         => WithGlossary(Python(settings, "vision_window.py", ["--game"], includeMit: true), glossary);
@@ -475,7 +501,7 @@ public static class HanhuaCommand
     {
         var args = new List<string> { "--engine", target.Engine, "--source", target.Source };
         if (target.Engine == "renpy") args.AddRange(["--review", target.Destination]);
-        return WithGlossary(Python(settings, "story_external.py", args), glossary);
+        return WithGlossary(Python(settings, "story_external.py", args, includeMit: true), glossary);
     }
 
     public static HanhuaLaunch ReviewGame(LocalChatSettings settings, HanhuaEngine engine, string output,
@@ -484,10 +510,10 @@ public static class HanhuaCommand
         var args = new List<string> { "--review", Path.GetFullPath(output), "--work", ReviewWork(settings, output) };
         args.Add("--engine");
         args.Add(engine == HanhuaEngine.LocalQwen ? "local" : "mt");
+        var local = engine == HanhuaEngine.LocalQwen;
         var launch = Python(settings, "rm_text_review.py", args, includeMit: true);
-        return WithGlossary(engine == HanhuaEngine.LocalQwen
-            ? WithFillModel(launch, settings, localModel, localPort)
-            : WithCloudConfig(launch, settings), glossary);
+        return WithGlossary(local ? WithFillModel(launch, settings, localModel, localPort)
+            : WithCloudConfig(launch, settings), glossary, localRpg: local && settings.HanhuaApiPack is null);
     }
 
     private static HanhuaLaunch Python(
@@ -497,9 +523,11 @@ public static class HanhuaCommand
         bool includeMit = false)
     {
         var pack = Path.GetFullPath(settings.HanhuaPackRoot);
-        var args = new List<string> { "-u", Path.Combine(Path.GetFullPath(ToolPack(settings)), "tools", scriptName) };
-        if (settings.HanhuaApiPack is not null && scriptName == "one_click_rm.py")
-            args.AddRange(["--output-root",pack]);
+        var scripts = HanhuaReviewTools.Root(settings);
+        var redirected = settings.HanhuaApiPack is not null || settings.HanhuaUseBundledEditors;
+        var args = new List<string> { "-u", Path.Combine(Path.GetFullPath(scripts), "tools", scriptName) };
+        if (redirected && scriptName == "one_click_rm.py")
+            args.AddRange(["--output-root", pack]);
         args.AddRange(scriptArgs);
         var env = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -508,7 +536,13 @@ public static class HanhuaCommand
         };
         if (includeMit && !string.IsNullOrWhiteSpace(settings.HanhuaMitRoot))
             env[MitRootEnv] = Path.GetFullPath(settings.HanhuaMitRoot);
-        if (settings.HanhuaApiPack is not null) env["PYTHONDONTWRITEBYTECODE"] = "1";
+        if (redirected)
+        {
+            // Child processes resolve models, dictionaries and checkpoints from user data.
+            env[PackRootEnv] = pack;
+            env[WorkRootEnv] = WorkRoot(pack);
+            env["PYTHONDONTWRITEBYTECODE"] = "1";
+        }
         return new HanhuaLaunch(
             Path.GetFullPath(settings.HanhuaPythonExe),
             args,

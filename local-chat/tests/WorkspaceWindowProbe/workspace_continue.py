@@ -6,9 +6,9 @@ import tempfile
 from image_generation import run, pressed, until, wait_for_workspace, normal_close
 
 PAGES = {
-    "chat": ("ChatModeItem", "SessionPicker", "sessions.json", "接着聊", "先读四十分钟"),
-    "video": ("VideoModeItem", "VideoSessionPicker", "video-sessions.json", "接着拍", "雨后河面"),
-    "hanhua": ("HanhuaModeItem", "HanhuaSessionPicker", "hanhua-sessions.json", "接着译", "桔梗"),
+    "chat": ("ChatModeItem", "SessionPicker", "sessions.json", "复制后续聊", "先读四十分钟"),
+    "video": ("VideoModeItem", "VideoSessionPicker", "video-sessions.json", "另起视频稿", "雨后河面"),
+    "hanhua": ("HanhuaModeItem", "HanhuaSessionPicker", "hanhua-sessions.json", "另起译稿", "桔梗"),
 }
 QUICK = "WorkspaceContinueShortcut"
 
@@ -17,6 +17,15 @@ def arrange(root):
     data = root / "local-chat/data"
     run.put(data / "reading-layout.json", dict(NavigationDock="top", InterfaceMotion=False,
                                               Workspaces=dict(RecentCount=7)))
+    # A saved unsent draft opens its details. Keep it as a preservation
+    # control and start from the actual empty landing page instead.
+    chat = data / "sessions.json"
+    state = run.get(chat)
+    state["activeId"] = "chat-empty"
+    state["sessions"][0].update(createdAt="2026-12-02T10:00:00+08:00", updatedAt="2026-12-02T10:00:01+08:00")
+    state["sessions"][1]["draftInput"] = "还没有发出的追问"
+    state["sessions"].insert(0, dict(id="chat-empty", title="新对话", draftInput="", history=[], transcript=[]))
+    run.put(chat, state)
     book = data / "hanhua-sessions.json"
     state = run.get(book)
     for item, term in zip(state["sessions"][1:], ["桔梗", "紫苑", "龙胆"]):
@@ -37,6 +46,7 @@ def check_data(data, kind, key):
     if kind == "chat":
         assert old["history"] == new["history"] and sample in new["history"][-1]["content"]
         assert old["transcript"] == new["transcript"]
+        assert old["draftInput"] == new["draftInput"] == "还没有发出的追问"
         assert rows["chat-draft"]["draftInput"] == "保留的对话草稿"
     elif kind == "video":
         assert old["draftPrompt"] == new["draftPrompt"] and sample in new["draftPrompt"]
@@ -72,6 +82,7 @@ def verify(exe, out):
                         c.shot(out / (kind+"-home.png"))
                         assert QUICK in bounds(), "Missing independent continuation on "+kind
                         assert title in c.info(QUICK)["accessibleName"]
+                        assert c.info("BrowseRecentChats")["accessibleName"] == "历史记录"
                         before = selected()
                         for width in (470, 1120):
                             c.resize(width, 810)
@@ -110,6 +121,10 @@ def verify(exe, out):
                         record[kind]["new"] = selected()
                         check_data(data, kind, key)
                 normal_close(c)
+            except Exception:
+                if c.process:
+                    c.shot(out / "interrupted.png")
+                raise
             finally:
                 if c.process or int(c.desk):
                     c.stop()

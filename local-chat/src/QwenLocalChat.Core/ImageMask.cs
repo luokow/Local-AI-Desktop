@@ -15,7 +15,11 @@ public sealed record ImageArea(ImagePoint[][] Polygons, bool Protect = false,
 
     // Local lettering and compositing sample pixel centres. Replay strokes in
     // order so that repainting part of an erased area restores only that part.
-    public bool[] LocalPixels(int width, int height)
+    public bool[] LocalPixels(int width, int height) => Rasterize(width, height, repair: false);
+
+    internal bool[] RepairPixels(int width, int height) => Rasterize(width, height, repair: true);
+
+    private bool[] Rasterize(int width, int height, bool repair)
     {
         if (width <= 0 || height <= 0 || (long)width * height > 100_000_000 || !IsValid())
             throw new InvalidDataException("选区无效，请重新圈选原图。");
@@ -24,6 +28,11 @@ public sealed record ImageArea(ImagePoint[][] Polygons, bool Protect = false,
             .Concat((ExcludedPolygons ?? []).Select(p => new ImageMaskStroke(p,true))).ToArray();
         foreach (var stroke in sequence)
         {
+            if (repair && !stroke.PixelEdges)
+            {
+                ImageRepairRaster.Paint(mask, width, height, stroke);
+                continue;
+            }
             var points = stroke.Polygon.Select(p => (X: p.X * width, Y: p.Y * height)).ToArray();
             if (Math.Abs(Area(points)) < .5) throw new InvalidDataException("选区面积不足，请重新圈选原图。");
             int left = (int)Math.Floor(points.Min(p => p.X)), right = (int)Math.Ceiling(points.Max(p => p.X));

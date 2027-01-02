@@ -33,7 +33,7 @@ public sealed partial class RuntimeSettingsPanel
         && (ChatApiKey.Password.Length > 0 || ApiFormChanged());
 
     internal void BindChatApi(string chatId, Func<string?> scope, Func<IReadOnlyList<ChatApiProfile>> read,
-        Func<string, ChatApiEdit, string, ChatApiProblem?> change, ChatApiStore previewStore)
+        Func<string, ChatApiEdit, string, ChatApiProblem?> change, ChatApiStore previewStore, Func<IEnumerable<string?>>? linkedScopes = null)
     {
         if (_apiChatId != chatId) HideChatApi();
         _apiChatId = chatId;
@@ -41,6 +41,7 @@ public sealed partial class RuntimeSettingsPanel
         _readChatApi = read;
         _changeChatApi = change;
         _previewStore = previewStore;
+        _linkedChatScopes = linkedScopes;
         ChatApiOpen.Visibility = Visibility.Visible;
     }
 
@@ -48,7 +49,8 @@ public sealed partial class RuntimeSettingsPanel
     {
         Unloaded += (_, _) => InvalidateApiCheck(clearDirectory: true);
         foreach (var field in new[] { ChatApiName, ChatApiAddress, ChatApiModel, ChatApiMaxTokens, ChatApiTemperature })
-            field.RegisterPropertyChangedCallback(TextBox.TextProperty, (box, _) => ChatApiFieldChanged(box == ChatApiAddress));
+            field.RegisterPropertyChangedCallback(TextBox.TextProperty, (box, _) =>
+                ChatApiFieldChanged(box == ChatApiAddress, rename: box == ChatApiName));
     }
 
     private void ChatApiFields_SizeChanged(object sender, SizeChangedEventArgs args)
@@ -170,6 +172,7 @@ public sealed partial class RuntimeSettingsPanel
         // A selection, a running test and its confirmation belong to one model edit.
         var keepDirectory = service == _apiServiceIndex && CanReuseApiDirectory();
         InvalidateApiCheck(clearDirectory: !keepDirectory);
+        _chatFacts.Reset(!keepDirectory);
         _apiFilling = true;
         try
         {
@@ -262,14 +265,15 @@ public sealed partial class RuntimeSettingsPanel
 
         if (id == current.Model) return "";
         if (_apiServices[_apiServiceIndex].Any(profile => profile.Model == id))
-            return UiLanguage.Pick("此服务已保存该模型。请放弃更改，再从「已存模型」中选择。",
-                "This model is already saved. Discard changes, then choose it under Saved model.");
-        return UiLanguage.Pick("保存会替换当前模型。要保留原模型，请先放弃更改，再点「添加模型」。",
-            "Saving will replace the current model. To keep it, discard changes and choose Add model.");
+            return UiLanguage.Pick("此服务已保存该模型。点「恢复已存内容」，再从「已存模型」中选择。",
+                "This model is already saved. Restore saved values, then choose it under Saved model.");
+        return UiLanguage.Pick("保存会替换当前模型。要保留原模型，点「恢复已存内容」放弃修改，再点「添加模型」。",
+            "Saving will replace the current model. To keep it, choose Restore saved values to discard edits, then Add model.");
     }
 
     private void UpdateApiActions()
     {
+        RefreshChatFacts();
         var dirty = ChatApiDirty;
         var hint = dirty ? ApiReplacementHint() : "";
         if (ChatApiReplacementHint.Text != hint)
@@ -278,15 +282,21 @@ public sealed partial class RuntimeSettingsPanel
             ChatApiReplacementHint.Visibility = hint.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
         ChatApiResetDraft.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+        ChatApiResetDraft.Content = _apiAddingModel || _apiServiceIndex < 0
+            ? UiLanguage.Pick("重置表单", "Reset form")
+            : UiLanguage.Pick("恢复已存内容", "Restore saved values");
+        ChatApiCancel.Content = dirty ? UiLanguage.Pick("放弃并关闭", "Discard and close") : UiLanguage.Pick("取消", "Cancel");
         ChatApiForget.IsEnabled = !dirty && (SelectedApiModel is not null || _apiUnreadable);
         ChatApiRemoveModel.IsEnabled = !dirty && SelectedApiModel is not null && _apiServices[_apiServiceIndex].Length > 1;
         QueueSaveHint();
     }
 
-    private void ChatApiFieldChanged(bool clearKey, bool keyChanged = false)
+    private void ChatApiFieldChanged(bool clearKey, bool keyChanged = false, bool rename = false)
     {
         if (!EditingChatApi) return;
         CancelApiRemoval();
+        // A display name doesn't change the request that already completed.
+        if (!rename) _chatFacts.Reset(clearKey || keyChanged);
         // Directory reads don't use the model or its options. A trial always belongs
         // to the exact form shown at confirmation, including while it is in flight.
         if (clearKey || keyChanged || _apiCheck is null || _checkingApiModel)
@@ -413,6 +423,8 @@ public sealed partial class RuntimeSettingsPanel
     {
         if (ChatApiEditor?.Visibility != Visibility.Visible) return;
         InvalidateApiCheck(clearDirectory: true);
+        _chatFacts.Reset(true);
+        ChatApiFacts.Text = "";
         ChatApiEditor.Visibility = Visibility.Collapsed;
         ChatApiKey.Password = "";
         ChatApiName.Text = ChatApiAddress.Text = ChatApiModel.Text = "";
@@ -524,7 +536,8 @@ public sealed partial class RuntimeSettingsPanel
         {
             var edit = new ChatApiEdit(action, expected, addModel,
                 ChatApiName.Text, apply ? ChatApiPresets.All[ChatApiPresetBox.SelectedIndex].Protocol : ChatApiProtocol.ChatCompletions,
-                ChatApiAddress.Text, ChatApiModel.Text, apply ? ReadApiOptions() : new ChatApiOptions());
+                ChatApiAddress.Text, ChatApiModel.Text, apply ? ReadApiOptions() : new ChatApiOptions(),
+                apply ? CurrentChatFacts() : null);
             problem = _changeChatApi(_apiChatId, edit, apply && !addModel ? ChatApiKey.Password : "");
         }
         catch (ArgumentException error) { problem = new(error.Message); }

@@ -58,6 +58,14 @@ public sealed partial class MainPage
         }
     }
 
+    private static ScrollViewer? FindViewport(DependencyObject node)
+    {
+        if (node is ScrollViewer viewport) return viewport;
+        for (var child=0;child<Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);child++)
+            if (FindViewport(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node,child)) is { } found) return found;
+        return null;
+    }
+
     private async Task ManageManuscriptAsync(ConversationSession owner,string? selectedPartId=null)
     {
         bool Active()=>!_disposed && ReferenceEquals(owner,_sessions.Active);
@@ -95,6 +103,8 @@ public sealed partial class MainPage
             var remove=MaterialAction(UiLanguage.Pick("移除这段","Remove section"),"ManuscriptRemove");
             var clear=MaterialAction(UiLanguage.Pick("清除当前稿和撤销记录…","Clear draft and undo history…"),"ManuscriptClear");
             var actions=new ChipWrapPanel {HorizontalSpacing=7,VerticalSpacing=5,Children={add,undo,origin}};
+            var chapters=MaterialAction(UiLanguage.Pick("章节与组稿…","Chapters…"),"ManuscriptChapters");
+            actions.Children.Add(chapters);
             if (VideoModeItem.Visibility == Visibility.Visible) actions.Children.Add(toVideo);
             if (ImageDockButton.Visibility == Visibility.Visible) actions.Children.Add(toImage);
             var ordering=new StackPanel {Orientation=Orientation.Horizontal,Spacing=7,Children={up,down,remove}};
@@ -123,13 +133,6 @@ public sealed partial class MainPage
             var ranges=new List<(int Start,int Length)>();
             var request="";
             string[] checks=[];
-            static ScrollViewer? FindViewport(DependencyObject node)
-            {
-                if (node is ScrollViewer viewport) return viewport;
-                for (var child=0;child<Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);child++)
-                    if (FindViewport(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node,child)) is { } found) return found;
-                return null;
-            }
             void Update(bool selectPreview=true)
             {
                 if (reloading) return;
@@ -308,6 +311,7 @@ public sealed partial class MainPage
                 try { ShowBook(book.Reorder(ids), selected); }
                 catch (InvalidOperationException error) { bodyNote.Text=error.Message; ShowBook(book,index,false); }
             };
+            chapters.Click+=(_,_)=>Open("chapters");
             add.Click+=(_,_)=>Open("add");
             origin.Click+=(_,_)=>Open("source");
             toVideo.Click+=(_,_)=>Open("video");
@@ -325,6 +329,11 @@ public sealed partial class MainPage
             ShowBook(book,index,false);
             var result=await dialog.ShowAsync();
             if (!Active()) return;
+            if (request=="chapters")
+            {
+                if (await ManageChaptersAsync(owner)) return;
+                continue;
+            }
             if (request=="add")
             {
                 var (_,picked)=await PickReferenceAsync(null,false,new ChatReferenceIntent("","raw"),

@@ -1154,7 +1154,8 @@ foreach ($summaryName in @('TextModelSummaryText', 'VideoModelSummaryText', 'Ima
 if ($models.SelectSingleNode(".//*[@x:Name='QwenStatusText' or @x:Name='VideoModelStatusText' or @x:Name='QwenStatusBorder' or @x:Name='VideoStatusBorder']", $pageNs)) {
     throw 'A persistent service label duplicates the model selector. Show its state on hover.'
 }
-if ($models.SelectNodes(".//xaml:Button", $pageNs).Count -ne 2 -or
+if ($models.SelectNodes(".//xaml:Button", $pageNs).Count -ne 3 -or
+    !$models.SelectSingleNode("./xaml:Button[@x:Name='WorkspaceModelLock' and @Click='WorkspaceModelLock_Click' and @Visibility='Collapsed']", $pageNs) -or
     !$models.SelectSingleNode("./xaml:Button[@x:Name='WorkspaceModelMenu' and @Click='WorkspaceModelMenu_Click']", $pageNs) -or
     !$picker.SelectSingleNode(".//xaml:ProgressRing[@x:Name='ComposerModelProgress']", $pageNs) -or
     !$picker.SelectSingleNode(".//*[@x:Name='ModelStatusMark']", $pageNs)) {
@@ -1288,8 +1289,11 @@ if ($videoPanelSource -notmatch 'EnsureAvailableAsync' -or $videoPanelSource -no
 if ($videoPanelSource -notmatch 'StopServiceAsync') {
     throw 'Exit-and-stop must stop the configured video service, including a safely identified reused listener.'
 }
-if ($mainPageSource -notmatch 'PrepareForVideoAsync' -or $mainPageSource -notmatch 'VideoPanel\.ReleaseModelAsync') {
-    throw 'Main page must retain explicit chat/video GPU arbitration.'
+$handoff = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'src\QwenLocalChat.WinUI\MainPage.ModelHandoff.cs')
+if ($mainPageSource -notmatch 'PrepareForVideoAsync' -or $mainPageSource -notmatch 'PrepareForLocalModelAsync\(Resident\.Video' -or
+    $handoff -notmatch 'ReleaseOwnedIdleModelAsync' -or $handoff -notmatch 'TryStopOwnedIdleAsync' -or
+    $handoff -match '\.(StopServiceAsync|UnloadReusedAsync)\(' -or $handoff -notmatch 'IsModelLocked') {
+    throw 'Model handoff must protect locked and unowned services and confirm idle before release.'
 }
 $hanhuaRows = $hanhuaPanel.SelectNodes('/xaml:UserControl/xaml:Grid/xaml:Grid.RowDefinitions/xaml:RowDefinition', $hanhuaNs)
 if ($hanhuaRows.Count -ne 5) { throw 'Hanhua page must reserve its shared resize bar and empty-workspace landing tail.' }
@@ -1418,8 +1422,19 @@ if ($hanhuaPanelSource -notmatch 'HanhuaErrorPresentation') {
 if ($null -eq $settingsPanel.SelectSingleNode("//xaml:TextBox[@x:Name='HanhuaPackRootBox']", $settingsNs)) {
     throw 'Hanhua pack path must live in the text-model local-service card.'
 }
-if ([regex]::Matches($mainPageSource, 'EnforceTextVideoModelExclusivity').Count -lt 3) {
-    throw 'The shared model-residency switch must govern chat start, video start, and request-time release paths.'
+# Check the shared policy and its three actual callers. The setting is
+# intentionally read once. workspace_flow.py checks both switch positions.
+if ($handoff -notmatch 'ExclusiveVideo\s*=>\s*_shared\.Settings\.EnforceTextVideoModelExclusivity' -or
+    $handoff -notmatch 'Resident\.Chat\s*=>[^\r\n]*ExclusiveVideo' -or
+    $handoff -notmatch 'Resident\.Video\s*=>[^\r\n]*ExclusiveVideo' -or
+    $handoff -notmatch 'var release\s*=\s*ConflictsFor\(target\)') {
+    throw 'Chat and video must honour the user preference for model residency.'
+}
+foreach ($route in @{ StartTextModelAsync = 'Chat'; PrepareForVideoAsync = 'Video'; RunChatTurnAsync = 'Chat' }.GetEnumerator()) {
+    $body = [regex]::Match($mainPageSource, "(?ms)^    private async Task(?:<bool>)?\s+$($route.Key)\(.*?^    \}").Value
+    if ($body -notmatch "PrepareForLocalModelAsync\(Resident\.$($route.Value)\b") {
+        throw "Model residency policy is missing on $($route.Key)."
+    }
 }
 $closeMethod = [regex]::Match($mainPageSource, 'public\s+Task<AppCloseDecision>\s+RequestCloseDecisionAsync\(\)[\s\S]*?private void CloseStopModelButton_Click').Value
 if ([string]::IsNullOrWhiteSpace($closeMethod) -or $closeMethod -match 'await|IsHealthyAsync|IsServiceRunningAsync') {

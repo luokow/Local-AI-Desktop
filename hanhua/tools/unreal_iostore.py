@@ -6,7 +6,6 @@ The translated game copy receives a LocRes Pak with its matching IoStore pair.
 """
 from __future__ import annotations
 
-import shutil
 import subprocess
 import tempfile
 import re
@@ -18,6 +17,7 @@ from typing import NamedTuple
 import unreal_ftext
 import unreal_iostore_fonts
 import unreal_iostore_version
+import unreal_oodle
 import unreal_pak
 import unreal_text
 
@@ -44,16 +44,7 @@ class _View:
 
 
 def _retoc() -> Path:
-    here = Path(__file__).resolve().parent
-    for base in (here / "vendor" / "retoc", here):
-        for name in ("retoc.exe", "retoc"):
-            candidate = base / name
-            if candidate.is_file():
-                return candidate
-    found = shutil.which("retoc")
-    if found:
-        return Path(found)
-    raise ValueError("未找到 IoStore 读取器 retoc，无法读取 .utoc/.ucas。")
+    return unreal_oodle.reader(__file__, "retoc", "未找到 IoStore 读取器 retoc，无法读取 .utoc/.ucas。")
 
 
 def _paks(root: Path) -> Path:
@@ -78,11 +69,7 @@ def _containers(paks: Path) -> tuple[Path, ...]:
 
 
 def _run(*args: str, cwd: Path) -> bytes:
-    done = subprocess.run([str(_retoc()), *args], cwd=cwd, capture_output=True, timeout=180)
-    if done.returncode:
-        detail = done.stderr.decode("utf-8", "replace").strip() or done.stdout.decode("utf-8", "replace").strip()
-        raise ValueError(f"IoStore 读取器未能读取该容器。{detail}")
-    return done.stdout
+    return unreal_oodle.run(_retoc(), args, cwd, 180, "IoStore 读取器未能读取该容器。")
 
 
 def _mount_context(root: Path) -> tuple[Path, tuple[Path, ...], str]:

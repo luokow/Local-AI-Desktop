@@ -1,5 +1,7 @@
 # Local AI Windows 安装版
 
+本文说明从开发分支构建的安装包。使用公开的 1.0.12 时，请按[该版说明](https://github.com/luokow/Local-AI-Desktop/blob/v1.0.12/local-chat/docs/windows-installer.md)操作。生图工作区、多工作区 API 连接和作品备份等功能需要开发版。
+
 在 [GitHub Releases](https://github.com/luokow/Local-AI-Desktop/releases/latest) 下载最新版的 `LocalAI-Setup-*.exe`。适用于 Windows 11 24H2（版本号 26100）及以上的 x64 电脑。安装程序按当前 Windows 用户安装，不会请求管理员权限。从安装向导完成安装后，在开始菜单打开 **Local AI**。可在向导中勾选创建桌面快捷方式。
 
 首次安装优先推荐 `D:\Local AI`。没有可用的固定 D 盘时，向导会选择其他可访问的本地固定盘。例如，一台电脑只有 C、E 两个固定盘，就会预填 `E:\Local AI`。只有 C 盘符合条件时，使用 `%LOCALAPPDATA%\Programs\Local AI`。选盘只在本机查询盘符、类型和根目录是否可访问，不扫描文件、创建探测文件或上传结果。点“下一步”进入“选择目标位置”，可以输入路径或点“浏览”更换文件夹。
@@ -12,8 +14,9 @@
 
 - **使用已有 API Key**。各工作区在对应设置页点「API 连接」，填写服务地址、模型和密钥。纯文本对话可直接使用连接，无需先选 GGUF。生图、视频和汉化分别支持图片、异步视频和文字翻译接口。模型和权限由服务商提供，调用可能收费。配置与发送范围见[各工作区 API](chat-api.md)。
 - **本机对话**。安装程序自带 llama.cpp 的 x64 CPU 推理引擎，但不附带聊天模型。下载一个兼容的 GGUF 后，点击对话页的“选择模型”，或在“设置 → 文本模型”选择该 GGUF 文件。下载目录可有多个模型；分片模型可任选一片，客户端会检查整套文件并从第一片加载。导入后会回到原草稿，可直接发送第一条消息。想使用现有 GPU 后端时，可在模型档案里指定对应的 `llama-server.exe`。
+- **本机生图**。打开「设置 → 生图模型 → 检查模型环境」。需要带 py.exe 的 Python 3、匹配的 Qwen Image 2.1 运行程序和权重。将可信程序中含有 `generate.py` 的目录绝对路径写入 `%LOCALAPPDATA%\Local AI\image-runtime.txt`。参考图还需要模型目录中的 `mmproj-Qwen3VL-8B-Instruct-F16.gguf`。这些组件需另行准备，也可以选择[兼容的图片 API](chat-api.md#给不同工作区添加连接)。
 - **本机视频**。设置中选择已安装的 ComfyUI 和兼容的视频模型。随包提供 MiniMax H3 工作流。模型权重、ComfyUI 和其自定义节点需要单独准备。
-- **汉化**。随包的工具位于安装目录的 `Resources\hanhua`。在设置中选择 Python，图片汉化需另行配置 manga-image-translator。首次使用需要 BepInEx 或 XUnity 的 Unity 汉化流程时，工具会从 GitHub 下载相应插件。云端翻译可在应用内添加服务，也可以保留原有 JSON 配置。只有翻译步骤使用云端连接。
+- **汉化**。在「设置 → 汉化模型」选择 Python，图片汉化另选现有的 manga-image-translator。新安装默认从 `Resources\hanhua` 运行游戏、图片和复核脚本，在用户数据目录保存作品。升级保留原目录、解释器、配置和旧任务。Unity 优先复用本机已有的匹配插件，缺少时原下载流程可能联网。云端翻译可以在应用内添加连接，也可沿用原有 JSON。详见[脚本与用户资料](../../hanhua/README.md#脚本与用户资料)。
 - **长期记忆**。该功能可选，沿用已配置的 MemOS 工作区时会使用它的 Node、依赖与模型。模型与可选后端的准备方式见[本地部署说明](../../docs/deploy-local-ai.md)。
 
 ## 用户数据和更新

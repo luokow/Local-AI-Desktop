@@ -148,6 +148,13 @@
   <data name="HanhuaPanelHanhuaMoreButton.Content" xml:space="preserve"><value>汉化操作</value></data>
   <data name="HanhuaPanelHanhuaMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化操作</value></data>
   <data name="HanhuaPanelHanhuaMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>查看任务说明和可用操作</value></data>
+  <data name="HanhuaPanelHanhuaApiReconcileItem.Text" xml:space="preserve"><value>核对 API 内容</value></data>
+  <data name="HanhuaPanelHanhuaCoverageItem.Text" xml:space="preserve"><value>查看覆盖范围</value></data>
+  <data name="HanhuaPanelHanhuaContextTermHint.Text" xml:space="preserve"><value>说话人和场景仅供支持此功能的本机 RPG 工具匹配原句。</value></data>
+  <data name="HanhuaPanelHanhuaContextSpeaker.Header" xml:space="preserve"><value>说话人（可选）</value></data>
+  <data name="HanhuaPanelHanhuaContextScene.Header" xml:space="preserve"><value>场景文件或事件标识（可选）</value></data>
+  <data name="HanhuaPanelHanhuaContextNote.Header" xml:space="preserve"><value>备注（可选）</value></data>
+  <data name="HanhuaPanelHanhuaContextKeep.Content" xml:space="preserve"><value>此语境保留原文</value></data>
   <data name="HanhuaPanelHanhuaMoreGlossaryItem.Text" xml:space="preserve"><value>编辑本任务术语表</value></data>
   <data name="HanhuaPanelHanhuaMoreInfoItem.Text" xml:space="preserve"><value>汉化目录说明</value></data>
   <data name="HanhuaPanelHanhuaMoreLogItem.Text" xml:space="preserve"><value>查看任务日志</value></data>
@@ -171,7 +178,7 @@
   <data name="HanhuaPanelOpenHanhuaOutputButton.Content" xml:space="preserve"><value>打开结果</value></data>
   <data name="HanhuaPanelOpenHanhuaOutputButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开汉化结果</value></data>
   <data name="HanhuaPanelSourcePathText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>汉化源目录</value></data>
-  <data name="HanhuaPanelTextBlockOneEntryPerLineSourceFixed.Text" xml:space="preserve"><value>每行写“原文 = 固定译名”。只随当前汉化任务保存，并会传给本机或云端翻译。</value></data>
+  <data name="HanhuaPanelTextBlockOneEntryPerLineSourceFixed.Text" xml:space="preserve"><value>通用词每行写“原文 = 固定译名”。本机和云端翻译可使用通用词。</value></data>
   <data name="HanhuaPanelTextBlockThisTaskSGlossary.Text" xml:space="preserve"><value>本任务术语表</value></data>
   <data name="InterfaceLanguage.Description" xml:space="preserve"><value>自动保存，下次打开 Local AI 时生效。</value></data>
   <data name="InterfaceLanguage.Header" xml:space="preserve"><value>界面语言</value></data>
@@ -228,6 +235,7 @@
   <data name="MainPageExpandedEditorTitle.Text" xml:space="preserve"><value>展开编辑</value></data>
   <data name="MainPageExpandedInsertTemplateButton.Content" xml:space="preserve"><value>插入模板</value></data>
   <data name="MainPageExpandedMentionList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>插入参考标签</value></data>
+  <data name="ChatDocumentLibrary.Text" xml:space="preserve"><value>本机资料夹…</value></data>
   <data name="MainPageChatManuscriptMenuButton.Text" xml:space="preserve"><value>当前稿…</value></data>
   <data name="MainPageChatProgressMenuButton.Text" xml:space="preserve"><value>会话进度…</value></data>
   <data name="MainPageChatRuleMenuButton.Text" xml:space="preserve"><value>项目与约定…</value></data>
@@ -244,7 +252,7 @@
   <data name="MainPageInputBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>消息输入框</value></data>
   <data name="MainPageModeToolbar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>工作区模式工具栏</value></data>
   <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>会话操作</value></data>
-  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>当前稿、进度、约定和会话操作</value></data>
+  <data name="MainPageMoreButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>当前稿、引用资料、写作与记忆、语音和会话操作</value></data>
   <data name="MainPageNewChatRailLabel.Text" xml:space="preserve"><value>新建对话</value></data>
   <data name="MainPageNewSessionButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>新建对话</value></data>
   <data name="MainPageNewSessionButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>新建对话</value></data>
@@ -586,6 +594,11 @@
   <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Description" xml:space="preserve"><value>同一档案共用模型文件。单独配置请选另一个档案。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextRenderingModelProfile.Header" xml:space="preserve"><value>填字模型档案</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTextToVideo.Header" xml:space="preserve"><value>文生视频</value></data>
+  <data name="HanhuaEditorSourceCard.Header" xml:space="preserve"><value>脚本来源</value></data>
+  <data name="HanhuaEditorSourceCard.Description" xml:space="preserve"><value>游戏和图片共用所选脚本，工作目录不变。API 连接使用随应用的脚本。</value></data>
+  <data name="HanhuaEditorSourceBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>游戏和图片的汉化脚本来源</value></data>
+  <data name="HanhuaEditorFromDirectory.Content" xml:space="preserve"><value>工具目录</value></data>
+  <data name="HanhuaEditorBundled.Content" xml:space="preserve"><value>随应用</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTranslationToolkitRoot.Header" xml:space="preserve"><value>汉化工具包根目录</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput.Description" xml:space="preserve"><value>默认关闭。误判会让长文变短。</value></data>
   <data name="RuntimeSettingsPanelSettingsCardTrimRepeatedOutput.Header" xml:space="preserve"><value>输出去重裁尾</value></data>
@@ -612,7 +625,7 @@
   <data name="RuntimeSettingsPanelStarterSettingsSectionItem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>快捷模块</value></data>
   <data name="RuntimeSettingsPanelStartupModelBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开应用后启动的模型</value></data>
   <data name="RuntimeSettingsPanelStartupPageBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>打开应用后显示的页面</value></data>
-  <data name="RuntimeSettingsPanelStartupSettingsExpander.Description" xml:space="preserve"><value>选择启动页面、自动启动的模型和显存互斥策略，点「保存」生效。</value></data>
+  <data name="RuntimeSettingsPanelStartupSettingsExpander.Description" xml:space="preserve"><value>显存互斥在保存后生效。启动页面和预启动模型在下次启动时生效。</value></data>
   <data name="RuntimeSettingsPanelStartupSettingsExpander.Header" xml:space="preserve"><value>启动与驻留</value></data>
   <data name="RuntimeSettingsPanelStartupTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>启动等待（秒）</value></data>
   <data name="RuntimeSettingsPanelStreamResponsesToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
@@ -624,7 +637,7 @@
   <data name="RuntimeSettingsPanelHistoryLimitsHint.Text" xml:space="preserve"><value>历史轮数和召回数量在保存后用于后续对话。</value></data>
   <data name="RuntimeSettingsPanelTextBlockChatAttachments.Text" xml:space="preserve"><value>聊天附件</value></data>
   <data name="RuntimeSettingsPanelTextBlockChatReading.Text" xml:space="preserve"><value>聊天阅读</value></data>
-  <data name="RuntimeSettingsPanelTextBlockCloudTranslation.Text" xml:space="preserve"><value>云端翻译</value></data>
+  <data name="RuntimeSettingsPanelTextBlockCloudTranslation.Text" xml:space="preserve"><value>旧版云端翻译配置</value></data>
   <data name="RuntimeSettingsPanelTextBlockContextMemory.Text" xml:space="preserve"><value>上下文与记忆</value></data>
   <data name="RuntimeSettingsPanelTextBlockCurrentTextModel.Text" xml:space="preserve"><value>当前文本模型</value></data>
   <data name="RuntimeSettingsPanelTextBlockCurrentVideoModel.Text" xml:space="preserve"><value>当前视频模型</value></data>
@@ -633,7 +646,7 @@
   <data name="RuntimeSettingsPanelTextBlockGeneration.Text" xml:space="preserve"><value>生成</value></data>
   <data name="RuntimeSettingsPanelTextBlockGenerationDefaults.Text" xml:space="preserve"><value>生成默认值</value></data>
   <data name="RuntimeSettingsPanelTextBlockGlobalReadingDisplay.Text" xml:space="preserve"><value>全局阅读显示</value></data>
-  <data name="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files.Text" xml:space="preserve"><value>即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。当前文本模型只读文本和 PDF 抽出的文字。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockImmediateDefaultUpTo4Files.Text" xml:space="preserve"><value>即时。默认最多 4 个文件、单文件 256 KB、每个文件读入 12,000 字。文本包括 PDF、DOCX、XLSX、PPTX 提取的文字。长文可在对话「更多」里按段选取。</value></data>
   <data name="RuntimeSettingsPanelTextBlockInferenceBackendStartup.Text" xml:space="preserve"><value>推理后端与启动</value></data>
   <data name="RuntimeSettingsPanelTextBlockLocalService.Text" xml:space="preserve"><value>本地服务</value></data>
   <data name="RuntimeSettingsPanelTextBlockLocalTranslationEnvironment.Text" xml:space="preserve"><value>本机汉化环境</value></data>
@@ -641,7 +654,7 @@
   <data name="RuntimeSettingsPanelTextBlockNamesForTheFourCellsOn.Text" xml:space="preserve"><value>生成页四个格子的名字。日常改提示词请在视频页填四格，或点「查看正文」。</value></data>
   <data name="RuntimeSettingsPanelTextBlockNewTaskDefaults.Text" xml:space="preserve"><value>新任务默认值</value></data>
   <data name="RuntimeSettingsPanelTextBlockOfficialSkeletonTextInsertedIntoTemplates.Text" xml:space="preserve"><value>插入模板时的官方骨架句子。占位符：{id} {pic} {vid} {clauses}。留空则用默认。</value></data>
-  <data name="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration.Text" xml:space="preserve"><value>云端汉化与聊天分开配置。JSON 文件须包含 baseUrl、apiKey 和 model。</value></data>
+  <data name="RuntimeSettingsPanelTextBlockOnlyCloudEnginesReadThisConfiguration.Text" xml:space="preserve"><value>新任务请在稿件的 API 菜单选择汉化连接并确认发送范围。这里保留旧版 JSON 路径，文件须含 baseUrl、apiKey 和 model。新任务不会自动使用它。</value></data>
   <data name="RuntimeSettingsPanelTextBlockOnlyPreselectsFutureNewTasksThe.Text" xml:space="preserve"><value>新建时预选以下类型和引擎，已有任务保留原选择。</value></data>
   <data name="RuntimeSettingsPanelTextBlockRestoreByPage.Text" xml:space="preserve"><value>按页恢复</value></data>
   <data name="RuntimeSettingsPanelTextBlockSharedLayoutForThreeWorkspaces.Text" xml:space="preserve"><value>工作区通用布局</value></data>
@@ -667,7 +680,7 @@
   <data name="RuntimeSettingsPanelUseMemosToggle.OffContent" xml:space="preserve"><value>关闭</value></data>
   <data name="RuntimeSettingsPanelUseMemosToggle.OnContent" xml:space="preserve"><value>开启</value></data>
   <data name="RuntimeSettingsPanelUseMemosToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>使用 MemOS 长期记忆</value></data>
-  <data name="RuntimeSettingsPanelVideoCapabilityHint.Text" xml:space="preserve"><value>保存后用于下一次视频生成；具体范围由当前模型档案决定。</value></data>
+  <data name="RuntimeSettingsPanelVideoCapabilityHint.Text" xml:space="preserve"><value>保存为视频默认值。本稿已单独设置的参数优先。范围由当前模型档案决定。</value></data>
   <data name="RuntimeSettingsPanelVideoCodecBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>视频编码</value></data>
   <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OffContent" xml:space="preserve"><value>Enter 生成</value></data>
   <data name="RuntimeSettingsPanelVideoCtrlEnterSetting.OnContent" xml:space="preserve"><value>Ctrl+Enter 生成</value></data>
@@ -907,7 +920,7 @@
   <data name="WorkspaceRecoveryCancel.Content" xml:space="preserve"><value>取消</value></data>
   <data name="HanhuaPanelResultPreviewButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>放大查看原图和译图</value></data>
   <data name="HanhuaPanelResultPreviewButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>查看原图与译图，并进入图片复核</value></data>
-  <data name="HanhuaPanelHanhuaGlossarySearchBox.PlaceholderText" xml:space="preserve"><value>搜索原文或译名</value></data>
+  <data name="HanhuaPanelHanhuaGlossarySearchBox.PlaceholderText" xml:space="preserve"><value>搜索原文、译名、角色或场景</value></data>
   <data name="HanhuaPanelHanhuaGlossarySearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>搜索本任务术语表</value></data>
   <data name="HanhuaPanelHanhuaGlossaryList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>术语条目</value></data>
   <data name="HanhuaPanelHanhuaGlossarySourceBox.Header" xml:space="preserve"><value>原文</value></data>
@@ -931,7 +944,6 @@
   <data name="HanhuaPanelHanhuaGlossaryCloseButton.Content" xml:space="preserve"><value>关闭</value></data>
   <data name="VideoGenerationPanelCompareVideoVersionsButton.Content" xml:space="preserve"><value>关键帧对比</value></data>
   <data name="VideoGenerationPanelCompareVideoVersionsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>并排查看当前版本与上一版的实际画面</value></data>
-  <data name="HanhuaGlossaryDuplicate.Text" xml:space="preserve"><value>重复</value></data>
   <data name="VideoLoraEdit.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>选择 LoRA 或编辑显示名称</value></data>
   <data name="VideoLoraEdit.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>选择 LoRA 或编辑显示名称</value></data>
   <data name="VideoLoraFiles.Header" xml:space="preserve"><value>本地 LoRA</value></data>
@@ -1015,7 +1027,7 @@
   <data name="MainPageChatHistoryItem.Text" xml:space="preserve"><value>全部会话</value></data>
   <data name="MainPageChatDeleteItem.Text" xml:space="preserve"><value>删除会话</value></data>
   <data name="MainPageRecentChatCaption.Text" xml:space="preserve"><value>最近对话</value></data>
-  <data name="MainPageBrowseChatsLabel.Text" xml:space="preserve"><value>查看全部</value></data>
+  <data name="MainPageBrowseChatsLabel.Text" xml:space="preserve"><value>历史记录</value></data>
   <data name="VideoGenerationPanelStudioHint.Text" xml:space="preserve"><value>题图预览 · 可拖动时间轴预演时长</value></data>
   <data name="VideoGenerationPanelStudioSettingsLabel.Text" xml:space="preserve"><value>镜头设置</value></data>
   <data name="VideoGenerationPanelVideoStudioTextModeButton.Content" xml:space="preserve"><value>文生视频</value></data>
@@ -1062,7 +1074,7 @@
   <data name="ChatApiMenu.Text" xml:space="preserve"><value>API 连接…</value></data>
   <data name="ChatApiOpen.Content" xml:space="preserve"><value>API 连接…</value></data>
   <data name="ChatApiHeading.Text" xml:space="preserve"><value>此对话使用的 API</value></data>
-  <data name="ChatApiDisclosure.Text" xml:space="preserve"><value>获取模型列表时不发送对话。聊天只发送输入的文字和同一连接的近期问答。本机记忆、附件和当前稿留在本机。新对话默认使用本机。</value></data>
+  <data name="ChatApiDisclosure.Text" xml:space="preserve"><value>API 格式检查不联网。获取模型列表会使用密钥，不发送对话。试发只用固定样本。新对话默认使用本机。</value></data>
   <data name="ChatApiServicePicker.Header" xml:space="preserve"><value>已存服务</value></data>
   <data name="ChatApiServicePicker.PlaceholderText" xml:space="preserve"><value>选择服务</value></data>
   <data name="ChatApiModelPicker.Header" xml:space="preserve"><value>已存模型</value></data>
@@ -1083,6 +1095,9 @@
   <data name="ChatApiStreamFollow.Content" xml:space="preserve"><value>跟随设置</value></data>
   <data name="ChatApiStreamOn.Content" xml:space="preserve"><value>开启</value></data>
   <data name="ChatApiStreamOff.Content" xml:space="preserve"><value>关闭</value></data>
+  <data name="ChatApiTryImage.Content" xml:space="preserve"><value>带图试发…</value></data>
+  <data name="ChatApiEvidence.Header" xml:space="preserve"><value>服务能力与试发详情</value></data>
+  <data name="ChatApiPreflight.Content" xml:space="preserve"><value>检查 API 格式</value></data>
   <data name="ChatApiFetchButton.Content" xml:space="preserve"><value>测试连接并获取模型</value></data>
   <data name="ChatApiTryButton.Content" xml:space="preserve"><value>测试模型…</value></data>
   <data name="ChatApiStopTestButton.Content" xml:space="preserve"><value>停止测试</value></data>
@@ -1096,8 +1111,10 @@
   <data name="ChatApiForget.Content" xml:space="preserve"><value>删除服务…</value></data>
   <data name="ChatApiRemoveModel.Content" xml:space="preserve"><value>删除模型…</value></data>
   <data name="ChatApiCancel.Content" xml:space="preserve"><value>取消</value></data>
-  <data name="ChatApiResetDraft.Content" xml:space="preserve"><value>放弃更改</value></data>
+  <data name="ChatApiResetDraft.Content" xml:space="preserve"><value>恢复已存内容</value></data>
   <data name="ChatApiConfirmText.Text" xml:space="preserve"><value>删除前请核对所选项。对话会保留。</value></data>
   <data name="ChatApiConfirmForget.Content" xml:space="preserve"><value>确认删除</value></data>
   <data name="ChatApiKeep.Content" xml:space="preserve"><value>保留</value></data>
+  <data name="LocalSetupCheck.Content" xml:space="preserve"><value>检查模型环境</value></data>
+  <data name="LocalSetupEstimate.Content" xml:space="preserve"><value>估算占用</value></data>
 </root>

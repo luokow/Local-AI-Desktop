@@ -5,9 +5,11 @@ Use with known Local AI source archives only. Never extracts or runs their files
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 import stat
 import zipfile
 
@@ -18,12 +20,14 @@ MAINTENANCE = (
     "AGENTS.md", "docs/product-direction.md", "docs/local-ai-maintenance-sop.md",
     "docs/workspace-ui-sop.md", "docs/winui-ui-baseline.md", "docs/winui-ui-baseline.json", "docs/ui-change-ledger.json",
     "tools/maintenance_snapshot.py", "tests/test_maintenance_snapshot.py",
+    "docs/2026-12-31-local-ai-gap-followup.md", "docs/2026-12-31-local-ai-product-gap-research.md",
     "docs/windows-installer.md", "docs/chat-api.md", "tools/release_retention.py", "tests/test_release_retention.py",
     "tools/clear-archived-release.ps1", "tools/clear-staged-installer.ps1",
     "tools/asset_retention.py", "tests/test_asset_retention.py",
     "tests/verify-winui-ui-baseline.ps1", "tests/verify_ui_surface_inventory.py",
     "tests/test_ui_surface_inventory.py", "tests/WorkspaceWindowProbe/related_controls.py",
     "tests/WorkspaceWindowProbe/test_related_controls.py", "tests/WorkspaceWindowProbe/native_review.py",
+    "tests/test_video_sign.py", "tests/test_video_sign_voice.py",
     "tests/test_review_children.py", "tests/verify-installed-release.ps1",
     "tests/installed_release_suite.py", "tests/test_installed_release_suite.py",
     # Keep the shared picker, chat fixtures and their callers on the same revision.
@@ -44,6 +48,10 @@ MAINTENANCE = (
     "tests/WorkspaceWindowProbe/starter_editing.py", "tests/WorkspaceWindowProbe/workspace_feedback.py",
     "tests/WorkspaceWindowProbe/window_layout.py", "tests/WorkspaceWindowProbe/test_window_layout_sections.py",
     "tests/WorkspaceWindowProbe/test_customization_sections.py",
+    "tests/WorkspaceWindowProbe/WorkspaceWindowProbe.csproj",
+    "tests/WorkspaceWindowProbe/fixtures/service/TranslationFixture.cs",
+    "tests/WorkspaceWindowProbe/fixtures/service/GameStatusFixture.cs",
+    "tests/WorkspaceWindowProbe/game_ready.py",
     "tests/WorkspaceWindowProbe/hanhua_queue.py", "tests/WorkspaceWindowProbe/hanhua_submission.py",
     "tests/WorkspaceWindowProbe/chat_customization.py", "tests/WorkspaceWindowProbe/video_composer.py",
     "tests/WorkspaceWindowProbe/workspace_reconnect.py", "tests/WorkspaceWindowProbe/model_start_feedback.py",
@@ -54,6 +62,33 @@ MAINTENANCE = (
     "tests/WorkspaceWindowProbe/chat_progress.py", "tests/WorkspaceWindowProbe/chat_manuscript.py",
     "tests/WorkspaceWindowProbe/chat_reference.py", "tests/WorkspaceWindowProbe/overlay_theme.py",
     "tests/WorkspaceWindowProbe/video_relocation.py", "tests/WorkspaceWindowProbe/video_recovery_edges.py",
+    "tests/WorkspaceWindowProbe/api_evidence.py", "tests/WorkspaceWindowProbe/chat_api_context_probe.py",
+    "tests/WorkspaceWindowProbe/hanhua_api_batch_probe.py", "tests/WorkspaceWindowProbe/media_api_gap_check.py",
+    "tests/WorkspaceWindowProbe/chat_voice.py", "tests/WorkspaceWindowProbe/privacy_history.py",
+    "tests/WorkspaceWindowProbe/portable_archive.py", "tests/WorkspaceWindowProbe/chat_webread_probe.py",
+    "tests/WorkspaceWindowProbe/local_setup.py", "tests/WorkspaceWindowProbe/test_local_setup.py",
+    "tests/WorkspaceWindowProbe/api_recovery_checks.py", "tests/WorkspaceWindowProbe/api_recovery_desktop.py",
+    "tests/WorkspaceWindowProbe/api_recovery_hanhua.py", "tests/WorkspaceWindowProbe/api_recovery_probe.py",
+    "tests/WorkspaceWindowProbe/api_recovery_return.py",
+    "tests/WorkspaceWindowProbe/api_recovery_receiver.py", "tests/WorkspaceWindowProbe/api_recovery_review.py",
+    "tests/WorkspaceWindowProbe/api_recovery_selftest.py",
+    "tests/WorkspaceWindowProbe/chat_api_history_choices.py",
+    "tests/WorkspaceWindowProbe/chat_library.py", "tests/WorkspaceWindowProbe/book_chapters.py",
+    "tests/WorkspaceWindowProbe/chapter_api_selection.py",
+    "tests/WorkspaceWindowProbe/prompt_fields.py", "tests/WorkspaceWindowProbe/chat_api_comparison.py",
+    "tests/WorkspaceWindowProbe/subtitle_track.py",
+    "tests/WorkspaceWindowProbe/video_precision.py", "tests/WorkspaceWindowProbe/video_precision_media.py",
+    "tests/WorkspaceWindowProbe/document_translation.py", "tests/WorkspaceWindowProbe/comic_proof.py",
+    "tests/test_review_proof.py",
+    "tests/WorkspaceWindowProbe/hanhua_api_guard_probe.py",
+    "tests/WorkspaceWindowProbe/portable_shelf.py",
+    "tests/WorkspaceWindowProbe/context_glossary.py",
+    "tests/WorkspaceWindowProbe/chat_api_interruptions.py",
+    "tests/WorkspaceWindowProbe/portable_documents.py",
+    "tests/WorkspaceWindowProbe/portable_comics.py",
+    "tests/WorkspaceWindowProbe/portable_comic_window.py",
+    "tests/WorkspaceWindowProbe/portable_commit_scope.py",
+    "tests/WorkspaceWindowProbe/example_origin.py",
     "tests/WorkspaceWindowProbe/chat_api.py", "tests/WorkspaceWindowProbe/model_quick_switch.py",
     "tests/WorkspaceWindowProbe/workspace_api_fixture.py", "tests/WorkspaceWindowProbe/workspace_api_flow.py",
     "tests/WorkspaceWindowProbe/workspace_api_menu.py", "tests/WorkspaceWindowProbe/workspace_continue.py",
@@ -68,6 +103,7 @@ MAINTENANCE = (
     "tests/WorkspaceWindowProbe/recall_drafts.py", "tests/WorkspaceWindowProbe/video_blank_full_prompt.py",
     "tests/WorkspaceWindowProbe/menu_keyboard.py", "tests/WorkspaceWindowProbe/test_menu_keyboard.py",
     "tests/WorkspaceWindowProbe/chat_continuity.py", "tests/WorkspaceWindowProbe/chat_sources.py",
+    "tests/WorkspaceWindowProbe/chat_menu_roundtrip.py", "tests/WorkspaceWindowProbe/studio_translation_return.py",
     "tests/WorkspaceWindowProbe/chat_everyday.py", "tests/WorkspaceWindowProbe/chat_automatic.py",
     "tests/WorkspaceWindowProbe/media_reveal.py",
     "tests/WorkspaceWindowProbe/export_roundtrip.py", "tests/WorkspaceWindowProbe/explorer_probe.py",
@@ -116,7 +152,8 @@ def expected(root: Path) -> dict[str, bytes]:
             raise ValueError(f"Missing or redirected maintenance file: {name}")
         result[name] = path.read_bytes()
     for path, references in (
-        ("AGENTS.md", ("docs/product-direction.md", "docs/local-ai-maintenance-sop.md", "docs/workspace-ui-sop.md")),
+        ("AGENTS.md", ("docs/product-direction.md", "docs/local-ai-maintenance-sop.md",
+                       "docs/local-ai-maintenance-sop.md#对照成熟产品查漏", "docs/workspace-ui-sop.md")),
         ("docs/local-ai-maintenance-sop.md", ("product-direction.md", "workspace-ui-sop.md", "tools/maintenance_snapshot.py")),
         ("docs/workspace-ui-sop.md", ("product-direction.md", "local-ai-maintenance-sop.md", "native_review.py")),
         ("docs/product-direction.md", ("## 本机使用定位", "local-ai-maintenance-sop.md", "workspace-ui-sop.md")),
@@ -125,6 +162,35 @@ def expected(root: Path) -> dict[str, bytes]:
         for ref in references:
             if ref not in text:
                 raise ValueError(f"Missing maintenance reference in {path}: {ref}")
+    # A link in the contents survives even when a maintenance copy loses the steps.
+    manual = result["docs/local-ai-maintenance-sop.md"].decode("utf-8-sig")
+    section = re.search(r"(?m)^#{2,6}[ \t]+对照成熟产品查漏[ \t]*\r?$", manual)
+    if not section or not re.split(r"(?m)^#{1,6}[ \t]+", manual[section.end():], maxsplit=1)[0].strip():
+        raise ValueError("Missing or empty maintenance section: 对照成熟产品查漏")
+    # Only paired research and follow-up tables use these IDs. An item can stay
+    # conditional. Its decision must still be traceable after a snapshot refresh.
+    def topics(path, required):
+        counts = Counter()
+        for number, row in enumerate(result[path].decode("utf-8-sig").splitlines(), 1):
+            match = re.match(r"^[ \t]*\|[ \t]*([A-Z]\d{2,})(?=[ \t|]|$)", row)
+            if not match:
+                continue
+            # Markdown renders missing cells as blanks. The final delimiter is optional.
+            cells = re.split(r"(?<!\\)\|", row.lstrip()[1:])
+            key = match[1]
+            if len(cells) < required or any(not cell.strip() for cell in cells[:required]):
+                raise ValueError(f"Missing gap review field for {key} in {path}:{number}")
+            counts[key] += 1
+        return counts
+
+    for report in (name for name in result if name.endswith("-local-ai-product-gap-research.md")):
+        guide = report.removesuffix("-product-gap-research.md") + "-gap-followup.md"
+        if guide not in result:
+            raise ValueError(f"Missing follow-up table: {guide}")
+        reviewed, covered = topics(report, 3), topics(guide, 4)
+        mismatches = [key for key in reviewed.keys() | covered.keys() if reviewed[key] != 1 or covered[key] != 1]
+        if not reviewed or mismatches:
+            raise ValueError(f"Gap review and follow-up do not match in {guide}: {sorted(mismatches)}")
     return result
 
 

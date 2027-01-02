@@ -116,6 +116,8 @@ def prepare_fixture(root):
 
 def menu_item(client, opener, item, label):
     client.click(opener)
+    if opener == "MoreActionsButton":
+        client.expose_chat_menu_item(item)
     details = wait_until(client, lambda: client.info(item))
     assert details["control"] == "MenuFlyoutItem", details
     assert details["enabled"], details

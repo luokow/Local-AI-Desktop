@@ -4,7 +4,11 @@ using System.Text.Json;
 
 namespace QwenLocalChat.Core;
 
-public sealed record ChatApiModelList(IReadOnlyList<string> Models, bool Incomplete);
+public sealed record ChatApiModelList(IReadOnlyList<string> Models, bool Incomplete)
+{
+    public IReadOnlyDictionary<string, ApiModelDeclaration> Declarations { get; init; }
+        = new Dictionary<string, ApiModelDeclaration>(StringComparer.Ordinal);
+}
 
 public static partial class ChatApiClient
 {
@@ -30,7 +34,8 @@ public static partial class ChatApiClient
                 _ => "after"
             };
             var models = new List<string>();
-            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var declarations = new Dictionary<string, ApiModelDeclaration>(StringComparer.Ordinal);
+            ChatApiModelList Finish(bool incomplete) => new(models, incomplete) { Declarations = declarations };
             var cursors = new HashSet<string>(StringComparer.Ordinal);
             var url = directory;
             for (int number = 1; ; number++)
@@ -42,15 +47,16 @@ public static partial class ChatApiClient
                 token.ThrowIfCancellationRequested();
                 foreach (var id in page.Models)
                 {
-                    if (!ids.Add(id)) continue;
-                    if (models.Count == maxModels) return new(models, true);
+                    if (declarations.ContainsKey(id)) continue;
+                    if (models.Count == maxModels) return Finish(true);
                     models.Add(id);
+                    declarations.Add(id, page.Declarations[id]);
                 }
                 token.ThrowIfCancellationRequested();
                 if (page.Incomplete || page.Next is not { Length: > 0 } next)
-                    return new(models, page.Incomplete);
+                    return Finish(page.Incomplete);
                 if (number == maxPages || models.Count == maxModels || remaining == 0 || !cursors.Add(next))
-                    return new(models, true);
+                    return Finish(true);
 
                 // Never resolve a server-provided URL or carry its query into a credentialed request.
                 var name = page.Numbered ? "page_no" : parameter;
@@ -92,7 +98,7 @@ public static partial class ChatApiClient
         switch (protocol)
         {
             case ChatApiProtocol.ChatCompletions or ChatApiProtocol.OpenAIChat or ChatApiProtocol.Responses:
-            case ChatApiProtocol.OpenAIImages or ChatApiProtocol.TranslationChat or ChatApiProtocol.QwenMt:
+            case ChatApiProtocol.DashScopeVideo or ChatApiProtocol.OpenAIImages or ChatApiProtocol.TranslationChat or ChatApiProtocol.QwenMt:
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
                 break;
             case ChatApiProtocol.AzureOpenAI:
@@ -116,7 +122,7 @@ public static partial class ChatApiClient
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
                 throw new ChatApiRequestException($"模型列表接口不可用（HTTP {status}），请检查服务地址或手动填写模型 ID。",
                     $"Model listing is unavailable (HTTP {status}). Check the service URL or enter the model ID manually.", status);
-            throw StatusError(status);
+            throw await StatusErrorAsync(response, token).ConfigureAwait(false);
         }
 
         // Bound the actual body, including chunked responses with no Content-Length.
@@ -126,7 +132,7 @@ public static partial class ChatApiClient
         int length = json.Length;
         if (json.Span.StartsWith("\uFEFF"u8)) json = json[3..];
         using var document = JsonDocument.Parse(json);
-        var page = ChatApiDirectoryPage.Parse(document.RootElement, protocol, key, number);
+        var page = ChatApiDirectoryPage.Parse(document.RootElement, protocol, key, number, connection.Profile.Endpoint);
         if (response.StatusCode == HttpStatusCode.PartialContent) page = page with { Incomplete = true };
         return (page, length);
     }

@@ -1,7 +1,9 @@
 """Tests for the local assistant and probe.  They only build temporary fixture trees."""
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -163,6 +165,146 @@ class GameAssistantTests(unittest.TestCase):
             self.assertEqual([{"work": str(work), "review": str(output), "source": str(source.resolve())}], got)
             (work / "source.txt").write_text(str(outer / "another"), encoding="utf-8")
             self.assertEqual([], game_assistant.discover_review_paths(source, tools_root=tools))
+
+    def review_pair(self, pack, source, name):
+        output = pack / name
+        work = pack / "work" / name
+        output.mkdir(parents=True)
+        work.mkdir(parents=True)
+        (output / "来源.txt").write_text(str(source), encoding="utf-8")
+        (work / "source.txt").write_text(str(source), encoding="utf-8")
+        (work / "locations.json").write_text('{"locations": {}}', encoding="utf-8")
+        (work / "ManualTransFile.json").write_text("{}", encoding="utf-8")
+        return {"work": str(work), "review": str(output), "source": str(source)}
+
+    def test_long_legacy_work_requires_the_same_owner_and_no_exact_state(self):
+        with tempfile.TemporaryDirectory() as temp:
+            outer = Path(temp).resolve()
+            source = self.fixture(outer / "source")
+            tools = outer / "pack/tools"
+            tools.mkdir(parents=True)
+            prefix = "春" * 80
+            pair = self.review_pair(tools.parent, source, prefix + "第一部-cn")
+            exact = Path(pair["work"])
+            legacy = exact.with_name(prefix)
+            exact.rename(legacy)
+            pair["work"] = str(legacy)
+            discover = lambda game: game_assistant.discover_review_paths(game, tools_root=tools)
+            self.assertEqual([pair], discover(source))
+            self.assertEqual([dict(pair, source=pair["review"])], discover(pair["review"]))
+            other = self.fixture(outer / "another")
+            collision = tools.parent / (prefix + "第二部-cn")
+            collision.mkdir()
+            (collision / "来源.txt").write_text(str(other), encoding="utf-8")
+            self.assertEqual([], discover(other))
+            exact.mkdir()
+            self.assertEqual([], discover(source))
+
+    def test_selected_pack_owns_review_pairs_even_when_program_has_a_matching_copy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            outer = Path(temp).resolve()
+            source = self.fixture(outer / "source")
+            pack = outer / "原资料"
+            tools = outer / "Resources/hanhua/tools"
+            tools.mkdir(parents=True)
+            (tools / "rm_text_review.py").touch()
+            selected = self.review_pair(pack, source, "原稿-cn")
+            other = self.review_pair(tools.parent, source, "程序下的另稿-cn")
+            with mock.patch.object(game_assistant, "__file__", str(tools / "game_assistant.py")), \
+                    mock.patch.dict(os.environ, HANHUA_PACK_ROOT=str(pack)):
+                self.assertEqual([other], game_assistant.discover_review_paths(source, tools_root=tools))
+                with self.subTest("original"):
+                    self.assertEqual([selected], game_assistant.discover_review_paths(source))
+                with self.subTest("copy"):
+                    self.assertEqual([dict(selected, source=selected["review"])],
+                                     game_assistant.discover_review_paths(selected["review"]))
+                with self.subTest("plan"):
+                    plan = game_assistant.plan("复查装备", source)
+                    self.assertEqual([selected], plan["known_results"])
+                    self.assertEqual(selected["review"], plan["output_hint"])
+
+    def test_selected_pack_owns_previous_version_and_rpg_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            outer = Path(temp).resolve()
+            source = self.fixture(outer / "新版")
+            old = self.fixture(outer / "旧版")
+            for folder in (source, old):
+                (folder / "data/Items.json").write_text('[null, {"name": "ポーション"}]', encoding="utf-8")
+            pack = outer / "原 资料"
+            previous = self.review_pair(pack, old, "旧版-cn")
+            self.review_pair(pack, self.fixture(outer / "同名其他作品"), "其他-cn")
+            tools = outer / "Resources/hanhua/tools"
+            tools.mkdir(parents=True)
+            (tools / "one_click_rm.py").touch()
+            with mock.patch.object(game_assistant, "__file__", str(tools / "game_assistant.py")), \
+                    mock.patch.dict(os.environ, HANHUA_PACK_ROOT=str(pack),
+                                    LOCAL_AI_HANHUA_WORK_ROOT=str(outer / "图片工作区")):
+                with self.subTest("inherit"):
+                    plan = game_assistant.plan("沿用旧版，翻译新增剧情", source)
+                    self.assertEqual([previous["work"]], plan["previous"])
+                    self.assertEqual("translate_then_inherit", plan["action"])
+                    self.assertIn("--output-root", plan["arguments"])
+                with self.subTest("translate"):
+                    plan = game_assistant.plan("汉化游戏", source)
+                    self.assertEqual(str(pack), plan["output_hint"])
+                    args = plan["arguments"]
+                    self.assertEqual(1, args.count("--output-root"))
+                    self.assertEqual(str(pack), args[args.index("--output-root") + 1])
+                direct = game_assistant.plan("汉化游戏", source, tools_root=tools)
+                self.assertEqual(str(tools.parent), direct["output_hint"])
+                self.assertNotIn("--output-root", direct["arguments"])
+
+    def test_redirected_rpg_children_receive_the_selected_output_and_reopen_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            outer = Path(temp).resolve()
+            source = self.fixture(outer / "游戏 A")
+            pack = outer / "原资料 & 工作"
+            pair = self.review_pair(pack, source, "旧稿-cn")
+            tools = outer / "Resources/hanhua/tools"
+            tools.mkdir(parents=True)
+            (pack / "tools").mkdir()
+            for name in ("one_click_rm.py", "rm_text_review.py"):
+                (pack / "tools" / name).write_text("raise SystemExit('unverified')", encoding="utf-8")
+            (tools / "one_click_rm.py").write_text(
+                "import json, sys\nfrom pathlib import Path\n"
+                "dest = Path(sys.argv[sys.argv.index('--output-root') + 1]) / '旧稿-cn'\n"
+                "print(json.dumps(dict(output=str(dest), message=json.dumps(sys.argv))))\n", encoding="utf-8")
+            (tools / "rm_text_review.py").write_text("import json, sys\nprint(json.dumps(sys.argv))\n", encoding="utf-8")
+
+            def run(request, **kwargs):
+                events = []
+                job = game_assistant.execute(game_assistant.plan(request, source), report=events.append,
+                                             sakura_session=lambda report: contextlib.nullcontext({}), **kwargs)
+                self.assertTrue(job.done.wait(10), events)
+                self.assertIsNone(job.error, events)
+                self.assertEqual(0, job.returncode, events)
+                return [json.loads(line) for line in events if line.startswith("[")]
+
+            with mock.patch.object(game_assistant, "__file__", str(tools / "game_assistant.py")), \
+                    mock.patch.object(game_assistant, "__loader__", None), \
+                    mock.patch.dict(os.environ, HANHUA_PACK_ROOT=str(pack)):
+                translated, reviewed = run("汉化游戏，检查装备")
+                self.assertEqual(str(tools / "one_click_rm.py"), translated[0])
+                self.assertEqual(1, translated.count("--output-root"))
+                self.assertEqual(str(pack), translated[translated.index("--output-root") + 1])
+                self.assertIn(str(source), translated)
+                self.assertEqual([str(tools / "rm_text_review.py"), "--review", pair["review"],
+                                  "--work", pair["work"], "--engine", "local"], reviewed)
+                self.assertEqual([reviewed], run("复查装备", review_dir=pair["review"], work_dir=pair["work"]))
+
+                # Only the bridge can supply standalone entry points. A plain
+                # selected pack above must never be searched for scripts.
+                launchers = {}
+                verified = outer / "已核验的旧入口"
+                verified.mkdir()
+                for name in ("one_click_rm.py", "rm_text_review.py"):
+                    launchers[name] = verified / name
+                    launchers[name].write_bytes((tools / name).read_bytes())
+                with mock.patch.object(game_assistant, "__loader__", mock.Mock(local_ai_launchers=launchers)):
+                    rerun, reopened = run("汉化游戏，检查装备")
+                    self.assertEqual([str(launchers["one_click_rm.py"]), *translated[1:]], rerun)
+                    self.assertEqual([str(launchers["rm_text_review.py"]), *reviewed[1:]], reopened)
+                    self.assertEqual([reopened], run("复查装备", review_dir=pair["review"], work_dir=pair["work"]))
 
     def test_translation_opens_catalog_review_after_model_session_ends(self):
         with tempfile.TemporaryDirectory() as temp:

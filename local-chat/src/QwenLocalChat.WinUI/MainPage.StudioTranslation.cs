@@ -91,6 +91,7 @@ public sealed partial class MainPage
         var book = StudioStore.Load();
         var sheet = new StudioSheet(this,"Translations",ArtText("译稿与字幕","Translations and subtitles"), allowBackdrop: true);
         sheet.Add("StudioNewTranslation",ArtText("新建译稿","New translation"),NewTranslationAsync);
+        AddSubtitleTracks(sheet,book);
         foreach (var export in book.CaptionExports)
             sheet.Add("StudioExport"+export.Id,ExportLabel(export),()=>CaptionExportAsync(export.Id));
         foreach (var draft in book.Translations.OrderByDescending(t => t.Changed))
@@ -98,10 +99,16 @@ public sealed partial class MainPage
         await sheet.ShowAsync();
     }
 
-    private async Task EditTranslationAsync(string id)
+    private async Task EditTranslationAsync(string id, CreativeReturn? fill = null)
     {
         var book = StudioStore.Load();
         var draft = book.Translations.Single(d => d.Id == id);
+        var point = DraftPiece(draft);
+        var replies = book.Trips.Where(t => t.Source.Matches(point) && t.Destination == StudioArea.Chat).ToArray();
+        var review = fill == null ? null : replies.FirstOrDefault(t => t.Id == fill.TripId);
+        if (fill != null && (review == null || !book.Returns.Any(r => r.Id == fill.Id &&
+            r.TripId == review.Id && r.Output.Area == StudioArea.Chat && r.Output.Session == review.TargetSession &&
+            r.Output.Text == fill.Output.Text && r.Output.Matches(fill.Output)))) throw MissingSource();
         var incoming = book.Trips.FirstOrDefault(t => t.Destination == StudioArea.Translation && t.TargetSession == id);
         var editor = TranslationField("StudioTranslation",draft.Language,draft.Text);
         var panel = new StackPanel { Spacing = 8 };
@@ -114,12 +121,66 @@ public sealed partial class MainPage
             if (incoming.Instruction.Length != 0) panel.Children.Add(ArtNote(incoming.Instruction));
         }
         panel.Children.Add(editor);
-        var point = DraftPiece(draft);
-        foreach (var proposal in book.Trips.Where(t => t.Source.Matches(point) && t.Destination == StudioArea.Chat)
-            .Select(book.Chosen).OfType<CreativeReturn>().DistinctBy(r => r.Id))
+        var warning = ArtNote("","StudioSaveWarning");
+        var adoptOnSave = false;
+        var ask = new StackPanel { Spacing = 6, Visibility = Visibility.Collapsed };
+        Button? retryFill = null;
+        void KeepDraft()
         {
-            panel.Children.Add(ArtNote(proposal.Output.Text));
-            panel.Children.Add(ArtCommand("StudioFill"+proposal.Id,ArtText("用这版填入译稿","Use this wording"),() => editor.Text = proposal.Output.Text));
+            ask.Visibility = Visibility.Collapsed;
+            if (retryFill != null) retryFill.Visibility = Visibility.Visible;
+        }
+        var revert = ArtCommand("StudioRevertTranslation",ArtText("还原为打开时的译稿","Restore text from when opened"),() =>
+        {
+            adoptOnSave = false;
+            KeepDraft();
+            editor.Text = draft.Text;
+            warning.Visibility = Visibility.Collapsed;
+        });
+        warning.Visibility = revert.Visibility = Visibility.Collapsed;
+        panel.Children.Add(warning);
+        panel.Children.Add(revert);
+        IEnumerable<CreativeReturn> suggestions = fill == null
+            ? replies.Select(book.Chosen).OfType<CreativeReturn>().DistinctBy(r => r.Id) : [fill];
+        void Apply(CreativeReturn proposal)
+        {
+            ask.Visibility = Visibility.Collapsed;
+            editor.Text = proposal.Output.Text;
+            adoptOnSave = review != null && book.Chosen(review)?.Id != proposal.Id;
+            revert.Visibility = Visibility.Visible;
+            editor.StartBringIntoView();
+        }
+        void Offer(CreativeReturn proposal)
+        {
+            if (retryFill != null) retryFill.Visibility = Visibility.Collapsed;
+            var before = editor.Text;
+            if (before.Length == 0 || before == proposal.Output.Text)
+            {
+                Apply(proposal);
+                return;
+            }
+            ask.Children.Clear();
+            ask.Children.Add(ArtNote(ArtText("用下方回稿替换现有译文？","Replace this draft with the suggestion below?")));
+            ask.Children.Add(ArtNote(proposal.Output.Text));
+            ask.Children.Add(ArtPair(
+                ArtCommand("StudioKeepTranslation",ArtText("保留现稿","Keep draft"),KeepDraft),
+                ArtCommand("StudioReplaceTranslation",ArtText("替换译文","Replace text"),() =>
+                {
+                    if (editor.Text == before) Apply(proposal);
+                    else Offer(proposal);
+                })));
+            ask.Visibility = Visibility.Visible;
+            ask.StartBringIntoView();
+        }
+        panel.Children.Add(ask);
+        foreach (var proposal in suggestions)
+        {
+            if (fill == null) panel.Children.Add(ArtNote(proposal.Output.Text));
+            var use = ArtCommand("StudioFill"+proposal.Id,ArtText("用这版填入译稿","Use this wording"),() => Offer(proposal));
+            panel.Children.Add(use);
+            if (fill == null) continue;
+            retryFill = use;
+            Offer(proposal);
         }
         var sendToChat = false;
         panel.Children.Add(ArtCommand("StudioTranslateInChat",ArtText("交给对话起译","Start this translation in Chat"),() =>
@@ -135,31 +196,33 @@ public sealed partial class MainPage
         editor.TextChanged += (_,_) => dialog.IsPrimaryButtonEnabled = incoming == null || !string.IsNullOrWhiteSpace(editor.Text);
         panel.Children.Add(ArtNote(ArtText("可自己翻译，或带去对话讨论。关闭会保留未完成的译稿。",
             "Write a translation or discuss it in Chat. Closing saves this draft.")));
-        var warning = ArtNote("","StudioSaveWarning");
-        var revert = ArtCommand("StudioRevertTranslation",ArtText("还原为打开时的译稿","Restore text from when opened"),() =>
-        {
-            editor.Text = draft.Text;
-            warning.Visibility = Visibility.Collapsed;
-        });
-        warning.Visibility = revert.Visibility = Visibility.Collapsed;
-        panel.Children.Add(warning);
-        panel.Children.Add(revert);
         // All exits, including Save draft and the in-panel Chat button, need
         // the same save. Do not let a failed exit destroy the live editor.
         dialog.Closing += (_,e) =>
         {
-            if (editor.Text == draft.Text || _disposed) return;
+            if (_disposed) return;
+            var associate = adoptOnSave && !string.IsNullOrWhiteSpace(editor.Text) &&
+                (editor.Text != draft.Text || editor.Text == fill!.Output.Text);
+            if (editor.Text == draft.Text && !associate) return;
             var updated = draft with { Text = editor.Text, Changed = DateTimeOffset.UtcNow };
             var index = book.Translations.IndexOf(draft);
-            book.Translations[index] = updated;
+            var linked = false;
             try
             {
+                // Persist the selection and the editable translation in the same store write.
+                if (associate)
+                {
+                    book.Adopt(fill!.Id,point);
+                    linked = true;
+                }
+                book.Translations[index] = updated;
                 StudioStore.Save(book);
                 draft = updated;
             }
             catch (Exception error)
             {
                 book.Translations[index] = draft;
+                if (linked) book.Undo(fill!.Id,point);
                 sendToChat = false;
                 e.Cancel = true;
                 warning.Text = TranslationSaveError(error);

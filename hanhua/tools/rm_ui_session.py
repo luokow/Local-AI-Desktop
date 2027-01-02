@@ -296,7 +296,8 @@ def _shortcut(store):
     from win32com.shell import shell
 
     exe = Path(sys.executable).with_name("pythonw.exe").resolve(strict=True)
-    script = Path(__file__).resolve()
+    from local_qwen import launcher_path
+    script = launcher_path(Path(__file__))
     args = subprocess.list2cmdline(
         ["-I", "-B", "-X", "utf8", str(script), str(store.work)]
     )

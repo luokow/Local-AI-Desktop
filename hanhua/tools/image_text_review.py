@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from dataclasses import dataclass
+import hashlib
 import io
 import json
 import os
@@ -26,6 +27,9 @@ import translation_memory as tm
 
 REVIEW = "图片复核.json"
 MANIFEST = "图片出图索引.json"
+_SOURCE_CHANGED = "原图已改变"
+_OUTPUT_CHANGED = "成品有外部修改"
+_UNKNOWN_INK = "自动底稿用字未确认，译文待核"
 
 
 def read_blocks(text):
@@ -68,6 +72,23 @@ def _mark_uncertain_numbers(rows):
 def _position(row):
     # Keep the v1 fingerprint stable. MIT's number may change when blocks are reordered.
     return {"source": row["source"], "box": row["box"]}
+
+
+def _ordered_boxes(blocks, digest, order, size):
+    # The detector can enumerate an unchanged set in a different order.
+    entries = [r for r in blocks if "box" in r]
+    hashes = [tm.fingerprint(_position(e)) for e in entries]
+    earlier = order.setdefault(digest, hashes)
+    if sorted(hashes) == sorted(earlier) and len(set(hashes)) == len(hashes):
+        indexed = dict(zip(hashes, entries))
+        entries = [indexed[k] for k in earlier]
+    return [r for r in entries if valid_box(r["box"], size)]
+
+
+def _locations(boxes, digest):
+    texts = [r["source"] for r in boxes]
+    for i, record in enumerate(boxes):
+        yield dict(_position(record), page=digest, before=texts[max(0, i-1):i], after=texts[i+1:i+2])
 
 
 def read_boxes(text):
@@ -319,6 +340,10 @@ def initial_plan(work, images):
     return plan
 
 
+def _common_text(table, source):
+    return table.get(source) or table.get(local_qwen.repair_ocr_bang(source)) or ""
+
+
 def record_outputs(work, pages, *, matches=None):
     index = _guard(work, work / MANIFEST, write=True)
     review_path = _guard(work, work / REVIEW, write=True)
@@ -328,14 +353,29 @@ def record_outputs(work, pages, *, matches=None):
     review_revision = tm.file_revision(review_path)
     state = _read_json(review_path, {})
     _valid_album(work, state)
-    if state and matches is not None:
-        state.setdefault("initial_matches", {}).update(matches)
+    table = _read_json(work / "translations.json", {}) if state and matches is not None else None
     for p in pages:
         dest = targets.get(p.stem.casefold())
         if dest:
             fresh[p.name] = {"input": tm.file_revision(p), "output": tm.file_revision(dest)}
             if state:
                 state.setdefault("baseline", {})[p.name] = fresh[p.name]
+            if table is not None:
+                # The dictionary can be rewritten while this automatic page is protected.
+                # A default is the render input, not a confirmed contextual match.
+                digest = fresh[p.name]["input"]
+                with Image.open(p) as image:
+                    boxes = _ordered_boxes(_page_blocks(work, p), digest,
+                                           state.setdefault("reading_order", {}), image.size)
+                words = {tm.fingerprint(loc): _common_text(table, loc["source"])
+                         for loc in _locations(boxes, digest)}
+                base = state.setdefault("automatic_text", {})
+                # Retire matches for this page even if its boxes have moved since the previous render.
+                for key in base.get(digest, {}).get("words", {}).keys() | words.keys():
+                    state.get("initial_matches", {}).pop(key, None)
+                base[digest] = {"output": fresh[p.name]["output"], "words": words}
+    if state and matches is not None:
+        state.setdefault("initial_matches", {}).update(matches)
     if (index.read_bytes() if index.is_file() else None) != old:
         raise ValueError("出图索引已变化，请重新打开任务。")
     _atomic_json(index, fresh)
@@ -384,11 +424,14 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         paths = album_images(self.work)
         if not paths:
             raise ValueError("找不到此任务的图片原件副本。")
+        self._page_numbers = {p.name: n for n, p in enumerate(paths, 1)}
         hashes = {p: tm.file_revision(_guard(self.work, p)) for p in paths}
         counts, stems = Counter(hashes.values()), Counter(p.stem.casefold() for p in paths)
         outputs = _output_groups(self.work)
         manifest = _read_json(self.work / MANIFEST, {})
         recall = _read_json(self.work / "bubble_recall.json", {})
+        order = self.state.setdefault("reading_order", {})
+        known_pages = len(order)
         for p in paths:
             digest = hashes[p]
             targets = outputs.get(p.stem.casefold(), [])
@@ -398,9 +441,7 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             with Image.open(p) as img:
                 width, height = img.size
             entries = _page_blocks(self.work, p)
-            ordered = self._ordered_boxes(entries, digest)
-            boxes = [r for r in ordered if 0 <= r["box"][0] < r["box"][2] <= width
-                     and 0 <= r["box"][1] < r["box"][3] <= height]
+            boxes = _ordered_boxes(entries, digest, order, (width, height))
             unlocated = [{k: v for k, v in r.items() if k != "box"} for r in entries if r not in boxes]
             extra = [r for r in recall.get(p.stem, {}).get("regions", []) if not r.get("covered", False)]
             old = self.state["baseline"].get(p.name) or manifest.get(p.name)
@@ -419,9 +460,9 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             elif not dest:
                 problems.append("尚未出图")
             if old["input"] != digest:
-                problems.append("原图已改变")
+                problems.append(_SOURCE_CHANGED)
             if old["output"] != target_hash:
-                problems.append("成品有外部修改")
+                problems.append(_OUTPUT_CHANGED)
             if not boxes:
                 problems.append("无可定位文字")
             if unlocated:
@@ -433,15 +474,20 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             self.pages[p.name] = {"path": p, "dest": dest, "hash": digest, "empty": not boxes, "extra": extra,
                                   "size": (width, height), "ambiguous": duplicate, "problems": problems, "legacy": legacy,
                                   "unlocated": unlocated, "ocr_hash": tm.fingerprint(entries)}
-            texts = [r["source"] for r in boxes]
-            for i, record in enumerate(boxes):
-                loc = dict(_position(record), page=digest, before=texts[max(0, i-1):i], after=texts[i+1:i+2])
+            for i, loc in enumerate(_locations(boxes, digest)):
+                record = boxes[i]
                 key = tm.fingerprint(loc)
                 if duplicate:
                     key = tm.fingerprint([key, p.name])
                 if key in self.locations:
                     self.locations[key]["ambiguous"] = True
                     continue
+                # Missing words are a page-wide limitation of older jobs, not
+                # a separate translation defect or a redraw request at every box.
+                if (dest and not duplicate and _UNKNOWN_INK not in problems
+                        and digest not in self.state.get("automatic_text", {})
+                        and key not in self.state.get("initial_context", {})):
+                    problems.append(_UNKNOWN_INK)
                 self.locations[key] = {"id": key, "file": p.name, "ordinal": i, "source": record["source"],
                                        "box_number": record["number"], "kind": "bubble", "speaker": None,
                                        "ocr_record": record.get("ocr_record"),
@@ -451,28 +497,63 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         self.unmatched = {k: v for k, v in self.state["overrides"].items()
                           if k not in self.locations or self.locations[k]["ambiguous"]
                           or v.get("evidence") != self.locations[k]["location"]}
-        if not readonly and (not self._revision or self.state.pop("_order_updated", False)):
-            self.state.pop("_order_updated", None)
+        if not readonly and (not self._revision or len(order) != known_pages):
             self.save()
-
-    def _ordered_boxes(self, blocks, digest):
-        # A detector may enumerate the very same boxes in a different order.
-        # Only restore the previous reading order for a unique, unchanged set.
-        entries = [r for r in blocks if "box" in r]
-        hashes = [tm.fingerprint(_position(e)) for e in entries]
-        order = self.state.setdefault("reading_order", {})
-        if digest not in order:
-            order[digest] = hashes
-            self.state["_order_updated"] = True
-        earlier = order[digest]
-        if sorted(hashes) == sorted(earlier) and len(set(hashes)) == len(hashes):
-            indexed = dict(zip(hashes, entries))
-            return [indexed[k] for k in earlier]
-        return entries
 
     @staticmethod
     def _location_evidence(loc):
         return loc
+
+    def _capture_origin(self, row):
+        # Keep page bytes and coordinates in the existing location evidence.
+        # File order and the detector's numbers can change independently.
+        return dict(file=row["file"], page_number=self._page_numbers[row["file"]],
+                    box_number=row["box_number"], ocr_record=row.get("ocr_record"))
+
+    def _read_origin(self, row, edit, saved, detached):
+        evidence = edit.get("evidence")
+        evidence = evidence if isinstance(evidence, dict) else {}
+        version = tm.revision_id(evidence.get("page"))
+        box = evidence.get("box")
+        if not (isinstance(box, list) and len(box) == 4 and all(type(n) is int for n in box)):
+            box = None
+        name = tm.source_file(saved.get("file"))
+        position = {"file": name}
+        for key in ("page_number", "box_number", "ocr_record"):
+            n = saved.get(key)
+            if type(n) is int or key == "box_number" and re.fullmatch(r"手\d+", str(n)):
+                position[key] = n
+        if "box_number" in saved and saved["box_number"] is None:
+            position["box_number"] = None
+        live = self.pages.get(row.get("file"), {})
+        verified = bool(not detached and version and version == live.get("hash") and box
+                        and not row.get("ambiguous") and evidence == row["location"])
+        origin = dict(image=True, version=version, box=box, position=position, verified=verified)
+        if verified:
+            current = self._capture_origin(row)
+            origin.update(current=current, moved=any(position.get(k) != v for k, v in current.items()))
+        elif version:
+            if any(p["hash"] == version for p in self.pages.values()):
+                origin["unlocated"] = True
+            elif name in self.pages:
+                origin["replacement"] = self.pages[name]["hash"]
+        return origin
+
+    def _invalid_example_ids(self, rows):
+        invalid, grouped = set(), {}
+        for row in rows:
+            live = self.locations.get(row["id"])
+            if (not live or live["ambiguous"] or row["id"] in self.unmatched
+                    or live["file"] != row.get("file") or live["location"] != row.get("location")):
+                invalid.add(row["id"])
+                continue
+            grouped.setdefault(live["file"], set()).add(row["id"])
+        for name, ids in grouped.items():
+            try:
+                self.check_visual_input(name)
+            except (ValueError, OSError):
+                invalid.update(ids)
+        return invalid
 
     @staticmethod
     def validate(source, value):
@@ -494,32 +575,86 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         self._revision = tm.file_revision(self.review_path)
         self._preview_cache = None
 
+    def _image_change(self, key):
+        # Reuse the file comparisons made when opening the album, including read-only location queries.
+        problems = self.pages[self.locations[key]["file"]]["problems"]
+        return next((issue for issue in (_SOURCE_CHANGED, _OUTPUT_CHANGED) if issue in problems), None)
+
+    def _initial_text(self, key):
+        """Reference for the editor, verified base word (None if unknown), contextual match and warning."""
+        row = self.locations[key]
+        if row.get("manual"):
+            # A dictionary hit is a suggestion, not evidence that this place was typeset.
+            return "", "", False, None
+        common = _common_text(self.translations, row["source"])
+        change = self._image_change(key)
+        if change:
+            return common, None, False, change
+        if row["ambiguous"]:
+            return common, common, False, None
+        digest = row["location"]["page"]
+        base = self.state.get("automatic_text", {}).get(digest)
+        output = (self.state.get("backup_hashes", {}).get(digest) if digest in self.state["published"]
+                  else self.state["baseline"][row["file"]]["output"])
+        automatic = common
+        if base:
+            if base["output"] != output:
+                return common, None, False, "自动底稿与出图记录不符，译文待核"
+            if key not in base["words"]:
+                return common, None, False, "气泡与出图时的位置不符，译文待核"
+            automatic = base["words"][key]
+            # A portable copy can lack proof for just this bubble. An empty string
+            # instead records that no translation was available when it was rendered.
+            if automatic is None:
+                return common, None, False, _UNKNOWN_INK
+        elif tm.fingerprint(_position(row)) not in self.state["reading_order"][digest]:
+            # Older albums can still show that this box is new, even without saved words.
+            return common, None, False, "气泡与原记录的位置不符，译文待核"
+        first = self.state.get("initial_context", {}).get(key)
+        if not base:
+            # A page hash or reading order cannot date the current dictionary.
+            # Keep its suggestion available, without treating it as rendered ink.
+            if not first:
+                return common, None, False, None
+            if not first.get("translation") or not common:
+                warning = first.get("warning") if first.get("base") == common else None
+                return common, None, False, warning or _UNKNOWN_INK
+        if not first or not automatic:
+            return automatic, automatic, False, None
+        text = first.get("translation")
+        # Older typesetters can replace the image without clearing a previous match.
+        # Compare against the render input, or the dictionary for jobs without a snapshot.
+        matched = text and text == self.state.get("initial_matches", {}).get(key)
+        eligible = first.get("base") == automatic
+        if matched and eligible and not row.get("ocr_record") and not self.pages[row["file"]]["unlocated"]:
+            return text, text, True, None
+        warning = first.get("warning") or "语境初译尚未确认出图，位置待核"
+        if text and (not base or eligible or matched):
+            return automatic, None, False, warning
+        return automatic, automatic, False, warning if first.get("base") == common else None
+
     def rows(self, *, problems_only=False):
         out = []
         for key, original in self.locations.items():
             src = original["source"]
-            base = self.translations.get(src) or self.translations.get(local_qwen.repair_ocr_bang(src)) or ""
-            if original.get("manual"):
-                # A dictionary hit is a suggestion, not evidence that this place was typeset.
-                base = ""
+            common = "" if original.get("manual") else _common_text(self.translations, src)
+            reference, automatic, contextual, warning = self._initial_text(key)
             edit = {} if key in self.unmatched else self.state["overrides"].get(key, {})
-            first = self.state.get("initial_context", {}).get(key, {})
-            if (edit or original["ambiguous"] or original.get("ocr_record") or first.get("base") != base
-                    or not first or self.pages[original["file"]]["unlocated"]):
-                first = {}
-            match = self.state.get("initial_matches", {}).get(key)
-            applied = bool(first.get("translation") and first["translation"] == match)
-            shown = edit.get("translation", first["translation"] if applied else base)
+            shown = edit.get("translation", reference)
             keep = edit.get("keep", False)
             problems = [] if keep or original["kind"] == "repair" else tm.warnings(src, shown)
-            if first and not applied:
-                problems.append(first.get("warning") or "语境初译尚未确认出图，位置待核")
+            if warning and not keep and (not edit or (automatic is None and not self._ink_status(key)[1])):
+                problems.append(warning)
+            elif (edit.get("pinned") and automatic is None and self._ink_status(key)[0]):
+                # An old pin and a pinned unsent edit can be indistinguishable.
+                # Preserve the locked pixels but put this box in the review list.
+                problems.append(_UNKNOWN_INK)
             if original.get("ocr_record"):
                 problems.append("原框号重复" if original["box_number"] is not None else "缺原框号")
             if original["ambiguous"]:
                 problems.append("位置待确认")
             if not problems_only or problems or self.state.get("characters"):
-                out.append(dict(original, translation=shown, global_translation=base, contextual=applied,
+                out.append(dict(original, translation=shown, global_translation=common, contextual=bool(contextual and not edit),
                                 locked=bool(edit.get("locked")), pinned=bool(edit.get("pinned")),
                                 note=edit.get("note", ""), warnings=problems,
                                 style=edit.get("style") or original.get("region_style"),
@@ -535,19 +670,79 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         result = super().make_edit(row, text, note=note, lock=lock, keep=keep)
         if row.get("style") and not keep:
             result["style"] = row["style"].copy()
+        # A note or pin on already published lettering needs no second render.
+        # "previous" alone can also refer to an unsaved draft.
+        key = row["id"]
+        prior = self.state["overrides"].get(key)
+        if (prior and not keep and not prior.get("keep") and not _precise(row)
+                and prior["translation"] == text and prior["evidence"] == result["evidence"]):
+            on_base, current = self._ink_status(key)
+            if not on_base and current:
+                self._check_page(row["file"])
+                result["decision"] = prior["decision"]
+            elif not current and self._can_preserve_legacy_lock(key):
+                # Pinning an outstanding request must not turn the draft into
+                # its own prior lettering. The old word is unknown.
+                result["previous"] = ""
         return result
 
+    def _publication_changes(self, edits):
+        """Keep proof of plain lettering while a draft hides the published decision."""
+        published = self.state["published"].copy()
+        ink = self.state.get("published_ink", {}).copy()
+        checked = set()
+        for key, edit in edits.items():
+            row = self.locations[key]
+            digest, name = row["location"]["page"], row["file"]
+            saved = published.get(digest, {}).get(key)
+            if (not saved or row.get("manual") or not self.state.get("published_areas", {}).get(digest, {}).get(key)
+                    or (edit and saved == edit["decision"])):
+                continue
+            output = self.state["baseline"][name]["output"]
+            prior = self.state["overrides"].get(key)
+            if prior and prior["decision"] == saved and not prior.get("keep") and not prior.get("style"):
+                ink[key] = tm.fingerprint([saved, output, prior["translation"]])
+            if (edit and not edit.get("keep") and not edit.get("style")
+                    and ink.get(key) == tm.fingerprint([saved, output, edit["translation"]])):
+                # Keep the new decision ID. Reusing the proof ID could let batch undo erase a later edit.
+                if name not in checked:
+                    self._check_page(name)
+                    published[digest] = published[digest].copy()
+                    checked.add(name)
+                published[digest][key] = edit["decision"]
+                del ink[key]
+        changes = {"published": published} if checked else {}
+        if ink != self.state.get("published_ink", {}):
+            changes["published_ink"] = ink
+        return changes
+
     def edit(self, key, translation, *, note="", keep=False):
-        self.check_current()
         row = self._current_rows().get(key)
         if not row or row["ambiguous"] or row["kind"] == "repair" or key in self.unmatched:
             raise ValueError("请选择一个位置明确的文字框。修图区域可用“撤回此处”移除。")
-        self.state["overrides"][key] = self.make_edit(row, row["source"] if keep else translation,
-                                                     note=note, keep=keep)
-        self.save()
+        self.check_visual_input(row["file"])
+        edit = self.make_edit(row, row["source"] if keep else translation, note=note, keep=keep)
+        changes = self._publication_changes({key: edit})
+        if self.state.get("portable") is True:
+            self._check_page(row["file"])
+            # One local undo restores the accepted proof, including the lock and decision ID.
+            # Older decisions and this undo buffer never travel in an archive.
+            previous = dict(self.state.get("portable_previous", {}))
+            prior = self.state["overrides"].get(key)
+            if prior is not None:
+                previous[key] = {"before": prior, "after": tm.fingerprint(edit)}
+            else:
+                previous.pop(key, None)
+            changes["portable_previous"] = previous
+        self._save_examples({key: edit}, **changes)
 
     def keep_here(self, key):
         self.edit(key, "", keep=True)
+
+    def protect_here(self, key):
+        if key in self.locations:
+            self.check_visual_input(self.locations[key]["file"])
+        super().protect_here(key)
 
     def retry(self, key):
         """Translate one selected bubble with local context. Return an unsaved candidate only."""
@@ -582,22 +777,74 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         return answers[0]
 
     def revert(self, key):
-        self.check_current()
         if key not in self.locations:
             raise ValueError("气泡位置已变化。")
+        name = self.locations[key]["file"]
+        self.check_visual_input(name)
+        if self.state.get("portable") is True:
+            self._check_page(name)
+            previous = dict(self.state.get("portable_previous", {}))
+            prior = previous.pop(key, None)
+            if prior:
+                current = self.state["overrides"].get(key)
+                if (not current or tm.fingerprint(current) != prior.get("after")
+                        or prior.get("before", {}).get("evidence") != self.locations[key]["location"]):
+                    from image_proof import tr
+                    raise ValueError(tr("该处已另行修改，已保留现状。请核对后再编辑。",
+                                        "This bubble changed again. Check the current text before editing."))
+                self._store_regions(overrides={**self.state["overrides"], key: prior["before"]},
+                                    portable_previous=previous, **self._publication_changes({key: prior["before"]}))
+                return
         if self.locations[key].get("manual"):
             self._remove_region(key)
             return
-        self.state["overrides"].pop(key, None)
-        self.save()
+        self._save_examples({key: None}, **self._publication_changes({key: None}))
+
+    def _can_preserve_legacy_lock(self, key):
+        """An unchanged box with no recorded lettering or published edit can be left alone."""
+        row = self.locations[key]
+        digest = row["location"]["page"]
+        return (key not in self.state["published"].get(digest, {})
+                and digest not in self.state.get("automatic_text", {})
+                and not self.state.get("initial_context", {}).get(key, {}).get("translation")
+                and tm.fingerprint(_position(row)) in self.state["reading_order"][digest])
+
+    def _ink_status(self, key):
+        """Can we leave the base untouched? Does this decision need no further write?"""
+        edit = self.state["overrides"].get(key)
+        digest = self.locations[key]["location"]["page"]
+        saved = self.state["published"].get(digest, {}).get(key)
+        if not edit:
+            return True, saved is None  # Reverted in the editor, possibly still on disk.
+        if self._image_change(key):
+            return False, False
+        current = saved == edit["decision"]
+        if edit.get("keep") or edit.get("style") or self.locations[key].get("manual"):
+            return False, current
+        areas = self.state.get("published_areas", {}).get(digest)
+        if current and (areas is None or areas.get(key) is not None):
+            # Identical words can have an approved placement different from the base.
+            # Jobs predating area tracking still use the padded crop.
+            return False, True
+        if (edit.get("pinned") and edit.get("previous") == edit["translation"]
+                and self._can_preserve_legacy_lock(key)):
+            # A lock alone asks us to leave the existing pixels alone, even
+            # after a dictionary change. It does not certify their wording.
+            return True, True
+        # The edit hides the contextual first pass in rows(), not in the backup.
+        _, automatic, _, _ = self._initial_text(key)
+        if automatic is not None and edit["translation"] == automatic:
+            return True, current or (saved is None and bool(edit.get("pinned")))
+        # On a tracked page, a missing or empty area for different text means
+        # the old compositor skipped the box or fell back to automatic lettering.
+        return False, False
 
     def pending(self, page):
         digest = self.pages[page]["hash"]
-        current = {k: v["decision"] for k, v in self.state["overrides"].items()
-                   if v["evidence"]["page"] == digest and k not in self.unmatched
-                   and not (v.get("pinned") and not v.get("style") and not v["evidence"].get("manual")
-                            and self.translations.get(v["source"]) == v["translation"])}
-        return current != self.state["published"].get(digest, {})
+        current = {k for k, edit in self.state["overrides"].items()
+                   if k not in self.unmatched and edit["evidence"]["page"] == digest}
+        return (bool(self.state["published"].get(digest, {}).keys() - current)
+                or any(not self._ink_status(key)[1] for key in current))
 
     def check_visual_input(self, name):
         """Check a read-only page, including unlocated OCR rows and the detector's own labels."""
@@ -633,8 +880,8 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         if any(r["file"] == name and (r.get("manual") or self.state["overrides"].get(k, {}).get("style"))
                for k,r in self.locations.items()):
             self.check_visual_input(name)
-        if old_boxes != [_position(r) for r in self._ordered_boxes(blocks, page["hash"])
-                         if valid_box(r["box"], page["size"])]:
+        ordered = _ordered_boxes(blocks, page["hash"], self.state["reading_order"], page["size"])
+        if old_boxes != [_position(r) for r in ordered]:
             raise ValueError("气泡识别结果变动，未覆盖。")
         return page
 
@@ -665,13 +912,21 @@ class ImageReview(RegionMixin, tm.WorkMemory):
                 and cached.dest == baseline["output"] and cached.copy_only == copy_only):
             return cached
         rows = [r for r in self.rows() if r["file"] == name]
-        edits = [r for r in rows if r["id"] in self.state["overrides"]
-                 and not (r.get("pinned") and not _precise(r) and r["translation"] == r["global_translation"])]
         published = self.state["published"].get(digest, {})
-        unchanged = {r["id"] for r in edits
-                     if published.get(r["id"]) == self.state["overrides"][r["id"]]["decision"]}
+        positions, edits, unchanged = [], [], set()
+        for row in rows:
+            key = row["id"]
+            if key not in self.state["overrides"]:
+                continue
+            on_base, up_to_date = self._ink_status(key)
+            if not (on_base and row["pinned"]):
+                positions.append(key)
+            if not on_base:
+                edits.append(row)
+                if up_to_date:
+                    unchanged.add(key)
         fresh = [r for r in edits if r["id"] not in unchanged and r["status"] != "kept"]
-        render = [r for r in fresh if not _precise(r) and r["translation"] != r["global_translation"]]
+        render = [r for r in fresh if not _precise(r)]
         manual = [r for r in fresh if _precise(r)]
         matches, areas = [], {}
         with tempfile.TemporaryDirectory(dir=self.work, prefix=".preview-") as tmp:
@@ -693,10 +948,15 @@ class ImageReview(RegionMixin, tm.WorkMemory):
         # never with the Japanese source image.
         if render:
             _require_target_box_changes(target, data, render)
+            # A second rewrite may have fallen back to the automatic ink instead.
+            # Intentional returns to that ink were already taken from the backup.
+            rewritten = [r for r in render if r["id"] in published]
+            if rewritten:
+                _require_target_box_changes(base, data, rewritten)
         self._check_page(name)
         if revision != self._revision:
             raise ValueError("重绘期间有新决定，请再次预览。")
-        preview = Preview(name, data, revision, digest, baseline["output"], [r["id"] for r in edits],
+        preview = Preview(name, data, revision, digest, baseline["output"], positions,
                           matches, copy_only, areas)
         self._preview_cache = preview
         return preview
@@ -740,28 +1000,41 @@ class ImageReview(RegionMixin, tm.WorkMemory):
             return _export_png(self.work, target, preview.data)
         if preview.copy_only:
             raise ValueError("预览格式已变化，请重新预览。")
+        prior = target.read_bytes()
+        changes = {}
         if digest not in self.state["published"] and preview.positions:
             backup = self._backup(page, preview.dest)
             backup.parent.mkdir(exist_ok=True)
             if not backup.exists():
-                _replace(backup, target.read_bytes())
+                _replace(backup, prior)
             if tm.file_revision(backup) != preview.dest:
                 raise ValueError("原译图备份与当前输出不符，未覆盖。")
-            self.state.setdefault("backup_hashes", {})[digest] = preview.dest
-        prior = target.read_bytes()
+            changes["backup_hashes"] = {**self.state.get("backup_hashes", {}), digest: preview.dest}
+        published = self.state["published"].copy()
+        areas = self.state.get("published_areas", {}).copy()
+        if self.state.get("published_ink"):
+            changes["published_ink"] = {k: v for k, v in self.state["published_ink"].items()
+                                        if k not in published.get(digest, {})}
+        if preview.positions:
+            published[digest] = {k: self.state["overrides"][k]["decision"] for k in preview.positions}
+            areas[digest] = preview.areas or {}
+        else:
+            published.pop(digest, None)
+            areas.pop(digest, None)
+        expected = hashlib.sha256(preview.data).hexdigest()
+        baseline = self.state["baseline"].copy()
+        baseline[preview.name] = dict(baseline[preview.name], output=expected)
         self._check_page(preview.name)
         _replace(target, preview.data)
+        if tm.file_revision(target) != expected:
+            from image_proof import tr
+            raise ValueError(tr("写入结果与预览不符，未标为已写入。请重新打开复核。",
+                                "The saved image differs from the preview. Reopen review to check this page."))
         try:
-            if preview.positions:
-                self.state["published"][digest] = {k: self.state["overrides"][k]["decision"] for k in preview.positions}
-                self.state.setdefault("published_areas", {})[digest] = preview.areas or {}
-            else:
-                self.state["published"].pop(digest, None)
-                self.state.get("published_areas", {}).pop(digest, None)
-            self.state["baseline"][preview.name]["output"] = tm.file_revision(target)
-            self.save()
+            self._store_regions(published=published, published_areas=areas, baseline=baseline, **changes)
         except Exception:
-            _replace(target, prior)
+            if tm.file_revision(target) == expected:
+                _replace(target, prior)
             raise
         if os.environ.get("HANHUA_REVIEW_PREPARE") == "1":
             print(json.dumps({"type": "image_saved"}), flush=True)
@@ -865,8 +1138,6 @@ def _compose(tmp, page, base, rows, edits, rendered, *, as_png=False, exact=None
     for row in sorted(edits, key=lambda r: r["id"] not in unchanged):
         key, box = row["id"], row["box"]
         precise = _precise(row)
-        if not precise and row["status"] != "kept" and row["translation"] == row["global_translation"]:
-            continue
         if any(other["id"] != key and overlaps(other["box"], box) for other in rows):
             raise ValueError("相邻气泡重叠，已保留原有译图。")
         if key in unchanged:
@@ -925,9 +1196,7 @@ def main():
         # not call either one an OCR-confidence result.
         locations = []
         for row in state.rows():
-            edit = state.state.get("overrides", {}).get(row["id"], {})
-            digest = state.pages[row["file"]]["hash"]
-            unpublished = bool(edit) and state.state.get("published", {}).get(digest, {}).get(row["id"]) != edit.get("decision")
+            unpublished = row["id"] in state.unmatched or not state._ink_status(row["id"])[1]
             needs_review = row["status"] == "needs_review"
             locations.append({"id": row["id"], "file": row["file"], "box": row["box"],
                               "source": row["source"], "translation": row["translation"],

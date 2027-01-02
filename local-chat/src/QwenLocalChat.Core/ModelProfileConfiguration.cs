@@ -204,11 +204,12 @@ public static class TextModelProfileImport
         @"^(?<prefix>.+)-(?<index>\d{5})-of-(?<count>\d{5})\.gguf$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static string ResolveSelectedGguf(string path)
+    public static bool IsSplitGguf(string path) => SplitGgufName.IsMatch(Path.GetFileName(path));
+
+    internal static IEnumerable<string> GgufParts(string selected)
     {
-        var selected = FindExistingGguf(path);
         var match = SplitGgufName.Match(Path.GetFileName(selected));
-        if (!match.Success) return selected;
+        if (!match.Success) return [selected];
 
         var index = int.Parse(match.Groups["index"].Value, System.Globalization.CultureInfo.InvariantCulture);
         var count = int.Parse(match.Groups["count"].Value, System.Globalization.CultureInfo.InvariantCulture);
@@ -217,15 +218,22 @@ public static class TextModelProfileImport
 
         var directory = Path.GetDirectoryName(selected)!;
         var prefix = match.Groups["prefix"].Value;
-        var missing = Enumerable.Range(1, count)
-            .Select(part => Path.Combine(directory, $"{prefix}-{part:D5}-of-{count:D5}.gguf"))
-            .Where(part => !File.Exists(part))
+        return Enumerable.Range(1, count)
+            .Select(part => Path.Combine(directory, $"{prefix}-{part:D5}-of-{count:D5}.gguf"));
+    }
+
+    public static string ResolveSelectedGguf(string path)
+    {
+        var selected = FindExistingGguf(path);
+        if (!IsSplitGguf(selected)) return selected;
+        var parts = GgufParts(selected);
+        var missing = parts.Where(part => !File.Exists(part))
             .Select(Path.GetFileName)
             .ToArray();
         if (missing.Length > 0)
             throw new InvalidOperationException($"分片 GGUF 缺少以下文件：{string.Join("、", missing)}。请下载完整分片后重试。");
 
-        return Path.Combine(directory, $"{prefix}-00001-of-{count:D5}.gguf");
+        return parts.First();
     }
 
     private static string DisplayNameFor(string modelPath)

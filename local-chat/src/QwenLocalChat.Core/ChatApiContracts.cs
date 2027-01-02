@@ -30,6 +30,19 @@ public sealed record ChatApiProfile(Uri Endpoint, string Model, string ScopeId)
     public string ServiceName { get; init; } = "";
     public ChatApiProtocol Protocol { get; init; } = ChatApiProtocol.ChatCompletions;
     public ChatApiOptions Options { get; init; } = new();
+
+    // Supplemental facts are not part of a session, job or credential.
+    [JsonIgnore] public int? ContextWindowTokens { get; init; }
+    [JsonIgnore] public bool? AcceptsImages { get; init; }
+    [JsonIgnore] public int? RequestedOutputLimit => Options.MaxTokens ?? (Protocol == ChatApiProtocol.Anthropic ? 4096 : null);
+    [JsonIgnore] public ApiModelEvidence Evidence { get; init; } = new();
+
+    // Preserve the pre-catalog value contract for queued submissions and directory reuse.
+    public bool Equals(ChatApiProfile? other) => other is not null && Endpoint == other.Endpoint &&
+        Model == other.Model && ScopeId == other.ScopeId && ServiceId == other.ServiceId && Revision == other.Revision &&
+        ServiceName == other.ServiceName && Protocol == other.Protocol && Options == other.Options;
+
+    public override int GetHashCode() => HashCode.Combine(Endpoint, Model, ScopeId, ServiceId, Revision, ServiceName, Protocol, Options);
 }
 
 internal interface IChatApiAdapter
@@ -39,7 +52,13 @@ internal interface IChatApiAdapter
 }
 
 internal readonly record struct ChatApiFrame(string? Text = null, string? FinishReason = null,
-    int? PromptTokens = null, int? CompletionTokens = null, int ReasoningChars = 0);
+    int? PromptTokens = null, int? CompletionTokens = null, int ReasoningChars = 0)
+{
+    // Messages can report its final counts before message_stop. Some Chat gateways only send [DONE].
+    internal bool UsageTrailer { get; init; }
+    // A provider can rule out continuation before the stream has actually completed.
+    internal bool ContextFull { get; init; }
+}
 
 internal static class ChatApiWireFormat
 {

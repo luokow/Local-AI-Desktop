@@ -58,6 +58,7 @@ class Request:
     profile: Profile
     turns: tuple[str, ...]  # Explicit expected history, followed by this question.
     answer: str
+    finish: str = "stop"
 
 
 A = Profile("A", "private-chat-probe")
@@ -374,7 +375,7 @@ def listener(legacy, wire, site, forbidden):
                 if stopping.is_set():
                     return
                 require(time.monotonic() < deadline, "held_reply_deadline")
-            choice = dict(index=0, finish_reason="stop")
+            choice = dict(index=0, finish_reason=ticket.request.finish)
             message = dict(role="assistant", content=ticket.request.answer)
             if ticket.request.profile.stream:
                 choice["delta"] = message
@@ -690,6 +691,7 @@ class Journey:
             self.click("ChatApiOpen")
         else:
             self.click("MoreActionsButton")
+            self.c.expose_chat_menu_item("ChatApiMenu")
             self.click("ChatApiMenu")
         self.wait(lambda: {"ChatApiEditor", "ChatApiCancel", "ChatApiNewService"}
                   <= self.api.bounds(self.c).keys(), "catalog_editor_missing")

@@ -10,44 +10,12 @@ import operations
 import run
 
 
-RUNNER = r'''import json, os, sys, time
-from pathlib import Path
-root = Path(__file__).resolve().parents[2]
-source = next(Path(s).name for s in sys.argv[1:] if Path(s).is_dir())
-def event(name):
-    with (root / "events.jsonl").open("a", encoding="utf-8") as out:
-        out.write(name + "\n")
-with (root / "calls.jsonl").open("a", encoding="utf-8") as out:
-    out.write(json.dumps([source, "--local" in sys.argv, os.getenv("HANHUA_GLOSSARY", "")]) + "\n")
-if source == "source-b" and (root / "handoff-case").exists():
-    jobs = json.loads((root / "local-chat/data/hanhua-jobs.json").read_text(encoding="utf-8-sig"))["jobs"]
-    event("A at B start: " + next(j["status"] for j in jobs if Path(j["source_path"]).name == "source-a"))
-event("start " + source)
-print(json.dumps(dict(type="progress", phase="translate", done=1, total=2, message="fixture running")), flush=True)
-if source == "source-a" and (root / "handoff-case").exists():
-    for _ in range(900):
-        if (root / "second-progress").exists(): break
-        time.sleep(.1)
-    event("second-progress source-a")
-    print(json.dumps(dict(type="progress", phase="translate", done=1, total=3, message="source-a second progress")), flush=True)
-if source == "source-a":
-    for _ in range(900):
-        if (root / "release").exists(): break
-        time.sleep(.1)
-if source == "source-b" and (root / "handoff-case").exists():
-    for _ in range(900):
-        if (root / "release-b").exists(): break
-        time.sleep(.1)
-print(json.dumps(dict(type="done", phase="inject", done=2, total=2, message="fixture done", output="ok")), flush=True)
-'''
-
-
 def configure(root, mode):
     queue.prepare(root)
     operations.prepare_services(root)
     if mode in ("kind", "reverse"):
         run.put(root / "local-chat/data/appearance.json", dict(PaletteId="folio", ArtworkId="folio"))
-    (root / "fake-hanhua-pack/tools/one_click_rm.py").write_text(RUNNER, encoding="utf-8")
+    (root / "submission-case").touch()
 
 
 def toggle_terms(c):
@@ -103,7 +71,8 @@ def running_cancel(exe, out):
 
             a = queue.select_new_task(client)
             queue.choose_folder(client, root / "source-a")
-            client.click("HanhuaComposerStartButton")
+            queue.select_connection(client)
+            queue.submit_cloud(client)
             queue.wait_until(lambda: "start source-a" in event_lines())
 
             b = queue.select_new_task(client)
@@ -171,6 +140,8 @@ def running_cancel(exe, out):
             assert [row[0] for row in report["calls"]] == ["source-a", "source-b"], report
             assert report["events"] == ["start source-a", "second-progress source-a", "A at B start: cancelled", "start source-b"], report
             assert sorted(report["jobs"]) == [["source-a", "cancelled"], ["source-b", "succeeded"]], report
+            report["approvals"] = queue.cloud_receipts(root)
+            assert report["approvals"] == [["source-a", "a"]], report
             assert not sessions()["queue"], sessions()
 
             client.stop()
@@ -214,14 +185,22 @@ def exercise(exe, out, mode):
             client.click("HanhuaModeItem")
             queue.select_new_task(client)
             queue.choose_folder(client, root / "source-a")
-            client.click("HanhuaComposerStartButton")
+            queue.select_connection(client)
+            queue.submit_cloud(client)
             queue.wait_until(calls.exists)
             b = queue.select_new_task(client)
             queue.choose_folder(client, root / "source-b")
             reverse = mode == "reverse"
-            client.select("HanhuaEngine", "aliyun" if reverse else "local")
+            if reverse:
+                queue.select_connection(client, "b")
+            else:
+                client.select("HanhuaEngine", "local")
             terms(client, "港町 = 潮音港")
-            client.click("HanhuaComposerStartButton")
+            if reverse:
+                queue.submit_cloud(client, "b")
+            else:
+                client.click("HanhuaComposerStartButton")
+            queue.wait_until(lambda: len(sessions()["queue"]) == 1)
             before = sessions()["queue"]
             assert len(before) == 1 and before[0]["SessionId"] == b
             assert before[0]["Engine"] == ("aliyun" if reverse else "localQwen") and before[0]["Glossary"] == "港町 = 潮音港"
@@ -231,7 +210,10 @@ def exercise(exe, out, mode):
             if mode in ("kind", "restore"):
                 client.select("HanhuaKind", "image")
             if mode == "update":
-                client.click("HanhuaComposerStartButton")
+                queue.select_connection(client, "b")
+                assert sessions()["queue"] == before, "choosing a service submitted draft edits"
+                queue.submit_cloud(client, "b")
+                queue.wait_until(lambda: sessions()["queue"][0].get("ApiScopeId") == "b"*32)
             if mode == "restore":
                 client.click("HanhuaRestoreQueued")
                 run.wait_value(client, "HanhuaSourcePath", str(root / "source-b"))
@@ -261,11 +243,14 @@ def exercise(exe, out, mode):
             elif mode != "cancel":
                 expected.append(["source-b", not reverse, "港町 = 潮音港"])
             assert report["calls"] == expected, report
+            report["approvals"] = queue.cloud_receipts(root)
+            assert report["approvals"] == [["source-a", "a"]] + (
+                [["source-c" if mode == "update" else "source-b", "b"]] if mode in ("update", "reverse") else []), report
             assert len(jobs()) == 2 and not report["remaining"], report
             assert {j["status"] for j in jobs()} == ({"succeeded", "cancelled"} if mode == "cancel" else {"succeeded"}), report
             if mode in ("draft", "kind", "cancel", "reverse"):
                 assert "未应用" in report["statusText"] and "source-b" in report["statusText"], report
-            assert ("云端翻译" in report["modelHeader"]) == (mode in ("update", "reverse")), report
+            assert ("translation-b" in report["modelHeader"]) == (mode in ("update", "reverse")), report
             client.stop()
             client = run.Client(exe, root, False)
             client.start(preserve_settings=True)

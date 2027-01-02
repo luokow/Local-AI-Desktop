@@ -105,7 +105,7 @@ public sealed record ChatProgress(
 
     private static IEnumerable<(int Row,string Text)> UserPrompts(ConversationSession session,int start)
     {
-        Dictionary<string,string>? prompts=null;
+        Dictionary<string,string?>? prompts=null;
         for (var i=Math.Max(start,0); i<session.Transcript.Count; i++)
         {
             var message=session.Transcript[i];
@@ -113,9 +113,17 @@ public sealed record ChatProgress(
             var text=message.Text;
             if (message.TurnId is { Length:>0 } id)
             {
-                prompts??=session.History.Where(m=>m.Role=="user" && m.TurnId!=null && m.Sources!=null)
-                    .GroupBy(m=>m.TurnId!).ToDictionary(g=>g.Key,g=>g.First().Sources!.Prompt ?? "");
-                if (prompts.TryGetValue(id,out var plain)) text=plain;
+                // A one-time chapter must not become a checkpoint or a correction.
+                // Older sessions can mark just the answer. The two rows share a turn.
+                prompts??=session.History.Where(m=>m.TurnId!=null &&
+                        (m.Role=="user" && m.Sources!=null || ChapterHistory.IsSelection(m)))
+                    .GroupBy(m=>m.TurnId!).ToDictionary(g=>g.Key,
+                        g=>g.Any(ChapterHistory.IsSelection) ? null : g.First().Sources!.Prompt ?? "");
+                if (prompts.TryGetValue(id,out var plain))
+                {
+                    if (plain is null) continue;
+                    text=plain;
+                }
             }
             yield return (i,text);
         }
@@ -155,23 +163,27 @@ public sealed record ChatProgress(
 
     // For an existing checkpoint produce a request-only view. Never commit
     // inferred changes or use quoted source/assistant text as a user decision.
-    public static ChatProgress? ResumeContext(ConversationSession session, string message)
+    public static ChatProgress? ResumeContext(ConversationSession session, string message, bool ignoreHistory=false)
     {
         if (session.TaskProgress is { } saved)
         {
             if (!saved.InUse || saved.Confirmed.Length==0) return saved;
             var confirmed=saved.Confirmed;
-            var from=saved.FirstUnseen(session);
-            if (saved.SeenUser is not null && from==0) return saved;
-            foreach (var (_,text) in UserPrompts(session,from))
+            // A saved checkpoint is explicit. Later turns are still history.
+            if (!ignoreHistory)
             {
-                if (text.Contains('改') || text.Contains('换') || text.Contains('用'))
-                    confirmed=ConfirmedRevision.TryApply(confirmed,text) ?? confirmed;
+                var from=saved.FirstUnseen(session);
+                if (saved.SeenUser is not null && from==0) return saved;
+                foreach (var (_,text) in UserPrompts(session,from))
+                {
+                    if (text.Contains('改') || text.Contains('换') || text.Contains('用'))
+                        confirmed=ConfirmedRevision.TryApply(confirmed,text) ?? confirmed;
+                }
             }
             confirmed=ConfirmedRevision.TryApply(confirmed,message) ?? confirmed;
             return confirmed==saved.Confirmed ? saved : saved with {Confirmed=confirmed};
         }
-        if (session.ProgressDismissed || !Resuming(message)) return null;
+        if (ignoreHistory || session.ProgressDismissed || !Resuming(message)) return null;
         var draft=Suggest(session);
         if (draft.IsEmpty || draft.Filled<2 && draft.Next.Length==0) return null;
         if (draft.Next.Length==0 && !IsStatusQuestion(message)) return null;
@@ -261,8 +273,8 @@ public sealed record ChatProgress(
         return found;
     }
 
-    public bool NeedsReview(ConversationSession session) =>
-        Origins?.Values.Any(q=>q is null || q.Resolve([session]) is null)==true || !Updates(session).IsEmpty;
+    public bool NeedsReview(ConversationSession session, bool ignoreHistory=false) =>
+        Origins?.Values.Any(q=>q is null || q.Resolve([session]) is null)==true || !ignoreHistory && !Updates(session).IsEmpty;
 
     // Long runs of similar messages can overpower a checkpoint at the start
     // of the prompt. Restate the approved goal near a brief continuation.

@@ -13,6 +13,7 @@ namespace QwenLocalChat_WinUI;
 public sealed class MarkdownPresenter : Grid
 {
     private readonly RichTextBlock _content;
+    private (int Start, int End)? _restoredRange;
     private readonly List<TableLayout> _tableLayouts = [];
     private IReadOnlyList<MarkdownBlock> _renderedBlocks = [];
     private string _markdown = string.Empty;
@@ -83,19 +84,55 @@ public sealed class MarkdownPresenter : Grid
             bool small = XamlRoot.Size.Width <= 650;
             if (small == _smallReadingColumn) return;
             _smallReadingColumn = small;
-            Render(forceFullRebuild: true);
+            // Clearing Blocks loses native text selection. Only the default
+            // prose size changes at this breakpoint, so keep each text owner.
+            // WinUI can reset both endpoints on a font change while keeping
+            // SelectedText. Offsets still identify the exact repeated passage.
+            var selected = _content.SelectedText;
+            var start = string.IsNullOrEmpty(selected) ? null : _content.SelectionStart;
+            var end = start is null ? null : _content.SelectionEnd;
+            var paragraph = 0;
+            for (var i = 0; i < _renderedBlocks.Count; i++)
+            {
+                if (ContinuesTable(_renderedBlocks, i)) continue;
+                if (AdaptsToColumn(_renderedBlocks[i]) && _content.Blocks[paragraph] is Paragraph prose)
+                    SizeProse(prose);
+                paragraph++;
+            }
+            if (start != null && end != null && start.Offset < end.Offset &&
+                _content.SelectionStart.Offset == _content.SelectionEnd.Offset)
+            {
+                // Selecting during measure can expand a partial range to the whole
+                // document. Wait for layout, without overriding a subsequent edit.
+                var blocks = _renderedBlocks;
+                var owner = DataContext;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_content.IsLoaded || !ReferenceEquals(_renderedBlocks, blocks) ||
+                        !ReferenceEquals(owner, DataContext) || _content.SelectedText != selected ||
+                        _content.SelectionStart.Offset != _content.SelectionEnd.Offset) return;
+                    _restoredRange = (start.Offset, end.Offset);
+                    _content.Select(start, end);
+                    PassageChanged?.Invoke(this, _content, true);
+                });
+            }
         };
     }
 
-    internal event Action<MarkdownPresenter, RichTextBlock>? PassageChanged;
+    internal event Action<MarkdownPresenter, RichTextBlock, bool>? PassageChanged;
 
     private void WatchSelection(RichTextBlock block)
     {
         block.SelectionChanged += (_, _) =>
         {
+            if (block == _content && _restoredRange is { } restored)
+            {
+                _restoredRange = null;
+                if (restored == (block.SelectionStart.Offset, block.SelectionEnd.Offset)) return;
+            }
             if (DataContext is not TranscriptEntry entry || entry.Text != Text) return;
             entry.SelectedExcerpt = string.IsNullOrWhiteSpace(block.SelectedText) ? null : block.SelectedText;
-            PassageChanged?.Invoke(this, block);
+            PassageChanged?.Invoke(this, block, false);
         };
     }
 
@@ -139,8 +176,12 @@ public sealed class MarkdownPresenter : Grid
     private static void OnBodyFontSizeChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
         => ((MarkdownPresenter)sender).Render(forceFullRebuild: true);
 
+    private static bool ContinuesTable(IReadOnlyList<MarkdownBlock> blocks, int index) =>
+        index > 0 && blocks[index].Kind == MarkdownBlockKind.TableRow && blocks[index - 1].Kind == MarkdownBlockKind.TableRow;
+
     private void Render(bool forceFullRebuild = false)
     {
+        _restoredRange = null;
         var blocks = MarkdownPresentation.Parse(_markdown);
         var reusableBlocks = forceFullRebuild
             ? 0
@@ -152,7 +193,7 @@ public sealed class MarkdownPresenter : Grid
         {
             if (blocks[i].Kind == MarkdownBlockKind.TableRow)
             {
-                if (i > 0 && blocks[i - 1].Kind == MarkdownBlockKind.TableRow) continue;
+                if (ContinuesTable(blocks, i)) continue;
                 tables++;
             }
             paragraphs++;
@@ -457,6 +498,18 @@ public sealed class MarkdownPresenter : Grid
         layout.Syncing = false;
     }
 
+    private bool AdaptsToColumn(MarkdownBlock block) =>
+        block.Kind == MarkdownBlockKind.Paragraph && block.ListDepth == 0 && Role is "reply" or "question"
+        && BodyFontSize == ReadingLayoutPreferences.SafeDefaults.BodyFontSize
+        && Math.Abs(EffectiveParagraphLineHeight - ReadingTypography.ParagraphHeight(ReadingLayoutPreferences.SafeDefaults)) < .01;
+
+    private void SizeProse(Paragraph paragraph)
+    {
+        bool answer = Role == "reply";
+        paragraph.FontSize = _smallReadingColumn ? 15 : answer ? 19 : 17;
+        paragraph.LineHeight = paragraph.FontSize * (answer ? 1.95 : 1.8);
+    }
+
     private Paragraph CreateParagraph(MarkdownBlock block)
     {
         if (block.Kind == MarkdownBlockKind.Code) return CreateCodeParagraph(block);
@@ -468,14 +521,10 @@ public sealed class MarkdownPresenter : Grid
             LineHeight = EffectiveParagraphLineHeight,
         };
 
-        if (block.Kind == MarkdownBlockKind.Paragraph && block.ListDepth == 0 && Role is "reply" or "question"
-            && BodyFontSize == ReadingLayoutPreferences.SafeDefaults.BodyFontSize
-            && Math.Abs(EffectiveParagraphLineHeight - ReadingTypography.ParagraphHeight(ReadingLayoutPreferences.SafeDefaults)) < .01)
+        if (AdaptsToColumn(block))
         {
-            bool answer = Role == "reply";
-            paragraph.FontSize = _smallReadingColumn ? 15 : answer ? 19 : 17;
-            paragraph.LineHeight = paragraph.FontSize * (answer ? 1.95 : 1.8);
-            if (answer) paragraph.FontFamily = new FontFamily("SimSun, Microsoft YaHei UI");
+            SizeProse(paragraph);
+            if (Role == "reply") paragraph.FontFamily = new FontFamily("SimSun, Microsoft YaHei UI");
             else paragraph.Margin = new Thickness(0);
         }
 

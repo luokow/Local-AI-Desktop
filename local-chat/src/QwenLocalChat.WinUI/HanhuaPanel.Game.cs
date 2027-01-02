@@ -26,14 +26,30 @@ public sealed partial class HanhuaPanel
             && File.Exists(Path.Combine(HanhuaCommand.ReviewWork(settings, output), "正文复核.json"));
 
     private string? ReviewAlbum(HanhuaJob? job)
-        => SelectedKind == HanhuaKind.Image && job is { Kind: HanhuaKind.Image, Status: HanhuaJobStatus.Succeeded }
-            && HanhuaCatchUp.SameSource(SourcePath, job.SourcePath) && _settings is not null
-            && File.Exists(Path.Combine(_settings().HanhuaPackRoot, "tools", "image_text_review.py"))
-                ? HanhuaCommand.ImageReviewWork(job.OutputPath, job.WorkPath) : null;
+    {
+        if (SelectedKind != HanhuaKind.Image || !ImageResult(job)
+            || _settings is null || !HanhuaCatchUp.SameSource(SourcePath, job.SourcePath)) return null;
+        var settings = _settings();
+        if (job.HistoryOnly && (!VerifiedComic(job) || !Path.IsPathFullyQualified(settings.HanhuaPackRoot)
+            || !Path.IsPathFullyQualified(settings.HanhuaPythonExe) || !File.Exists(settings.HanhuaPythonExe))) return null;
+        return File.Exists(Path.Combine(HanhuaReviewTools.Root(ComicToolSettings(settings, job)), "tools", "image_text_review.py"))
+            ? HanhuaCommand.ImageReviewWork(job.OutputPath, job.WorkPath) : null;
+    }
 
     private void UpdateGameActions(HanhuaJob? displayed, bool busy, bool play)
     {
         if (HanhuaReviewButton is null || HanhuaUnityInspectItem is null) return;
+        // The worker can store the accounting record before it has time to
+        // report an output path. Only the local API review can use that record.
+        var reviewJob = displayed;
+        if (!TranslationResults.Exists(displayed?.OutputPath))
+        {
+            displayed = null;
+            if (reviewJob?.ApiScopeId is null || BatchReceipt(_sessions.Active) is not { } receipt
+                || receipt.JobId != reviewJob.Id || receipt.ScopeId != reviewJob.ApiScopeId
+                || !receipt.Unsettled && receipt.ConfirmedTranslations == 0)
+                reviewJob = null;
+        }
         if (_managingGame || _reviewRendering)
         {
             ComposerStartButton.IsEnabled = KindBox.IsEnabled = EngineBox.IsEnabled = false;
@@ -67,6 +83,11 @@ public sealed partial class HanhuaPanel
             item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             item.IsEnabled = enabled && !_managingGame;
         }
+        SetItem(HanhuaApiReconcileItem, UiLanguage.Pick("核对 API 内容", "Review API entries"),
+            reviewJob is { HistoryOnly: false } && (reviewJob.ApiScopeId is not null
+                || reviewJob.Kind == HanhuaKind.Game && SelectedApiScope is not null), !busy && !playing && !_reviewRendering);
+        SetItem(HanhuaCoverageItem, UiLanguage.Pick("查看覆盖范围", "View translation coverage"),
+            displayed is { Kind: HanhuaKind.Game }, !busy);
         if (HanhuaStoryItem is not null)
         {
             var story = !busy ? StoryForSelection(displayed) : null;
@@ -76,7 +97,7 @@ public sealed partial class HanhuaPanel
         if (HanhuaScreenshotItem is not null)
             SetItem(HanhuaScreenshotItem, UiLanguage.Pick("截图查漏译", "Check screenshot"),
                 SelectedKind == HanhuaKind.Game && _settings is not null
-                    && File.Exists(Path.Combine(_settings().HanhuaPackRoot, "tools", "vision_window.py")),
+                    && File.Exists(Path.Combine(HanhuaReviewTools.Root(_settings()), "tools", "vision_window.py")),
                 !busy && !_reviewRendering && !_openReviews.Contains(review ? output : ScreenshotReview)
                 && !_playingCopies.ContainsKey(output));
         SetItem(HanhuaUnityInspectItem, UiLanguage.Pick("检查游戏与插件", "Check game and plug-ins"), root != null);
@@ -239,7 +260,7 @@ public sealed partial class HanhuaPanel
     private HanhuaCommand.StoryTarget? StoryForSelection(HanhuaJob? job)
     {
         if (SelectedKind != HanhuaKind.Game || _settings is null || SourcePath.Length == 0
-            || !File.Exists(Path.Combine(_settings().HanhuaPackRoot, "tools", "story_external.py"))) return null;
+            || !File.Exists(Path.Combine(HanhuaReviewTools.Root(_settings()), "tools", "story_external.py"))) return null;
         var output = job is { Kind: HanhuaKind.Game, OutputPath.Length: > 0 }
             && (job.Status == HanhuaJobStatus.Succeeded || job.GameReady == true) && MatchesGameSelection(job)
             ? job.OutputPath : null;
@@ -285,10 +306,12 @@ public sealed partial class HanhuaPanel
             return;
         }
         var job = DisplayedJob();
+        if (!screenshot && job is { Kind: HanhuaKind.Image, HistoryOnly: true }
+            && (!await CheckComicViewAsync(job) || !IsLoaded || IsBusy || _managingGame)) return;
         var album = ReviewAlbum(job);
-        var settings = _settings();
+        var settings = ComicToolSettings(_settings(), job);
         var hasResult = job is { OutputPath.Length: > 0 }
-            && (job.Status == HanhuaJobStatus.Succeeded || job.GameReady == true)
+            && (job.Status == HanhuaJobStatus.Succeeded || job.GameReady == true || album != null)
             && job.Kind == SelectedKind && MatchesGameSelection(job);
         var resultPath = hasResult ? job!.OutputPath! : "";
         var standalone = screenshot && (!hasResult || !HasReview(settings, resultPath));
@@ -314,15 +337,24 @@ public sealed partial class HanhuaPanel
             var glossary = ActiveGlossary;
             ValidateGlossaryLength(glossary);
             var engine = SelectedEngine;
-            if (!standalone && album == null && SelectedApiScope is { } scope)
+            var cloudReview = !standalone && album is null && engine == HanhuaEngine.Aliyun;
+            if (cloudReview)
             {
-                var approved = await TranslationApiAsync(settings, scope, output, glossary, live: true);
+                if (_sessions.Active.ApiScopeId is { } scope && await HasUnsettledApiBatchAsync(settings, scope, job, null))
+                {
+                    SetIdleStatus(UiLanguage.Pick("此稿有未确认的请求。请先核对 API 内容，或切回本机复核。",
+                        "This draft has unresolved requests. Review the API entries first, or switch to local review."));
+                    return;
+                }
+                var approved = await TranslationApiAsync(settings, _sessions.Active.ApiScopeId, output, glossary, review: true);
                 if (approved == null) return;
                 settings = approved;
             }
             var launch = standalone ? HanhuaCommand.ReviewScreenshot(settings, glossary)
                 : album is not null ? HanhuaCommand.ReviewImage(settings, album, FillPort(), FillModel(settings), glossary, focusImagePage, focusImageId)
                 : HanhuaCommand.ReviewGame(settings, engine, output, FillModel(settings), FillPort(), glossary);
+            if (cloudReview)
+                launch = AttachApiBatch(launch, Guid.NewGuid().ToString("N")[..12], session, settings.HanhuaApiScope, settings.HanhuaApiPolicy);
             var start = HanhuaProcessHost.CreateStartInfo(launch, redirect: true);
             start.RedirectStandardInput = true;
             start.Environment["HANHUA_REVIEW_PREPARE"] = "1";

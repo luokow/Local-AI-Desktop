@@ -8,6 +8,7 @@ from pathlib import Path
 
 import unity_xuat
 import local_qwen
+from test_unity_plugin_arch import pe
 
 TOOLS = Path(__file__).resolve().parent
 PACK = TOOLS.parent
@@ -352,7 +353,9 @@ class UnityXuatTests(unittest.TestCase):
             plugin = root / "BepInEx" / "plugins" / "XUnity.AutoTranslator"
             plugin.mkdir(parents=True)
             (plugin / "XUnity.AutoTranslator.Plugin.BepInEx-IL2CPP.dll").write_bytes(b"x")
-            (root / "winhttp.dll").write_bytes(b"x")
+            (root / "winhttp.dll").write_bytes(pe(0x8664))
+            (root / "BepInEx/core").mkdir()
+            (root / "BepInEx/core/BepInEx.Unity.IL2CPP.dll").write_bytes(b"fixture")
             info = unity_xuat.setup_game(root)
             self.assertEqual(info["backend"], "il2cpp")
             cfg = (root / "BepInEx" / "config" / "AutoTranslatorConfig.ini").read_text(
@@ -523,6 +526,8 @@ class UnityXuatTests(unittest.TestCase):
             plugin.mkdir(parents=True)
             (plugin / "XUnity.AutoTranslator.Plugin.BepInEx.dll").write_bytes(b"x")
             (root / "BepInEx" / "core").mkdir(parents=True)
+            (root / "BepInEx/core/BepInEx.dll").write_bytes(b"fixture")
+            (root / "winhttp.dll").write_bytes(pe(0x8664))
             old = root / "BepInEx" / "plugins" / unity_xuat.BRUTEFORCE_DLL
             old.write_bytes(b"user-existing")
             unity_xuat.install_plugins(root, "mono")
@@ -770,27 +775,18 @@ class UnityXuatTests(unittest.TestCase):
 
         buf = io.BytesIO()
         with zf.ZipFile(buf, "w") as z:
-            z.writestr("BepInEx/core/x.txt", "x")
+            z.writestr("winhttp.dll", pe(0x8664))
+            z.writestr("BepInEx/core/BepInEx.dll", "x")
         payload = buf.getvalue()
 
         with tempfile.TemporaryDirectory() as tmp:
-            dest_dir = Path(tmp) / "vendor" / "unity"
-            dest_dir.mkdir(parents=True)
-            with mock.patch.object(unity_xuat, "TOOLS", Path(tmp)):
-                with mock.patch.object(
-                    unity_xuat,
-                    "vendor_dirs",
-                    lambda: [dest_dir],
-                ):
-                    with mock.patch.object(
-                        unity_xuat.urllib.request,
-                        "urlopen",
-                        lambda req, timeout=120: io.BytesIO(payload),
-                    ):
-                        got = unity_xuat.download_vendor_zip(
-                            unity_xuat.MONO_BEPINEX,
-                            unity_xuat.PLUGIN_DOWNLOADS[unity_xuat.MONO_BEPINEX],
-                        )
+            with (mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp, "USERPROFILE": tmp, "HOME": tmp}),
+                  mock.patch.object(unity_xuat.urllib.request, "urlopen", return_value=io.BytesIO(payload)) as download):
+                got = unity_xuat.download_vendor_zip(
+                    unity_xuat.MONO_BEPINEX, unity_xuat.PLUGIN_DOWNLOADS[unity_xuat.MONO_BEPINEX],
+                )
+            download.assert_called_once()
+            self.assertTrue(got.is_relative_to(Path(tmp)))
             self.assertTrue(got.is_file())
             self.assertTrue(zf.is_zipfile(got))
 

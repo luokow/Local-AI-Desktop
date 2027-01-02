@@ -95,7 +95,7 @@ public static class WorkspaceHistoryPolicy
         }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)));
 
     public static bool HasVideoWork(VideoSession session)
-        => !string.IsNullOrWhiteSpace(VideoRecoveryContent(session));
+        => session.ApiPending is not null || !string.IsNullOrWhiteSpace(VideoRecoveryContent(session));
 
     public static string VideoTitle(VideoSession session)
         => string.IsNullOrWhiteSpace(session.Title) || session.Title == VideoSession.EmptyTitle

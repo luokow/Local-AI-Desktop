@@ -5,7 +5,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="fixtures/service/ModelFixture.cs" />
+    <!-- Each service is a separate .NET Framework executable built by the fixture driver. -->
+    <Compile Remove="fixtures/service/*.cs" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260508005" />
   </ItemGroup>
 </Project>

@@ -20,6 +20,22 @@ def read(c, key, expected=None, seconds=6):
     raise AssertionError((key, expected, last))
 
 
+def check_selected_action(c, boxes, key, span=None):
+    # XAML returns each transform independently. Compare actual pixel edges,
+    # including the reserved tool row, then check what a pointer would hit.
+    area = boxes["TranscriptShell"]
+    button = boxes[key]
+    def px(dip):
+        return round(dip * c.dpi / 96)
+    for pos, size in (("x", "w"), ("y", "h")):
+        assert px(area[pos]) <= px(button[pos]) < px(button[pos]+button[size]) <= px(area[pos]+area[size]), (key, button, area)
+    if span is not None:
+        assert px(button["y"]+button["h"]) <= px(span["top"]) or px(button["y"]) >= px(span["bottom"]), (key, button, span)
+    point = f"{button['x']+button['w']/2},{button['y']+button['h']/2}"
+    assert c.req("hit-test-point",key,point)["ownsFirst"], (key, point)
+    return button
+
+
 def choose(c, action="primary"):
     result = c.req("dialog-choice", action)
     time.sleep(.24)

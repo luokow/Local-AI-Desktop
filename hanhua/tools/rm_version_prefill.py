@@ -197,7 +197,8 @@ def prefill(state, old: Path, terms) -> int:
     current_by_source: dict[str, list[dict]] = {}
     for row in current_rows:
         current_by_source.setdefault(row["source"], []).append(row)
-    old_actions = rm_choice_review.inspect_choices(old_data, old_locations)
+    old_actions = rm_choice_review.inspect_choices(old_data, old_locations, include_dialogue_branches=True)
+    current_actions = rm_choice_review.inspect_choices(current_data, state.locations, include_dialogue_branches=True)
     old_quality = game_catalog.inspect_translations(game_catalog.build_catalog(old_data), old_translations,
                                                      locations=old_locations, terms=glossary)
     excluded.update(issue["source"] for issue in old_quality if "名称与用途待核" in issue.get("tags", ()))
@@ -212,7 +213,7 @@ def prefill(state, old: Path, terms) -> int:
             continue
         if not rm_version_bridge.check_portraits(old_data,current_data,old_rows,locations,tables):
             continue
-        pairs = _matched(text, old_rows, locations, old_actions=old_actions, current_actions=state.actions)
+        pairs = _matched(text, old_rows, locations, old_actions=old_actions, current_actions=current_actions)
         if pairs is None:
             continue
         if not _same_database_evidence(old_data, current_data, old_rows, locations, pairs,tables):

@@ -106,7 +106,7 @@ class UnrealPakTests(unittest.TestCase):
             unreal_pak._stage_entry(entry, "../../../Other/Content/")
 
     def test_vendor_repak_generates_and_reads_an_overlay_pak(self):
-        repak = Path(__file__).parent / "vendor/repak/repak.exe"
+        repak = Path(unreal_pak.__file__).resolve().parent / "vendor/repak/repak.exe"
         if not repak.is_file():
             self.skipTest("repak is not packaged")
         source = self.root / "source/Demo/Content/Localization/Game/en/Game.locres"

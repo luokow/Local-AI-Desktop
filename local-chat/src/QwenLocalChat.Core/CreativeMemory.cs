@@ -36,11 +36,15 @@ public static class CreativeMemory
     public static CreativeMemoryResolution ResolveDetailed(ConversationSession session, IReadOnlyList<ConversationSession> sessions, string prompt)
     {
         var entries = new List<Entry>();
-        var external = session.History.Where(m => m.Sources != null && m.TurnId != null).Select(m => m.TurnId).ToHashSet();
+        // Both sides share a turn ID. Older one-time chapter requests may be
+        // identifiable only from the answer's receipt, not the visible prompt.
+        var excludedTurns = session.History
+            .Where(m => m.TurnId != null && (m.Sources != null || ChapterHistory.IsSelection(m)))
+            .Select(m => m.TurnId).ToHashSet();
         var works = new HashSet<string>(StringComparer.Ordinal);
         foreach (var turn in session.Transcript)
         {
-            if (turn.Label is not ("你" or "用户" or "user") || turn.Text.Length > 1600 || external.Contains(turn.TurnId)) continue;
+            if (turn.Label is not ("你" or "用户" or "user") || turn.Text.Length > 1600 || excludedTurns.Contains(turn.TurnId)) continue;
             Read(turn.Text.Trim(), turn.TurnId ?? "", false);
         }
 

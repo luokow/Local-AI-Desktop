@@ -6,9 +6,11 @@ namespace QwenLocalChat_WinUI;
 
 public sealed partial class RuntimeSettingsPanel
 {
+    private readonly ApiEvidenceView _chatFacts = new();
+    private Func<IEnumerable<string?>>? _linkedChatScopes;
     private ChatApiStore? _previewStore;
     private CancellationTokenSource? _apiCheck;
-    private bool _checkingApiModel;
+    private bool _checkingApiModel, _confirmImageSample;
     private ChatApiProfile? _directoryService;
     private IReadOnlyList<string> _availableModels = [];
     private string _directoryNote = "";
@@ -26,6 +28,38 @@ public sealed partial class RuntimeSettingsPanel
             testModel ? ReadApiOptions() : null);
     }
 
+    private ApiModelEvidence CurrentChatFacts()
+    {
+        var prior = SelectedApiModel;
+        return _chatFacts.For(prior, ChatApiPresets.All[ChatApiPresetBox.SelectedIndex].Protocol,
+            ChatApiAddress.Text, ChatApiModel.Text, ChatApiKey.Password.Length == 0,
+            ChatApiMaxTokens.Text == TokenText(prior) && ChatApiTemperature.Text == TemperatureText(prior)
+                && ChatApiStream.SelectedIndex == StreamIndex(prior));
+    }
+
+    private void RefreshChatFacts()
+    {
+        if (!EditingChatApi || ChatApiPresetBox.SelectedIndex < 0) return;
+        var protocol = ChatApiPresets.All[ChatApiPresetBox.SelectedIndex].Protocol;
+        var facts = CurrentChatFacts();
+        ChatApiTryImage.Visibility = ChatApiClient.SupportsImageSample(protocol) && facts.Declaration?.AcceptsImages == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        ChatApiFacts.Text = ApiEvidenceView.Describe(protocol, facts);
+        ChatApiScope.Text = ApiEvidenceView.Scope(SelectedApiService, _apiServices.SelectMany(g => g),
+            _linkedChatScopes?.Invoke(), _readChatScope?.Invoke());
+    }
+
+    private void ChatApiPreflight_Click(object sender, RoutedEventArgs args)
+    {
+        if (!CanCheckApi || _apiCheck is not null) return;
+        CancelApiRemoval();
+        InvalidateApiCheck(clearDirectory: false);
+        if (ValidatedPreview(true) is null) return;
+        ApiCheckStatus(UiLanguage.Pick("本机格式检查通过。未联网，未验证账号或回复。",
+            "Local format check passed. No request sent. Account and replies unverified."));
+        ChatApiDiscoveryStatus.StartBringIntoView();
+    }
+
     private void ApiCheckStatus(string text)
     {
         ChatApiDiscoveryStatus.Text = text;
@@ -34,8 +68,9 @@ public sealed partial class RuntimeSettingsPanel
 
     private void SetApiBusy(bool busy)
     {
+        ChatApiPreflight.IsEnabled = !busy;
         ChatApiFetchButton.IsEnabled = !busy;
-        ChatApiTryButton.IsEnabled = !busy;
+        ChatApiTryButton.IsEnabled = ChatApiTryImage.IsEnabled = !busy;
         ChatApiStopTestButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -47,10 +82,12 @@ public sealed partial class RuntimeSettingsPanel
         _apiCheck = null;
         previous?.Cancel();
         if (previous is not null) SetApiBusy(false);
+        _confirmImageSample = false;
         ChatApiTryConfirmation.Visibility = Visibility.Collapsed;
         ChatApiTryCaption.Text = "";
         if (clearDirectory)
         {
+            _chatFacts.Directory = null;
             _directoryService = null;
             _availableModels = [];
             _directoryNote = "";
@@ -116,7 +153,8 @@ public sealed partial class RuntimeSettingsPanel
         if (!CanCheckApi || _apiCheck is not null) return;
         CancelApiRemoval();
         InvalidateApiCheck(clearDirectory: false);
-        var preview = ValidatedPreview(testModel: true);
+        var image = ReferenceEquals(sender, ChatApiTryImage);
+        var preview = ValidatedPreview(testModel: true, includeImage: image);
         if (preview is null) return;
         var host = preview.Profile.Endpoint.Authority;
         var model = preview.Profile.Model;
@@ -125,7 +163,11 @@ public sealed partial class RuntimeSettingsPanel
         var keySource = _apiAddingModel || ChatApiKey.Password.Length == 0
             ? UiLanguage.Pick("已保存的密钥", "saved key") : UiLanguage.Pick("新填写的密钥", "newly entered key");
         var limit = Math.Min(preview.Profile.Options.MaxTokens ?? 128, 128);
-        ChatApiTryCaption.Text = UiLanguage.Pick(
+        _confirmImageSample = image;
+        ChatApiTryCaption.Text = image ? UiLanguage.Pick(
+            $"{service}（{host}），使用{keySource}。向 {model} 发送一张内置纯色 PNG 和一句颜色提问，最多 {limit} 个输出词元，可能计费。不发用户文件、对话或草稿，不保存回复。",
+            $"{service} ({host}), {keySource}. Send a built-in solid PNG and a color question to {model}, up to {limit} output tokens. Charges may apply. No user files, chat or draft. Replies are discarded.")
+            : UiLanguage.Pick(
             $"{service}（{host}），使用{keySource}。将向 {model} 发送一条固定测试消息，要求只回复 OK。最多请求 {limit} 个输出词元，可能计费。不发送对话或草稿，也不保存回复。",
             $"{service} ({host}), {keySource}. Send one fixed message asking {model} to reply with OK, with up to {limit} output tokens. Charges may apply. No chat or draft is sent. The reply is not saved.");
         ChatApiTryConfirmation.Visibility = Visibility.Visible;
@@ -135,20 +177,32 @@ public sealed partial class RuntimeSettingsPanel
 
     private void ChatApiCancelTry_Click(object sender, RoutedEventArgs args)
     {
+        var owner = _confirmImageSample ? ChatApiTryImage : ChatApiTryButton;
+        _confirmImageSample = false;
         ChatApiTryConfirmation.Visibility = Visibility.Collapsed;
         ChatApiTryCaption.Text = "";
-        ChatApiTryButton.Focus(FocusState.Programmatic);
+        owner.Focus(FocusState.Programmatic);
     }
 
     private async void ChatApiConfirmTry_Click(object sender, RoutedEventArgs args)
     {
         if (ChatApiTryConfirmation.Visibility == Visibility.Visible)
-            await CheckApiAsync(testModel: true);
+            await CheckApiAsync(testModel: true, includeImage: _confirmImageSample);
     }
 
-    private ChatApiConnection? ValidatedPreview(bool testModel)
+    private ChatApiConnection? ValidatedPreview(bool testModel, bool includeImage = false)
     {
-        try { return ReadPreview(testModel); }
+        try
+        {
+            var preview = ReadPreview(testModel);
+            if (includeImage)
+            {
+                if (CurrentChatFacts().Declaration?.AcceptsImages != true) throw new InvalidOperationException();
+                ChatApiClient.CheckImageSample(preview, preview.Profile.Options.Stream ?? _original.StreamResponses);
+            }
+            else if (testModel) MediaApiClient.CheckSample(preview, stream: preview.Profile.Options.Stream ?? _original.StreamResponses);
+            return preview;
+        }
         catch (ArgumentException error) { ApiCheckStatus(error.Message); }
         catch (InvalidOperationException)
         {
@@ -176,6 +230,8 @@ public sealed partial class RuntimeSettingsPanel
 
     private void ShowApiDirectory(ChatApiModelList result, ChatApiProtocol protocol)
     {
+        _chatFacts.Directory = result;
+        RefreshChatFacts();
         _availableModels = result.Models;
         var count = _availableModels.Count;
         // OpenPreview accepts a blank key only for the original saved address and protocol.
@@ -195,13 +251,14 @@ public sealed partial class RuntimeSettingsPanel
         ChatApiDirectory.Visibility = Visibility.Visible;
     }
 
-    private async Task CheckApiAsync(bool testModel)
+    private async Task CheckApiAsync(bool testModel, bool includeImage = false)
     {
         if (!CanCheckApi || _apiCheck is not null) return;
         CancelApiRemoval();
         InvalidateApiCheck(clearDirectory: !testModel);
+        RefreshChatFacts();
         // Validate again after confirmation so a stale credential can never be reused.
-        var preview = ValidatedPreview(testModel);
+        var preview = ValidatedPreview(testModel, includeImage);
         if (preview is null) return;
         using var request = new CancellationTokenSource();
         _apiCheck = request;
@@ -216,10 +273,15 @@ public sealed partial class RuntimeSettingsPanel
             if (testModel)
             {
                 await ChatApiClient.TestModelAsync(preview, preview.Profile.Options.Stream ?? _original.StreamResponses,
-                    TimeSpan.FromSeconds(45), request.Token);
+                    TimeSpan.FromSeconds(45), request.Token, includeImage);
                 if (_apiCheck == request)
-                    ApiCheckStatus(UiLanguage.Pick("测试成功，已收到所选模型的文字回复。未保存回复。",
+                {
+                    _chatFacts.Received(includeImage ? ApiTrialReceipt.ChatWithImage : ApiTrialReceipt.Text);
+                    RefreshChatFacts();
+                    ApiCheckStatus(includeImage ? UiLanguage.Pick("已收到带图请求的文字回复，未核验识图准确性。", "Received text for the image request. Accuracy unverified.")
+                        : UiLanguage.Pick("测试成功，已收到所选模型的文字回复。未保存回复。",
                         "Model test passed. Received a text reply. It was not saved."));
+                }
             }
             else
             {

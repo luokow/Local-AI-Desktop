@@ -134,6 +134,52 @@ internal static class ChatApiHistoryTests
         session.Transcript.Add(new("AI", answer) { TurnId = turn });
     }
 
+    public static void ImplicitFollowup()
+    {
+        const string ask = "列一下之前的行程。";
+        var chat = new ConversationSession { Id = "here", ApiScopeId = A };
+        bool Blocked(string prompt, string scope = A, int rounds = 6) =>
+            ChatReferenceSearch.RequiresApiSelection(prompt, chat, [chat], scope, rounds);
+        Check(Blocked(ask), "no history to refer to");
+        AddReply(chat, "first", "周四在东湖见面。", "好。");
+        AddReply(chat, "move", "先改到常青桥。", "明白。");
+        AddReply(chat, "now", "还是白杏园吧。", "行。");
+        Check(ChatReferenceSearch.ParseFor(ask, chat, [chat]) is [{ CandidateIds.Count: 0 }],
+            "local lookup still asks for a source");
+        Check(!Blocked(ask), "follow-up inside the current connection should use its visible context");
+        Check(!Blocked("重写之前的结尾。") && !Blocked("把原先的结局改一下。"), "ordinary writing follow-ups");
+        Check(Blocked(ask, B) && Blocked(ask, A, 0)
+            && ChatReferenceSearch.RequiresApiSelection(ask, chat, [chat]), "no permission to send these rounds");
+        foreach (var prompt in new[] { "列一下之前其他对话里的行程。", "列一下先前聊天记录里的行程。",
+            "重写之前另一篇的结尾。", "请引用《行程》里的时间。", "整理上次的行程。" })
+            Check(ChatReferenceSearch.ParseFor(prompt, chat, [chat]).Count > 0 && Blocked(prompt),
+                "still requires a manual selection: " + prompt);
+        var other = new ConversationSession { Id = "other", Title = "行程" };
+        AddReply(other, "other", "行程定在周三。", "好。");
+        Check(ChatReferenceSearch.RequiresApiSelection(ask, chat, [chat, other], A, 6),
+            "a competing local source must not silently resolve to this conversation");
+        Check(!Blocked("只写这句话。", B, 0) && !Blocked("不要引用《行程》，只写下面的例子。"), "no lookup requested");
+        chat.History[^1] = chat.History[^1] with { ApiInterrupted = true };
+        Check(Blocked(ask), "a partial last answer is not eligible history");
+        AddReply(chat, "newtopic", "行程改到周四。", "可以。");
+        Check(Blocked(ask, B), "another service has not seen the trip mentioned in this transcript");
+        bool Editing(int before, int rounds = 6) => ChatReferenceSearch.RequiresApiSelection(ask,
+            chat, [chat], A, rounds, requestHistory: chat.History.Take(before).ToArray());
+        Check(!Editing(2) && Editing(0) && Editing(2, 0), "only the submitted branch can supply an edited follow-up");
+        Check(Editing(chat.History.Count - 2), "not the later topic across an interrupted answer");
+        bool Selecting(string prompt) => ChatReferenceSearch.RequiresApiSelection(prompt,
+            chat, [chat], B, 0, selectingText: true);
+        Check(!Selecting("重写之前的结尾。") && Selecting("请引用《行程》里的时间。")
+            && Selecting("列一下之前其他对话里的行程。"), "file review is not permission to fetch other sources");
+        Check(ChatReferenceSearch.RequiresApiSelection(ask, chat, [chat, other], B, 0, selectingText: true),
+            "a matching conversation must still be selected explicitly");
+        Check(!Blocked(ask, A) && !Blocked(ask, A, 0), "a known phrase is still usable when skipping one exchange");
+        Check(ChatReferenceSearch.RequiresApiSelection(ask, chat, [chat]), "comparison sends no history");
+        chat.ApiScopeId = B;
+        AddReply(chat, "other-service", "只写一首诗。", "好。");
+        Check(Blocked(ask, A), "the latest complete exchange is not on A");
+    }
+
     public static void LocalRevisionsAreNotRemoteHistory()
     {
         var root = Directory.CreateTempSubdirectory("api-private-revision-");
@@ -166,6 +212,8 @@ internal static class ChatApiHistoryTests
                 "The local change or its provenance did not survive reload");
             chat.ApiScopeId = A;
             Check(Outgoing().SequenceEqual(["新问题"]), "A locally edited answer would be sent to the original API");
+            Check(ChatReferenceSearch.RequiresApiSelection("重写之前的结尾。", chat, [chat], A, 4),
+                "a local-only revision must not count as API context for a follow-up");
             var second = ws.Revise(chat, "edited", "仅本机私稿", "替换稿", "修改回答", "once", "", "", "");
             Check(Outgoing().SequenceEqual(["新问题"]), "An edit while the same API was selected acquired send permission");
             Check(ws.UndoRevision(chat, second.Id) && Outgoing().SequenceEqual(["新问题"]),

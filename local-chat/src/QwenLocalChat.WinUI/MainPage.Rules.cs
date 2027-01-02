@@ -17,6 +17,7 @@ public sealed partial class MainPage
     {
         if (_sessions.Sessions.Count == 0) return "";
         var session = _sessions.Active;
+        if (session.IsTemporary) return "";
         if (_sessions.ChatRules.Count == 0) return session.Project;
         var matches = _sessions.RulesFor(session.Project, InputBox.Text);
         return session.Project + string.Concat(matches.Select(r => $"|{r.Id}:{r.Revision}:{session.SkippedRuleIds.Contains(r.Id)}"));

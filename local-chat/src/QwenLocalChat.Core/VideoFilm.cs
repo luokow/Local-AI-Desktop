@@ -22,6 +22,15 @@ public sealed partial record VideoFilmPlan(string Id, string Original, VideoScen
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VideoVoiceLine[]? H3Recordings = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool BoardPreview { get; init; }
+    // A separate recording can be mixed onto one already assembled movie. Keep the
+    // authored shot durations for that script without adding duplicate movie inputs.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? VoiceShotSeconds { get; init; }
+    // The recording follows authored seconds, but its picture may have been
+    // interpolated after the original join. Keep the actual cut frames separately.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(TimingReader))]
+    public VideoRenderTiming? VoiceTiming { get; init; }
     [JsonIgnore] public int Next => Array.FindIndex(Scenes, s => s.ClipId is null);
     [JsonIgnore] public double Duration => Scenes.Sum(s => s.Seconds);
     public int ShotAt(double seconds) => Cuts.Count(cut => cut <= seconds + .001) + 1;
@@ -33,7 +42,13 @@ public sealed partial record VideoFilmPlan(string Id, string Original, VideoScen
     public bool HasRecordingFor(VideoFinish finish)
     {
         if (H3Recordings is not { Length:>0 } takes || !finish.HasVoice ||
-            string.IsNullOrWhiteSpace(finish.Narration ?? finish.Captions)) return false;
+            string.IsNullOrWhiteSpace(finish.Narration ?? finish.Captions) ||
+            Scenes is not { Length: > 0 } || Scenes.Any(s => s == null || !(s.Seconds > 0) || !double.IsFinite(s.Seconds)))
+            return false;
+        if (VoiceShotSeconds is { } shots && (Scenes.Length != 1 || shots.Length < 2 ||
+            shots.Any(s => !(s > 0) || !double.IsFinite(s)) || Math.Abs(shots.Sum()-Duration) > .05 ||
+            shots[..^1].Sum() >= Duration))
+            return false;
         var cues = Cues(finish.Narration ?? finish.Captions);
         return takes.Length == cues.Length && takes.Zip(cues).All(x => x.First is
             { Sha256.Length:64, Path.Length:>0 } && x.First.Text==x.Second.Text);
@@ -193,13 +208,18 @@ public sealed partial record VideoFilmPlan(string Id, string Original, VideoScen
             // A free join has no such structure unless the writer supplies explicit lines.
             var lines = Regex.Split(text.Trim(), @"[\r\n]+").Where(s=>s.Trim().Length>0).ToArray();
             if (lines.Length == 1 && !string.IsNullOrWhiteSpace(Original)) lines = VideoCue.Sentences(text);
-            if (Scenes.Length <= 1 || lines.Length != Scenes.Length) return VideoCue.Arrange(text, 0, Duration);
+            var recorded = VoiceShotSeconds != null && Scenes.Length == 1 && LastVoice is { } voice &&
+                text == (voice.Narration ?? voice.Captions) ? VoiceShotSeconds : null;
+            if (lines.Length <= 1 || lines.Length != (recorded?.Length ?? Scenes.Length))
+                return VideoCue.Arrange(text, 0, Duration);
             var sequence = new List<VideoCue>();
             double at = 0;
-            for (int i = 0; i < Scenes.Length; i++)
+            for (int i = 0; i < lines.Length; i++)
             {
-                sequence.AddRange(VideoCue.Arrange(lines[i], at, at + Scenes[i].Seconds));
-                at += Scenes[i].Seconds;
+                var end = at + (recorded?[i] ?? Scenes[i].Seconds);
+                if (recorded != null && i == lines.Length - 1) end = Math.Min(Duration, end);
+                sequence.AddRange(VideoCue.Arrange(lines[i], at, end));
+                at = end;
             }
             return sequence.ToArray();
         }

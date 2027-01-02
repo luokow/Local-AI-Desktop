@@ -45,7 +45,7 @@ public sealed partial class MainPage
         catch { return null; }
     }
 
-    private void PreviewChatAttachment(string path, ChatAttachment? attachment, string name)
+    private async void PreviewChatAttachment(string path, ChatAttachment? attachment, string name)
     {
         var body = new StackPanel { Spacing = 9 };
         body.Children.Add(ChatNote(UiLanguage.Pick("本次准备发送的附件", "Attachment prepared for this message")));
@@ -74,7 +74,12 @@ public sealed partial class MainPage
         else body.Children.Add(ChatNote(UiLanguage.Pick("这个附件当前无法读入。请重选或移除。", "This attachment cannot currently be read. Replace it or remove it.")));
         var preview = ChatDialog(UiLanguage.Pick("附件预览：", "Attachment preview: ") + name, body, "");
         preview.CloseButtonText = UiLanguage.Pick("关闭", "Close");
-        _ = DialogAppearance.AllowPreviewDismiss(preview).ShowAsync();
+        var owner = _sessions.Active;
+        if (LocalDocumentReader.Supports(path) && !LocalDocumentReader.IsSelection(path))
+            preview.SecondaryButtonText = UiLanguage.Pick("选段或校正", "Select or correct");
+        if (await DialogAppearance.AllowPreviewDismiss(preview).ShowAsync() == ContentDialogResult.Secondary
+            && !_disposed && ReferenceEquals(_sessions.Active,owner) && _attachmentPaths.Contains(path))
+            await OpenLibraryAsync(owner,path);
     }
 
     private int OccurrenceFromEnd(TranscriptEntry entry)
