@@ -24,16 +24,36 @@ internal static partial class PortableComicTests
 
     private static string Hash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 
-    // Run the actual review and proof code on generated pages. No Tk root or model is started.
-    private static void Python(params string[] args)
+    // CI starts at the repository root. Local runs often start in local-chat.
+    private const string ComicProbe = "local-chat/tests/WorkspaceWindowProbe/portable_comics.py";
+    private static string RepositoryRoot()
     {
-        var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "py" : "python3")
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, ComicProbe))) return dir.FullName;
+        throw new FileNotFoundException($"Cannot find {ComicProbe} above {AppContext.BaseDirectory}");
+    }
+
+    private static ProcessStartInfo ReviewPython()
+    {
+        var python = Environment.GetEnvironmentVariable("LOCAL_AI_REVIEW_TEST_PYTHON");
+        var useDefault = string.IsNullOrWhiteSpace(python);
+        if (useDefault) python = OperatingSystem.IsWindows() ? "py" : "python3";
+        var start = new ProcessStartInfo(python!)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        if (OperatingSystem.IsWindows()) start.ArgumentList.Add("-3");
-        foreach (var a in new[] {"-B", "-X", "utf8", "tests/WorkspaceWindowProbe/portable_comics.py"}.Concat(args))
+        if (useDefault && OperatingSystem.IsWindows()) start.ArgumentList.Add("-3");
+        foreach (var option in new[] { "-B", "-X", "utf8" }) start.ArgumentList.Add(option);
+        return start;
+    }
+
+    // Run the actual review and proof code on generated pages. No Tk root or model is started.
+    private static void Python(params string[] args)
+    {
+        var start = ReviewPython();
+        start.ArgumentList.Add(Path.Combine(RepositoryRoot(), ComicProbe));
+        foreach (var a in args)
             start.ArgumentList.Add(a);
         using var p = Process.Start(start)!;
         var output = p.StandardOutput.ReadToEndAsync();
@@ -45,14 +65,16 @@ internal static partial class PortableComicTests
 
     private static void HostedPositions(string home, HanhuaJob job)
     {
-        var probe = new ProcessStartInfo(OperatingSystem.IsWindows() ? "py" : "python3")
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-        if (OperatingSystem.IsWindows()) probe.ArgumentList.Add("-3");
-        foreach (var s in new[] {"-B", "-c", "import sys; print(sys.executable)"}) probe.ArgumentList.Add(s);
+        var probe = ReviewPython();
+        probe.ArgumentList.Add("-c");
+        probe.ArgumentList.Add("import sys; print(sys.executable)");
         using var python = Process.Start(probe)!;
-        var exe = python.StandardOutput.ReadToEnd().Trim();
-        Check(python.WaitForExit(10000) && python.ExitCode == 0 && File.Exists(exe), "local interpreter");
-        var settings = new LocalChatSettings { HanhuaPackRoot = Path.GetFullPath("../hanhua"), HanhuaPythonExe = exe };
+        var interpreter = python.StandardOutput.ReadToEndAsync();
+        var diagnostic = python.StandardError.ReadToEndAsync();
+        if (!python.WaitForExit(10000)) { python.Kill(true); throw new TimeoutException("local interpreter"); }
+        var exe = interpreter.Result.Trim();
+        Check(python.ExitCode == 0 && File.Exists(exe), "local interpreter: " + diagnostic.Result);
+        var settings = new LocalChatSettings { HanhuaPackRoot = Path.Combine(RepositoryRoot(), "hanhua"), HanhuaPythonExe = exe };
         var work = job.WorkPath!;
         var fingerprint = Hash(Path.Combine(work, "图片复核.json"));
         var read = HanhuaCommand.ReviewImageLocations(settings, work);

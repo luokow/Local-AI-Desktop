@@ -19,7 +19,8 @@
 
 Write, illustrate and film a story on Windows, or translate games, comics and subtitles into Simplified Chinese. Choose a local model or an API service separately for each workspace.
 
-**[Download v1.0.12][version]** · [Quick start](#quick-start) · **[Illustrated guide](docs/workflows.md)** · [Get the source](#development)
+**[Download v1.0.12][version]** · [Quick start](#quick-start)<br>
+**[Illustrated guide](docs/workflows.md)** · [Get the source](#development)
 
 > The sailboat walkthrough uses development build **1.0.14.193**. The public 1.0.12 installer predates the Images workspace, per-workspace API connections and library backups.
 
